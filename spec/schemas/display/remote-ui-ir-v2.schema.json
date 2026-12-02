@@ -14,7 +14,8 @@
     {"$ref": "#/$defs/RemoteIrNode"},
     {"$ref": "#/$defs/RemoteDisplayIrAction"},
     {"$ref": "#/$defs/DisplayCapabilities"},
-    {"$ref": "#/$defs/NegotiatedDisplayProfile"}
+    {"$ref": "#/$defs/NegotiatedDisplayProfile"},
+    {"$ref": "#/$defs/IrPatchOp"}
   ],
   "$defs": {
     "schema_id": {"const": "org.ozma.remote-ui-ir/2"},
