@@ -1,0 +1,54 @@
+name: TypeScript SDK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "typescript/**"
+      - "spec/proto/**"
+      - "buf.gen.yaml"
+      - "scripts/check-generated.sh"
+      - ".github/workflows/typescript.yml"
+  pull_request:
+    paths:
+      - "typescript/**"
+      - "spec/proto/**"
+      - "buf.gen.yaml"
+      - "scripts/check-generated.sh"
+      - ".github/workflows/typescript.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    name: generate, build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          version: "1.47.2"
+          github_token: ${{ github.token }}
+
+      - name: Install
+        working-directory: typescript
+        run: npm ci
+
+      - name: Check generated bindings are current
+        run: ./scripts/check-generated.sh
+
+      - name: Build
+        working-directory: typescript
+        run: npm run build
+
+      - name: Test
+        working-directory: typescript
+        run: npm test

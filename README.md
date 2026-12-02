@@ -10,7 +10,7 @@ third parties can build on Ozma without adopting the runtime's license.
 
 ## Status
 
-The specifications are canonical here as of `v0.1.0-dev.2`. The runtime
+The specifications are canonical here as of `v0.1.0-dev.8`. The runtime
 ([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes them through the
 `sdk/` submodule. See [`spec/README.md`](spec/README.md) for the rules.
 
@@ -26,7 +26,7 @@ spec/
   prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)
   openapi/            Published node and controller API snapshots (planned)
 rust/                 Contract crates and an ergonomic client (M2)
-typescript/           @ozma/sdk and generated protocol types (M3)
+typescript/           @ozma/sdk: committed protobuf-es bindings, tests (M3)
 python/               ozma-sdk package (M3)
 kotlin/ cpp/          Generated bindings (M3)
 tools/                Validators, importers, codegen (M4)
@@ -41,6 +41,24 @@ Phase M0 (contracts and prose) and M1 (runtime submodule wiring) are complete.
 
 MIT — see [LICENSE](LICENSE). The Ozma runtime remains AGPL-3.0. The SDK never
 depends on AGPL code; the runtime consumes the SDK.
+
+## TypeScript
+
+[`typescript/`](typescript/README.md) publishes `@ozma/sdk` (MIT) with generated
+`protobuf-es` bindings for `ozma.v1`. Generated modules are committed, so
+consumers do not need `buf`:
+
+```bash
+npm install @ozma/sdk @bufbuild/protobuf
+```
+
+```ts
+import { create, toBinary } from "@bufbuild/protobuf";
+import { HelloSchema, WireFormat } from "@ozma/sdk";
+```
+
+Codegen is pinned (`buf` 1.47.2, `protoc-gen-es` 2.13.0) and CI regenerates and
+fails on drift. Never hand-edit `typescript/src/gen`.
 
 ## Using the SDK from the Ozma repository
 
