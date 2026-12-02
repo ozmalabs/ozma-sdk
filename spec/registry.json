@@ -20,7 +20,8 @@
       "id": "org.ozma.physical-scene/1",
       "owner": "display",
       "status": "draft",
-      "description": "Physical scene snapshot: displays, bounds and video sources."
+      "document": "schemas/display/physical-scene-v1.schema.json",
+      "description": "Physical scene snapshot: viewport, recursive bounds/role/source nodes and provenance for one display."
     },
     {
       "id": "org.ozma.application-graph/1",
@@ -33,6 +34,7 @@
       "id": "org.ozma.remote-ui-ir/2",
       "owner": "display",
       "status": "draft",
+      "document": "schemas/display/remote-ui-ir-v2.schema.json",
       "description": "Remote UI IR v2: keyframed node tree with deltas, bindings, topics and actions."
     },
     {
@@ -160,7 +162,21 @@
       "status": "draft",
       "id": "https://ozma.dev/schemas/device/partial-import-v1.schema.json",
       "path": "schemas/device/partial-import-v1.schema.json",
-      "description": "Partial device import output; currently covers the CMSIS-SVD importer only."
+      "description": "Partial device import output; covers CMSIS-SVD and the source formats emitted by the DBC, DTS and DDSL importers."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.io/schemas/display/physical-scene-v1.schema.json",
+      "path": "schemas/display/physical-scene-v1.schema.json",
+      "description": "Physical Scene IR v1: viewport-relative node tree with bounds, roles and provenance."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.io/schemas/display/remote-ui-ir-v2.schema.json",
+      "path": "schemas/display/remote-ui-ir-v2.schema.json",
+      "description": "Remote Display UI IR v2: nodes, patches, capabilities, negotiated profiles and actions."
     },
     {
       "owner": "display",

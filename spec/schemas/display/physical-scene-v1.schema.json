@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.io/schemas/display/physical-scene-v1.schema.json",
+  "title": "Ozma Physical Scene IR v1",
+  "description": "Physical scene snapshot for one viewport/display. Mirrors `ozma-display-ir/src/scene.rs` (`PhysicalScene`, `PhysicalNode`, `Rect`, `NodeRole`, `NodeSource`). Producers may carry extra document- or node-level metadata; Rust serde ignores unknown fields. At most MAX_SCENE_NODES (2048) nodes are retained after truncation, counting nested children.",
+  "$comment": "Depth and size limits are implementation limits, documented here rather than encoded: MAX_SCENE_NODES=2048 (preorder, including children); viewport and bounds use i32 x/y and u32 width/height.",
+  "type": "object",
+  "required": ["viewport", "nodes"],
+  "properties": {
+    "schema": {"const": "org.ozma.physical-scene/1"},
+    "viewport": {"$ref": "#/$defs/rect"},
+    "nodes": {
+      "type": "array",
+      "maxItems": 2048,
+      "items": {"$ref": "#/$defs/physical_node"}
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "rect": {
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+        "y": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+        "width": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "height": {"type": "integer", "minimum": 0, "maximum": 4294967295}
+      },
+      "additionalProperties": false
+    },
+    "node_role": {
+      "enum": [
+        "window",
+        "dialog",
+        "toolbar",
+        "menu",
+        "row",
+        "column",
+        "card",
+        "table",
+        "button",
+        "input",
+        "link",
+        "text",
+        "image",
+        "media",
+        "container",
+        "unknown"
+      ]
+    },
+    "node_source": {
+      "enum": [
+        "accessibility",
+        "dom_snapshot",
+        "browser_scene",
+        "ocr",
+        "vision",
+        "composite"
+      ]
+    },
+    "physical_node": {
+      "type": "object",
+      "required": ["id", "bounds", "role", "source"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "bounds": {"$ref": "#/$defs/rect"},
+        "z_order": {"type": "integer", "default": 0},
+        "role": {"$ref": "#/$defs/node_role"},
+        "label": {"type": ["string", "null"]},
+        "value": {"type": ["string", "null"]},
+        "interactive": {"type": "boolean", "default": false},
+        "focused": {"type": "boolean", "default": false},
+        "occluded": {"type": "boolean", "default": false},
+        "source": {"$ref": "#/$defs/node_source"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1, "default": 1.0},
+        "children": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/physical_node"}
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
