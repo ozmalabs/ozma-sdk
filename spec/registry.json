@@ -142,6 +142,13 @@
   ],
   "documents": [
     {
+      "owner": "protocol",
+      "status": "draft",
+      "id": "https://ozma.dev/specs/transport.quic-turn.md",
+      "path": "prose/transport.quic-turn.md",
+      "description": "QUIC/TURN first-class transport: host, server-reflexive and relay candidates, priority, expiry and credential handling."
+    },
+    {
       "owner": "device",
       "status": "draft",
       "id": "https://ozma.dev/schemas/device/ir-v1.schema.json",

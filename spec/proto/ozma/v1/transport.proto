@@ -27,6 +27,17 @@ enum TransportMode {
   TRANSPORT_MODE_LOOPBACK = 8;
 }
 
+// How a candidate path reaches the node.
+enum TransportCandidateKind {
+  TRANSPORT_CANDIDATE_KIND_UNSPECIFIED = 0;
+  // Directly reachable node address.
+  TRANSPORT_CANDIDATE_KIND_HOST = 1;
+  // Node address observed by a STUN server.
+  TRANSPORT_CANDIDATE_KIND_SERVER_REFLEXIVE = 2;
+  // Node address reached through a TURN relay.
+  TRANSPORT_CANDIDATE_KIND_RELAY = 3;
+}
+
 // Logical channel carried inside a session.
 //
 // New channel kinds are appended so existing channel identifiers do not shift.
@@ -69,6 +80,35 @@ message ChannelDescriptor {
   optional bytes metadata = 9;
 }
 
+// A TURN allocation a client may use to reach a node through a relay.
+//
+// The credential is short-lived and scoped to one session. Never log it,
+// persist it, or include it in session events.
+message TurnRelay {
+  string server = 1;
+  string realm = 2;
+  string nonce = 3;
+  string username = 4;
+  string credential = 5;
+  TransportMode transport = 6;
+  uint64 ttl_seconds = 7;
+}
+
+// One path a client may use to reach a node.
+//
+// Candidates are ordered by descending priority by the sender but clients
+// measure and select independently. `expires_at` is an absolute Unix time in
+// milliseconds.
+message TransportCandidate {
+  TransportCandidateKind kind = 1;
+  TransportMode mode = 2;
+  string endpoint = 3;
+  uint32 priority = 4;
+  uint64 expires_at = 5;
+  optional string certificate_fingerprint = 6;
+  optional TurnRelay relay = 7;
+}
+
 // A transport endpoint a client may use for a session.
 message TransportDescriptor {
   TransportMode mode = 1;
@@ -77,6 +117,7 @@ message TransportDescriptor {
   optional string alpn = 4;
   optional string certificate_fingerprint = 5;
   repeated ChannelDescriptor channels = 6;
+  repeated TransportCandidate candidates = 7;
 }
 
 // How a client obtains the native transport endpoint and the certificate it
@@ -94,4 +135,5 @@ message SessionOffer {
   string token = 2;
   repeated TransportDescriptor transports = 3;
   uint64 expires_at = 4;
+  repeated TransportCandidate candidates = 5;
 }

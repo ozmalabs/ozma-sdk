@@ -13,6 +13,7 @@ Everything in this directory is **canonical**. The AGPL runtime
 | `registry.json` | Authoritative list of `org.ozma.*` schema ids with owner and status | drift CI, validators |
 | `prose/` | IR, display-platform and authoring specifications | humans |
 | `prose/protocol/` | Wire protocol prose (HID, discovery, video, audio, OTA) | humans |
+| `prose/transport.quic-turn.md` | QUIC/TURN candidate and relay transport specification | humans, implementers |
 
 ## Rules
 
