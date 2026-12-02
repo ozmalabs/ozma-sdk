@@ -139,6 +139,16 @@ a lost path triggers re-selection without changing session state semantics.
 - WireGuard remains supported indefinitely; QUIC tunnels are additive, not a
   removal.
 
+Q2b runtime slice (implemented): `TunnelDescriptor` and `MeshTransport` are in
+`transport.proto`. `ozma-mesh` exposes the `MeshLink` abstraction, a
+length-bounded QUIC DATAGRAM dataplane with ALPN `ozma-mesh/1`, and mutual
+certificate-fingerprint pinning. The compact datagram framing is the current
+fallback; a vetted MASQUE CONNECT-IP implementation can replace it behind the
+same `MeshLink` contract without changing the overlay. The shared mesh CA is not
+yet provisioned, so each peer's self-signed certificate SHA-256 fingerprint is
+pinned from its mesh record; the controller/Connect advertisement of
+`mesh.transports=wg,quic` and TURN-relayed tunnels remain follow-up work.
+
 ## 5. Phases
 
 Q0 — schema and spec (SDK)

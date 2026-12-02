@@ -137,3 +137,29 @@ message SessionOffer {
   uint64 expires_at = 4;
   repeated TransportCandidate candidates = 5;
 }
+
+// How the mesh overlay between two nodes is carried.
+//
+// This is independent of the overlay address, routes, DNS and policy: both
+// transports carry the same inner IP packets on the same 10.200.0.0/16 mesh.
+// WireGuard remains the default where both peers support it; QUIC is the
+// fallback for hosts or networks where WireGuard cannot run.
+enum MeshTransport {
+  MESH_TRANSPORT_UNSPECIFIED = 0;
+  MESH_TRANSPORT_WIREGUARD = 1;
+  MESH_TRANSPORT_QUIC = 2;
+}
+
+// One way to reach a mesh peer's tunnel endpoint.
+//
+// For QUIC, `certificate_fingerprint` is the lowercase hex SHA-256 of the
+// peer's DER certificate and is required: peers authenticate with TLS 1.3
+// mutual certificate pinning. `alpn` defaults to `ozma-mesh/1` when omitted.
+// `mtu` is the inner IP MTU; QUIC tunnels use 1280 or lower.
+message TunnelDescriptor {
+  MeshTransport transport = 1;
+  string endpoint = 2;
+  optional string certificate_fingerprint = 3;
+  optional string alpn = 4;
+  uint32 mtu = 5;
+}
