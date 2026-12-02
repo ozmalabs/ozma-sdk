@@ -62,6 +62,14 @@ R7 **Compatibility.** Wire protocol unchanged; control remains transport-
 neutral; older peers use the JSON offer and direct paths; TURN is additive.
 The SDK publishes the candidate/relay schema and conformance vectors.
 
+R8 **QUIC mesh tunnels are a WireGuard alternative.** The mesh overlay must be
+carriable over QUIC, not only WireGuard, so nodes without a WG kernel module,
+locked-down hosts, or networks that block WG/UDP 51820 can still join. The
+controller advertises both transports; peers select one per link; the overlay
+addresses, routes, DNS and policy are identical. WG remains the default where
+available; QUIC tunnel is selectable (`auto|wg|quic`) and is the fallback when
+WG is unavailable.
+
 ## 4. Design
 
 ### 4.1 Wire model (SDK, next proto change)
@@ -107,6 +115,30 @@ a lost path triggers re-selection without changing session state semantics.
 - Benchmarks gate the default: kernel only becomes default after it matches
   userspace on correctness and beats it on CPU/latency.
 
+### 4.5 QUIC mesh tunnels (WireGuard alternative)
+
+- `ozma-mesh` gains a `MeshTransport` abstraction (`WireGuard`, `QuicTunnel`)
+  over the existing dataplane/route layer. The `10.200.0.0/16` addressing,
+  routes, DNS and policy are transport-independent.
+- Encapsulation: **MASQUE CONNECT-IP (RFC 9484)** over HTTP/3 where the peer
+  supports it; a compact IP-over-QUIC-datagram fallback for constrained nodes.
+  CONNECT-UDP (RFC 9298) is used for UDP flows that must not be tunnelled as
+  IP. No custom crypto: QUIC/TLS 1.3 with mesh-CA certificates and pinning.
+- Identity: the existing mesh Ed25519/CA identities authenticate the QUIC
+  handshake (mTLS). WireGuard keys are not reused for QUIC.
+- NAT traversal: the QUIC tunnel uses the same candidate/TURN machinery as
+  sessions, so a relayed tunnel is possible when direct QUIC fails.
+- MTU: inner MTU 1280 or lower; MSS clamping and PMTUD; QUIC DATAGRAM payload
+  limits are enforced by the backend trait.
+- Selection: `OZMA_MESH_TRANSPORT=auto|wg|quic` (default `auto`: WG when both
+  peers support it, QUIC tunnel otherwise). Never run both to the same peer;
+  a switch drains the old transport before removing routes.
+- Controller/Connect: advertise `mesh.transports=wg,quic`; the Connect relay
+  tunnel and `ozma-client` connect tunnel gain a QUIC backend so clients do
+  not need a WG module either.
+- WireGuard remains supported indefinitely; QUIC tunnels are additive, not a
+  removal.
+
 ## 5. Phases
 
 Q0 — schema and spec (SDK)
@@ -120,6 +152,15 @@ Q1 — TURN client and candidates
 Q2 — controller and credentials
 - Controller/Connect issue short-lived TURN credentials; `OZMA_TURN_SERVERS`;
   session offer includes relay only after allocation; metrics/events.
+
+Q2b — QUIC mesh tunnels (WG alternative)
+- `MeshTransport` abstraction in `ozma-mesh`; MASQUE CONNECT-IP/CONNECT-UDP
+  dataplane; mTLS with mesh-CA identities; route/DNS reuse.
+- Controller/Connect advertise `mesh.transports=wg,quic`; `OZMA_MESH_TRANSPORT`
+  selection; `ozma-client` connect tunnel and Connect relay gain a QUIC
+  backend.
+- Two-node test with WG absent, NAT/TURN relay test, MTU/PMTUD test, and
+  WG↔QUIC coexistence/failover.
 
 Q3 — kernel QUIC backend
 - `QuicBackend` trait, quinn adapter, kernel probe/adapter, feature flag,
@@ -147,6 +188,13 @@ Q5 — hardening and benchmarks
 - [ ] UDP-blocked network falls back to TCP/TLS TURN or TCP-interleaved
       without a protocol change.
 - [ ] Metrics expose candidate type, RTT/loss, relay usage and fallback reason.
+- [ ] A mesh link forms over a QUIC tunnel with no WireGuard module present;
+      the overlay address/route/DNS behaviour is identical to WG.
+- [ ] QUIC tunnel works through TURN when direct QUIC is blocked, and falls
+      back from WG without dropping the overlay route indefinitely.
+- [ ] `OZMA_MESH_TRANSPORT=auto|wg|quic` selects the expected transport; both
+      are never active to the same peer at once.
+- [ ] MTU/PMTUD tests pass at 1280 and lower; no black-hole on large packets.
 - [ ] Docs and SDK prose describe the candidate model and relay setup.
 
 ## 7. Risks
@@ -160,3 +208,7 @@ Q5 — hardening and benchmarks
 | MTU/PMTUD differences in kernel QUIC | Datagram size limits in the backend trait; conformance vectors |
 | Two QUIC stacks drift on framing | Shared `ozma-transport` framing tests against both backends |
 | Browser path diverges | Same candidate model; WebTransport consumes the offer unchanged |
+| MASQUE/CONNECT-IP implementation maturity | Prefer a vetted library; keep the compact fallback behind the same `MeshTransport` trait; conformance tests |
+| MTU black holes in the QUIC tunnel | Enforce inner MTU 1280 or lower, MSS clamping, PMTUD probes; test with large payloads |
+| WG and QUIC tunnel both active to one peer | Selection is per link; drain before route swap; assert single active transport in tests |
+| Kernel QUIC absent on non-Ozma OS | Userspace backend remains the fallback; capability advertised, never assumed |
