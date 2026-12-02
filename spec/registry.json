@@ -1,0 +1,180 @@
+{
+  "$comment": "Authoritative registry of Ozma interface schema identifiers. Discovered from ozmalabs/ozma and this repository. Status values: draft | stable | deprecated. Rules: ozma-sdk/GOVERNANCE.md.",
+  "version": 1,
+  "id_domain": "org.ozma",
+  "schemas": [
+    {
+      "id": "org.ozma.widget-ir/1",
+      "owner": "display",
+      "status": "draft",
+      "document": "schemas/display/ir-v1.schema.json",
+      "description": "Widget IR: cross-language widget tree used as the import/interchange model."
+    },
+    {
+      "id": "org.ozma.display/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Minimum display contract version marker advertised by packs and import stores."
+    },
+    {
+      "id": "org.ozma.physical-scene/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Physical scene snapshot: displays, bounds and video sources."
+    },
+    {
+      "id": "org.ozma.application-graph/1",
+      "owner": "display",
+      "status": "draft",
+      "document": "schemas/display/application-graph-v1.schema.json",
+      "description": "Application/window graph projected into remote display frames."
+    },
+    {
+      "id": "org.ozma.remote-ui-ir/2",
+      "owner": "display",
+      "status": "draft",
+      "description": "Remote UI IR v2: keyframed node tree with deltas, bindings, topics and actions."
+    },
+    {
+      "id": "org.ozma.remote-display-ir/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Controller-emitted remote display frame; duplicates remote-ui-ir/2 and is slated for removal."
+    },
+    {
+      "id": "org.ozma.render-plan/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Renderer render plan derived from widget IR for a target display."
+    },
+    {
+      "id": "org.ozma.asset-pack/1",
+      "owner": "display",
+      "status": "draft",
+      "document": "schemas/display/asset-pack-v1.schema.json",
+      "description": "Asset pack manifest: widgets, themes, fonts and payloads."
+    },
+    {
+      "id": "org.ozma.asset-pack/2",
+      "owner": "display",
+      "status": "draft",
+      "description": "Next asset pack manifest revision; only used as a forward-compatibility fixture today."
+    },
+    {
+      "id": "org.ozma.asset-index/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Signed asset index for pack distribution and trust decisions."
+    },
+    {
+      "id": "org.ozma.theme/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Theme document: colour palette, typography and widget styling tokens."
+    },
+    {
+      "id": "org.ozma.theme/0",
+      "owner": "display",
+      "status": "deprecated",
+      "description": "Pre-release theme schema rejected by the validator; never shipped."
+    },
+    {
+      "id": "org.ozma.theme-pack/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Theme pack manifest wrapping one or more theme documents."
+    },
+    {
+      "id": "org.ozma.vibe/1",
+      "owner": "display",
+      "status": "draft",
+      "document": "schemas/display/vibe-v1.schema.json",
+      "description": "Vibe taxonomy: semantic mood tokens referenced by themes."
+    },
+    {
+      "id": "org.ozma.widgetkit/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Built-in widget kit manifest for first-party system widgets."
+    },
+    {
+      "id": "org.ozma.import/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Single display source import result (source, widget IR, translation report)."
+    },
+    {
+      "id": "org.ozma.import-pack/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Stored import pack bundling source, derived widget IR and report."
+    },
+    {
+      "id": "org.ozma.lvgl-export/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "LVGL export bundle for embedded display targets."
+    },
+    {
+      "id": "org.ozma.lvgl-plan/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "LVGL render plan emitted by the JavaScript renderer."
+    },
+    {
+      "id": "org.ozma.display-benchmarks/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Display performance benchmark report."
+    },
+    {
+      "id": "org.ozma.kde-plasmoid/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Packaged KDE plasmoid descriptor exposed as a system widget."
+    },
+    {
+      "id": "org.ozma.gnome-widget/1",
+      "owner": "display",
+      "status": "draft",
+      "description": "Packaged GNOME Shell widget descriptor exposed as a system widget."
+    }
+  ],
+  "documents": [
+    {
+      "owner": "device",
+      "status": "draft",
+      "id": "https://ozma.dev/schemas/device/ir-v1.schema.json",
+      "path": "schemas/device/ir-v1.schema.json",
+      "description": "Device IR v1: declarative, bounded device programs."
+    },
+    {
+      "owner": "device",
+      "status": "draft",
+      "id": "https://ozma.dev/schemas/device/partial-import-v1.schema.json",
+      "path": "schemas/device/partial-import-v1.schema.json",
+      "description": "Partial device import output; currently covers the CMSIS-SVD importer only."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.io/schemas/display/source-v1.schema.json",
+      "path": "schemas/display/source-v1.schema.json",
+      "description": "Display source capture: imported design source and its metadata."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.io/schemas/display/font-v1.schema.json",
+      "path": "schemas/display/font-v1.schema.json",
+      "description": "Font asset document used by display definitions."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.io/schemas/display/report-v1.schema.json",
+      "path": "schemas/display/report-v1.schema.json",
+      "description": "Display translation/import report."
+    }
+  ]
+}

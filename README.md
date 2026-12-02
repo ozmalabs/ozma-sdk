@@ -10,27 +10,32 @@ third parties can build on Ozma without adopting the runtime's license.
 
 ## Status
 
-Bootstrap. The canonical contracts currently live in the main
-[`ozmalabs/ozma`](https://github.com/ozmalabs/ozma) repository and are being
-moved here under `internal/specs/sdk.ozma-sdk.md`. The planned layout:
+The specifications are canonical here as of `v0.1.0-dev.1`. The runtime
+([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes them through the
+`sdk/` submodule. See [`spec/README.md`](spec/README.md) for the rules.
 
 ```
 spec/
-  proto/ozma/v1/     Canonical protobuf protocol (13 files)
-  schemas/           Device IR, widget IR, display definition, application graph,
-                     remote UI IR, asset packs, fonts, reports
-  prose/             IR and authoring specifications
-  registry.json      Every org.ozma.*/N schema id, owner and status
-  openapi/           Published node and controller API snapshots
-rust/                Contract crates and an ergonomic client
-typescript/          @ozma/sdk and generated protocol types
-python/              ozma-sdk package
-kotlin/ cpp/         Generated bindings
-tools/               Validators, importers, codegen
-conformance/         Golden vectors and language-agnostic suites
-examples/            Widget, app, module, device and client examples
-docs/                Authoring guides
+  proto/ozma/v1/      Canonical protobuf protocol (14 files, package ozma.v1)
+  proto/baseline.bin  buf breaking baseline
+  schemas/device/     Device IR and partial-import JSON Schemas
+  schemas/display/    Widget IR, display definition, application graph, asset
+                      packs, fonts, sources, reports, vibe
+  registry.json       Every org.ozma.*/N schema id, owner and status
+  prose/              Device IR, display platform, widget and app authoring specs
+  prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)
+  openapi/            Published node and controller API snapshots (planned)
+rust/                 Contract crates and an ergonomic client (M2)
+typescript/           @ozma/sdk and generated protocol types (M3)
+python/               ozma-sdk package (M3)
+kotlin/ cpp/          Generated bindings (M3)
+tools/                Validators, importers, codegen (M4)
+conformance/          Golden vectors and language-agnostic suites
+examples/             Widget, app, module, device and client examples
+docs/                 Authoring guides
 ```
+
+Phase M0 (contracts and prose) and M1 (runtime submodule wiring) are complete.
 
 ## Licensing
 
