@@ -242,6 +242,13 @@ message SessionError {
   ApiError error = 2;
 }
 
+// The session ended with a reason. Unlike `state_changed`, this variant
+// preserves the `EndReason` for the final transition.
+message SessionEnded {
+  string session_id = 1;
+  EndReason reason = 2;
+}
+
 // Events emitted by the session state machine.
 message SessionEvent {
   oneof event {
@@ -253,5 +260,6 @@ message SessionEvent {
     SessionInputReleased input_released = 6;
     SessionDisplayChanged display_changed = 7;
     SessionError error = 8;
+    SessionEnded session_ended = 9;
   }
 }

@@ -10,7 +10,7 @@ third parties can build on Ozma without adopting the runtime's license.
 
 ## Status
 
-The specifications are canonical here as of `v0.1.0-dev.1`. The runtime
+The specifications are canonical here as of `v0.1.0-dev.2`. The runtime
 ([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes them through the
 `sdk/` submodule. See [`spec/README.md`](spec/README.md) for the rules.
 
