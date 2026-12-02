@@ -139,15 +139,27 @@ a lost path triggers re-selection without changing session state semantics.
 - WireGuard remains supported indefinitely; QUIC tunnels are additive, not a
   removal.
 
-Q2b runtime slice (implemented): `TunnelDescriptor` and `MeshTransport` are in
-`transport.proto`. `ozma-mesh` exposes the `MeshLink` abstraction, a
-length-bounded QUIC DATAGRAM dataplane with ALPN `ozma-mesh/1`, and mutual
-certificate-fingerprint pinning. The compact datagram framing is the current
-fallback; a vetted MASQUE CONNECT-IP implementation can replace it behind the
-same `MeshLink` contract without changing the overlay. The shared mesh CA is not
-yet provisioned, so each peer's self-signed certificate SHA-256 fingerprint is
-pinned from its mesh record; the controller/Connect advertisement of
-`mesh.transports=wg,quic` and TURN-relayed tunnels remain follow-up work.
+Q2b implementation status (2026-12): the schema, direct QUIC mesh link,
+userspace transport selection, optional mesh CA identities and rotation, and
+TURN-relayed QUIC dataplane are implemented in the Ozma runtime. The compact,
+length-bounded IP-over-QUIC DATAGRAM path uses ALPN `ozma-mesh/1`; it is the
+current dataplane, not MASQUE CONNECT-IP/CONNECT-UDP. Direct and fake-relay
+two-endpoint tests run without WireGuard. CA mode validates the issuing CA and
+expected node-ID SAN; explicit fingerprint pinning remains available when no
+CA is configured. Listener/connector identity rotation reloads without peer
+re-pinning. See the Ozma repository's
+[`docs/protocols.md`](../../../docs/protocols.md) and
+[`docs/plan-execution-status.md`](../../../docs/plan-execution-status.md) for
+the verified implementation details.
+
+The Linux `ozma-client connect-account tunnel --tunnel-transport auto|wg|quic`
+path also supports the optional routed QUIC mode, using a TUN and host routes;
+it requires host privileges and is not the no-admin remote-service alpha path.
+The Connect server still needs to issue relay credentials/configuration,
+distribute CA trust/revocation policy, and authorize relay peers. Cross-relay
+permission signalling and live two-node failover remain open. The broader
+transport roadmap still includes MASQUE, production candidate signaling,
+TCP/TLS TURN, kernel backend implementation and browser candidate reuse.
 
 ## 5. Phases
 
@@ -163,14 +175,17 @@ Q2 — controller and credentials
 - Controller/Connect issue short-lived TURN credentials; `OZMA_TURN_SERVERS`;
   session offer includes relay only after allocation; metrics/events.
 
-Q2b — QUIC mesh tunnels (WG alternative)
-- `MeshTransport` abstraction in `ozma-mesh`; MASQUE CONNECT-IP/CONNECT-UDP
-  dataplane; mTLS with mesh-CA identities; route/DNS reuse.
-- Controller/Connect advertise `mesh.transports=wg,quic`; `OZMA_MESH_TRANSPORT`
-  selection; `ozma-client` connect tunnel and Connect relay gain a QUIC
-  backend.
-- Two-node test with WG absent, NAT/TURN relay test, MTU/PMTUD test, and
-  WG↔QUIC coexistence/failover.
+Q2b — QUIC mesh tunnels (WG alternative; runtime base implemented)
+- [x] `MeshTransport`/`MeshLink`, direct userspace QUIC tunnel, identity
+  pinning and optional mesh-CA certificate validation/rotation.
+- [x] QUIC-over-TURN fallback and a no-direct-path fake-relay test; QUIC-only
+  selection and single-active-link guard.
+- [x] Optional Linux client QUIC routed tunnel. This is admin/TUN dependent
+  and does not satisfy the separate no-admin service-channel alpha gate.
+- [ ] Connect-issued relay credentials and CA trust/revocation distribution,
+  peer permission signaling, and live two-node failover.
+- [ ] MASQUE CONNECT-IP/CONNECT-UDP, PMTUD/large-packet acceptance and
+  WG↔QUIC live failover.
 
 Q3 — kernel QUIC backend
 - `QuicBackend` trait, quinn adapter, kernel probe/adapter, feature flag,
@@ -198,11 +213,13 @@ Q5 — hardening and benchmarks
 - [ ] UDP-blocked network falls back to TCP/TLS TURN or TCP-interleaved
       without a protocol change.
 - [ ] Metrics expose candidate type, RTT/loss, relay usage and fallback reason.
-- [ ] A mesh link forms over a QUIC tunnel with no WireGuard module present;
+- [x] A mesh link forms over a QUIC tunnel with no WireGuard module present;
       the overlay address/route/DNS behaviour is identical to WG.
+- [x] QUIC tunnel works through a fake TURN relay when direct QUIC is blocked;
+      production Connect-issued relay authorization remains open.
 - [ ] QUIC tunnel works through TURN when direct QUIC is blocked, and falls
       back from WG without dropping the overlay route indefinitely.
-- [ ] `OZMA_MESH_TRANSPORT=auto|wg|quic` selects the expected transport; both
+- [x] `OZMA_MESH_TRANSPORT=auto|wg|quic` selects the expected transport; both
       are never active to the same peer at once.
 - [ ] MTU/PMTUD tests pass at 1280 and lower; no black-hole on large packets.
 - [ ] Docs and SDK prose describe the candidate model and relay setup.
