@@ -1,0 +1,571 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.ozma.device-hal-request/1",
+  "title": "Ozma Device HAL request and result v1",
+  "description": "Typed bounded operation envelope between a firmware feature module and its target HAL.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/result"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "bytes": {
+      "type": "array",
+      "maxItems": 65536,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "abi_version",
+        "binding_id",
+        "capability",
+        "deadline_ms",
+        "operation"
+      ],
+      "properties": {
+        "abi_version": {
+          "const": 1
+        },
+        "binding_id": {
+          "$ref": "#/$defs/id"
+        },
+        "capability": {
+          "$ref": "#/$defs/id"
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "operation": {
+          "$ref": "#/$defs/operation"
+        }
+      }
+    },
+    "operation": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/i2c_write"
+        },
+        {
+          "$ref": "#/$defs/i2c_read"
+        },
+        {
+          "$ref": "#/$defs/i2c_write_read"
+        },
+        {
+          "$ref": "#/$defs/spi_transfer"
+        },
+        {
+          "$ref": "#/$defs/uart_write"
+        },
+        {
+          "$ref": "#/$defs/uart_read"
+        },
+        {
+          "$ref": "#/$defs/gpio_write"
+        },
+        {
+          "$ref": "#/$defs/gpio_read"
+        },
+        {
+          "$ref": "#/$defs/adc_read"
+        },
+        {
+          "$ref": "#/$defs/pwm_write"
+        },
+        {
+          "$ref": "#/$defs/can_send"
+        },
+        {
+          "$ref": "#/$defs/onewire_read_temperature"
+        },
+        {
+          "$ref": "#/$defs/typec_read"
+        },
+        {
+          "$ref": "#/$defs/delay"
+        },
+        {
+          "$ref": "#/$defs/uart_read_frame"
+        },
+        {
+          "$ref": "#/$defs/gpio_pulse"
+        },
+        {
+          "$ref": "#/$defs/can_receive"
+        }
+      ]
+    },
+    "i2c_write": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "address",
+        "data"
+      ],
+      "properties": {
+        "kind": {
+          "const": "i2c_write"
+        },
+        "address": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1023
+        },
+        "data": {
+          "$ref": "#/$defs/bytes",
+          "minItems": 1
+        }
+      }
+    },
+    "i2c_read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "address",
+        "length"
+      ],
+      "properties": {
+        "kind": {
+          "const": "i2c_read"
+        },
+        "address": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1023
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        }
+      }
+    },
+    "i2c_write_read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "address",
+        "write",
+        "read_length"
+      ],
+      "properties": {
+        "kind": {
+          "const": "i2c_write_read"
+        },
+        "address": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1023
+        },
+        "write": {
+          "$ref": "#/$defs/bytes",
+          "minItems": 1
+        },
+        "read_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        }
+      }
+    },
+    "spi_transfer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "write",
+        "read_length",
+        "mode",
+        "speed_hz"
+      ],
+      "properties": {
+        "kind": {
+          "const": "spi_transfer"
+        },
+        "write": {
+          "$ref": "#/$defs/bytes",
+          "minItems": 1
+        },
+        "read_length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "mode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "speed_hz": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "uart_write": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "data"
+      ],
+      "properties": {
+        "kind": {
+          "const": "uart_write"
+        },
+        "data": {
+          "$ref": "#/$defs/bytes",
+          "minItems": 1
+        }
+      }
+    },
+    "uart_read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "length"
+      ],
+      "properties": {
+        "kind": {
+          "const": "uart_read"
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        }
+      }
+    },
+    "gpio_write": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "value"
+      ],
+      "properties": {
+        "kind": {
+          "const": "gpio_write"
+        },
+        "value": {
+          "type": "boolean"
+        }
+      }
+    },
+    "gpio_read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "gpio_read"
+        }
+      }
+    },
+    "adc_read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "samples"
+      ],
+      "properties": {
+        "kind": {
+          "const": "adc_read"
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "pwm_write": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "frequency_hz",
+        "duty_permille"
+      ],
+      "properties": {
+        "kind": {
+          "const": "pwm_write"
+        },
+        "frequency_hz": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "duty_permille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    },
+    "can_send": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "identifier",
+        "data",
+        "fd",
+        "brs"
+      ],
+      "properties": {
+        "kind": {
+          "const": "can_send"
+        },
+        "identifier": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 536870911
+        },
+        "data": {
+          "$ref": "#/$defs/bytes",
+          "maxItems": 64
+        },
+        "fd": {
+          "type": "boolean"
+        },
+        "brs": {
+          "type": "boolean"
+        }
+      }
+    },
+    "onewire_read_temperature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "rom_id"
+      ],
+      "properties": {
+        "kind": {
+          "const": "onewire_read_temperature"
+        },
+        "rom_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "typec_read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "field"
+      ],
+      "properties": {
+        "kind": {
+          "const": "typec_read"
+        },
+        "field": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "delay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "duration_ms"
+      ],
+      "properties": {
+        "kind": {
+          "const": "delay"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      }
+    },
+    "result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "unit"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "boolean"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "integer"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": -9223372036854775808,
+              "maximum": 9223372036854775807
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "bytes"
+            },
+            "value": {
+              "$ref": "#/$defs/bytes"
+            }
+          }
+        }
+      ]
+    },
+    "uart_read_frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "sync_prefix",
+        "frame_length",
+        "max_scan_bytes"
+      ],
+      "properties": {
+        "kind": {
+          "const": "uart_read_frame"
+        },
+        "sync_prefix": {
+          "$ref": "#/$defs/bytes",
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "frame_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "max_scan_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        }
+      }
+    },
+    "gpio_pulse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "value",
+        "duration_ms"
+      ],
+      "properties": {
+        "kind": {
+          "const": "gpio_pulse"
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      }
+    },
+    "can_receive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "mask",
+        "extended",
+        "length",
+        "fd"
+      ],
+      "properties": {
+        "kind": {
+          "const": "can_receive"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 536870911
+        },
+        "mask": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 536870911
+        },
+        "extended": {
+          "type": "boolean"
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "fd": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

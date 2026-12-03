@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.ozma.firmware-manifest/1",
+  "title": "Ozma Firmware Composition Manifest v1",
+  "description": "Binds an Ozma Core, target HAL, and feature modules for one target model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "target", "core", "hal", "modules"],
+  "properties": {
+    "format_version": {"const": 1},
+    "target": {"$ref": "#/$defs/target"},
+    "core": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "core_abi", "artifact_sha256"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "version": {"type": "string", "minLength": 1, "maxLength": 128},
+        "core_abi": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "artifact_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "hal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "hal_abi", "target", "capabilities", "artifact_sha256"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "version": {"type": "string", "minLength": 1, "maxLength": 128},
+        "hal_abi": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "target": {"$ref": "#/$defs/target"},
+        "capabilities": {"$ref": "#/$defs/capabilities"},
+        "artifact_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "modules": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {"oneOf": [{"$ref": "#/$defs/ozmaIrModule"}, {"$ref": "#/$defs/nativeModule"}]}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "model"],
+      "properties": {
+        "family": {"$ref": "#/$defs/id"},
+        "model": {"$ref": "#/$defs/id"}
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/id"}
+    },
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "moduleBase": {
+      "type": "object",
+      "required": ["id", "version", "required_capabilities"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "version": {"type": "string", "minLength": 1, "maxLength": 128},
+        "required_capabilities": {"$ref": "#/$defs/capabilities"}
+      }
+    },
+    "ozmaIrModule": {
+      "allOf": [
+        {"$ref": "#/$defs/moduleBase"},
+        {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": ["format", "artifact_sha256", "device_ir_abi"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "version": {"type": "string", "minLength": 1, "maxLength": 128},
+            "required_capabilities": {"$ref": "#/$defs/capabilities"},
+            "format": {"const": "ozma_ir"},
+            "artifact_sha256": {"$ref": "#/$defs/sha256"},
+            "device_ir_abi": {"type": "integer", "minimum": 1, "maximum": 4294967295}
+          }
+        }
+      ]
+    },
+    "nativeModule": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["id", "version", "required_capabilities", "format", "artifact_sha256", "source_ir_sha256", "compiler", "target", "runtime_abi"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "version": {"type": "string", "minLength": 1, "maxLength": 128},
+        "required_capabilities": {"$ref": "#/$defs/capabilities"},
+        "format": {"const": "native_lowering"},
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "source_ir_sha256": {"$ref": "#/$defs/sha256"},
+        "compiler": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "version": {"type": "string", "minLength": 1, "maxLength": 128}
+          }
+        },
+        "target": {"$ref": "#/$defs/target"},
+        "runtime_abi": {"type": "integer", "minimum": 1, "maximum": 4294967295}
+      }
+    }
+  }
+}

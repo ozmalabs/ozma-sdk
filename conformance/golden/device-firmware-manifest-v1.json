@@ -1,0 +1,100 @@
+{
+  "suite": "org.ozma.firmware-manifest/1",
+  "cases": [
+    {
+      "id": "core-hal-multiple-modules",
+      "expected": "accept",
+      "manifest": {
+        "format_version": 1,
+        "target": {
+          "family": "sample-mcu",
+          "model": "sample-board-rev-a"
+        },
+        "core": {
+          "id": "ozma.core.reference",
+          "version": "0.1.0",
+          "core_abi": 1,
+          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "hal": {
+          "id": "ozma.hal.sample",
+          "version": "0.1.0",
+          "hal_abi": 1,
+          "target": {
+            "family": "sample-mcu",
+            "model": "sample-board-rev-a"
+          },
+          "capabilities": [
+            "gpio.read",
+            "i2c.read"
+          ],
+          "artifact_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "modules": [
+          {
+            "id": "sensor.environment",
+            "version": "1.0.0",
+            "required_capabilities": [
+              "i2c.read"
+            ],
+            "format": "ozma_ir",
+            "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "device_ir_abi": 1
+          },
+          {
+            "id": "input.button",
+            "version": "1.0.0",
+            "required_capabilities": [
+              "gpio.read"
+            ],
+            "format": "native_lowering",
+            "artifact_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source_ir_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "compiler": {
+              "id": "ozma-ir-compiler",
+              "version": "0.1.0"
+            },
+            "target": {
+              "family": "sample-mcu",
+              "model": "sample-board-rev-a"
+            },
+            "runtime_abi": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "hal-target-mismatch",
+      "expected": "reject",
+      "stage": "composition",
+      "error": "hal_target_mismatch",
+      "manifest": {
+        "format_version": 1,
+        "target": {
+          "family": "sample-mcu",
+          "model": "sample-board-rev-a"
+        },
+        "core": {
+          "id": "ozma.core.reference",
+          "version": "0.1.0",
+          "core_abi": 1,
+          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "hal": {
+          "id": "ozma.hal.other",
+          "version": "0.1.0",
+          "hal_abi": 1,
+          "target": {
+            "family": "other-mcu",
+            "model": "other-board"
+          },
+          "capabilities": [
+            "gpio.read"
+          ],
+          "artifact_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "modules": []
+      }
+    }
+  ]
+}

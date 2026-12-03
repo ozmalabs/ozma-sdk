@@ -24,6 +24,20 @@
       "description": "Physical scene snapshot: viewport, recursive bounds/role/source nodes and provenance for one display."
     },
     {
+      "id": "org.ozma.firmware-manifest/1",
+      "owner": "device",
+      "status": "draft",
+      "document": "schemas/device/firmware-manifest-v1.schema.json",
+      "description": "Target-bound composition manifest for an Ozma Core, HAL, and Device IR or native-lowered feature modules."
+    },
+    {
+      "id": "org.ozma.device-hal-request/1",
+      "owner": "device",
+      "status": "draft",
+      "document": "schemas/device/device-hal-request-v1.schema.json",
+      "description": "Typed, bounded requests and results between a firmware feature module and target HAL."
+    },
+    {
       "id": "org.ozma.application-graph/1",
       "owner": "display",
       "status": "draft",
@@ -156,6 +170,13 @@
       "id": "https://ozma.dev/schemas/device/ir-v1.schema.json",
       "path": "schemas/device/ir-v1.schema.json",
       "description": "Device IR v1: declarative, bounded device programs."
+    },
+    {
+      "owner": "device",
+      "status": "draft",
+      "id": "https://ozma.dev/specs/device-firmware-core.md",
+      "path": "prose/device-firmware-core.md",
+      "description": "Device IR, target HAL, Ozma Core, feature-module composition, and conformance boundary."
     },
     {
       "owner": "device",

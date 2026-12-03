@@ -9,11 +9,16 @@ Everything in this directory is **canonical**. The AGPL runtime
 | `proto/ozma/v1/*.proto` | Protobuf session protocol (`ozma.v1`, 14 files) | `ozma-protocol-proto` (Rust), `controller/proto_gen` (Python) |
 | `proto/baseline.bin` | Last released `FileDescriptorSet` for `buf breaking` | runtime CI |
 | `schemas/device/` | Device IR and partial-import JSON Schemas | `ozma-device-ir`, importers, controller |
+| `schemas/device/firmware-manifest-v1.schema.json` | Target-bound Core + HAL + feature-module composition manifest | firmware builders and runtimes |
+| `schemas/device/device-hal-request-v1.schema.json` | Typed, bounded request/result contract between firmware modules and target HALs | firmware runtimes and HALs |
 | `schemas/display/` | Widget IR, physical scene, remote UI IR, display definition, application graph, font, source, report, vibe, asset pack | `ozma-display-ir`, renderer, controller |
 | `registry.json` | Authoritative list of `org.ozma.*` schema ids with owner and status | drift CI, validators |
 | `prose/` | IR, display-platform and authoring specifications | humans |
 | `prose/protocol/` | Wire protocol prose (HID, discovery, video, audio, OTA) | humans |
 | `prose/transport.quic-turn.md` | QUIC/TURN candidate and relay transport specification | humans, implementers |
+| `prose/device-firmware-core.md` | Device IR, target HAL, Core, feature-module composition and conformance contract | firmware runtimes, builders |
+| `../conformance/golden/device-firmware-manifest-v1.json` | Initial shared Core/HAL/module acceptance vectors | firmware runtimes, builders |
+| `../conformance/golden/device-hal-request-v1.json` | Device HAL v1 typed request/result acceptance vectors | firmware runtimes, target HALs |
 
 ## Rules
 

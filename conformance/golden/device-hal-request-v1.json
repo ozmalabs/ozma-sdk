@@ -1,0 +1,179 @@
+{
+  "suite": "org.ozma.device-hal-request/1",
+  "cases": [
+    {
+      "id": "bounded-i2c-read",
+      "expected": "accept",
+      "request": {
+        "abi_version": 1,
+        "binding_id": "environment.i2c",
+        "capability": "i2c.read",
+        "deadline_ms": 250,
+        "operation": {
+          "kind": "i2c_read",
+          "address": 64,
+          "length": 2
+        }
+      },
+      "result": {
+        "kind": "bytes",
+        "value": [
+          66,
+          77
+        ]
+      }
+    },
+    {
+      "id": "bounded-gpio-read",
+      "expected": "accept",
+      "request": {
+        "abi_version": 1,
+        "binding_id": "button.gpio",
+        "capability": "gpio.read",
+        "deadline_ms": 50,
+        "operation": {
+          "kind": "gpio_read"
+        }
+      },
+      "result": {
+        "kind": "boolean",
+        "value": true
+      }
+    },
+    {
+      "id": "capability-operation-mismatch",
+      "expected": "reject-before-hal",
+      "request": {
+        "abi_version": 1,
+        "binding_id": "button.gpio",
+        "capability": "i2c.read",
+        "deadline_ms": 50,
+        "operation": {
+          "kind": "gpio_read"
+        }
+      }
+    },
+    {
+      "id": "unknown-operation-field",
+      "expected": "reject-before-hal",
+      "request": {
+        "abi_version": 1,
+        "binding_id": "button.gpio",
+        "capability": "gpio.read",
+        "deadline_ms": 50,
+        "operation": {
+          "kind": "gpio_read",
+          "physical_path": "/dev/gpiochip0"
+        }
+      }
+    },
+    {
+      "id": "bounded-uart-frame-read",
+      "expected": "accept",
+      "request": {
+        "abi_version": 1,
+        "binding_id": "sensor.uart",
+        "capability": "uart.read",
+        "deadline_ms": 500,
+        "operation": {
+          "kind": "uart_read_frame",
+          "sync_prefix": [
+            66,
+            77
+          ],
+          "frame_length": 8,
+          "max_scan_bytes": 32
+        }
+      },
+      "result": {
+        "kind": "bytes",
+        "value": [
+          66,
+          77,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    {
+      "id": "bounded-gpio-pulse",
+      "expected": "accept",
+      "request": {
+        "abi_version": 1,
+        "binding_id": "relay.gpio",
+        "capability": "gpio.pulse",
+        "deadline_ms": 100,
+        "operation": {
+          "kind": "gpio_pulse",
+          "value": true,
+          "duration_ms": 50
+        }
+      },
+      "result": {
+        "kind": "unit"
+      }
+    },
+    {
+      "id": "can-fd-send",
+      "expected": "accept",
+      "request": {
+        "abi_version": 1,
+        "binding_id": "bus.can",
+        "capability": "can.send",
+        "deadline_ms": 100,
+        "operation": {
+          "kind": "can_send",
+          "identifier": 291,
+          "data": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ],
+          "fd": true,
+          "brs": true
+        }
+      },
+      "result": {
+        "kind": "unit"
+      }
+    },
+    {
+      "id": "filtered-can-fd-receive",
+      "expected": "accept",
+      "request": {
+        "abi_version": 1,
+        "binding_id": "bus.can",
+        "capability": "can.receive",
+        "deadline_ms": 250,
+        "operation": {
+          "kind": "can_receive",
+          "id": 288,
+          "mask": 2032,
+          "extended": false,
+          "length": 64,
+          "fd": true
+        }
+      },
+      "result": {
+        "kind": "bytes",
+        "value": [
+          170,
+          187
+        ]
+      }
+    }
+  ]
+}
