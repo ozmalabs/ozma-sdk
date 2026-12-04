@@ -54,6 +54,23 @@ R5 **Security.** TLS 1.3 only; certificate pinning unchanged; TURN credentials
 short-lived, per-session, HMAC-based, never logged or serialized in events;
 relay quotas and abuse limits; no open relay; consent/privacy unchanged.
 
+For the Ozma hybrid QUIC security profile, the TLS 1.3 key-exchange group MUST be
+`X25519MLKEM768` ([RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html)), with no classical key-exchange fallback. This
+applies to native QUIC sessions, WebTransport, and QUIC mesh tunnels using that
+profile. A QUIC implementation MUST fail the handshake when the peer offers
+only classical groups; it MUST NOT silently downgrade. Certificate pinning,
+mesh CA validation, and client identity checks continue to authenticate peers:
+hybrid key exchange does not replace those checks. Ed25519 or ML-DSA signatures
+and encrypted storage are separate controls and do not make a transport's key
+exchange hybrid. This requirement does not apply to WebRTC DTLS or WireGuard,
+which have separate transport profiles.
+
+A conforming implementation proves its profile by asserting the exact enabled
+key-exchange group list, completing a real handshake with a conforming peer,
+and rejecting a correctly authenticated classical-only peer before application
+admission. If the QUIC stack does not expose the negotiated group, do not report
+it as runtime telemetry; report the configured profile and handshake result.
+
 R6 **Observability.** Per-candidate RTT/loss/jitter, selected path, relay usage,
 allocation refreshes, fallback reason. Exposed in diagnostics and controller
 events.
@@ -123,7 +140,8 @@ a lost path triggers re-selection without changing session state semantics.
 - Encapsulation: **MASQUE CONNECT-IP (RFC 9484)** over HTTP/3 where the peer
   supports it; a compact IP-over-QUIC-datagram fallback for constrained nodes.
   CONNECT-UDP (RFC 9298) is used for UDP flows that must not be tunnelled as
-  IP. No custom crypto: QUIC/TLS 1.3 with mesh-CA certificates and pinning.
+  IP. No custom crypto: QUIC/TLS 1.3 using the Ozma hybrid QUIC security profile, with mesh-CA
+  certificates and pinning.
 - Identity: the existing mesh Ed25519/CA identities authenticate the QUIC
   handshake (mTLS). WireGuard keys are not reused for QUIC.
 - NAT traversal: the QUIC tunnel uses the same candidate/TURN machinery as
