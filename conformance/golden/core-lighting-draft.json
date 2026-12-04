@@ -1,0 +1,28 @@
+{
+  "base": {
+    "intent": "hall:toggle@1",
+    "target": "hall:lights",
+    "incarnation": "bulbs:2",
+    "setup_grant": ["direct"],
+    "invoke_grant": ["direct", "bridge", "relay"],
+    "order": ["direct", "bridge", "relay"],
+    "paths": {
+      "direct": {"targets": ["hall:lights"], "incarnation": "bulbs:2", "installed": false, "available": true, "setup": "confirmed", "result": "acknowledged"},
+      "bridge": {"targets": ["hall:lights"], "incarnation": "bulbs:2", "installed": true, "available": true, "result": "acknowledged"},
+      "relay": {"targets": ["hall:lights"], "incarnation": "bulbs:2", "installed": true, "available": true, "result": "acknowledged"}
+    },
+    "observations": [{"id": "readback:1", "tick": 5, "incarnation": "bulbs:2", "state": "off"}]
+  },
+  "cases": [
+    {"id": "default-setup-and-independent-reporting", "expected": {"setup": "confirmed", "dispatch": ["direct"], "status": "acknowledged", "observed": "off"}},
+    {"id": "late-report", "observations": [{"id": "readback:1", "tick": 50, "incarnation": "bulbs:2", "state": "off"}], "expected": {"setup": "confirmed", "dispatch": ["direct"], "status": "acknowledged", "observed": null}},
+    {"id": "offline-relay", "paths": {"direct": {"available": false}, "bridge": {"available": false}}, "observations": [], "expected": {"setup": "not-attempted", "dispatch": ["relay"], "status": "acknowledged", "observed": null}},
+    {"id": "lost-response-no-second-toggle", "paths": {"direct": {"result": "uncertain"}}, "observations": [], "expected": {"setup": "confirmed", "dispatch": ["direct"], "status": "uncertain", "observed": null}},
+    {"id": "confirmed-no-effect-can-fallback", "paths": {"direct": {"result": "no-effect"}}, "expected": {"setup": "confirmed", "dispatch": ["direct", "bridge"], "status": "acknowledged", "observed": "off"}},
+    {"id": "setup-timeout-does-not-install", "paths": {"direct": {"setup": "uncertain"}}, "expected": {"setup": "uncertain", "dispatch": ["bridge"], "status": "acknowledged", "observed": "off"}},
+    {"id": "no-setup-authority", "setup_grant": [], "expected": {"setup": "denied", "dispatch": ["bridge"], "status": "acknowledged", "observed": "off"}},
+    {"id": "pinned-bridge", "order": ["bridge"], "expected": {"setup": "not-attempted", "dispatch": ["bridge"], "status": "acknowledged", "observed": "off"}},
+    {"id": "wider-relay-scope-denied", "paths": {"direct": {"available": false}, "bridge": {"available": false}, "relay": {"targets": ["hall:lights", "hall:outlet"]}}, "observations": [], "expected": {"setup": "not-attempted", "dispatch": [], "status": "unresolved", "observed": null}},
+    {"id": "revoked-or-stale-bindings", "invoke_grant": ["direct", "bridge"], "paths": {"direct": {"incarnation": "bulbs:1"}, "bridge": {"incarnation": "bulbs:1"}}, "observations": [{"id": "old", "tick": 2, "incarnation": "bulbs:1", "state": "on"}], "expected": {"setup": "not-attempted", "dispatch": [], "status": "unresolved", "observed": null}}
+  ]
+}

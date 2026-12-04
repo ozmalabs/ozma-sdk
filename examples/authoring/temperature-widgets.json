@@ -1,0 +1,16 @@
+{
+  "schema": "org.ozma.authoring-package/1",
+  "id": "example.temperature-widgets",
+  "version": "0.1.0",
+  "kind": "widget-set",
+  "name": "Temperature widgets",
+  "widgets": {
+    "outdoor-temperature": {
+      "id": "outdoor-temperature",
+      "kind": "number",
+      "label": "Outside",
+      "binding": {"metric": "temperature", "unit": "Cel"},
+      "source": {"format": "ozma.widget-ir", "source_hash": "0000000000000000000000000000000000000000000000000000000000000000"}
+    }
+  }
+}

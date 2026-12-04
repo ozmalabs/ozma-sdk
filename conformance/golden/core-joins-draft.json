@@ -1,0 +1,38 @@
+{
+  "person": {
+    "profile": {"owner": "private:person", "working_height_mm": 1100},
+    "targets": [{"id": "desk:a", "min_mm": 700, "max_mm": 1300}, {"id": "desk:b", "min_mm": 650, "max_mm": 1050}],
+    "expected": [{"target": "desk:a", "height_mm": 1100}, {"target": "desk:b", "height_mm": 1050}]
+  },
+  "energy": {
+    "limit_kw": 50,
+    "required_kw": {"traction": 20, "business": 12, "house": 9},
+    "flexible_kw": 12,
+    "solar_kw": 2,
+    "defer_kw": 4,
+    "discharge_kw": 3,
+    "stored_wh": 8000,
+    "reserve_wh": 4000,
+    "discharge_efficiency_percent": 90,
+    "expected": {"baseline_kw": 51, "resolved_kw": 44, "required_kw": 41, "status": "admissible"}
+  },
+  "institution": {
+    "cutoff": 10,
+    "required_approvals": 2,
+    "facts": [
+      {"id": "approval:a", "objects": ["purchase:a", "permit:a"], "available_at": 5},
+      {"id": "approval:b", "objects": ["purchase:a"], "available_at": 12}
+    ],
+    "expected": {"at_decision": "unknown", "now": "satisfied", "visible_at_decision": 1, "current": 2}
+  },
+  "cutover": {
+    "intent": "inventory:private@7",
+    "as_applied": {"binding": "native", "isolation": "verified"},
+    "candidates": [
+      {"id": "native", "available": false, "path": []},
+      {"id": "k8s:unsafe", "available": true, "path": [{"isolation": false, "management": true}, {"isolation": true, "management": true}]},
+      {"id": "k8s:eligible", "available": true, "path": [{"isolation": true, "management": true}, {"isolation": true, "management": true}]}
+    ],
+    "expected": {"intent": "inventory:private@7", "eligible": ["k8s:eligible"], "as_applied": {"binding": "native", "isolation": "verified"}, "current_isolation": "unknown"}
+  }
+}

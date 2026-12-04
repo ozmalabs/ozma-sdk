@@ -1,0 +1,35 @@
+{
+  "identities": [
+    {"id": "drive:a", "claims": [{"scope": "example:wwn", "value": "a", "verified": true}]},
+    {"id": "drive:b", "claims": [{"scope": "example:wwn", "value": "b", "verified": true}]}
+  ],
+  "correlation": [
+    {"id": "local-collector", "claims": [{"scope": "example:wwn", "value": "a", "verified": true}], "expected": {"status": "matched", "resource": "drive:a"}},
+    {"id": "management-collector", "claims": [{"scope": "example:wwn", "value": "a", "verified": true}], "expected": {"status": "matched", "resource": "drive:a"}},
+    {"id": "locator-only", "claims": [{"scope": "host:path", "value": "/dev/sdb", "verified": true}], "expected": {"status": "unresolved", "resource": null}},
+    {"id": "wrong-scope", "claims": [{"scope": "other:wwn", "value": "a", "verified": true}], "expected": {"status": "unresolved", "resource": null}},
+    {"id": "unverified", "claims": [{"scope": "example:wwn", "value": "a", "verified": false}], "expected": {"status": "unresolved", "resource": null}},
+    {"id": "conflict", "claims": [{"scope": "example:wwn", "value": "a", "verified": true}, {"scope": "example:wwn", "value": "b", "verified": true}], "expected": {"status": "conflicting", "resource": null}}
+  ],
+  "slot": {
+    "history": [
+      {"bay": "bay:4", "resource": "drive:a", "from": 0, "until": 10},
+      {"bay": "bay:4", "resource": "drive:b", "from": 10, "until": null}
+    ],
+    "views": [{"at": 9, "expected": ["drive:a"]}, {"at": 10, "expected": ["drive:b"]}]
+  },
+  "thermal": {
+    "members": ["drive:a", "hba:a"],
+    "max_age": 4,
+    "readings": [
+      {"subject": "drive:a", "value": 0, "unit": "Cel", "at": 9, "status": "observed"},
+      {"subject": "hba:a", "value": 37, "unit": "Cel", "at": 5, "status": "observed"}
+    ],
+    "cases": [
+      {"id": "complete", "at": 9, "missing": "require-complete", "expected": {"coverage": "complete", "value": 37, "contributors": ["drive:a", "hba:a"]}},
+      {"id": "stale-member", "at": 10, "missing": "require-complete", "expected": {"coverage": "partial", "value": null, "contributors": ["drive:a"]}},
+      {"id": "explicit-subset-with-measured-zero", "at": 10, "missing": "allow-subset", "expected": {"coverage": "partial", "value": 0, "contributors": ["drive:a"]}},
+      {"id": "all-stale", "at": 20, "missing": "allow-subset", "expected": {"coverage": "unavailable", "value": null, "contributors": []}}
+    ]
+  }
+}

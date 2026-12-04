@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.io/schemas/display/authoring-package-v1.schema.json",
+  "title": "Ozma widget set or app authoring package v1 (draft)",
+  "type": "object",
+  "required": ["schema", "id", "version", "kind", "widgets"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.ozma.authoring-package/1"},
+    "id": {"$ref": "#/$defs/identifier"},
+    "version": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["widget-set", "app"]},
+    "name": {"type": "string", "minLength": 1},
+    "widgets": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {"$ref": "ir-v1.schema.json"}
+    },
+    "bindings": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {"$ref": "#/$defs/binding"}
+    },
+    "windows": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {"$ref": "#/$defs/window"}
+    },
+    "set_hints": {"type": "object", "additionalProperties": {"type": "object"}},
+    "representation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "variants": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {"$ref": "#/$defs/variant"}
+        },
+        "fallback_order": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "extensions": {"type": "object"}
+  },
+  "if": {"properties": {"kind": {"const": "app"}}},
+  "then": {"required": ["windows"]},
+  "else": {"not": {"required": ["windows"]}},
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"},
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["widgets"],
+      "properties": {
+        "window": {"$ref": "#/$defs/identifier"},
+        "widgets": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "requires": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "description": {"type": "string"}
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "capability", "interface"],
+      "properties": {
+        "kind": {"enum": ["read", "subscribe", "intent"]},
+        "capability": {"$ref": "#/$defs/identifier"},
+        "interface": {"$ref": "#/$defs/identifier"},
+        "required": {"type": "boolean", "default": true}
+      }
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["widgets"],
+      "properties": {
+        "title": {"type": "string"},
+        "required_semantics": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "widgets": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    }
+  }
+}

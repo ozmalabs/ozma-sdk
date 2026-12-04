@@ -34,6 +34,7 @@
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "2.13.0",
     "@types/node": "^20.19.43",
+    "ajv": "8.18.0",
     "tsx": "^4.23.15",
     "typescript": "5.9.3"
   }

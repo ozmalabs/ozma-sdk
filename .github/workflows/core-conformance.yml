@@ -1,0 +1,29 @@
+name: Core draft conformance
+
+on:
+  push:
+    paths:
+      - 'conformance/**'
+      - 'spec/prose/core/**'
+      - 'spec/prose/profiles/**'
+      - '.github/workflows/core-conformance.yml'
+  pull_request:
+    paths:
+      - 'conformance/**'
+      - 'spec/prose/core/**'
+      - 'spec/prose/profiles/**'
+      - '.github/workflows/core-conformance.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  semantic-vectors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: python3 -m unittest discover -s conformance/suites/core -v
+      - run: node --test conformance/suites/core/*-consumer.mjs

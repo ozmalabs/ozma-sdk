@@ -1,0 +1,50 @@
+{
+  "schema": "org.ozma.authoring-package/1",
+  "id": "example.hall-controls",
+  "version": "0.1.0",
+  "kind": "app",
+  "name": "Hall controls",
+  "bindings": {
+    "hall-state": {"kind": "subscribe", "capability": "lighting.state", "interface": "hall.lights"},
+    "toggle-hall": {"kind": "intent", "capability": "lighting.toggle", "interface": "hall.lights"}
+  },
+  "widgets": {
+    "lights": {
+      "id": "lights",
+      "kind": "status",
+      "label": "Hall lights",
+      "binding": {"metric": "power", "source": "hall-state", "value_type": "bool"},
+      "actions": [{"key": "toggle-hall", "label": "Toggle"}],
+      "source": {"format": "ozma.widget-ir", "source_hash": "0000000000000000000000000000000000000000000000000000000000000000"}
+    },
+    "summary": {
+      "id": "summary",
+      "kind": "text",
+      "label": "Hall light status",
+      "binding": {"metric": "power", "source": "hall-state", "value_type": "bool"},
+      "source": {"format": "ozma.widget-ir", "source_hash": "0000000000000000000000000000000000000000000000000000000000000000"}
+    },
+    "last-change": {
+      "id": "last-change",
+      "kind": "text",
+      "label": "Last observed change",
+      "binding": {"metric": "changed_at", "source": "hall-state", "value_type": "timestamp"},
+      "source": {"format": "ozma.widget-ir", "source_hash": "0000000000000000000000000000000000000000000000000000000000000000"}
+    }
+  },
+  "windows": {
+    "main": {"title": "Hall controls", "widgets": ["lights"]},
+    "overview": {"title": "Overview", "widgets": ["summary", "last-change"]}
+  },
+  "representation": {
+    "variants": {
+      "compact-overview": {
+        "window": "overview",
+        "widgets": ["summary"],
+        "requires": ["display.text"],
+        "description": "Read-only status for compact display surfaces."
+      }
+    },
+    "fallback_order": ["compact-overview"]
+  }
+}
