@@ -1,6 +1,35 @@
 # `spec/` — canonical Ozma interface contracts
 
-Everything in this directory is **canonical**. The AGPL runtime
+## Reference index
+
+Use the SDK tag or commit to pin the whole reference. The revision column
+identifies this draft profile's semantics within that snapshot; it is not a
+wire version or an assertion of runtime support. The common model applies
+when a profile invokes it. Implementations claim individual optional profiles,
+not the entire catalog by default.
+
+| Profile and revision | Dependencies and encoded boundary | Evidence in this snapshot |
+|---|---|---|
+| [Reference core, draft 1](prose/core/reference.md) | No new wire encoding | [Core fixtures](../conformance/suites/core/README.md), exercised subsets only |
+| [Temporal intent, draft 1](prose/core/temporal-intent.md) | Core lifecycle; no scheduler ABI | Draft semantics; no scheduling qualification |
+| [Infrastructure self-description, draft 1](prose/profiles/infrastructure.md) | Core; composes with transport and network | Synthetic cutover case; no mesh or provider qualification |
+| [Local lighting, draft 1](prose/profiles/local-lighting.md) | Core; synthetic provider interface | [Lighting vectors](../conformance/golden/core-lighting-draft.json), Python and Node consumers of one named policy |
+| [Correlated host hardware, draft 1](prose/profiles/host-hardware.md) | Core; synthetic normalized reports | [Hardware vectors](../conformance/golden/host-hardware-draft.json), no provider qualification |
+| [Signal routing, draft 1](prose/profiles/routing.md) | Core, transport graph; existing session protocol retains its own encoding | [Synthetic admission and ranking](../conformance/golden/signal-routing-draft.json); no portable media-router conformance claim |
+| [Transport graph, draft 1](prose/profiles/transport-graph.md) | Core; existing wire contracts stay independent | Draft semantics; no provider or reducer qualification |
+| [Network, draft 1](prose/profiles/network.md) | Core and transport graph; no provider wire changes | Synthetic cutover fixture; no live forwarding qualification |
+| [App authoring, draft 1](prose/profiles/app-authoring.md) | Core, Widget IR, Application Graph; `org.ozma.authoring-package/1` | [Source vectors](../conformance/golden/authoring-package-draft.json) exercised by Python and TypeScript; scripted representation assessments; no runtime installation claim |
+
+Prose defines semantics; schemas, Protobuf and API descriptions define their
+encoded boundaries. A contradiction blocks publication until reconciled.
+Examples and runtime guides are informative. Exact example traces describe
+their pinned policy, not universal behavior. Existing IDs and wire contracts
+retain their status; see the [schema registry](registry.json).
+See [existing IR boundaries](prose/ir-boundaries.md) for mappings between the
+graph model and Device, HAL, Widget, Application Graph, and display encodings.
+
+This repository is the canonical source for its specification artifacts;
+their status and applicability are independent. The AGPL runtime
 ([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes it through the
 `sdk/` submodule and must not keep its own editable copy.
 

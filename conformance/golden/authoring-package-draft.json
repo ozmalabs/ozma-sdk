@@ -1,0 +1,15 @@
+[
+  {"name": "app", "example": "hall-controls", "expected": "valid"},
+  {"name": "widget set", "example": "temperature-widgets", "expected": "valid"},
+  {"name": "inline Widget IR is checked", "example": "hall-controls", "path": ["widgets", "lights", "binding", "value_type"], "value": 7, "expected": "schema"},
+  {"name": "widget ID must match its key", "example": "hall-controls", "path": ["widgets", "lights", "id"], "value": "other", "expected": "reference"},
+  {"name": "action must reference an intent", "example": "hall-controls", "path": ["bindings", "toggle-hall", "kind"], "value": "read", "expected": "reference"},
+  {"name": "source must reference read or subscribe", "example": "hall-controls", "path": ["widgets", "lights", "binding", "source"], "value": "toggle-hall", "expected": "reference"},
+  {"name": "window composition must resolve", "example": "hall-controls", "path": ["windows", "main", "widgets"], "value": ["missing"], "expected": "reference"},
+  {"name": "variant composition must resolve", "example": "hall-controls", "path": ["representation", "variants", "compact-overview", "widgets"], "value": ["missing"], "expected": "reference"},
+  {"name": "variant window must resolve", "example": "hall-controls", "path": ["representation", "variants", "compact-overview", "window"], "value": "missing", "expected": "reference"},
+  {"name": "fallback name must resolve", "example": "hall-controls", "path": ["representation", "fallback_order"], "value": ["missing"], "expected": "reference"},
+  {"name": "explicit empty fallback is valid", "example": "hall-controls", "path": ["representation", "fallback_order"], "value": [], "expected": "valid"},
+  {"name": "app must have a window", "example": "hall-controls", "path": ["windows"], "value": {}, "expected": "schema"},
+  {"name": "inherited object names are not references", "example": "hall-controls", "path": ["windows", "main", "widgets"], "value": ["constructor"], "expected": "reference"}
+]

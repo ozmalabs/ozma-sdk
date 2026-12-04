@@ -1,0 +1,19 @@
+{
+  "required_streams": ["video", "audio"],
+  "optional_streams": ["metadata"],
+  "granted_operations": ["read-video", "read-audio", "extract-audio"],
+  "enforced_operations": ["read-video", "read-audio"],
+  "candidates": [
+    {"id": "fast", "streams": ["video", "audio"], "operations": ["read-video", "read-audio"], "latency_ms": 8, "disruption": 2},
+    {"id": "quiet", "streams": ["video", "audio"], "operations": ["read-video", "read-audio"], "latency_ms": 12, "disruption": 0},
+    {"id": "video-only", "streams": ["video"], "operations": ["read-video"], "latency_ms": 2, "disruption": 0},
+    {"id": "ungranted", "streams": ["video", "audio"], "operations": ["configure-sink"], "latency_ms": 1, "disruption": 0},
+    {"id": "outside-aperture", "streams": ["video", "audio"], "operations": ["extract-audio"], "latency_ms": 0, "disruption": 0}
+  ],
+  "expected": {
+    "eligible": ["fast", "quiet"],
+    "rejected": {"video-only": "required-stream", "ungranted": "grant", "outside-aperture": "aperture"},
+    "latency_ms": "fast",
+    "disruption": "quiet"
+  }
+}

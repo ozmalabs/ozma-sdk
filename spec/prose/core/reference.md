@@ -1,0 +1,61 @@
+# Ozma reference standard — draft core
+
+**Status: draft.** The requirements below apply to implementations claiming
+the relevant profile. This index does not promote existing drafts to stable
+contracts or claim that runtime implementations already conform.
+
+## Common model
+
+| Term | Meaning |
+|---|---|
+| Scoped reference | An authority scope and logical identifier. Names are labels; a provider binding names the implementation and, when available, its incarnation. Replacing a binding need not change the logical identity. |
+| Intent revision | An immutable expression of an outcome, requirements and optional preferences, with lifetime and activation semantics. A one-shot intent does not continually reassert its effect. |
+| Resolution | Selected or admissible bindings, relevant graph facts and policy, proposed operations, and residuals. An unresolved choice can be a valid result. |
+| Setup grant and installed binding | Authority to install is distinct from authority to use. A provider's supported operation is not installed merely because it was advertised or a setup command was sent. |
+| Occurrence and application record | A scoped execution of a revision, with an attempt ID, selected binding, dispatch and acceptance, and separately attributed effect evidence. |
+| Observation and assessment | A sourced, bounded claim and its evaluation against a requirement. Preserve event time, ingestion time, decision-time availability, coverage and subject incarnation. Distinguish planned, inferred, reported and verified claims. |
+| Aperture | A scoped selection or bound. Authoring specificity, policy admission, build reduction and evidence disclosure have distinct semantics. An empty disclosure scope does not mean unrestricted access. |
+| Residual | An unmet requirement or decision-relevant evidence gap, its cause and available recourse. Missing, withheld, stale and verified absent are distinct. |
+
+## Intent and authority
+
+Discrete interactions may bind directly to graph-native intent. Continuous
+input can be admitted at session or stream boundaries. External interpretation
+must preserve scope, requirements and timing, and link its proposal to the
+authored input; the SDK does not prescribe an interpreter or its wording.
+See [temporal intent](temporal-intent.md) for lifetime, occurrence and effect
+boundaries.
+
+Evaluate native intent deterministically under the same declared inputs and
+effective policy. Conforming implementations agree on mandatory language
+semantics; they can choose different deterministic policies where intent and
+the standard leave a choice open. Ozma defaults and example traces are not
+mandatory route preferences. No default or observation creates a grant or
+widens an enforced permission aperture. Authorization to install, invoke,
+read inputs, or disclose a derived result must be evaluated separately.
+
+## Evidence and sufficiency
+
+Use the grain sufficient for the question. A local forecast can answer an
+ordinary weather question without a building model. A claim about a building
+effect needs evidence of the appropriate subject, coverage and freshness.
+Approval, command delivery and verified effect are independent; a later
+assessment must not rewrite what was knowable when a decision was made.
+Report uncertainty when it affects the decision, not merely because a finer
+model is possible. Advice and inferred practices do not authorize actions.
+
+## Profiles and conformance
+
+The [lighting setup profile](../profiles/local-lighting.md) is the first
+exercised reference slice. Device, Firmware/HAL, Display, Application Graph,
+and session encodings remain under the [existing SDK index](../../README.md).
+The [reference index](../../README.md#reference-index) records other draft
+profiles and their evidence. Person, physical, energy, observation and
+institutional contracts are candidates for subsequent profiles. Optional
+profiles must state which operations and evidence they support rather than
+claiming general conformance on the strength of one operation.
+
+Conformance vectors can pin a policy and assert its exact trace while other
+policies remain valid. No live service or device is required for these vectors.
+Live authority, interoperability and physical performance are separate
+qualification claims.

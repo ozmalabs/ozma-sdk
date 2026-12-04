@@ -16,5 +16,10 @@ under MIT for this repository:
 `spec/prose/protocol/*.md` came from the retired `ozmalabs/protocol` submodule
 (also Ozma Labs authored) and is relicensed under MIT on the same basis.
 
+The reference core, profile prose, authoring schema, and synthetic conformance
+fixtures added in `v0.1.0-dev.10` are original MIT material. The profile prose
+summarizes reviewed Ozma routing and IR decisions; no runtime implementation,
+vendor catalog, or third-party standard text is included.
+
 No third-party source has been imported yet. Vendored schemas, generators or
 specifications will be listed here with their upstream licence.

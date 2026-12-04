@@ -6,6 +6,9 @@ on:
     paths:
       - "typescript/**"
       - "spec/proto/**"
+      - "spec/schemas/display/**"
+      - "examples/authoring/**"
+      - "conformance/golden/authoring-package-draft.json"
       - "buf.gen.yaml"
       - "scripts/check-generated.sh"
       - ".github/workflows/typescript.yml"
@@ -13,6 +16,9 @@ on:
     paths:
       - "typescript/**"
       - "spec/proto/**"
+      - "spec/schemas/display/**"
+      - "examples/authoring/**"
+      - "conformance/golden/authoring-package-draft.json"
       - "buf.gen.yaml"
       - "scripts/check-generated.sh"
       - ".github/workflows/typescript.yml"

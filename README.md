@@ -10,7 +10,7 @@ third parties can build on Ozma without adopting the runtime's license.
 
 ## Status
 
-The specifications are canonical here as of `v0.1.0-dev.8`. The runtime
+Pin the specifications to an SDK tag; see [VERSION](VERSION). The runtime
 ([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes them through the
 `sdk/` submodule. See [`spec/README.md`](spec/README.md) for the rules.
 
@@ -35,7 +35,9 @@ examples/             Widget, app, module, device and client examples
 docs/                 Authoring guides
 ```
 
-Phase M0 (contracts and prose) and M1 (runtime submodule wiring) are complete.
+The reference index distinguishes existing contracts from draft profiles and
+records the qualification evidence for each. SDK reference and language
+package releases are separate; see the TypeScript package for its version.
 
 ## Licensing
 
@@ -61,6 +63,10 @@ Codegen is pinned (`buf` 1.47.2, `protoc-gen-es` 2.13.0) and CI regenerates and
 fails on drift. Never hand-edit `typescript/src/gen`.
 
 ## Using the SDK from the Ozma repository
+
+For authoring, see the [widget set and app quickstart](examples/authoring/README.md).
+The draft package validator checks Widget IR, logical window composition and
+binding references without a running controller.
 
 The SDK is mounted in `ozmalabs/ozma` as the `sdk/` git submodule, pinned to a
 release tag. Contributors change contracts here, then bump the submodule there.

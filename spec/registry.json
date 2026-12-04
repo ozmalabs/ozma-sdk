@@ -4,6 +4,13 @@
   "id_domain": "org.ozma",
   "schemas": [
     {
+      "id": "org.ozma.authoring-package/1",
+      "owner": "display",
+      "status": "draft",
+      "document": "schemas/display/authoring-package-v1.schema.json",
+      "description": "Portable source manifest for reusable widget sets and applications."
+    },
+    {
       "id": "org.ozma.widget-ir/1",
       "owner": "display",
       "status": "draft",

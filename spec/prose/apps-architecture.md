@@ -2,7 +2,7 @@
 
 In Ozma, an **App** is an interface composition rather than a siloed binary:
 
-1. **Widgets (`widgets_ir`)** — A platform-neutral Display IR tree (`org.ozma.physical-scene/1`) rendered identically across `web`, `android`, `desktop`, `display-stick`, `framebuffer`, and `embed` delivery targets.
+1. **Widgets (`widgets_ir`)** — A platform-neutral description of representational intent, realized through the aperture of `web`, `android`, `desktop`, `display-stick`, `framebuffer`, or `embed` delivery. Targets may use different representations of the same meaning and interactions. A physical scene is a presentation projection; see the [authoring profile](profiles/app-authoring.md) for the source contract.
 2. **Fabric Connections (`fabric_bindings`)** — Declarative read/action bindings into Ozma's fabric capabilities (`storage.index.*`, `audio.*`, `mesh_sync.*`, `doorbell.*`, `telemetry.*`, or custom component endpoints).
 3. **Categories (`category`)**:
    - `interactive` — tools and utilities (e.g. `disk-analyzer` analogous to WizTree, `audio-mixer` analogous to VoiceMeeter, `mesh-sync` analogous to Syncthing).
@@ -10,7 +10,7 @@ In Ozma, an **App** is an interface composition rather than a siloed binary:
    - `console` — live operator/KVM/doorbell interfaces (e.g. `video-doorbell`).
    - `automation` / `custom` — user-defined workflows and interfaces.
 4. **Delivery-Agnostic & Connect-Linked**:
-   - Any app can be rendered for any supported delivery method via `GET /api/v1/apps/{app_id}/render?delivery=<target>`.
+    - An app can request a supported delivery method via `GET /api/v1/apps/{app_id}/render?delivery=<target>`; whether that target can realize all required semantics depends on its aperture.
    - Users can author custom apps (`POST /api/v1/apps`), publish them to **Ozma Connect** (`POST /api/v1/apps/{app_id}/publish`), and install community/Connect apps (`POST /api/v1/apps/connect/install`).
 
 5. **Native OS System Widgets (`controller/system_widgets.py`)**:

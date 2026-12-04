@@ -7,6 +7,8 @@ This repository owns the language-neutral Ozma contracts:
 - protobuf protocol definitions and generated bindings;
 - JSON Schemas and schema-id registry;
 - IR specifications (device, widget, display, remote UI, application graph);
+- the common graph and intent reference, optional profiles, and conformance
+  gates that distinguish normative requirements from replaceable defaults;
 - authoring/codegen/validation tools;
 - reference client libraries and conformance vectors.
 
@@ -38,7 +40,9 @@ repository.**
 1. Merge contract changes with codegen output committed.
 2. Run the conformance suite.
 3. Tag `vX.Y.Z`.
-4. Publish Rust crates, npm packages and PyPI packages.
+4. Publish the tagged reference with its qualification notes. Publish language
+   packages independently when they are ready and packaging credentials are
+   available.
 5. Bump the `sdk/` submodule in `ozmalabs/ozma` in a reviewed PR.
 
 ## Contributions
