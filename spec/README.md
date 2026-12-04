@@ -9,6 +9,7 @@ Everything in this directory is **canonical**. The AGPL runtime
 | `proto/ozma/v1/*.proto` | Protobuf session protocol (`ozma.v1`, 14 files) | `ozma-protocol-proto` (Rust), `controller/proto_gen` (Python) |
 | `proto/baseline.bin` | Last released `FileDescriptorSet` for `buf breaking` | runtime CI |
 | `schemas/device/` | Device IR and partial-import JSON Schemas | `ozma-device-ir`, importers, controller |
+| `prose/device-firmware-provenance.md` | Optional firmware methods, builds, security provenance, and version transitions in Device IR | device database, update planning |
 | `schemas/device/firmware-manifest-v1.schema.json` | Target-bound Core + HAL + feature-module composition manifest | firmware builders and runtimes |
 | `schemas/device/device-hal-request-v1.schema.json` | Typed, bounded request/result contract between firmware modules and target HALs | firmware runtimes and HALs |
 | `schemas/display/` | Widget IR, physical scene, remote UI IR, display definition, application graph, font, source, report, vibe, asset pack | `ozma-display-ir`, renderer, controller |

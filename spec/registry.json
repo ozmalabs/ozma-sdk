@@ -169,7 +169,14 @@
       "status": "draft",
       "id": "https://ozma.dev/schemas/device/ir-v1.schema.json",
       "path": "schemas/device/ir-v1.schema.json",
-      "description": "Device IR v1: declarative, bounded device programs."
+      "description": "Device IR v1: declarative behavior plus optional non-executable firmware method, build, and transition provenance."
+    },
+    {
+      "owner": "device",
+      "status": "draft",
+      "id": "https://ozma.dev/specs/device-firmware-provenance.md",
+      "path": "prose/device-firmware-provenance.md",
+      "description": "Optional non-executable firmware method, build, signature provenance, and version transition ledger in Device IR."
     },
     {
       "owner": "device",
@@ -183,7 +190,7 @@
       "status": "draft",
       "id": "https://ozma.dev/schemas/device/partial-import-v1.schema.json",
       "path": "schemas/device/partial-import-v1.schema.json",
-      "description": "Partial device import output; covers CMSIS-SVD and the source formats emitted by the DBC, DTS and DDSL importers."
+      "description": "Partial device import reports, including CMSIS-SVD and behavior traces."
     },
     {
       "owner": "display",
