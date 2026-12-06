@@ -1,0 +1,12 @@
+[
+  {"valid":true,"shape":"bus","input":{"kind":"i2c","id":"sensor","address":48}},
+  {"valid":false,"shape":"bus","input":{"kind":"i2c","id":"sensor"}},
+  {"valid":false,"shape":"bus","input":{"kind":"typec","id":"port","address":48}},
+  {"valid":true,"shape":"step","input":{"op":"spi_transfer","bus":"spi","tx":[1],"rx_length":0,"into":"discard"}},
+  {"valid":false,"shape":"step","input":{"op":"gpio_set","bus":"gpio","value":{"fn":"bool","value":true}}},
+  {"valid":true,"shape":"expr","input":{"fn":"binary","op":"add","left":{"fn":"const","value":1},"right":{"fn":"const","value":2}}},
+  {"valid":false,"shape":"expr","input":{"fn":"var"}},
+  {"valid":false,"shape":"expr","input":{"fn":"bool","value":"false"}},
+  {"valid":false,"shape":"expr","input":{"fn":"unary","op":"add","value":{"fn":"const","value":1}}},
+  {"valid":false,"shape":"expr","input":{"fn":"bool","value":true,"name":"extra"}}
+]

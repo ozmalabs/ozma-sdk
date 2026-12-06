@@ -4,7 +4,8 @@
 Ozma widgets, applications, modules, device definitions and clients — in any
 language.**
 
-Ozma is a software-defined KVM fabric. The runtime (controller, nodes, agents)
+Ozma Fabric connects scoped services, resources and transports. Software-defined
+KVM routing is one application. The runtime (controller, nodes, agents)
 is AGPL-3.0; this repository is the *interface*, deliberately permissive so
 third parties can build on Ozma without adopting the runtime's license.
 
@@ -13,6 +14,13 @@ third parties can build on Ozma without adopting the runtime's license.
 Pin the specifications to an SDK tag; see [VERSION](VERSION). The runtime
 ([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes them through the
 `sdk/` submodule. See [`spec/README.md`](spec/README.md) for the rules.
+
+**Implementation targets:** the [reference index](spec/README.md) identifies
+contract revisions, encoded boundaries and evidence by profile.
+**Available here:** TypeScript protocol bindings and adoption planning, Python
+contract and authoring tools, examples and conformance fixtures.
+**Qualification targets:** Fabric assurance, provider commissioning and other
+draft profiles have only the evidence listed in the index.
 
 ```
 spec/
@@ -25,10 +33,10 @@ spec/
   prose/              Device IR, display platform, widget and app authoring specs
   prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)
   openapi/            Published node and controller API snapshots (planned)
-rust/                 Contract crates and an ergonomic client (M2)
+rust/                 Reserved for planned contract crates and client
 typescript/           @ozma/sdk: committed protobuf-es bindings, tests (M3)
-python/               ozma-sdk package (M3)
-kotlin/ cpp/          Generated bindings (M3)
+python/               Reserved for planned Python package
+kotlin/ cpp/          Reserved for planned generated packages
 tools/                Validators, importers, codegen (M4)
 conformance/          Golden vectors and language-agnostic suites
 examples/             Widget, app, module, device and client examples

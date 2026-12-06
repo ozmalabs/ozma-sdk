@@ -1,0 +1,33 @@
+{
+  "schema": "org.ozma.service-contract/1",
+  "id": "cleaning-status", "revision": "draft-2",
+  "operations": {
+    "coverage": {
+      "description": {
+        "purpose": "Read the cleaning coverage assessment for one pass.",
+        "usage": "On the selected cleaning-status subservice, invoke coverage with the opaque pass ID returned when the cleaning job was accepted.",
+        "recovery": "For an unknown-pass failure, check the pass ID and selected service before retrying."
+      },
+      "effects": [], "repeatSafe": true,
+      "inputFrom": {"contract": "cleaning-job", "revision": "draft-1", "operation": "start", "resultField": "passId"},
+      "decision": {
+        "facts": {
+          "recognized": "The pass ID resolves within this service.",
+          "full": "This pass has coverage evidence for its entire requested area.",
+          "mixed": "This pass has evidence of both cleaned and skipped requested areas."
+        },
+        "cases": [
+          {"when":{"recognized":false},"then":{"fail":"unknown-pass","payload":null}},
+          {"when":{"full":true,"mixed":false},"then":{"return":"complete"}},
+          {"when":{"full":false,"mixed":true},"then":{"return":"partial"}}
+        ],
+        "otherwise":{"return":"unknown"}
+      },
+      "pattern": "read", "input": {"type": "string", "minLength": 1},
+      "output": {"enum": ["complete", "partial", "unknown"]},
+      "failures": {"unknown-pass": {"type": "null"}},
+      "assumes": ["The caller has read authority for the selected household pass."],
+      "guarantees": []
+    }
+  }
+}
