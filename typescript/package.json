@@ -25,6 +25,7 @@
   "scripts": {
     "generate": "cd .. && buf generate --template buf.gen.yaml",
     "build": "tsc -p tsconfig.json",
+    "pretest": "npm run build",
     "test": "tsx --test test/*.test.ts",
     "prepack": "npm run build"
   },

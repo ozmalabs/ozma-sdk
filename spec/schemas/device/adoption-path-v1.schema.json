@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/device/adoption-path-v1.schema.json",
+  "title": "Resource adoption path",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "provider", "operation", "requirements", "effects", "confirmation"],
+  "properties": {
+    "schema": {"const": "org.ozma.adoption-path/1"},
+    "provider": {"$ref": "#/$defs/ref"},
+    "operation": {"$ref": "#/$defs/ref"},
+    "requirements": {"$ref": "#/$defs/refs"},
+    "effects": {"$ref": "#/$defs/refs"},
+    "confirmation": {"$ref": "#/$defs/ref"}
+  },
+  "$defs": {
+    "ref": {"type": "string", "minLength": 1},
+    "refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/ref"}}
+  }
+}

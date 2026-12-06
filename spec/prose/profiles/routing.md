@@ -1,5 +1,8 @@
 # Draft profile: intent-driven signal routing
 
+See [Fabric fulfillment and assurance](../core/fabric-assurance.md) for
+end-to-end assurance, resource admission and execution-time enforcement.
+
 This optional profile specializes the [reference core](../core/reference.md)
 for signal routes. It does not require every implementation to be a media router
 or change any existing session encoding. The requirements in this profile apply

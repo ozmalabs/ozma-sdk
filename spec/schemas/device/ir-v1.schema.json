@@ -516,7 +516,212 @@
           "type": "string"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "i2c"
+            },
+            "ten_bit": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "address"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id",
+              "address",
+              "ten_bit"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "spi"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "chip_select",
+            "mode",
+            "max_hz"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id",
+              "chip_select",
+              "mode",
+              "max_hz"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "can"
+            },
+            "extended": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "interface",
+            "bitrate",
+            "extended"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id",
+              "interface",
+              "bitrate",
+              "extended",
+              "data_bitrate"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "uart"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "interface",
+            "baud",
+            "data_bits",
+            "parity",
+            "stop_bits"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id",
+              "interface",
+              "baud",
+              "data_bits",
+              "parity",
+              "stop_bits"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "gpio"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "chip",
+            "line"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id",
+              "chip",
+              "line"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "adc"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "device",
+            "channel",
+            "max_samples_per_second"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id",
+              "device",
+              "channel",
+              "max_samples_per_second"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "pwm"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "device",
+            "channel",
+            "max_hz"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id",
+              "device",
+              "channel",
+              "max_hz"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "one_wire"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "bus"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id",
+              "bus"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "typec"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "id"
+            ]
+          }
+        }
+      ]
     },
     "program": {
       "type": "object",
@@ -880,7 +1085,530 @@
           }
         }
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "op": {
+              "const": "write"
+            },
+            "data": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "data"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "data"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "write_expr"
+            },
+            "data": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "data",
+            "max_length"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "data",
+              "max_length"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "read"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "length",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "length",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "write_read"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "write",
+            "read_length",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "write",
+              "read_length",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "spi_transfer"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "tx",
+            "rx_length",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "tx",
+              "rx_length",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "spi_write_expr"
+            },
+            "data": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "data",
+            "max_length"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "data",
+              "max_length"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "can_send"
+            },
+            "data": {
+              "type": "array"
+            },
+            "fd": {
+              "type": "boolean"
+            },
+            "brs": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "id",
+            "data"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "id",
+              "data",
+              "fd",
+              "brs"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "can_receive"
+            },
+            "fd": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "filter",
+            "length",
+            "timeout_ms",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "filter",
+              "length",
+              "timeout_ms",
+              "into",
+              "fd"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "uart_write"
+            },
+            "data": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "data"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "data"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "uart_read"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "length",
+            "timeout_ms",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "length",
+              "timeout_ms",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "uart_read_frame"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "sync_prefix",
+            "frame_length",
+            "max_scan_bytes",
+            "timeout_ms",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "sync_prefix",
+              "frame_length",
+              "max_scan_bytes",
+              "timeout_ms",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "gpio_set"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "value"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "value"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "gpio_pulse"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "value",
+            "duration_ms"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "value",
+              "duration_ms"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "gpio_read"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "adc_read"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "samples",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "samples",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "pwm_set"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "frequency_hz",
+            "duty_permille"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "frequency_hz",
+              "duty_permille"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "one_wire_read_temperature"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "rom_id",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "rom_id",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "typec_read"
+            }
+          },
+          "required": [
+            "op",
+            "bus",
+            "field",
+            "into"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "bus",
+              "field",
+              "into"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "delay"
+            }
+          },
+          "required": [
+            "op",
+            "milliseconds"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "milliseconds"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "let"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "op",
+            "name",
+            "value"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "name",
+              "value"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "assert"
+            },
+            "condition": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "op",
+            "condition",
+            "code"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "condition",
+              "code"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "emit"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "op",
+            "output",
+            "value"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "output",
+              "value"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "repeat"
+            }
+          },
+          "required": [
+            "op",
+            "count",
+            "steps"
+          ],
+          "propertyNames": {
+            "enum": [
+              "op",
+              "count",
+              "steps"
+            ]
+          }
+        }
+      ]
     },
     "can_filter": {
       "type": "object",
@@ -1054,7 +1782,361 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "fn": {
+              "const": "const"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": -9223372036854775808,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": [
+            "fn",
+            "value"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "value"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "fn",
+            "value"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "value"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "var"
+            }
+          },
+          "required": [
+            "fn",
+            "name"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "name"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "bytes_concat"
+            }
+          },
+          "required": [
+            "fn",
+            "values"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "values"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "integer_to_bytes"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            },
+            "signed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "fn",
+            "value",
+            "width",
+            "endian",
+            "signed"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "value",
+              "width",
+              "endian",
+              "signed"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "slice"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            },
+            "signed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "fn",
+            "value",
+            "offset",
+            "width",
+            "signed"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "value",
+              "offset",
+              "width",
+              "signed"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "bytes_int"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            },
+            "signed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "fn",
+            "value",
+            "offset",
+            "width",
+            "endian",
+            "signed"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "value",
+              "offset",
+              "width",
+              "endian",
+              "signed"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "bytes_slice"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "fn",
+            "value",
+            "offset",
+            "length"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "value",
+              "offset",
+              "length"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "bytes_encode_symbols"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "fn",
+            "value",
+            "group_size",
+            "byte_order",
+            "bit_order",
+            "zero_symbol",
+            "one_symbol",
+            "suffix_byte",
+            "suffix_length",
+            "max_input_bytes"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "value",
+              "group_size",
+              "byte_order",
+              "bit_order",
+              "zero_symbol",
+              "one_symbol",
+              "suffix_byte",
+              "suffix_length",
+              "max_input_bytes"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "unary"
+            },
+            "op": {
+              "enum": [
+                "not",
+                "negate"
+              ]
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "fn",
+            "op",
+            "value"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "op",
+              "value"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "binary"
+            },
+            "op": {
+              "enum": [
+                "add",
+                "subtract",
+                "multiply",
+                "divide",
+                "modulo",
+                "and",
+                "or",
+                "xor",
+                "shift_left",
+                "shift_right",
+                "equal",
+                "not_equal",
+                "less",
+                "less_equal",
+                "greater",
+                "greater_equal"
+              ]
+            },
+            "left": {
+              "$ref": "#/$defs/expr"
+            },
+            "right": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "fn",
+            "op",
+            "left",
+            "right"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "op",
+              "left",
+              "right"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "select"
+            },
+            "condition": {
+              "$ref": "#/$defs/expr"
+            },
+            "yes": {
+              "$ref": "#/$defs/expr"
+            },
+            "no": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "fn",
+            "condition",
+            "yes",
+            "no"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "condition",
+              "yes",
+              "no"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "fn": {
+              "const": "crc"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": [
+            "fn",
+            "algorithm",
+            "value"
+          ],
+          "propertyNames": {
+            "enum": [
+              "fn",
+              "algorithm",
+              "value"
+            ]
+          }
+        }
+      ]
     },
     "output": {
       "type": "object",

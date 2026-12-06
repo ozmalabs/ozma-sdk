@@ -1,0 +1,15 @@
+{
+  "schema": "org.ozma.service-contract/1",
+  "id": "cleaning-job", "revision": "draft-1",
+  "operations": {
+    "start": {
+      "description": {"purpose": "Request one pass over the room identified by the input in the selected household."},
+      "pattern": "call", "input": {"type": "string", "minLength": 1},
+      "output": {"type": "object", "required": ["passId"], "properties": {"passId": {"type": "string", "minLength": 1}}},
+      "failures": {"unknown-room": {"type": "null"}},
+      "effects": ["schedule-cleaning-pass"], "repeatSafe": false,
+      "assumes": ["The caller is authorized to start a pass in this room."],
+      "guarantees": ["Success returns an identifier for the accepted pass usable by the same vacuum's cleaning-status service. Acceptance alone does not establish coverage."]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "intent": {"room": "home/kitchen", "pass": "pass-1", "requested": ["open-floor", "under-table"]},
+  "initial_navigation": {"source": "household-world-ir", "vacuum_has_scanned_house": false},
+  "navigation_update": {"room": "home/kitchen", "change": "chair moved after dispatch", "old_route_available": false},
+  "cases": [
+    {"name": "detour restores coverage", "reports": [{"pass": "pass-1", "cleaned": ["open-floor", "under-table"], "blocked": []}], "docked": true, "expected": {"room": "home/kitchen", "coverage": "complete"}},
+    {"name": "chair prevents access", "reports": [{"pass": "pass-1", "cleaned": ["open-floor"], "blocked": ["under-table"]}], "docked": true, "expected": {"room": "home/kitchen", "coverage": "partial", "skipped": ["under-table"]}},
+    {"name": "docking and a previous pass cannot establish coverage", "reports": [{"pass": "pass-0", "cleaned": ["open-floor", "under-table"], "blocked": []}], "docked": true, "expected": {"room": "home/kitchen", "coverage": "unknown", "unobserved": ["open-floor", "under-table"]}},
+    {"name": "known incomplete with incomplete evidence", "requested": ["open-floor", "under-table", "alcove"], "reports": [{"pass": "pass-1", "cleaned": ["open-floor"], "blocked": ["under-table"]}], "expected": {"room": "home/kitchen", "coverage": "partial", "skipped": ["under-table"], "unobserved": ["alcove"]}}
+  ]
+}

@@ -10,6 +10,9 @@ not the entire catalog by default.
 
 | Profile and revision | Dependencies and encoded boundary | Evidence in this snapshot |
 |---|---|---|
+| [Native service contracts and Contract IR](prose/core/service-contract.md) | `org.ozma.service-contract/1`, `org.ozma.contract-ir/1` | JSON reconstruction and synthetic cross-binding coverage outcomes; no general dialect equivalence claim |
+| [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1` | TypeScript planning with scoped evidence; no hardware qualification |
+| [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |
 | [Reference core, draft 1](prose/core/reference.md) | No new wire encoding | [Core fixtures](../conformance/suites/core/README.md), exercised subsets only |
 | [Control, draft 1](prose/core/control.md) and [security and data lifecycle](prose/core/security-and-data-lifecycle.md) | Graph authority, admission and enforcement evidence; no new wire encoding | Draft semantics |
 | [Attention, draft 1](prose/core/attention.md) | Core, Control and temporal intent | Draft semantics; no delivery provider qualification |

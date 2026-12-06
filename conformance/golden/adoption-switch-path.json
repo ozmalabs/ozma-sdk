@@ -1,0 +1,8 @@
+{
+  "schema": "org.ozma.adoption-path/1",
+  "provider": "household-wifi-commissioner",
+  "operation": "commission-switch",
+  "requirements": ["compatible-radio", "network-credential-reference"],
+  "effects": ["provision-network", "install-binding"],
+  "confirmation": "observed-membership-of-selected-switch"
+}

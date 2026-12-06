@@ -1,0 +1,9 @@
+{
+  "contract": "cleaning-status", "revision": "draft-2", "operation": "coverage",
+  "cases": [
+    {"facts":{"recognized":false},"hex":"ff","expected":{"fail":"unknown-pass","payload":null}},
+    {"facts":{"recognized":true,"full":false,"mixed":false},"hex":"00","expected":{"return":"unknown"}},
+    {"facts":{"recognized":true,"full":false,"mixed":true},"hex":"01","expected":{"return":"partial"}},
+    {"facts":{"recognized":true,"full":true,"mixed":false},"hex":"02","expected":{"return":"complete"}}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/contract-ir-v1.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "language", "root"],
+  "properties": {
+    "schema": {"const": "org.ozma.contract-ir/1"},
+    "language": {"type": "string", "minLength": 1},
+    "root": {"$ref": "#/$defs/term"}
+  },
+  "$defs": {
+    "term": {
+      "type": "object", "additionalProperties": false,
+      "required": ["op", "args"],
+      "properties": {
+        "op": {"type": "string", "minLength": 1},
+        "args": {"type": "array", "items": {"oneOf": [{"type": "string"}, {"$ref": "#/$defs/term"}]}}
+      }
+    }
+  }
+}
