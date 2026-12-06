@@ -30,15 +30,19 @@ class VacuumGrain(unittest.TestCase):
                         cleaned.update(report['cleaned'])
                         blocked.update(report['blocked'])
                 missing = requested - cleaned
+                conflicts = requested & cleaned & blocked
                 skipped = missing & blocked
                 unobserved = missing - blocked
                 result = {'room': intent['room'], 'coverage': 'unknown'}
-                if not missing:
+                if conflicts:
+                    result['conflicting'] = sorted(conflicts)
+                elif not missing:
                     result['coverage'] = 'complete'
                 elif skipped and cleaned & requested:
                     result.update(coverage='partial', skipped=sorted(skipped))
                 if unobserved:
                     result['unobserved'] = sorted(unobserved)
                 self.assertEqual(result, case['expected'])
-                facts = dict(recognized=True, full=not missing, mixed=bool(skipped and cleaned & requested))
+                facts = dict(recognized=True, full=not conflicts and not missing,
+                             mixed=not conflicts and bool(skipped and cleaned & requested))
                 self.assertEqual(evaluate_decision(decision, facts), {'return': result['coverage']})

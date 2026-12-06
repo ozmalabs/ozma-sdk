@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { assessAdoption as assess, type AdoptionPath, type AdoptionAssessment } from '@ozma/sdk';
+import { adoptionPathRevision, assessAdoption as assess, type AdoptionPath, type AdoptionAssessment } from '@ozma/sdk';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const path: AdoptionPath = read('../../conformance/golden/adoption-switch-path.json');
-const target = {mesh: 'home', incarnation: 'switch:A:1', provider: path.provider, operation: path.operation, pathRevision: 'fixture-1'};
+const target = {mesh: 'home', incarnation: 'switch:A:1', provider: path.provider, operation: path.operation, pathRevision: adoptionPathRevision(path)};
 const assessAdoption = (p: AdoptionPath, s: AdoptionAssessment) => assess(p, s, target, 20);
 const state: AdoptionAssessment = {
   scope: target, assessedAt: 10, expiresAt: 30, evidenceRefs: ['receipt:42'], grantRef: 'grant:9',
@@ -16,6 +16,7 @@ const state: AdoptionAssessment = {
 };
 
 test('two same-model switches cannot share an assessment; expiry requires new evidence', () => {
+  assert.deepEqual(assess({...path, effects: [...path.effects, 'publish-service']}, state, target, 20), {status: 'waiting', reason: 'evidence'});
   assert.deepEqual(assess(path, state, {...target, incarnation: 'switch:B:1'}, 20), {status: 'waiting', reason: 'evidence'});
   assert.deepEqual(assess(path, state, target, 30), {status: 'waiting', reason: 'evidence'});
 });

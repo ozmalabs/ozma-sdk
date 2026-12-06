@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -11,6 +11,18 @@ from contract_ir import NATIVE, lower, raise_json, evaluate_decision
 
 
 class ContractIR(unittest.TestCase):
+    def test_decimal_integer_outcomes(self):
+        contract = json.loads((ROOT / 'conformance/golden/cleaning-status-contract.json').read_text())
+        operation = contract['operations']['coverage']
+        operation.update(output={'type': 'integer'}, decision={'facts': {}, 'cases': [],
+                         'otherwise': {'return': 'NUMBER'}})
+        template = json.dumps(contract)
+        for token in ('1.0', '1e0'):
+            source = template.replace('"NUMBER"', token)
+            self.assertEqual(raise_json(lower(source, NATIVE)), source)
+        with self.assertRaises(ValidationError):
+            lower(template.replace('"NUMBER"', '1.5'), NATIVE)
+
     def test_coverage_decision(self):
         contract = json.loads((ROOT / 'conformance/golden/cleaning-status-contract.json').read_text())
         decision = contract['operations']['coverage']['decision']

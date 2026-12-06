@@ -8,6 +8,12 @@ export interface AdoptionPath {
   confirmation: string;
 }
 
+/** Immutable content key for a validated v1 path; order of reference sets is immaterial. */
+export function adoptionPathRevision(path: AdoptionPath): string {
+  return JSON.stringify([path.schema, path.provider, path.operation,
+    [...path.requirements].sort(), [...path.effects].sort(), path.confirmation]);
+}
+
 /** Trusted assessments for one selected mesh, candidate incarnation and path. */
 export interface AdoptionAssessment {
   scope: AdoptionScope;
@@ -37,7 +43,7 @@ export type AdoptionDecision =
 
 /** Pure planning step; ready never constitutes a grant or an execution receipt. */
 export function assessAdoption(path: AdoptionPath, state: AdoptionAssessment, target: AdoptionScope, now: number): AdoptionDecision {
-  if (path.provider !== target.provider || path.operation !== target.operation ||
+  if (adoptionPathRevision(path) !== target.pathRevision || path.provider !== target.provider || path.operation !== target.operation ||
       !(['mesh', 'incarnation', 'pathRevision', 'provider', 'operation'] as const)
         .every(key => target[key] && target[key] === state.scope[key]) ||
       ![now, state.assessedAt, state.expiresAt].every(Number.isFinite) ||

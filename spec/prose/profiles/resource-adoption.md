@@ -47,6 +47,9 @@ advertise that dependency and its purpose for that path.
 
 ## SDK boundary
 
+Use `adoptionPathRevision` on the validated v1 path when issuing assessments
+and selecting the path. Prior opaque revision labels require reassessment.
+
 Supply a trusted assessment with opaque evidence references, its producing
 mesh, candidate incarnation, exact provider path revision and grant reference.
 Compare it against the independently selected target and decision time (epoch
