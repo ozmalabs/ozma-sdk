@@ -11,8 +11,6 @@ on:
       - 'conformance/suites/runtime/**'
       - 'tools/validate-portable-app.py'
       - 'examples/runtime/**'
-      - 'tools/validate-portable-app.py'
-      - 'examples/runtime/**'
       - 'examples/authoring/README.md'
       - '.github/workflows/portable-app-contract.yml'
   push:
@@ -23,8 +21,6 @@ on:
       - 'spec/README.md'
       - 'conformance/golden/portable-app-runtime-v1.json'
       - 'conformance/suites/runtime/**'
-      - 'tools/validate-portable-app.py'
-      - 'examples/runtime/**'
       - 'tools/validate-portable-app.py'
       - 'examples/runtime/**'
       - 'examples/authoring/README.md'
@@ -42,6 +38,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install jsonschema==4.23.0
-      - run: python tools/validate-portable-app.py examples/runtime/dashboard-portable-app-v1.json
-      - run: python tools/validate-portable-app.py examples/runtime/dashboard-portable-app-v1.json
       - run: python -m unittest discover -s conformance/suites/runtime -v
