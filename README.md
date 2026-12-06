@@ -29,6 +29,7 @@ spec/
   schemas/device/     Device IR and partial-import JSON Schemas
   schemas/display/    Widget IR, display definition, application graph, asset
                       packs, fonts, sources, reports, vibe
+  schemas/runtime/    Portable application runtime envelope
   registry.json       Every org.ozma.*/N schema id, owner and status
   prose/              Device IR, display platform, widget and app authoring specs
   prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)

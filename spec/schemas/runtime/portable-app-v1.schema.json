@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.io/schemas/runtime/portable-app-v1.schema.json",
+  "title": "Ozma portable application runtime contract v1 (draft)",
+  "description": "Versioned app SDK contract declarations and typed runtime request/result envelopes. This schema does not itself grant authority or define host-specific enforcement.",
+  "oneOf": [
+    {"$ref": "#/$defs/manifest"},
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/result"}
+  ],
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"},
+    "digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "app_id", "package_digest", "sdk_contract", "capabilities", "settings", "logging"],
+      "properties": {
+        "schema": {"const": "org.ozma.portable-app/1"},
+        "app_id": {"$ref": "#/$defs/id"},
+        "package_digest": {"$ref": "#/$defs/digest"},
+        "sdk_contract": {"type": "string", "const": "1"},
+        "capabilities": {
+          "type": "array", "uniqueItems": true,
+          "items": {"type": "object", "additionalProperties": false, "required": ["id", "requirement"], "properties": {"id": {"$ref": "#/$defs/id"}, "requirement": {"enum": ["required", "optional"]}}}
+        },
+        "settings": {"type": "object", "additionalProperties": false, "required": ["namespace", "max_value_bytes"], "properties": {"namespace": {"$ref": "#/$defs/id"}, "max_value_bytes": {"type": "integer", "minimum": 1, "maximum": 1048576}, "max_total_bytes": {"type": "integer", "minimum": 1, "maximum": 16777216}}},
+        "logging": {"type": "object", "additionalProperties": false, "required": ["max_record_bytes", "max_records_per_minute"], "properties": {"max_record_bytes": {"type": "integer", "minimum": 1, "maximum": 65536}, "max_records_per_minute": {"type": "integer", "minimum": 1, "maximum": 100000}, "max_total_bytes_per_minute": {"type": "integer", "minimum": 1, "maximum": 16777216}}}
+      }
+    },
+    "context": {
+      "type": "object", "additionalProperties": false,
+      "required": ["app_id", "package_digest", "instance_id", "session_id", "contract_version", "granted_capabilities"],
+      "properties": {"app_id": {"$ref": "#/$defs/id"}, "package_digest": {"$ref": "#/$defs/digest"}, "instance_id": {"$ref": "#/$defs/id"}, "session_id": {"$ref": "#/$defs/id"}, "contract_version": {"type": "string", "minLength": 1}, "granted_capabilities": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}}
+    },
+    "denial": {
+      "type": "object", "additionalProperties": false, "required": ["code", "retryable"],
+      "properties": {"code": {"enum": ["unauthenticated", "unauthorized", "capability_unavailable", "invalid_request", "resource_exhausted", "conflict", "not_found", "backend_unavailable", "unsupported_version", "outcome_uncertain"]}, "retryable": {"type": "boolean"}, "message": {"type": "string", "maxLength": 512}}
+    },
+    "request": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema", "request_id", "context", "operation"],
+      "properties": {"schema": {"const": "org.ozma.portable-app/1"}, "request_id": {"$ref": "#/$defs/id"}, "context": {"$ref": "#/$defs/context"}, "operation": {"enum": ["settings.get", "settings.put", "settings.lookup", "log.write"]}, "key": {"$ref": "#/$defs/id"}, "value": {"type": ["string", "number", "integer", "boolean", "object", "array", "null"]}, "expected_revision": {"type": "integer", "minimum": 0}, "records": {"type": "array", "maxItems": 100, "items": {"type": "object"}}},
+      "oneOf": [
+        {"properties": {"operation": {"const": "settings.get"}}, "required": ["operation", "key"], "not": {"anyOf": [{"required": ["value"]}, {"required": ["expected_revision"]}, {"required": ["value_digest"]}, {"required": ["records"]}]}},
+        {"properties": {"operation": {"const": "settings.put"}}, "required": ["operation", "key", "value", "expected_revision"], "not": {"anyOf": [{"required": ["value_digest"]}, {"required": ["records"]}]}},
+        {"properties": {"operation": {"const": "settings.lookup"}}, "required": ["operation"], "not": {"anyOf": [{"required": ["key"]}, {"required": ["value"]}, {"required": ["expected_revision"]}, {"required": ["records"]}]}},
+        {"properties": {"operation": {"const": "log.write"}}, "required": ["operation", "records"], "not": {"anyOf": [{"required": ["key"]}, {"required": ["value"]}, {"required": ["expected_revision"]}, {"required": ["value_digest"]}]}}
+      ]
+    },
+    "result": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema", "request_id", "status"],
+      "properties": {"schema": {"const": "org.ozma.portable-app/1"}, "request_id": {"$ref": "#/$defs/id"}, "status": {"enum": ["accepted", "committed", "value", "queued", "dropped", "denied"]}, "revision": {"type": "integer", "minimum": 0}, "value": {}, "dropped_records": {"type": "integer", "minimum": 0}, "reason": {"enum": ["quota", "rate_limit", "oversize"]}, "denial": {"$ref": "#/$defs/denial"}},
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "committed"}}, "required": ["status"]}, "then": {"required": ["revision"], "not": {"anyOf": [{"required": ["value"]}, {"required": ["dropped_records"]}, {"required": ["reason"]}, {"required": ["denial"]}]}}},
+        {"if": {"properties": {"status": {"const": "value"}}, "required": ["status"]}, "then": {"required": ["revision", "value"], "not": {"anyOf": [{"required": ["dropped_records"]}, {"required": ["reason"]}, {"required": ["denial"]}]}}},
+        {"if": {"properties": {"status": {"const": "dropped"}}, "required": ["status"]}, "then": {"required": ["dropped_records", "reason"], "not": {"anyOf": [{"required": ["revision"]}, {"required": ["value"]}, {"required": ["denial"]}]}}},
+        {"if": {"properties": {"status": {"const": "denied"}}, "required": ["status"]}, "then": {"required": ["denial"], "not": {"anyOf": [{"required": ["revision"]}, {"required": ["value"]}, {"required": ["dropped_records"]}, {"required": ["reason"]}]}}},
+        {"if": {"properties": {"status": {"enum": ["accepted", "queued"]}}, "required": ["status"]}, "then": {"not": {"anyOf": [{"required": ["revision"]}, {"required": ["denial"]}, {"required": ["dropped_records"]}, {"required": ["reason"]}]}}}
+      ]
+    }
+  }
+}
