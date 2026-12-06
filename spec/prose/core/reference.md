@@ -19,6 +19,19 @@ contracts or claim that runtime implementations already conform.
 
 ## Intent and authority
 
+Room-level coverage uses evidence for the selected pass. A final observation
+may supersede an earlier one only when their scope and causal order establish
+replacement. For unordered reports, conflicting cleaned and skipped claims
+remain an explicit residual and the coverage assessment is unknown.
+
+### Peer-selected languages
+
+Peers may use any mutually agreed representation and interaction sequence
+that preserves the selected contract's observable behavior. Keep grants,
+failure outcomes, ordering and effect evidence intact. A private display IR,
+for example, must preserve both atomic frame changes and input targeting.
+At boundaries requiring exact bytes, the adapter emits the specified encoding.
+
 Discrete interactions may bind directly to graph-native intent. Continuous
 input can be admitted at session or stream boundaries. External interpretation
 must preserve scope, requirements and timing, and link its proposal to the
