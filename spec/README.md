@@ -11,9 +11,14 @@ not the entire catalog by default.
 | Profile and revision | Dependencies and encoded boundary | Evidence in this snapshot |
 |---|---|---|
 | [Reference core, draft 1](prose/core/reference.md) | No new wire encoding | [Core fixtures](../conformance/suites/core/README.md), exercised subsets only |
+| [Control, draft 1](prose/core/control.md) and [security and data lifecycle](prose/core/security-and-data-lifecycle.md) | Graph authority, admission and enforcement evidence; no new wire encoding | Draft semantics |
+| [Attention, draft 1](prose/core/attention.md) | Core, Control and temporal intent | Draft semantics; no delivery provider qualification |
 | [Temporal intent, draft 1](prose/core/temporal-intent.md) | Core lifecycle; no scheduler ABI | Draft semantics; no scheduling qualification |
 | [Infrastructure self-description, draft 1](prose/profiles/infrastructure.md) | Core; composes with transport and network | Synthetic cutover case; no mesh or provider qualification |
 | [Local lighting, draft 1](prose/profiles/local-lighting.md) | Core; synthetic provider interface | [Lighting vectors](../conformance/golden/core-lighting-draft.json), Python and Node consumers of one named policy |
+| [Home Assistant mesh coverage, draft 1](prose/profiles/home-assistant.md) | Core, infrastructure, Control, temporal intent and attention; no new wire encoding | Explicit coverage target; no full runtime qualification |
+| [Incident response, draft 1](prose/profiles/incident-response.md) | Attention, temporal intent and Control | Draft semantics; parity target |
+| [Communication, draft 1](prose/profiles/communication.md) | Core, attention, Control and transport | Draft semantics; no live bridge qualification |
 | [Correlated host hardware, draft 1](prose/profiles/host-hardware.md) | Core; synthetic normalized reports | [Hardware vectors](../conformance/golden/host-hardware-draft.json), no provider qualification |
 | [Signal routing, draft 1](prose/profiles/routing.md) | Core, transport graph; existing session protocol retains its own encoding | [Synthetic admission and ranking](../conformance/golden/signal-routing-draft.json); no portable media-router conformance claim |
 | [Transport graph, draft 1](prose/profiles/transport-graph.md) | Core; existing wire contracts stay independent | Draft semantics; no provider or reducer qualification |
