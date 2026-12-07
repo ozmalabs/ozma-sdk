@@ -1,0 +1,419 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/service-catalog-v1.schema.json",
+  "title": "Service catalog (draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "catalog",
+    "entries"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.service-catalog/1"
+    },
+    "catalog": {
+      "$ref": "#/$defs/ref"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "time": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mesh",
+        "id"
+      ],
+      "properties": {
+        "mesh": {
+          "$ref": "#/$defs/text"
+        },
+        "id": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "download",
+            "install",
+            "configure",
+            "account",
+            "licence",
+            "purchase",
+            "subscription",
+            "approval",
+            "hardware",
+            "wake",
+            "thaw",
+            "start",
+            "power-on",
+            "spin-up",
+            "attach"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$"
+        }
+      ]
+    },
+    "measure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quantity",
+        "unit",
+        "basis"
+      ],
+      "properties": {
+        "quantity": {
+          "type": "number",
+          "minimum": 0
+        },
+        "unit": {
+          "$ref": "#/$defs/text"
+        },
+        "basis": {
+          "enum": [
+            "declared",
+            "estimate",
+            "upper-bound",
+            "observed"
+          ]
+        }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "amount",
+        "currency",
+        "recurrence"
+      ],
+      "properties": {
+        "amount": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "recurrence": {
+          "enum": [
+            "once",
+            "per-use",
+            "period"
+          ]
+        },
+        "period": {
+          "$ref": "#/$defs/measure"
+        }
+      },
+      "if": {
+        "properties": {
+          "recurrence": {
+            "const": "period"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "period"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "period"
+          ]
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "mustUnderstand",
+        "after",
+        "measures",
+        "satisfiedBy"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "mustUnderstand": {
+          "type": "boolean"
+        },
+        "after": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "measures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/measure"
+          }
+        },
+        "cost": {
+          "$ref": "#/$defs/cost"
+        },
+        "authority": {
+          "$ref": "#/$defs/text"
+        },
+        "satisfiedBy": {
+          "enum": [
+            "provider",
+            "caller",
+            "operator",
+            "external"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "availability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "observedAt",
+        "source"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "ready",
+            "activatable",
+            "starting",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "source": {
+          "$ref": "#/$defs/ref"
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "offer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "provider",
+        "availability",
+        "steps"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "provider": {
+          "$ref": "#/$defs/ref"
+        },
+        "availability": {
+          "$ref": "#/$defs/availability"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "usageCosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cost"
+          }
+        },
+        "extensions": {
+          "type": "object"
+        },
+        "power": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/power"
+          }
+        },
+        "dormancy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "returnsTo",
+            "after"
+          ],
+          "properties": {
+            "returnsTo": {
+              "enum": [
+                "activatable",
+                "unavailable"
+              ]
+            },
+            "after": {
+              "$ref": "#/$defs/measure"
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "availability": {
+            "properties": {
+              "state": {
+                "const": "ready"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "steps": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "offers"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ref"
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contract"
+          ],
+          "properties": {
+            "contract": {
+              "$ref": "#/$defs/text"
+            },
+            "revision": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "system",
+            "nativeId"
+          ],
+          "properties": {
+            "system": {
+              "$ref": "#/$defs/text"
+            },
+            "nativeId": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        },
+        "offers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/offer"
+          }
+        },
+        "extensions": {
+          "type": "object"
+        },
+        "hardware": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "resource"
+          ],
+          "properties": {
+            "resource": {
+              "$ref": "#/$defs/ref"
+            },
+            "class": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "service"
+          ]
+        },
+        {
+          "required": [
+            "hardware"
+          ]
+        }
+      ]
+    },
+    "power": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "draw"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "ready",
+            "activatable",
+            "starting"
+          ]
+        },
+        "draw": {
+          "$ref": "#/$defs/measure"
+        }
+      }
+    }
+  }
+}
