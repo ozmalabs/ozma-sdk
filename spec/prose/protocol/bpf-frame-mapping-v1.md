@@ -50,15 +50,28 @@ mapping or deliver unauthenticated bytes.
 
 ## Execution
 
-A host runs the codec in a kernel (OzmaOS: in-kernel BPF) or in a userspace
-BPF interpreter implementing the same ABI. Both must produce identical carrier
-octets for identical inputs, key material and nonces. A host loads a codec only
+The BPF program in the descriptor is the reference implementation of the
+mapping. A host runs it in one of three ways:
+
+- in-kernel BPF (OzmaOS);
+- a userspace BPF interpreter or JIT implementing the same ABI (the default on
+  other hosts);
+- a native codec, where performance requires it.
+
+A native codec is an implementation of a specific descriptor digest, not a new
+mapping. It is offered under that digest only after it is qualified against the
+reference program: identical carrier octets for the descriptor's vectors and for
+differential runs over the same inputs, key material and nonces, and identical
+rejection of every negative case. A host must not offer a digest whose native
+codec is unqualified, and must not substitute a native codec for a different
+digest. All three must produce identical carrier octets for identical inputs. A host loads a codec only
 after local admission of that exact descriptor (for example, a signed and
 allow-listed digest). Peer offers never cause a load by themselves.
 
 ## Qualification
 
 No byte vectors yet. Before this profile leaves draft it needs: a reference
-codec, a userspace ABI implementation, vectors of carrier octets for a fixed
+codec, a userspace ABI implementation, a differential harness that runs a
+native codec against the reference program, vectors of carrier octets for a fixed
 key, nonce and payload, and negative cases for `emit` of unsealed data, replay,
 oversize frames and decoder failure.
