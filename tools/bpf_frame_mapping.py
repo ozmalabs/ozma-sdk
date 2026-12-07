@@ -39,8 +39,8 @@ def parse(octets):
         raise ValueError('retention limit exceeds replay window')
     if retention and (direction != 3 or not 1 <= timeout <= 60000):
         raise ValueError('retention needs direction 03 and a timeout')
-    if not retention and timeout:
-        raise ValueError('timeout without retention')
+    if not retention and (timeout or retransmissions):
+        raise ValueError('timeout or retransmissions without retention')
     if retransmissions > 15:
         raise ValueError('too many retransmissions')
     length = take(1)[0]
@@ -51,6 +51,9 @@ def parse(octets):
     template = parse_template(take(take(1)[0]), carrier, flows)
     size, = struct.unpack('>I', take(4))
     obj = take(size)
+    header = sum(n if kind != 'const' else len(n) for kind, n in template)
+    if max_frame < header + 16:
+        raise ValueError('maximum frame below header plus tag')
     if pos != len(octets):
         raise ValueError('trailing octets')
     return {

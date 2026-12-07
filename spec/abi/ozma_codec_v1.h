@@ -45,6 +45,9 @@ typedef int ozma_s32;
 #define OZMA_P_TAG_BYTES      7  /* AEAD tag size */
 #define OZMA_P_LARGEST_ACKED  8  /* per send flow; UINT64_MAX before any ack */
 
+/* Host reset code for streams lost to a failed decode */
+#define OZMA_RESET_CODEC_FAILURE 0xffffffffu
+
 /* Opaque handles. Valid only within the invocation that produced them. */
 struct ozma_payload;
 struct ozma_body;
@@ -86,6 +89,7 @@ struct ozma_flush_ctx {
  */
 extern ozma_s32 ozma_payload_read(struct ozma_payload *p, ozma_u32 off,
 				  void *dst, ozma_u32 len) __ksym;
+/* Returns NULL for a flow this side does not send on. */
 extern struct ozma_body *ozma_body_new(ozma_u16 flow) __ksym;
 extern ozma_s32 ozma_body_write(struct ozma_body *b, const void *src,
 				ozma_u32 len) __ksym;
