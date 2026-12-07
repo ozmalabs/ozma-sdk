@@ -1,0 +1,21 @@
+{
+  "ir_version": 1,
+  "id": "clock",
+  "name": "Clock",
+  "provenance": {
+    "source": "synthetic"
+  },
+  "buses": [],
+  "program": {
+    "init": [],
+    "sample": [
+      {
+        "op": "delay",
+        "milliseconds": 1
+      },
+      {
+        "op": "future_required_step"
+      }
+    ]
+  }
+}

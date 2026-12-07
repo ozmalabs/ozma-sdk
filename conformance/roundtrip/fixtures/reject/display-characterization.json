@@ -1,0 +1,83 @@
+{
+  "schema": "org.ozma.device-characterization/1",
+  "id": "example.monitor",
+  "revision": "1",
+  "subject": {
+    "scope": "model",
+    "class": "monitor",
+    "manufacturer": "Example",
+    "model": "Lab Panel"
+  },
+  "claims": [
+    {
+      "property": "display.sampling",
+      "value": "fixed-matrix",
+      "conditions": {},
+      "evidence": {
+        "kind": "internal-datasheet",
+        "source": "synthetic panel drawing \u00a72"
+      }
+    },
+    {
+      "property": "display.signal",
+      "conditions": {
+        "port": "HDMI-1",
+        "mode": "3840x2160p60"
+      },
+      "value": {
+        "encoding": "YCbCr 4:2:2",
+        "transfer": "PQ",
+        "primaries": "BT.2020",
+        "bitsPerComponent": 10
+      },
+      "evidence": {
+        "kind": "manufacturer",
+        "source": "synthetic manual table 4"
+      }
+    },
+    {
+      "property": "display.input-to-light-ms",
+      "conditions": {
+        "port": "HDMI-1",
+        "mode": "3840x2160p60",
+        "preset": "game",
+        "position": "centre",
+        "transition": "black to white"
+      },
+      "value": 12.4,
+      "evidence": {
+        "kind": "future-required-evidence",
+        "source": "synthetic review table 1",
+        "method": "input frame start to centre photodiode crossing 50%, median of 30 trials"
+      }
+    },
+    {
+      "property": "display.luminance-cd-m2",
+      "value": 530,
+      "conditions": {
+        "windowPercent": 10,
+        "durationSeconds": 5,
+        "preset": "cinema",
+        "stimulus": "PQ white"
+      },
+      "evidence": {
+        "kind": "review-measurement",
+        "source": "synthetic photometry table 2"
+      }
+    },
+    {
+      "property": "display.pixel-geometry",
+      "value": {
+        "formation": "fixed-matrix",
+        "columns": 3840,
+        "rows": 2160,
+        "subpixelLayout": "horizontal-rgb-stripe"
+      },
+      "conditions": {},
+      "evidence": {
+        "kind": "internal-datasheet",
+        "source": "synthetic panel drawing section 2"
+      }
+    }
+  ]
+}

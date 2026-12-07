@@ -1,0 +1,18 @@
+{
+  "schema": "org.ozma.application-graph/1",
+  "revision": 2,
+  "nodes": [
+    {
+      "id": "editor",
+      "kind": "application",
+      "name": "Editor"
+    },
+    {
+      "id": "main",
+      "kind": "window",
+      "name": "Document",
+      "parent_id": "editor",
+      "interactive": false
+    }
+  ]
+}
