@@ -1,0 +1,30 @@
+{
+  "id": "outdoor-temperature",
+  "kind": "number",
+  "label": "Outside",
+  "binding": {
+    "metric": "temperature",
+    "unit": "Cel"
+  },
+  "source": {
+    "format": "ozma.widget-ir",
+    "source_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "assets": [
+    {
+      "id": "preview",
+      "path": "preview.png",
+      "mime": "image/png",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kind": "image"
+    }
+  ],
+  "extensions": {
+    "example.future/1": {
+      "thresholds": [
+        10,
+        20
+      ]
+    }
+  }
+}

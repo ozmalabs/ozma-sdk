@@ -1,0 +1,25 @@
+{
+  "format": "ozma-device-partial-import",
+  "format_version": 1,
+  "status": "partial",
+  "source": {
+    "format": "CMSIS-SVD",
+    "locator": "fixture.svd"
+  },
+  "device": {
+    "name": "STM32F0",
+    "peripherals": []
+  },
+  "completeness": {
+    "executable": false,
+    "imported": [
+      "device name"
+    ],
+    "required_for_execution": [
+      "review"
+    ]
+  },
+  "semantic_loss": [
+    "XML source is outside this partial-import document"
+  ]
+}

@@ -65,6 +65,17 @@ their status and applicability are independent. The AGPL runtime
 
 ## Rules
 
+**Native-state fidelity applies across IRs.** For each supported native
+profile, import followed by export to that same profile must recover the
+declared state from serialized IR alone and preserve its native interpretation.
+Declare the scope, dialect revision, equality rule and evidence. A byte-exact
+profile must reproduce the bytes, including uninterpreted extensions. A
+semantic profile must specify which source distinctions are immaterial; when
+those distinctions matter to the source the weaker claim is insufficient.
+Never silently omit an obligation: reject unsupported export without partial
+output. Cross-system mappings are separate, optional and report their own
+limitations. See the [shared round-trip suite](../conformance/roundtrip/README.md).
+
 1. **Edit here, not in the runtime.** A change lands as a commit in this
    repository, a new tag, then a submodule bump in `ozma`.
 2. **Proto:** package `ozma.v1`, proto3, `buf lint`/`buf format` clean.

@@ -1,0 +1,23 @@
+{
+  "id": "example.dashboard",
+  "version": 1,
+  "fields": [
+    {
+      "id": 3,
+      "key": "example/temperature",
+      "type": "sint",
+      "scale": 100
+    }
+  ],
+  "actions": [],
+  "layout": {
+    "type": "column",
+    "children": []
+  },
+  "extensions": {
+    "example.palette": [
+      2,
+      1
+    ]
+  }
+}
