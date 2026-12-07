@@ -1,0 +1,198 @@
+[
+  {
+    "schema": "org.ozma.scoped-access/1",
+    "kind": "principal",
+    "subject": {
+      "mesh": "home",
+      "id": "alice"
+    },
+    "session": {
+      "mesh": "home",
+      "id": "session1"
+    },
+    "issuer": {
+      "mesh": "home",
+      "id": "auth"
+    }
+  },
+  {
+    "schema": "org.ozma.scoped-access/1",
+    "kind": "role-binding",
+    "binding": {
+      "ref": {
+        "mesh": "home",
+        "id": "membership"
+      },
+      "revision": "1"
+    },
+    "subject": {
+      "mesh": "home",
+      "id": "alice"
+    },
+    "role": {
+      "ref": {
+        "mesh": "home",
+        "id": "reader"
+      },
+      "revision": "1"
+    },
+    "resourceScope": {
+      "mesh": "home",
+      "id": "photo"
+    },
+    "issuer": {
+      "mesh": "home",
+      "id": "auth"
+    },
+    "validFrom": 1,
+    "expiresAt": 100,
+    "status": "active"
+  },
+  {
+    "schema": "org.ozma.scoped-access/1",
+    "kind": "control",
+    "control": {
+      "ref": {
+        "mesh": "home",
+        "id": "allow-read"
+      },
+      "revision": "1"
+    },
+    "issuer": {
+      "mesh": "home",
+      "id": "owner"
+    },
+    "resourceScope": {
+      "mesh": "home",
+      "id": "photo"
+    },
+    "operation": "object.read",
+    "effect": "grant",
+    "validFrom": 1,
+    "expiresAt": 100,
+    "authority": {
+      "mesh": "home",
+      "id": "owner"
+    },
+    "evaluator": {
+      "mesh": "home",
+      "id": "policy"
+    },
+    "rule": {
+      "ref": {
+        "mesh": "home",
+        "id": "reader-may-read"
+      },
+      "revision": "1"
+    }
+  },
+  {
+    "schema": "org.ozma.scoped-access/1",
+    "kind": "object-reference",
+    "target": {
+      "object": {
+        "mesh": "home",
+        "id": "photo"
+      },
+      "revision": "A"
+    }
+  },
+  {
+    "schema": "org.ozma.scoped-access/1",
+    "kind": "decision",
+    "decision": {
+      "mesh": "home",
+      "id": "d1"
+    },
+    "subject": {
+      "mesh": "home",
+      "id": "alice"
+    },
+    "session": {
+      "mesh": "home",
+      "id": "session1"
+    },
+    "operation": "object.read",
+    "target": {
+      "object": {
+        "mesh": "home",
+        "id": "photo"
+      },
+      "revision": "A"
+    },
+    "stage": {
+      "mesh": "home",
+      "id": "read-point"
+    },
+    "controls": [
+      {
+        "ref": {
+          "mesh": "home",
+          "id": "allow-read"
+        },
+        "revision": "1"
+      }
+    ],
+    "bindings": [
+      {
+        "ref": {
+          "mesh": "home",
+          "id": "membership"
+        },
+        "revision": "1"
+      }
+    ],
+    "asOf": 10,
+    "expiresAt": 20,
+    "outcome": "admitted",
+    "constraints": [],
+    "duties": [],
+    "reason": "role-match"
+  },
+  {
+    "schema": "org.ozma.scoped-access/1",
+    "kind": "enforcement",
+    "decision": {
+      "mesh": "home",
+      "id": "d1"
+    },
+    "receipt": {
+      "mesh": "home",
+      "id": "r1"
+    },
+    "point": {
+      "mesh": "home",
+      "id": "read-point"
+    },
+    "source": {
+      "mesh": "home",
+      "id": "storage-observer"
+    },
+    "at": 12,
+    "effect": "object.read",
+    "status": "denied"
+  },
+  {
+    "schema": "org.ozma.scoped-access/1",
+    "kind": "enforcement",
+    "decision": {
+      "mesh": "home",
+      "id": "d1"
+    },
+    "receipt": {
+      "mesh": "home",
+      "id": "r2"
+    },
+    "point": {
+      "mesh": "home",
+      "id": "read-point"
+    },
+    "source": {
+      "mesh": "home",
+      "id": "storage-observer"
+    },
+    "at": 12,
+    "effect": "bytes-released",
+    "status": "observed"
+  }
+]

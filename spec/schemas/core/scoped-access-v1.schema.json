@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/scoped-access-v1.schema.json",
+  "title": "Scoped access records (draft)",
+  "type": "object",
+  "properties": {"schema": {"const": "org.ozma.scoped-access/1"}},
+  "required": ["schema", "kind"],
+  "oneOf": [
+    {"properties": {"kind": {"const": "principal"}, "subject": {"$ref":"#/$defs/ref"}, "session": {"$ref":"#/$defs/ref"}, "issuer": {"$ref":"#/$defs/ref"}}, "required":["subject","session","issuer"]},
+    {"properties": {"kind":{"const":"role-binding"}, "binding":{"$ref":"#/$defs/version"}, "subject":{"$ref":"#/$defs/ref"}, "role":{"$ref":"#/$defs/version"}, "resourceScope":{"$ref":"#/$defs/ref"}, "issuer":{"$ref":"#/$defs/ref"}, "validFrom":{"$ref":"#/$defs/time"}, "expiresAt":{"$ref":"#/$defs/time"}, "status":{"enum":["active","revoked"]}}, "required":["binding","subject","role","resourceScope","issuer","validFrom","expiresAt","status"]},
+    {"properties": {"kind":{"const":"control"}, "control":{"$ref":"#/$defs/version"}, "issuer":{"$ref":"#/$defs/ref"}, "resourceScope":{"$ref":"#/$defs/ref"}, "operation":{"$ref":"#/$defs/text"}, "effect":{"enum":["grant","prohibit","constrain","duty"]}, "validFrom":{"$ref":"#/$defs/time"}, "expiresAt":{"$ref":"#/$defs/time"}, "authority":{"$ref":"#/$defs/ref"}, "evaluator":{"$ref":"#/$defs/ref"}, "rule":{"$ref":"#/$defs/version"}}, "required":["control","issuer","resourceScope","operation","effect","validFrom","expiresAt","authority","evaluator","rule"]},
+    {"properties": {"kind":{"const":"object-reference"}, "target":{"$ref":"#/$defs/target"}}, "required":["target"]},
+    {"properties": {"kind":{"const":"decision"}, "decision":{"$ref":"#/$defs/ref"}, "session":{"$ref":"#/$defs/ref"}, "subject":{"$ref":"#/$defs/ref"}, "operation":{"$ref":"#/$defs/text"}, "target":{"$ref":"#/$defs/pin"}, "stage":{"$ref":"#/$defs/ref"}, "controls":{"$ref":"#/$defs/versions"}, "bindings":{"$ref":"#/$defs/versions"}, "asOf":{"$ref":"#/$defs/time"}, "expiresAt":{"$ref":"#/$defs/time"}, "outcome":{"enum":["admitted","denied","pending"]}, "constraints":{"$ref":"#/$defs/versions"}, "duties":{"$ref":"#/$defs/versions"}, "reason":{"$ref":"#/$defs/text"}}, "required":["decision","session","subject","operation","target","stage","controls","bindings","asOf","expiresAt","outcome","constraints","duties","reason"]},
+    {"properties": {"kind":{"const":"enforcement"}, "decision":{"$ref":"#/$defs/ref"}, "receipt":{"$ref":"#/$defs/ref"}, "point":{"$ref":"#/$defs/ref"}, "source":{"$ref":"#/$defs/ref"}, "at":{"$ref":"#/$defs/time"}, "effect":{"$ref":"#/$defs/text"}, "status":{"enum":["denied","accepted","observed","duty-verified","uncertain"]}}, "required":["decision","receipt","point","source","at","effect","status"]}
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "text":{"type":"string","minLength":1},
+    "time":{"type":"integer","minimum":0,"maximum":9007199254740991},
+    "ref":{"type":"object","required":["mesh","id"],"additionalProperties":false,"properties":{"mesh":{"$ref":"#/$defs/text"},"id":{"$ref":"#/$defs/text"}}},
+    "version":{"type":"object","required":["ref","revision"],"additionalProperties":false,"properties":{"ref":{"$ref":"#/$defs/ref"},"revision":{"$ref":"#/$defs/text"}}},
+    "versions":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/version"}},
+    "pin":{"type":"object","required":["object","revision"],"additionalProperties":false,"properties":{"object":{"$ref":"#/$defs/ref"},"revision":{"$ref":"#/$defs/text"}}},
+    "target":{"oneOf":[{"$ref":"#/$defs/pin"},{"type":"object","required":["object","current"],"additionalProperties":false,"properties":{"object":{"$ref":"#/$defs/ref"},"current":{"const":true}}}]}
+  }
+}

@@ -1,0 +1,8 @@
+version: 1
+
+dn: CN=b.example,CN=System,DC=a,DC=example
+objectClass: trustedDomain
+trustPartner: b.example
+trustDirection: 2
+trustAttributes: 8
+trustType: 2
