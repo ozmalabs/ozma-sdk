@@ -59,9 +59,12 @@ confidentiality boundary: numbers and identifier strings can still encode
 data, so a producer must not place secret values in them.
 
 A record must not contain private keys, passwords, tokens or other secret
-values. The schema's bounded fields reduce where such values can appear; the
-key-blob and graph rules below complete the boundary, so schema validity alone
-does not satisfy it. The reference tool also scans every string for
+values. The schema's bounded fields reduce where such values can appear, and
+the key-blob rules below limit `publicPart` to public-key structure and size.
+Neither can tell a public value from a secret of the same size: an ed25519
+key field holds any 32 bytes, the size of a private seed, and an RSA modulus
+can carry arbitrary bytes. The producer remains responsible for keeping
+secrets out of every record. The reference tool also scans every string for
 well-known secret formats; that scan is a lint and cannot prove a record is
 free of secrets.
 
@@ -91,7 +94,8 @@ for `sign-only`, `reveal` for `secret`, `metadata` for `public`).
 It must also decode every `publicPart` key and reject it unless the base64
 blob is exactly a public key of the named type: the encoded type matches the
 name, the fields have the lengths that type defines (a 32-byte ed25519 key, an
-uncompressed point on the named curve, an RSA exponent and modulus of at least
+uncompressed point of the named curve's length (on-curve validity is not
+checked), an RSA exponent and modulus of at least
 2048 bits, an `ssh:` application for security keys), and no bytes follow.
 A prefix that decodes correctly does not make the rest public. The SDK
 round-trip reference applies these rules on import and export.

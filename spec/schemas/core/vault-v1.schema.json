@@ -573,7 +573,7 @@
     },
     "knownHostsLine": {
       "type": "string",
-      "pattern": "^(@cert-authority |@revoked )?(\\|1\\|[A-Za-z0-9+/]{27}=\\|[A-Za-z0-9+/]{27}=|[A-Za-z0-9.*?\\[\\]:,-]{1,253}) (ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com) [A-Za-z0-9+/]+={0,2}( [A-Za-z0-9@._:+=-]{1,128})?$",
+      "pattern": "^(@cert-authority |@revoked )?(\\|1\\|[A-Za-z0-9+/]{27}=\\|[A-Za-z0-9+/]{27}=|[A-Za-z0-9.*?!\\[\\]:,-]{1,253}) (ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com) [A-Za-z0-9+/]+={0,2}( [A-Za-z0-9@._:+=-]{1,128})?$",
       "description": "known_hosts line: optional marker, plain or hashed host field, key, optional comment."
     }
   }

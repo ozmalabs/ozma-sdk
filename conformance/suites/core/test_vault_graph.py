@@ -137,6 +137,7 @@ class VaultGraph(unittest.TestCase):
             (0, 'SHA256:' + 'A' * 43),
             (3, HASHED + ' ssh-ed25519 ' + ED),
             (3, '@cert-authority *.prod.example ssh-ed25519 ' + ED),
+            (3, '*.prod.example,!bastion.prod.example ssh-ed25519 ' + ED),
             (3, '[db1.prod.example]:2222 ssh-ed25519 ' + ED + ' rotated-2026'),
         ]
         for index, value in forms:
