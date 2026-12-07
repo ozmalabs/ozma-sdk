@@ -14,6 +14,7 @@
     {"id":"org.ozma.scoped-access/1","owner":"core","status":"draft","document":"schemas/core/scoped-access-v1.schema.json","description":"Session principal, role binding, control revision, object reference, decision and enforcement evidence."},
     {"id":"org.ozma.contract-ir/1","owner":"core","status":"draft","document":"schemas/core/contract-ir-v1.schema.json","description":"Ordered contract terms shared by native and imported declarations."},
     {"id":"org.ozma.service-contract/1","owner":"core","status":"draft","document":"schemas/core/service-contract-v1.schema.json","description":"Native service behavior and interaction contract."},
+    {"id":"org.ozma.boot-integrity-claim/1","owner":"security","status":"draft","document":"schemas/core/boot-integrity-claim-v1.schema.json","description":"Evidence envelope for appraised operating mode, active/standby generations and governed transitions; not an attestation format."},
     {"id":"org.ozma.adoption-path/1","owner":"device","status":"draft","document":"schemas/device/adoption-path-v1.schema.json","description":"Provider requirements and evidence for resource commissioning."},
     {
       "id": "org.ozma.authoring-package/1",

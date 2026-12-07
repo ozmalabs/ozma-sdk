@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/boot-integrity-claim-v1.schema.json",
+  "title": "Boot integrity and operating-mode evidence claim (draft)",
+  "description": "A claim envelope and evidence references; schema validity is not attestation or policy appraisal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "subject", "observation", "mode", "active_generation", "appraisal"],
+  "properties": {
+    "schema": {"const": "org.ozma.boot-integrity-claim/1"},
+    "subject": {"$ref": "#/$defs/scoped_ref"},
+    "observation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["incarnation", "boot_id", "observed_at", "valid_until"],
+      "properties": {
+        "incarnation": {"$ref": "#/$defs/id"},
+        "boot_id": {"$ref": "#/$defs/id"},
+        "observed_at": {"type": "string", "format": "date-time"},
+        "valid_until": {"type": "string", "format": "date-time"}
+      }
+    },
+    "mode": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "profile_revision"],
+      "properties": {
+        "value": {"enum": ["protected", "flexible", "development", "unknown"]},
+        "profile_revision": {"$ref": "#/$defs/id"},
+        "effective_control_revisions": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}}
+      }
+    },
+    "active_generation": {"$ref": "#/$defs/generation"},
+    "standby_generations": {
+      "type": "array", "maxItems": 8,
+      "items": {"$ref": "#/$defs/generation_role"}
+    },
+    "appraisal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "provider", "policy_revision", "appraised_at", "evidence_refs", "limitations"],
+      "properties": {
+        "status": {"enum": ["appraised", "pending", "rejected", "unavailable"]},
+        "provider": {"$ref": "#/$defs/scoped_ref"},
+        "policy_revision": {"$ref": "#/$defs/scoped_ref"},
+        "appraised_at": {"type": "string", "format": "date-time"},
+        "evidence_refs": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}},
+        "limitations": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "transition": {"$ref": "#/$defs/transition"}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "scoped_ref": {
+      "type": "object", "additionalProperties": false, "required": ["scope", "id"],
+      "properties": {"scope": {"$ref": "#/$defs/id"}, "id": {"$ref": "#/$defs/id"}}
+    },
+    "generation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["generation_id", "image_digest", "signer", "role"],
+      "properties": {
+        "generation_id": {"$ref": "#/$defs/id"},
+        "image_digest": {"$ref": "#/$defs/digest"},
+        "signer": {"$ref": "#/$defs/scoped_ref"},
+        "role": {"const": "active"},
+        "boot_evidence_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}}
+      }
+    },
+    "generation_role": {
+      "type": "object", "additionalProperties": false,
+      "required": ["generation_id", "image_digest", "signer", "role"],
+      "properties": {
+        "generation_id": {"$ref": "#/$defs/id"},
+        "image_digest": {"$ref": "#/$defs/digest"},
+        "signer": {"$ref": "#/$defs/scoped_ref"},
+        "role": {"enum": ["trial", "standby", "fallback", "recovery"]}
+      }
+    },
+    "transition": {
+      "type": "object", "additionalProperties": false,
+      "required": ["transition_id", "from_mode", "to_mode", "status", "decision_ref", "receipt_refs"],
+      "properties": {
+        "transition_id": {"$ref": "#/$defs/id"},
+        "from_mode": {"enum": ["protected", "flexible", "development", "unknown"]},
+        "to_mode": {"enum": ["protected", "flexible", "development", "unknown"]},
+        "status": {"enum": ["requested", "authorized", "applied", "verified", "denied", "uncertain"]},
+        "decision_ref": {"$ref": "#/$defs/scoped_ref"},
+        "receipt_refs": {"type": "array", "items": {"$ref": "#/$defs/scoped_ref"}},
+        "data_disposition_refs": {"type": "array", "items": {"$ref": "#/$defs/scoped_ref"}}
+      }
+    }
+  }
+}

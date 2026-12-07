@@ -1,0 +1,41 @@
+[
+  {
+    "name": "appraised protected active generation with fallback",
+    "expected": "valid",
+    "document": {
+      "schema": "org.ozma.boot-integrity-claim/1",
+      "subject": {"scope": "mesh-1", "id": "node-7"},
+      "observation": {"incarnation": "device-inc-3", "boot_id": "boot-19", "observed_at": "2026-12-07T04:00:00Z", "valid_until": "2026-12-07T04:05:00Z"},
+      "mode": {"value": "protected", "profile_revision": "boot-policy-4", "effective_control_revisions": [{"scope": "mesh-1", "id": "control-prod-2"}]},
+      "active_generation": {"generation_id": "gen-12", "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "signer": {"scope": "trust-1", "id": "signer-4"}, "role": "active", "boot_evidence_refs": [{"scope": "evidence-1", "id": "measurement-99"}]},
+      "standby_generations": [{"generation_id": "gen-11", "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "signer": {"scope": "trust-1", "id": "signer-4"}, "role": "fallback"}],
+      "appraisal": {"status": "appraised", "provider": {"scope": "verifier-1", "id": "provider-coreboot"}, "policy_revision": {"scope": "mesh-1", "id": "attestation-policy-8"}, "appraised_at": "2026-12-07T04:00:01Z", "evidence_refs": [{"scope": "evidence-1", "id": "measurement-99"}], "limitations": ["No claim about user-data encryption keys."]},
+      "transition": {"transition_id": "transition-12", "from_mode": "flexible", "to_mode": "protected", "status": "verified", "decision_ref": {"scope": "mesh-1", "id": "decision-12"}, "receipt_refs": [{"scope": "boot-1", "id": "health-12"}], "data_disposition_refs": [{"scope": "lifecycle-1", "id": "rekey-6"}]}
+    }
+  },
+  {
+    "name": "self-reported production without appraisal is not an acceptable claim",
+    "expected": "schema-valid-but-untrusted",
+    "document": {
+      "schema": "org.ozma.boot-integrity-claim/1",
+      "subject": {"scope": "mesh-1", "id": "node-7"},
+      "observation": {"incarnation": "device-inc-3", "boot_id": "boot-20", "observed_at": "2026-12-07T04:00:00Z", "valid_until": "2026-12-07T04:05:00Z"},
+      "mode": {"value": "protected", "profile_revision": "boot-policy-4"},
+      "active_generation": {"generation_id": "gen-12", "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "signer": {"scope": "trust-1", "id": "signer-4"}, "role": "active"},
+      "appraisal": {"status": "unavailable", "provider": {"scope": "verifier-1", "id": "none"}, "policy_revision": {"scope": "mesh-1", "id": "attestation-policy-8"}, "appraised_at": "2026-12-07T04:00:01Z", "evidence_refs": [{"scope": "node-7", "id": "self-report"}], "limitations": ["Self-report only; not independently appraised."]}
+    }
+  },
+  {
+    "name": "development transition records a Control decision and data disposition",
+    "expected": "valid",
+    "document": {
+      "schema": "org.ozma.boot-integrity-claim/1",
+      "subject": {"scope": "mesh-1", "id": "node-7"},
+      "observation": {"incarnation": "device-inc-3", "boot_id": "boot-21", "observed_at": "2026-12-07T04:00:00Z", "valid_until": "2026-12-07T04:05:00Z"},
+      "mode": {"value": "development", "profile_revision": "boot-policy-4"},
+      "active_generation": {"generation_id": "gen-dev-2", "image_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "signer": {"scope": "local-dev", "id": "key-2"}, "role": "active"},
+      "appraisal": {"status": "appraised", "provider": {"scope": "verifier-1", "id": "local-mode-provider"}, "policy_revision": {"scope": "owner-1", "id": "policy-dev-2"}, "appraised_at": "2026-12-07T04:00:01Z", "evidence_refs": [{"scope": "local-evidence", "id": "mode-transition-7"}], "limitations": ["Does not satisfy protected production integrity controls."]},
+      "transition": {"transition_id": "transition-13", "from_mode": "protected", "to_mode": "development", "status": "verified", "decision_ref": {"scope": "owner-1", "id": "control-decision-13"}, "receipt_refs": [{"scope": "boot-1", "id": "dev-mode-active"}], "data_disposition_refs": [{"scope": "data-lifecycle-1", "id": "vault-resealed-4"}]}
+    }
+  }
+]

@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'conformance/**'
+      - 'spec/schemas/core/boot-integrity-claim-v1.schema.json'
+      - 'spec/prose/profiles/boot-integrity.md'
       - 'spec/schemas/**'
       - 'spec/contracts/**'
       - 'spec/registry.json'
@@ -24,6 +26,8 @@ on:
   pull_request:
     paths:
       - 'conformance/**'
+      - 'spec/schemas/core/boot-integrity-claim-v1.schema.json'
+      - 'spec/prose/profiles/boot-integrity.md'
       - 'spec/schemas/**'
       - 'spec/contracts/**'
       - 'spec/registry.json'
