@@ -39,3 +39,65 @@ for carriage and qualified mappings. The synthetic cutover case in the
 admission for a delegated candidate after the native binding is unavailable.
 It does not qualify mesh bootstrap, replication, provider reconciliation or
 failure recovery.
+
+## Workload and storage migration
+
+A migration request identifies a scoped workload or storage resource, its
+current incarnation and placement generation, an allowed destination or
+placement constraint, and what must survive the move. State the maximum
+service interruption and permissible data loss where relevant. The logical
+service's admission record names the observer, start and end events (for
+example last successful source request to first successful destination request),
+time basis and uncertainty. Measure loss against an acknowledged-write watermark
+or named consistency point. Distinguish estimates from enforceable bounds;
+decline mandatory bounds that cannot be supported under Fabric assumptions.
+The logical
+service name can survive a move even if the process, host, storage attachment
+and network path all change. A name resolving at the destination proves
+neither state continuity nor that clients can use the service there.
+
+Native and delegated providers advertise what they can transfer:
+
+| Resource | Example fulfillment | What the caller must be able to distinguish |
+|---|---|---|
+| Container or batch workload | Restart from a pinned image and volume, resume a checkpoint, or drain and reschedule work | Configuration, completed work, in-flight jobs and duplicate external effects |
+| VM | Cold relocation or live transfer of memory, CPU/device state and storage bindings | Reboot versus resume; unsupported devices, lost connections and measured pause |
+| Application | Start a compatible instance and rebind services, or hand off a session at an application checkpoint | Persistent settings, open session state and outstanding operation receipts; destination grants are evaluated afresh |
+| Storage alone or with compute | Replicate a volume or revision, reconcile outstanding writes and switch attachments | A usable replica versus the authoritative writable copy; verified revision or write watermark |
+
+Before execution, identify dependent compute, storage, services and devices;
+verify destination compatibility, authority, capacity and transfer budget.
+Record the chosen mode and residuals. A restart is ineligible when the caller
+requires live session continuity. Read-only copying may proceed while the
+source serves traffic if policy permits it. Copy completion does not transfer
+portable-app receipt lookup authority. Distinguish restart with persistent
+settings from resume with receipt continuity. Admit the latter only with an
+authorized way to resolve outstanding source-instance receipts, including
+after a lost reply; otherwise decline that mode. Reevaluate destination grants
+independently under the [portable-app contract](portable-app-runtime.md).
+Copy completion also does not transfer
+ownership. For coupled resources, establish a consistent checkpoint or record
+how application recovery will reconcile their state.
+
+Expose a stable migration ID for request replay, inspection and cancellation.
+Report preparation, state transfer, cutover, destination verification and
+source retirement separately. At cutover, bind the new placement to the
+expected generation. For exclusive writers, obtain evidence that the storage
+or effect boundary rejects writes from the previous generation before enabling
+destination writes. A drain alone cannot establish this. If ownership cannot
+be verified, suspend destination activation. Use the [management contract](../../contracts/generation-management-draft-1.json)
+to replay mutations or inspect their outcomes. Route clients according to their session contract.
+Verify service readiness and the required continuity before retiring resources.
+
+**Acceptance case:** move a VM whose writable volume is exposed over NVMe/TCP.
+The destination can stage a replica, but cannot activate its writer until it
+has the required write watermark and exclusive authority. If the cutover reply
+is lost, inspect the ownership generation using the same migration ID. If it
+cannot be established, suspend activation rather than starting both VMs. A
+pre-cutover cancellation can discard owned staging resources and leave the
+source serving. After destination writes begin, moving back requires a new
+handoff of the current state; booting the stale source is not rollback.
+See [managed storage attachments](object-storage.md#managed-exports-and-attachments)
+and the [Fabric assurance contract](../core/fabric-assurance.md) for binding
+lifecycles and admission constraints. This profile does not require a specific
+hypervisor, orchestrator, checkpoint format or transfer protocol.

@@ -146,6 +146,60 @@ checkpoint requires resynchronization; it cannot yield a successful empty delta.
 
 ## Storage operations and SDK boundaries
 
+### Managed exports and attachments
+
+A native provider or adapter may manage access to existing storage dynamically.
+The request identifies the source view or volume and revision policy, consumer,
+required access semantics (file tree or block device, read-only or writable),
+lifetime, and any sharing, consistency or availability constraints. The caller
+may require a protocol or leave selection to fulfillment. Advertise server-side
+publication and consumer-side attachment independently: a provider able to
+export a tree need not be authorized or able to mount it on a client.
+
+| Binding example | Server-side effect | Consumer-side observation |
+|---|---|---|
+| NFS | Publish the selected tree with an export policy for the admitted clients. | The intended client has mounted the selected export with the required access mode. |
+| SMB | Publish a share with the required principal mapping and effective share and filesystem permissions. | The intended session can access the requested tree within those permissions. |
+| NVMe over Fabrics (NVMe/TCP, RDMA or FC) | Expose a namespace backed by the selected volume through an authorized subsystem and path. | The intended initiator observes the expected namespace identity and access mode. A connected controller alone is insufficient. |
+
+Use the same lifecycle for additional bindings without treating file access and
+raw block access as interchangeable. For example, a read-only grant to a media
+directory cannot authorize exporting its underlying volume. Writable block
+attachment requires evidence that the requested writer-sharing or fencing
+policy is enforced; a second path to one initiator is distinct from a second
+writer. Attaching a volume does not authorize formatting or mounting it.
+
+A management contract must let its caller **reconcile** a desired binding,
+**inspect** observed state and **release** the binding. Carry a stable request
+identity, target binding identity and expected generation for changes. Check
+current authority first, then the receipt scoped to caller and binding. Replay
+the original result for identical content; reject conflicting reuse. Apply the
+expected-generation check only to a new mutation. Serialize that check with
+the mutation and its receipt or supply equivalent recoverable reconciliation.
+Lost receipt history is uncertain, not a new request. A delayed release of an
+old generation cannot detach its replacement. See the [generation management
+contract](../../contracts/generation-management-draft-1.json).
+Report desired, published, attached, and verified usable
+separately, with scopes and observations. On timeout, observe existing state
+before retrying. If export succeeds but attachment fails, report the surviving
+export and clean up only resources owned by this binding. Never widen an ACL
+or silently drop a required locking, flush or durability guarantee to find a
+working protocol.
+
+Release and lease expiry withdraw the binding's authority. Report three claims
+independently: authority withdrawn; enforcement observed for the named consumer
+and generation; and outstanding I/O settled, still pending, or uncertain. Bind
+enforcement evidence to the [Control receipt](../core/control.md#records-and-scope).
+Do not report bounded revocation complete from configuration acceptance. Report outstanding
+I/O, drain or fencing requirements and any unconfirmed revocation explicitly;
+stopping discovery is not evidence that existing handles lost access. Preserve
+other consumers' grants and the backing data. For example, after releasing one
+of two SMB consumers, verify withdrawal for that consumer without deleting the
+shared tree or disconnecting the other. A provider unable to meet a requested
+revocation deadline must decline that guarantee at admission.
+
+### Object operations
+
 Advertise `resolve`, `search` and `openRepresentation` independently. To open a
 pinned result, resolve its view and revision, select a representation satisfying
 the requested preservation criterion, then select an authorized replica. A
