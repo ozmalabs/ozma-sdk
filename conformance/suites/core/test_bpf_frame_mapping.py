@@ -16,16 +16,17 @@ class BpfFrameMapping(unittest.TestCase):
     def test_descriptor_vector(self):
         mapping = parse(VECTOR)
         self.assertEqual(mapping['key'].hex(),
-                         'fa9d73a7bece321d303840edf8fc2511b5cd318b243241f40a5997e5fed5b6a5')
+                         'ad911d65a833f0ac5a074684d6b0644d73b97d976d69d1e42e6d5d35f925d864')
         self.assertIn(mapping['key'].hex(), PROSE)
         self.assertEqual(mapping['template'], [('sequence', 4), ('length', 2)])
         self.assertEqual((mapping['contract'], mapping['revision']), ('org.ozma.example-edge/1', 1))
         self.assertEqual(mapping['object'], b'\x7fELF')
+        self.assertEqual((mapping['retention'], mapping['timeout_ms'], mapping['retransmissions']), (32, 20, 3))
 
     def test_key_schedule_vector(self):
         key, seed = flow_keys(bytes(range(32)), parse(VECTOR)['key'], 1, 0)
-        self.assertEqual(key.hex(), '1ae3848867bb2c3573698a409b3b1734a33d4dfcc63a19bed4e24d897a487ab6')
-        self.assertEqual(seed.hex(), 'dc609fc97da0120161a926162cfe685b')
+        self.assertEqual(key.hex(), 'b874ee570d05abf9d8df9281331228e487da4fff4652ecbc1aaa91a434998841')
+        self.assertEqual(seed.hex(), '4c67269e2a35a87bcebba022a0b4d4ef')
         self.assertNotEqual(flow_keys(bytes(range(32)), parse(VECTOR)['key'], 2, 0)[0], key)
 
     def test_rejects_rather_than_ignores(self):
@@ -38,6 +39,11 @@ class BpfFrameMapping(unittest.TestCase):
             'unknown suite': VECTOR[:8] + b'\x02' + VECTOR[9:],
             'frame over datagram MTU': VECTOR[:14] + b'\x04\xb1' + VECTOR[16:],
             'zero flows': VECTOR[:10] + b'\x00\x00' + VECTOR[12:],
+            'retention above window': VECTOR[:18] + b'\x00\x41' + VECTOR[20:],
+            'retention one-way': VECTOR[:7] + b'\x01' + VECTOR[8:],
+            'timeout without retention': VECTOR[:18] + b'\x00\x00' + VECTOR[20:],
+            'retention without timeout': VECTOR[:20] + b'\x00\x00' + VECTOR[22:],
+            'too many retransmissions': VECTOR[:22] + b'\x10' + VECTOR[23:],
             'no sequence item': VECTOR[:template] + bytes.fromhex('0104') + VECTOR[template + 4:],
             'repeated item': VECTOR[:template] + bytes.fromhex('0503040404') + VECTOR[template + 4:],
             'unknown item': VECTOR[:template] + bytes.fromhex('03030405') + VECTOR[template + 4:],
@@ -49,8 +55,10 @@ class BpfFrameMapping(unittest.TestCase):
 
     def test_stream_carrier_needs_length(self):
         template = VECTOR.index(bytes.fromhex('03030404'))
-        stream = VECTOR[:6] + b'\x02' + VECTOR[7:]
+        stream = VECTOR[:6] + b'\x02' + VECTOR[7:12] + b'\x00\x00' + VECTOR[14:]
         parse(stream)
+        with self.assertRaises(ValueError):
+            parse(VECTOR[:6] + b'\x02' + VECTOR[7:])
         no_length = stream[:template] + bytes.fromhex('020304') + stream[template + 4:]
         with self.assertRaises(ValueError):
             parse(no_length)

@@ -26,12 +26,23 @@ def parse(octets):
         raise ValueError('unknown format, ABI, suite or key schedule')
     if carrier not in (1, 2) or direction not in (1, 2, 3):
         raise ValueError('unknown carrier class or direction')
-    flows, mtu, max_frame, window = struct.unpack('>HHHH', take(8))
+    flows, mtu, max_frame, window, retention, timeout = struct.unpack('>HHHHHH', take(12))
+    retransmissions = take(1)[0]
     reassembly, map_memory, slots = struct.unpack('>III', take(12))
     if not 1 <= flows <= 1024 or not 1 <= window <= 4096:
         raise ValueError('flow count or replay window out of range')
-    if carrier == 1 and max_frame > mtu:
+    if carrier == 1 and not 0 < max_frame <= mtu:
         raise ValueError('maximum frame exceeds datagram MTU')
+    if carrier == 2 and mtu != 0:
+        raise ValueError('stream carrier MTU must be 0')
+    if retention > window:
+        raise ValueError('retention limit exceeds replay window')
+    if retention and (direction != 3 or not 1 <= timeout <= 60000):
+        raise ValueError('retention needs direction 03 and a timeout')
+    if not retention and timeout:
+        raise ValueError('timeout without retention')
+    if retransmissions > 15:
+        raise ValueError('too many retransmissions')
     length = take(1)[0]
     if length == 0:
         raise ValueError('empty edge contract')
@@ -44,7 +55,8 @@ def parse(octets):
         raise ValueError('trailing octets')
     return {
         'carrier': carrier, 'direction': direction, 'flows': flows, 'mtu': mtu,
-        'max_frame': max_frame, 'replay_window': window, 'reassembly': reassembly,
+        'max_frame': max_frame, 'replay_window': window, 'retention': retention,
+        'timeout_ms': timeout, 'retransmissions': retransmissions, 'reassembly': reassembly,
         'map_memory': map_memory, 'instruction_slots': slots,
         'contract': contract, 'revision': revision, 'template': template,
         'object': obj, 'key': hashlib.sha256(octets).digest(),
