@@ -26,6 +26,9 @@ def validate(source, profile):
     if 'schema' in profile:
         schema = json.loads((SDK / 'spec/schemas' / profile['schema']).read_text())
         Draft202012Validator(schema).validate(doc)
+    if profile.get('verify'):
+        # Rules beyond the schema, for example vault-graph custody and release.
+        __import__(profile['verify']).verify(doc)
     if profile.get('terminalGraph'):
         verify_terminal_graph(doc)
 
