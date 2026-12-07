@@ -6,6 +6,13 @@ relationships, and the evidence behind their capabilities. The
 [OzmaFS contracts](ozmafs.md) describe operations on those resources. A
 description grants neither data access nor permission to change storage.
 
+Providers are interchangeable **for a declared storage intent**. An intent
+names the operations and guarantees the caller requires, the properties it
+prefers, and the degradations it is willing to accept. The resolver compares
+native or composed bindings against that same intent and exposes the
+translation before applying it. A candidate can satisfy the same intent with
+a different native model and a different backing topology.
+
 ## Common graph
 
 - **Resources:** use scoped opaque IDs and typed kinds for physical media,
@@ -22,10 +29,40 @@ description grants neither data access nor permission to change storage.
   or stale evidence does not satisfy a required capability. A replica claim
   identifies a verified revision/watermark and its failure domain.
 - **Native detail:** use a provider-qualified, versioned native projection
-  alongside common claims. Preserve unsupported details when round-trip is
-  claimed, with explicit residuals for unavailable or unrepresentable facts.
+  alongside common claims. Preserve unsupported details where possible, with
+  explicit residuals for unavailable or unrepresentable facts.
   Scope access to native detail independently; native data may contain names,
   paths or topology the caller is not entitled to see.
+
+## Translation, loss and cross-layer features
+
+A translation report names the intent revision, source and target bindings,
+and the adapter or composition rule used. For each requested operation and
+guarantee, report whether it is preserved natively, supplied by a named
+emulation or another layer, weakened/changed, unrepresentable, or unknown.
+Include preconditions, evidence, and operational differences visible to the
+caller (for example extra I/O, a quiesce requirement, or a changed failure
+domain). Distinguish source facts preserved as residual metadata from behavior
+actually available at the target. A round-trip export may retain a Git parent
+ID as metadata without the target supporting history traversal. Decline a
+candidate when a required property is lost or unproven. Apply an optional loss
+only under the caller's stated fallback policy and record the effective grant.
+
+A feature can originate at one layer, be composed across layers, and disappear
+at an access boundary. Record the providing layer(s), dependency edges,
+consistency boundary and the interface that exposes it. Examples:
+
+- A Git commit, an S3 object version and a ZFS snapshot can each fulfill an
+  immutable-read intent if the selection and retention requirements are met.
+  An S3 version ID alone cannot fulfill Git ancestry or merge semantics. A
+  complete Git bundle stored in S3 plus a Git reader can supply those semantics
+  as a composed binding; LFS payloads and submodule repositories remain separate
+  dependencies.
+- An LVM snapshot beneath XFS can supply a point-in-time block image;
+  application-consistent recovery may also need a filesystem freeze and an
+  application checkpoint. An XFS reflink can be exposed for a local operation
+  without surviving an object export. Ceph replication may protect underlying
+  bytes without making an RGW operation equivalent to a CephFS transaction.
 
 ## Initial provider mappings
 
@@ -48,13 +85,17 @@ commits, or POSIX semantics from a resource label.
 
 ## SDK delivery
 
-1. Register a Storage IR schema with resource, edge and scoped evidence records,
+1. Register a Storage IR schema with resource, edge, scoped evidence and
+   translation report records,
    including opaque external backing. Validate layered accounting and rejected
    claims on mixed-topology fixtures before publishing the first revision.
 2. Qualify read-only mappings: Git on XFS over LVM, ZFS and Btrfs snapshot
    ancestry, S3 versioning with opaque backing, and Ceph RBD/CephFS/RGW with
    explicitly known or unknown failure-domain evidence. Compare observations
-   against native tools or APIs. Report semantic loss and unavailable facts.
+   against native tools or APIs. Run the same immutable-read intent against Git,
+   S3 and a filesystem snapshot. Include a rejected Git-history substitution
+   and a composed binding that retains history. Compare effective behavior,
+   residual metadata, semantic loss and unavailable facts separately.
 3. Publish scoped discovery/observation operations. Qualify admission and
    mutating operations separately for each provider and API surface.
 
