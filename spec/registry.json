@@ -3,6 +3,7 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.device-management/1","owner":"core","status":"draft","document":"schemas/core/device-management-v1.schema.json","description":"Device configuration, compliance, app, update and script intents with include/exclude targeting, remote actions and per-device status."},
     {"id":"org.ozma.software-inventory/1","owner":"core","status":"draft","document":"schemas/core/software-inventory-v1.schema.json","description":"Per-host installed software snapshot with source-native identity, update ownership and source operations."},
     {"id":"org.ozma.service-catalog/1","owner":"core","status":"draft","document":"schemas/core/service-catalog-v1.schema.json","description":"Possible services and hardware with availability, open-ended activation steps, costs and per-state power draw."},
     {"id":"org.ozma.terminal-graph/1","owner":"core","status":"draft","document":"schemas/terminal/graph-v1.schema.json","description":"Terminal endpoints, sessions, transports, presentations, style intent and clipboard routing."},

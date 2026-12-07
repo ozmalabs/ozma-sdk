@@ -4,12 +4,137 @@ import argparse
 import base64
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
 SCHEMA = Path(__file__).resolve().parents[1] / 'spec/schemas/core/directory-ir-v1.schema.json'
 ID = 'org.ozma.directory-ir/1'
+# Graph assignment target type -> (mode, subject).
+INTUNE_TARGETS = {
+    '#microsoft.graph.groupAssignmentTarget': ('include', 'group'),
+    '#microsoft.graph.exclusionGroupAssignmentTarget': ('exclude', 'group'),
+    '#microsoft.graph.allLicensedUsersAssignmentTarget': ('include', 'all-users'),
+    '#microsoft.graph.allDevicesAssignmentTarget': ('include', 'all-devices'),
+}
+# Graph installIntent -> device-management install value.
+INSTALL_INTENTS = {'required': 'required', 'available': 'available', 'uninstall': 'uninstall',
+                   'availableWithoutEnrollment': 'available-without-enrollment'}
+# Graph properties that hold a secret Graph returns masked or not at all.
+SECRET_PROPERTIES = {'preSharedKey', 'sharedSecret', 'password'}
+
+
+def intune_assignment(row, owner):
+    """Interpret one Intune assignment row, or return a residual reason."""
+    if not owner:
+        return 'missing-assignment-owner'
+    target = row.get('target')
+    kind = INTUNE_TARGETS.get(target.get('@odata.type')) if isinstance(target, dict) else None
+    if kind is None:
+        # An unknown target type may narrow or widen scope; never guess.
+        return 'unrecognised-assignment-target'
+    mode, subject = kind
+    if subject == 'group' and not target.get('groupId'):
+        return 'missing-assignment-group'
+    detail = {'mode': mode, 'subject': subject, 'to': target['groupId'] if subject == 'group' else subject}
+    filter_type = target.get('deviceAndAppManagementAssignmentFilterType', 'none')
+    if filter_type not in ('none', None):
+        if filter_type not in ('include', 'exclude') or not target.get('deviceAndAppManagementAssignmentFilterId'):
+            return 'unresolved-assignment-filter'
+        detail['filter'] = {'id': target['deviceAndAppManagementAssignmentFilterId'], 'mode': filter_type}
+    if 'intent' in row:
+        if row['intent'] not in INSTALL_INTENTS:
+            return 'unrecognised-install-intent'
+        detail['install'] = INSTALL_INTENTS[row['intent']]
+    for key in ('source', 'sourceId'):
+        if row.get(key) is not None:
+            detail[key] = row[key]
+    return detail
+
+
+INSTALL_TIME_TYPE = '#microsoft.graph.mobileAppInstallTimeSettings'
+MAX_TIME = 9007199254740991
+
+
+def graph_time(value, local):
+    """Graph DateTimeOffset -> Unix milliseconds, or raise for anything not exact.
+
+    With `local` (Intune useLocalTime) the value is device wall-clock time: its
+    date and time fields are encoded as if UTC. A nonzero offset then has no
+    defined meaning, so it is refused rather than applied.
+    """
+    if not isinstance(value, str):
+        raise ValueError('expected a timestamp')
+    head, dot, tail = value.partition('.')
+    if dot:
+        digits = len(tail) - len(tail.lstrip('0123456789'))
+        if not digits or tail[3:digits].strip('0'):
+            raise ValueError('sub-millisecond precision')
+        tail = tail[:min(digits, 6)] + tail[digits:]
+    instant = datetime.fromisoformat(head + dot + tail)
+    if instant.tzinfo is None:
+        raise ValueError('timestamp without offset')
+    if local:
+        if instant.utcoffset():
+            raise ValueError('wall-clock time with a nonzero offset')
+        instant = instant.replace(tzinfo=timezone.utc)
+    ms = (instant - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(milliseconds=1)
+    if not 0 <= ms <= MAX_TIME:
+        raise ValueError('timestamp out of range')
+    return ms
+
+
+def assignment_settings(settings, detail):
+    """Project install-time settings into `detail`; return whether nothing else remains."""
+    if settings is None:
+        return True
+    if not isinstance(settings, dict):
+        return False
+    if settings.get('@odata.type') is not None:
+        if not isinstance(settings['@odata.type'], str):
+            return False
+        detail['settingsType'] = settings['@odata.type']
+    rest = {k: v for k, v in settings.items() if k != '@odata.type' and v is not None}
+    window = rest.pop('installTimeSettings', None)
+    if window is not None:
+        if (not isinstance(window, dict)
+                or set(window) - {'@odata.type', 'useLocalTime', 'startDateTime', 'deadlineDateTime'}
+                or window.get('@odata.type') not in (None, INSTALL_TIME_TYPE)):
+            return False
+        local = window.get('useLocalTime')
+        if not isinstance(local, bool):
+            # Without the flag the timestamps cannot be classed as instants or wall-clock times.
+            return False
+        try:
+            projected = {key: graph_time(window[name], local) for key, name in
+                         (('startAt', 'startDateTime'), ('deadlineAt', 'deadlineDateTime'))
+                         if window.get(name) is not None}
+        except ValueError:
+            return False
+        if projected.get('deadlineAt', MAX_TIME) < projected.get('startAt', 0):
+            return False
+        detail.update(projected, useLocalTime=local)
+    return not rest
+
+
+def secret_values(value, at=''):
+    """JSON pointers of values Graph does not export in clear."""
+    if isinstance(value, list):
+        for i, item in enumerate(value):
+            yield from secret_values(item, f'{at}/{i}')
+        return
+    if not isinstance(value, dict):
+        return
+    if value.get('isEncrypted') or value.get('secretReferenceValueId') or (
+            value.get('@odata.type') == '#microsoft.graph.deviceManagementConfigurationSecretSettingValue'
+            and value.get('valueState') != 'notEncrypted'):
+        yield at + '/value'
+    for key, item in value.items():
+        if key in SECRET_PROPERTIES and item is not None:
+            yield f'{at}/{key}'
+        else:
+            yield from secret_values(item, f'{at}/{key.replace("~", "~0").replace("/", "~1")}')
 
 
 def ldif_entries(data):
@@ -88,6 +213,20 @@ def projection(documents):
                     edge(row['principalId'], 'app-role-on-resource', row['resourceId'])
                 elif doc['collection'] == 'oauth2PermissionGrants':
                     edge(row['clientId'], 'delegated-consent-on-resource', row['resourceId'])
+                elif doc['collection'] == 'intuneAssignments':
+                    detail = intune_assignment(row, doc.get('owner'))
+                    if isinstance(detail, str):
+                        residuals.append(dict(origin, reason=detail))
+                    else:
+                        to = detail.pop('to')
+                        edge(doc['owner'], 'assignment-' + detail['mode'], to)
+                        edges[-1]['assignment'] = detail
+                        if not assignment_settings(row.get('settings'), detail):
+                            # Restart grace, notifications and similar stay in the source row.
+                            residuals.append(dict(origin, reason='uninterpreted-assignment-settings',
+                                                  attribute='settings'))
+                for pointer in secret_values(row):
+                    residuals.append(dict(origin, reason='non-exportable-secret', attribute=pointer))
             else:
                 external = [attr for attr, values in row.items() if any(isinstance(v, dict) for v in values)]
                 for attr in external:

@@ -1,0 +1,400 @@
+{
+  "schema": "org.ozma.device-management/1",
+  "revision": "8",
+  "intents": [
+    {
+      "id": "bitlocker",
+      "revision": "3",
+      "kind": "configuration",
+      "platforms": [
+        "windows"
+      ],
+      "family": "disk-encryption",
+      "settings": [
+        {
+          "setting": "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption",
+          "value": 0
+        },
+        {
+          "setting": "./Device/Vendor/MSFT/Wifi/Profile/corp/WlanXml",
+          "secret": {
+            "vault": "corp",
+            "item": "wifi-corp",
+            "revision": "2"
+          }
+        }
+      ],
+      "extensions": {
+        "example.future/1": {
+          "note": "carried"
+        }
+      }
+    },
+    {
+      "id": "baseline",
+      "revision": "1",
+      "kind": "compliance",
+      "platforms": [
+        "windows",
+        "macos"
+      ],
+      "rules": [
+        {
+          "setting": "os.version",
+          "operator": "ge",
+          "value": "10.0.22631"
+        },
+        {
+          "native": {
+            "language": "intune.custom-compliance",
+            "expression": "{\"Rules\":[]}",
+            "evaluator": {
+              "mesh": "home",
+              "id": "intune"
+            }
+          }
+        }
+      ],
+      "actions": [
+        {
+          "action": "mark-noncompliant",
+          "afterHours": 24
+        },
+        {
+          "action": "notify",
+          "afterHours": 0,
+          "template": "t1",
+          "cc": [
+            {
+              "mesh": "home",
+              "id": "helpdesk"
+            }
+          ]
+        },
+        {
+          "action": "retire",
+          "afterHours": 720,
+          "approval": {
+            "policy": {
+              "id": "two-person",
+              "revision": "1"
+            },
+            "approvers": [
+              {
+                "mesh": "home",
+                "id": "secops"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "editor",
+      "revision": "2",
+      "kind": "app",
+      "platforms": [
+        "windows"
+      ],
+      "app": {
+        "source": "winget",
+        "source_id": "Example.Editor"
+      },
+      "context": "system",
+      "detection": {
+        "language": "intune.win32-detection",
+        "expression": "{\"type\":\"file\"}",
+        "evaluator": {
+          "mesh": "home",
+          "id": "intune"
+        }
+      }
+    },
+    {
+      "id": "ring-broad",
+      "revision": "1",
+      "kind": "update",
+      "platforms": [
+        "windows"
+      ],
+      "channel": "general",
+      "deferral": {
+        "quality": 7,
+        "feature": 90
+      },
+      "deadlineDays": 3,
+      "graceDays": 2,
+      "update": "ring"
+    },
+    {
+      "id": "cleanup",
+      "revision": "1",
+      "kind": "script",
+      "platforms": [
+        "windows"
+      ],
+      "runAs": "system",
+      "schedule": {
+        "mode": "daily",
+        "timeOfDay": "02:30",
+        "useLocalTime": true
+      },
+      "detect": {
+        "interpreter": "powershell",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "run": {
+        "interpreter": "powershell",
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "signer": {
+          "mesh": "home",
+          "id": "it"
+        }
+      }
+    },
+    {
+      "id": "mam",
+      "revision": "1",
+      "kind": "app-protection",
+      "platforms": [
+        "ios",
+        "android-enterprise"
+      ],
+      "apps": [
+        {
+          "source": "app_store",
+          "source_id": "com.example.mail"
+        }
+      ],
+      "settings": [
+        {
+          "setting": "dataProtection.blockCopyPaste",
+          "value": true
+        }
+      ]
+    }
+  ],
+  "filters": [
+    {
+      "id": "corp-owned",
+      "revision": "1",
+      "platform": "windows",
+      "rule": {
+        "language": "intune.filter",
+        "expression": "(device.deviceOwnership -eq \"Corporate\")",
+        "evaluator": {
+          "mesh": "home",
+          "id": "intune"
+        }
+      }
+    },
+    {
+      "id": "unmanaged-ios",
+      "revision": "1",
+      "platform": "ios",
+      "rule": {
+        "language": "intune.filter",
+        "expression": "(app.deviceManagementType -eq \"Unmanaged\")",
+        "evaluator": {
+          "mesh": "home",
+          "id": "intune"
+        }
+      }
+    }
+  ],
+  "assignments": [
+    {
+      "id": "a1",
+      "intent": {
+        "id": "bitlocker",
+        "revision": "3"
+      },
+      "targets": [
+        {
+          "mode": "include",
+          "subject": "group",
+          "group": {
+            "mesh": "home",
+            "id": "all-laptops"
+          },
+          "filter": {
+            "id": "corp-owned",
+            "mode": "exclude"
+          }
+        },
+        {
+          "mode": "exclude",
+          "subject": "group",
+          "group": {
+            "mesh": "home",
+            "id": "kiosks"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a2",
+      "intent": {
+        "id": "editor",
+        "revision": "2"
+      },
+      "targets": [
+        {
+          "mode": "include",
+          "subject": "all-users"
+        },
+        {
+          "mode": "exclude",
+          "subject": "group",
+          "group": {
+            "mesh": "home",
+            "id": "contractors"
+          }
+        }
+      ],
+      "startAt": 1765000000000,
+      "deadlineAt": 1765600000000,
+      "install": "uninstall",
+      "useLocalTime": true,
+      "restart": {
+        "graceMinutes": 1440,
+        "countdownMinutes": 15
+      },
+      "notifications": "show-reboot",
+      "extensions": {
+        "example.future/1": {
+          "note": "carried"
+        }
+      },
+      "appSettings": [
+        {
+          "setting": "win32.allowAvailableUninstall",
+          "value": false
+        }
+      ]
+    },
+    {
+      "id": "a-mam",
+      "intent": {
+        "id": "mam",
+        "revision": "1"
+      },
+      "targets": [
+        {
+          "mode": "include",
+          "subject": "all-users",
+          "filter": {
+            "id": "unmanaged-ios",
+            "mode": "exclude"
+          }
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "act1",
+      "action": "wipe",
+      "device": {
+        "mesh": "home",
+        "id": "laptop-9"
+      },
+      "parameters": {
+        "keepEnrollmentData": false
+      },
+      "requestedBy": {
+        "mesh": "home",
+        "id": "alice"
+      },
+      "requestedAt": 1765000000000,
+      "expiresAt": 1765086400000,
+      "approval": {
+        "policy": {
+          "id": "two-person",
+          "revision": "1"
+        },
+        "approvers": [
+          {
+            "mesh": "home",
+            "id": "bob"
+          }
+        ]
+      }
+    }
+  ],
+  "status": [
+    {
+      "device": {
+        "mesh": "home",
+        "id": "laptop-1"
+      },
+      "intent": {
+        "id": "bitlocker",
+        "revision": "3"
+      },
+      "assignment": "a1",
+      "state": "error",
+      "observedAt": 1765000100000,
+      "source": {
+        "mesh": "home",
+        "id": "laptop-1-agent"
+      }
+    },
+    {
+      "device": {
+        "mesh": "home",
+        "id": "laptop-2"
+      },
+      "intent": {
+        "id": "bitlocker",
+        "revision": "3"
+      },
+      "assignment": "a1",
+      "state": "conflict",
+      "conflictsWith": [
+        {
+          "id": "legacy-encryption",
+          "revision": "4"
+        }
+      ],
+      "observedAt": 1765000100000,
+      "source": {
+        "mesh": "home",
+        "id": "laptop-2-agent"
+      }
+    },
+    {
+      "device": {
+        "mesh": "home",
+        "id": "laptop-3"
+      },
+      "intent": {
+        "id": "baseline",
+        "revision": "1"
+      },
+      "state": "in-grace-period",
+      "observedAt": 1765000100000,
+      "source": {
+        "mesh": "home",
+        "id": "intune"
+      }
+    },
+    {
+      "device": {
+        "mesh": "home",
+        "id": "laptop-1"
+      },
+      "intent": {
+        "id": "editor",
+        "revision": "2"
+      },
+      "assignment": "a2",
+      "state": "installed",
+      "observedAt": 1765000200000,
+      "source": {
+        "mesh": "home",
+        "id": "laptop-1-agent"
+      }
+    }
+  ]
+}

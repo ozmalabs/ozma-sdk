@@ -168,6 +168,81 @@
                 }
               }
             ]
+          },
+          "assignment": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "subject"
+            ],
+            "properties": {
+              "mode": {
+                "enum": [
+                  "include",
+                  "exclude"
+                ]
+              },
+              "subject": {
+                "enum": [
+                  "group",
+                  "all-users",
+                  "all-devices"
+                ]
+              },
+              "filter": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "mode"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "mode": {
+                    "enum": [
+                      "include",
+                      "exclude"
+                    ]
+                  }
+                }
+              },
+              "install": {
+                "enum": [
+                  "required",
+                  "available",
+                  "available-without-enrollment",
+                  "uninstall"
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "sourceId": {
+                "type": "string"
+              },
+              "startAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "deadlineAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "useLocalTime": {
+                "type": "boolean",
+                "description": "When true, startAt and deadlineAt are device wall-clock times with their date and time fields encoded as if UTC; they do not identify an instant."
+              },
+              "settingsType": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Graph @odata.type of the assignment settings object."
+              }
+            }
           }
         },
         "allOf": [
@@ -185,6 +260,23 @@
             "then": {
               "required": [
                 "roleScope"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "relation": {
+                  "enum": [
+                    "assignment-include",
+                    "assignment-exclude"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "assignment"
               ]
             }
           }
@@ -216,7 +308,14 @@
             "enum": [
               "missing-source-id",
               "missing-role-scope",
-              "unresolved-external-value"
+              "unresolved-external-value",
+              "unrecognised-assignment-target",
+              "non-exportable-secret",
+              "missing-assignment-owner",
+              "missing-assignment-group",
+              "unresolved-assignment-filter",
+              "unrecognised-install-intent",
+              "uninterpreted-assignment-settings"
             ]
           }
         }
