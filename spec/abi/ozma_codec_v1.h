@@ -28,7 +28,8 @@ typedef int ozma_s32;
                            reset or abandoned stream, or no flush program */
 
 /* ozma_encode_ctx.mode and ozma_deliver mode */
-#define OZMA_MODE_STREAM  1  /* ordered octets at an offset; reliable only when retained */
+#define OZMA_MODE_STREAM  1  /* ordered octets at an offset; reliable on an
+                                ordered-stream carrier, or when retained */
 #define OZMA_MODE_MESSAGE 2  /* one whole message, delivered at most once, unordered */
 
 /* ozma_flush_ctx.event */
@@ -75,7 +76,7 @@ struct ozma_decode_ctx {
 	ozma_u64 seq;
 	ozma_u32 len;
 	ozma_u16 flow;
-	ozma_u8 duplicate;     /* authenticated frame already seen; no deliver */
+	ozma_u8 duplicate;     /* datagram carriers only: frame already seen; no deliver */
 	ozma_u8 pad;
 };
 
