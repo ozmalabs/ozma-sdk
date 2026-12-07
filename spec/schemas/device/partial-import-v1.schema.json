@@ -61,117 +61,7 @@
       "additionalProperties": false
     },
     "device": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": [
-            "name",
-            "peripherals"
-          ],
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "version": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "description": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "address_unit_bits": {
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "width_bits": {
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "peripherals": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/peripheral"
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": [
-            "bindings",
-            "phases",
-            "unmapped_mmio",
-            "observations"
-          ],
-          "properties": {
-            "bindings": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/trace_binding"
-              }
-            },
-            "phases": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/trace_phase"
-              }
-            },
-            "unmapped_mmio": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/mmio_summary"
-              }
-            },
-            "observations": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "t_us",
-                  "kind",
-                  "resource",
-                  "operation",
-                  "value"
-                ],
-                "properties": {
-                  "t_us": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "kind": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "resource": {
-                    "type": "string"
-                  },
-                  "operation": {
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "$ref": "#/$defs/legacy_device"
-        }
-      ]
+      "$ref": "#/$defs/device"
     },
     "completeness": {
       "type": "object",
@@ -209,112 +99,12 @@
   },
   "$defs": {
     "device": {
-      "oneOf": [
+      "anyOf": [
         {
-          "type": "object",
-          "required": [
-            "name",
-            "peripherals"
-          ],
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "version": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "description": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "address_unit_bits": {
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "width_bits": {
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "peripherals": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/peripheral"
-              }
-            }
-          },
-          "additionalProperties": false
+          "$ref": "#/$defs/svd_device"
         },
         {
-          "type": "object",
-          "required": [
-            "bindings",
-            "phases",
-            "unmapped_mmio",
-            "observations"
-          ],
-          "properties": {
-            "bindings": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/trace_binding"
-              }
-            },
-            "phases": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/trace_phase"
-              }
-            },
-            "unmapped_mmio": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/mmio_summary"
-              }
-            },
-            "observations": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "t_us",
-                  "kind",
-                  "resource",
-                  "operation",
-                  "value"
-                ],
-                "properties": {
-                  "t_us": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "kind": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "resource": {
-                    "type": "string"
-                  },
-                  "operation": {
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          },
-          "additionalProperties": false
+          "$ref": "#/$defs/behaviour_device"
         },
         {
           "$ref": "#/$defs/legacy_device"
@@ -703,7 +493,155 @@
       },
       "minProperties": 1,
       "additionalProperties": false
+    },
+    "svd_device": {
+      "type": "object",
+      "required": [
+        "name",
+        "peripherals"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "address_unit_bits": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "width_bits": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "peripherals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/peripheral"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "behaviour_device": {
+      "type": "object",
+      "required": [
+        "bindings",
+        "phases",
+        "unmapped_mmio",
+        "observations"
+      ],
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trace_binding"
+          }
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trace_phase"
+          }
+        },
+        "unmapped_mmio": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mmio_summary"
+          }
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "t_us",
+              "kind",
+              "resource",
+              "operation",
+              "value"
+            ],
+            "properties": {
+              "t_us": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "resource": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "properties": {
+              "format": {
+                "const": "CMSIS-SVD"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "device": {
+            "$ref": "#/$defs/svd_device"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "properties": {
+              "format": {
+                "const": "ozma-behaviour-trace"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "device": {
+            "$ref": "#/$defs/behaviour_device"
+          }
+        }
+      }
+    }
+  ]
 }
