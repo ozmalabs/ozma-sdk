@@ -25,6 +25,7 @@ not the entire catalog by default.
 | [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |
 | [Reference core, draft 1](prose/core/reference.md) | No new wire encoding | [Core fixtures](../conformance/suites/core/README.md), exercised subsets only |
 | [Control, draft 1](prose/core/control.md) and [security and data lifecycle](prose/core/security-and-data-lifecycle.md) | Graph authority, admission and enforcement evidence; no new wire encoding | Draft semantics |
+| [Boot integrity and operating-mode evidence, draft 1](prose/profiles/boot-integrity.md) | Control and trust-provider evidence; `org.ozma.boot-integrity-claim/1`; no mandatory attestation format | [Envelope vectors](../conformance/golden/boot-integrity-claim-v1.json); no boot provider or platform qualification |
 | [Attention, draft 1](prose/core/attention.md) | Core, Control and temporal intent | Draft semantics; no delivery provider qualification |
 | [Temporal intent, draft 1](prose/core/temporal-intent.md) | Core lifecycle; no scheduler ABI | Draft semantics; no scheduling qualification |
 | [Infrastructure self-description, draft 1](prose/profiles/infrastructure.md) | Core; composes with transport and network | Synthetic cutover case; no mesh or provider qualification |
