@@ -231,13 +231,14 @@ local policy after repeated failures. It never falls back to another mapping.
 **Handles.** Every handle belongs to one attachment and is valid only during
 the invocation that produced it. `ozma_body_new` and `ozma_seal` acquire a
 handle; a successful `ozma_seal` or `ozma_body_drop` releases the body, and
-`ozma_emit` or `ozma_sealed_drop` releases a sealed handle. A verifier
-rejects a program that can return while holding a body or sealed handle; an
-engine without that check drops held handles at return, and their sequence
-numbers stay used. A retained frame stays with the host and is named
-afterwards by its flow and sequence number. A body belongs to its flow. The
-host rejects any handle from another attachment or invocation, and a handle cannot be stored in a map. Map state
-belongs to one attachment and is never shared between attachments.
+`ozma_emit` or `ozma_sealed_drop` releases a sealed handle. A verifier rejects
+a program that can return while holding a body or sealed handle; an engine
+without that check drops held handles at return, and their sequence numbers
+stay used. A retained frame stays with the host and is named afterwards by its
+flow and sequence number. A body belongs to its flow. The host rejects any
+handle from another attachment or invocation, and a handle cannot be stored in
+a map. Map state belongs to one attachment and is never shared between
+attachments.
 
 **Determinism.** The host runs one invocation at a time per attachment. Given
 the descriptor, key material, initial map state and the same sequence of
