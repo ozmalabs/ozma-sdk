@@ -108,6 +108,9 @@ def proto_scenarios():
         expect(c.check_proto(), f'compatibility floor {FLOOR} is not the previous release {NEXT}')
 
     def tag_mismatches_version(c):
+        # Pin VERSION to the floor so the check holds while the next
+        # snapshot is being prepared (VERSION already NEXT).
+        c.version(FLOOR)
         c.commit('release', tag=NEXT)
         expect(c.check_proto(), f'tag {NEXT} does not match VERSION ({FLOOR})')
 
@@ -238,6 +241,7 @@ def package_scenarios(tgz):
     # Bindings regenerated after the snapshot tag without advancing VERSION.
     with tempfile.TemporaryDirectory() as tmp:
         clone = Clone(tmp)
+        clone.version(FLOOR)  # A tagged snapshot, also during release preparation.
         clone.edit('typescript/src/gen/ozma/v1/ids_pb.ts', '\n', '\n// changed\n')
         clone.commit('regenerate')
         here = os.getcwd()
@@ -252,6 +256,7 @@ def package_scenarios(tgz):
 
     with tempfile.TemporaryDirectory() as tmp:
         clone = Clone(tmp)
+        clone.version(FLOOR)
         clone.edit('typescript/package.json', '"@bufbuild/protobuf": "^', '"@bufbuild/protobuf": ">=')
         clone.commit('widen dependency')
         version = (clone.path / 'VERSION').read_text().strip()
@@ -259,6 +264,7 @@ def package_scenarios(tgz):
                                                   r'(?s)bindings differ from v.*typescript/package\.json'))
     print('ok package manifest changed after tag rejected')
 
+    version = (ROOT / 'VERSION').read_text().strip()
     with tempfile.TemporaryDirectory() as tmp:
         shallow = Path(tmp) / 'shallow'
         run('git', 'clone', '-q', '--depth', '1', ROOT.as_uri(), str(shallow), cwd=tmp)
