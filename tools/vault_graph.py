@@ -85,10 +85,14 @@ def check_key_blob(name, blob):
             raise ValueError('publicPart RSA integer is not a positive minimal mpint')
         if kind == 'application' and not value.startswith(b'ssh:'):
             raise ValueError('publicPart security-key application must start with ssh:')
-    if name == 'ssh-rsa' and len(fields[2].lstrip(b'\x00')) < 256:
+    if name == 'ssh-rsa' and modulus_bits(fields[2]) < 2048:
         raise ValueError('publicPart RSA modulus is shorter than 2048 bits')
     return fields
 
+
+def modulus_bits(value):
+    value = value.lstrip(b'\x00')
+    return (len(value) - 1) * 8 + value[0].bit_length() if value else 0
 
 def check_public_part(kind, text):
     """Check `publicPart` against the form its item kind allows."""
@@ -140,12 +144,11 @@ def verify(graph):
     return graph
 
 
-# Advisories do not reject a graph. Sources: NSA PQC advisory, 2 Dec 2026
-# (inventory curves other than P-384/P-521, EdDSA, small RSA); CNSA 1.0
-# (ECDSA P-384, RSA >= 3072); NIST IR 8547 (classical signatures deprecated
-# after 2030, disallowed after 2035).
+# Advisories do not reject a graph. Sources: CNSA 1.0 / CNSSP 15 (ECDSA
+# P-384 only, RSA >= 3072); NIST IR 8547 (112-bit classical signatures
+# deprecated after 2030; all classical signatures disallowed after 2035).
 BELOW_CNSA_1 = {'ssh-ed25519', 'sk-ssh-ed25519@openssh.com', 'ecdsa-sha2-nistp256',
-                'sk-ecdsa-sha2-nistp256@openssh.com'}
+                'sk-ecdsa-sha2-nistp256@openssh.com', 'ecdsa-sha2-nistp521'}
 
 
 def key_of(item):
@@ -173,8 +176,7 @@ def advisories(graph):
         weak = name in BELOW_CNSA_1
         if name == 'ssh-rsa':
             # Parsed fields, so trailing bytes cannot inflate the modulus.
-            modulus = check_key_blob(name, blob)[2].lstrip(b'\x00')
-            weak = (len(modulus) - 1) * 8 + modulus[0].bit_length() < 3072
+            weak = modulus_bits(check_key_blob(name, blob)[2]) < 3072
         if weak:
             found.append({'item': item['id'], 'code': 'below-cnsa-1', 'algorithm': name})
     return found

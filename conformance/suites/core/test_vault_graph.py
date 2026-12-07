@@ -200,6 +200,23 @@ class KeyAdvisories(unittest.TestCase):
         p384 = blob(b'ecdsa-sha2-nistp384', b'nistp384', b'\x04' + bytes(96))
         self.assertEqual(self.codes('ecdsa-sha2-nistp384 ' + p384), {'quantum-vulnerable'})
         self.assertEqual(self.codes('ssh-ed25519 ' + ED), {'quantum-vulnerable', 'below-cnsa-1'})
+        self.assertEqual(self.codes('sk-ssh-ed25519@openssh.com ' + SK_ED),
+                         {'quantum-vulnerable', 'below-cnsa-1'})
+        p521 = blob(b'ecdsa-sha2-nistp521', b'nistp521', b'\x04' + bytes(132))
+        self.assertEqual(self.codes('ecdsa-sha2-nistp521 ' + p521), {'quantum-vulnerable', 'below-cnsa-1'})
+
+    def test_advisory_records_are_exact(self):
+        graph = copy.deepcopy(self.graph)
+        graph['items'][0]['publicPart'] = 'ssh-ed25519 ' + ED
+        item = graph['items'][0]['id']
+        self.assertEqual([a for a in advisories(graph) if a['item'] == item], [
+            {'item': item, 'code': 'quantum-vulnerable', 'algorithm': 'ssh-ed25519'},
+            {'item': item, 'code': 'below-cnsa-1', 'algorithm': 'ssh-ed25519'}])
+
+    def test_rsa_floor_counts_bits(self):
+        short = blob(b'ssh-rsa', b'\x01\x00\x01', b'\x7f' + b'\xff' * 255)
+        with self.assertRaisesRegex(ValueError, '2048 bits'):
+            self.codes('ssh-rsa ' + short)
         rsa = lambda bits: blob(b'ssh-rsa', b'\x01\x00\x01', b'\x00' + b'\xff' * (bits // 8))
         self.assertEqual(self.codes('ssh-rsa ' + rsa(2048)), {'quantum-vulnerable', 'below-cnsa-1'})
         self.assertEqual(self.codes('ssh-rsa ' + rsa(3072)), {'quantum-vulnerable'})
@@ -222,8 +239,13 @@ class KeyAdvisories(unittest.TestCase):
         for name in ('ssh-mldsa44-ed25519', 'ssh-mldsa87-p384', 'ssh-ed25519-cert-v01@openssh.com'):
             graph = copy.deepcopy(self.graph)
             graph['items'][0]['publicPart'] = name + ' ' + ED
-            with self.subTest(name), self.assertRaisesRegex(Exception, 'pattern|not supported|not valid under any'):
+            with self.subTest(name), self.assertRaises(ValidationError):
                 verify(graph)
         from vault_graph import check_public_part
-        with self.assertRaisesRegex(ValueError, 'not supported by this draft'):
-            check_public_part('ssh-key', 'ssh-mldsa44-ed25519 ' + ED)
+        for kind, line in [('ssh-key', 'ssh-mldsa44-ed25519 ' + ED),
+                           ('ssh-key', 'ssh-mldsa87-p384 ' + ED),
+                           ('ssh-key', 'ssh-ed25519-cert-v01@openssh.com ' + ED),
+                           ('host-trust', '@cert-authority *.example ssh-mldsa44-ed25519 ' + ED),
+                           ('host-trust', 'host.example ssh-ed25519-cert-v01@openssh.com ' + ED)]:
+            with self.subTest(line), self.assertRaisesRegex(ValueError, 'not supported by this draft'):
+                check_public_part(kind, line)

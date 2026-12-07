@@ -110,8 +110,8 @@ known, the algorithm.
 
 | Code | When | Basis |
 |---|---|---|
-| `quantum-vulnerable` | Every supported key type. RSA, ECDSA and EdDSA are all broken by a cryptographically relevant quantum computer; a larger key does not help. | [NSA PQC advisory, 2 Dec 2026](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/) (quoted in [this compliance summary](https://www.cipher.law/research/cnsa-2-0-requirements-timeline-compliance)); [CNSA 2.0 FAQ](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF); NIST IR 8547 (classical signatures deprecated after 2030, disallowed after 2035) |
-| `below-cnsa-1` | Also below the classical interim floor: ECDSA P-256 (including `sk-ecdsa`), Ed25519 (including `sk-ssh-ed25519`), or RSA below 3072 bits. P-384, P-521 and RSA 3072 or more do not get this code. | The NSA advisory lists curves other than P-384 and P-521, and EdDSA, for inventory; CNSA 1.0 sets ECDSA P-384 and RSA 3072 |
+| `quantum-vulnerable` | Every supported key type. RSA, ECDSA and EdDSA are all broken by a cryptographically relevant quantum computer; a larger key does not help. | [NSA PQC advisory, 2 Dec 2026](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/) (quoted in [this compliance summary](https://www.cipher.law/research/cnsa-2-0-requirements-timeline-compliance)); [CNSA 2.0 FAQ](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF); NIST IR 8547 (112-bit classical signatures such as RSA-2048 deprecated after 2030; all classical signatures disallowed after 2035) |
+| `below-cnsa-1` | Also outside the CNSA 1.0 classical suite: any ECDSA curve other than P-384 (P-256, `sk-ecdsa` P-256 and P-521), Ed25519 (including `sk-ssh-ed25519`), or RSA below 3072 bits. Only P-384 and RSA 3072 or more avoid this code. | CNSA 1.0 (CNSSP 15) specifies ECDSA P-384 and RSA 3072 or more |
 | `algorithm-unknown` | The algorithm cannot be determined: `publicPart` is absent or is a `SHA256:` fingerprint. | Unknown is not reported as safe |
 
 No key type in this draft is quantum-resistant, so every key with a known
@@ -123,11 +123,12 @@ signatures. OpenSSH development added `ssh-mldsa87-p384` on 5 Dec 2026, not
 enabled by default and not in a release. Both follow IETF drafts whose
 encodings may still change. This draft cannot check that such a blob holds
 only public fields, so a `publicPart` with these types, or with any
-`*-cert-v01@openssh.com` certificate type, is rejected with an error naming
-the type. A vault holding such a key cannot round-trip its key line through
+`*-cert-v01@openssh.com` certificate type, is rejected. Graph
+validation reports a schema error; `check_public_part` names the type. A vault holding such a key cannot round-trip its key line through
 this profile. It can record the key's `SHA256:` fingerprint instead; the item
 then gets `algorithm-unknown`. A later revision will check these encodings and
-accept them without the `quantum-vulnerable` code.
+accept them without the `quantum-vulnerable` code. CNSA 2.0 requires ML-DSA-87,
+so an `ssh-mldsa44-ed25519` key will still be reported as below CNSA 2.0.
 
 Policies that must refuse classical keys do
 so through a `vault.use` control, not by rejecting the graph.
