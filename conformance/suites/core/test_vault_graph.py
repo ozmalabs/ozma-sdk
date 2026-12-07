@@ -209,3 +209,21 @@ class KeyAdvisories(unittest.TestCase):
         found = advisories(copy.deepcopy(self.graph))
         self.assertIn({'item': 'item.laptop-key', 'code': 'algorithm-unknown'}, found)
         self.assertFalse([a for a in found if a['item'] == 'item.db1-sudo'])
+
+    def test_rsa_size_ignores_trailing_bytes(self):
+        rsa = blob(b'ssh-rsa', b'\x01\x00\x01', b'\x00' + b'\xff' * 256) + ''
+        padded = base64.b64encode(base64.b64decode(rsa) + struct.pack('>I', 128) + bytes(128)).decode()
+        with self.assertRaises(ValueError):
+            self.codes('ssh-rsa ' + padded)
+        top_bit_low = blob(b'ssh-rsa', b'\x01\x00\x01', b'\x7f' + b'\xff' * 383)
+        self.assertIn('below-cnsa-1', self.codes('ssh-rsa ' + top_bit_low))
+
+    def test_hybrid_and_certificate_types_are_declared_gaps(self):
+        for name in ('ssh-mldsa44-ed25519', 'ssh-mldsa87-p384', 'ssh-ed25519-cert-v01@openssh.com'):
+            graph = copy.deepcopy(self.graph)
+            graph['items'][0]['publicPart'] = name + ' ' + ED
+            with self.subTest(name), self.assertRaisesRegex(Exception, 'pattern|not supported|not valid under any'):
+                verify(graph)
+        from vault_graph import check_public_part
+        with self.assertRaisesRegex(ValueError, 'not supported by this draft'):
+            check_public_part('ssh-key', 'ssh-mldsa44-ed25519 ' + ED)

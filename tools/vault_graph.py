@@ -87,6 +87,7 @@ def check_key_blob(name, blob):
             raise ValueError('publicPart security-key application must start with ssh:')
     if name == 'ssh-rsa' and len(fields[2].lstrip(b'\x00')) < 256:
         raise ValueError('publicPart RSA modulus is shorter than 2048 bits')
+    return fields
 
 
 def check_public_part(kind, text):
@@ -100,9 +101,15 @@ def check_public_part(kind, text):
         position = 2 if words[0] in ('@cert-authority', '@revoked') else 1
     else:
         raise ValueError(f'{kind} items may carry only a SHA256 fingerprint')
-    if len(words) <= position + 1 or words[position] not in KEY_LAYOUTS:
+    if len(words) <= position + 1:
         raise ValueError('publicPart has no public key in the expected position')
-    check_key_blob(words[position], words[position + 1])
+    name = words[position]
+    if name not in KEY_LAYOUTS:
+        if name.startswith(('ssh-mldsa', 'mldsa')) or name.endswith('-cert-v01@openssh.com'):
+            raise ValueError(f'publicPart key type {name} is not supported by this draft; '
+                             'record a SHA256 fingerprint instead')
+        raise ValueError('publicPart has no public key in the expected position')
+    return check_key_blob(name, words[position + 1])
 
 
 def verify(graph):
@@ -165,10 +172,9 @@ def advisories(graph):
         found.append({'item': item['id'], 'code': 'quantum-vulnerable', 'algorithm': name})
         weak = name in BELOW_CNSA_1
         if name == 'ssh-rsa':
-            data = base64.b64decode(blob)
-            e_len = struct.unpack('>I', data[4 + 7:4 + 7 + 4])[0]
-            modulus = data[4 + 7 + 4 + e_len + 4:].lstrip(b'\x00')
-            weak = len(modulus) * 8 < 3072
+            # Parsed fields, so trailing bytes cannot inflate the modulus.
+            modulus = check_key_blob(name, blob)[2].lstrip(b'\x00')
+            weak = (len(modulus) - 1) * 8 + modulus[0].bit_length() < 3072
         if weak:
             found.append({'item': item['id'], 'code': 'below-cnsa-1', 'algorithm': name})
     return found
