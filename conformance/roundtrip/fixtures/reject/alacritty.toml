@@ -1,0 +1,7 @@
+[colors.primary]
+background = "#1E1E1E"
+foreground = "#D4D4D4"
+
+[font.normal]
+family = "JetBrains Mono"
+future-required-shader = "crt.glsl"

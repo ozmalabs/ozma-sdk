@@ -1,0 +1,183 @@
+# Terminal graph — draft 1
+
+The [terminal graph schema](../../schemas/terminal/graph-v1.schema.json)
+(`org.ozma.terminal-graph/1`) represents terminals as graph records, so that
+existing tools such as ssh, mosh, tmux, screen, alacritty and xterm.js can be
+represented, attached to and replaced one part at a time. A tool usually
+combines several of the parts below; the graph keeps them separate.
+
+| Record | Role | Examples |
+|---|---|---|
+| `endpoints` | A process or line that reads input and writes output: pty, serial console or other process. Carries `TERM` and the attributes that styles select on. | shell pty, USB ACM serial |
+| `sessions` | Persistence and layout: windows, panes, scrollback and how the single pty size is chosen. | tmux, screen, Ozma node sessions |
+| `transports` | How a session reaches a client, and what that path carries. | openssh, mosh, Ozma QUIC |
+| `presentations` | One attached view of a session: renderer, representation, access, size and capabilities. | xterm.js, alacritty, a display widget |
+| `styles` | Display intent applied to endpoints selected by attributes. | production terminals are red |
+| `credentials` | A reference to authentication material and where it is held: Ozma, a vault or an agent. Never the material. | Ozma-issued ssh certificate, Vaultwarden ssh key, known-hosts entry |
+| `clipboards` | A clipboard and where it lives: a presentation's device, an endpoint's host, or any other graph location. | macOS pasteboard, X11 selections, tmux buffers |
+
+Records cross-reference by `id`; ids are unique across the whole graph.
+Unknown members are invalid except under namespaced `extensions`.
+
+## Transports
+
+`kind` is `byte-stream` (ssh: the client receives the program's output) or
+`screen-state` (mosh: the client receives screen updates and may skip
+intermediate output). `scrollback`, `roaming` and `localEcho` state what the
+path carries. Replacing one transport with another must report every property
+that changes; replacing ssh with mosh is a declared loss of carried scrollback,
+not an equivalent swap.
+
+## Authentication
+
+A transport's `auth` lists, in order, the `credentials` its client may try,
+and optionally a `hostTrust` record for verifying the server. Ozma
+authentication and vault-held keys are both credentials:
+
+| `source.type` | Material held by | Examples |
+|---|---|---|
+| `ozma` | Ozma, issued for the authenticated Ozma principal | `ozma-session` for Ozma QUIC; short-lived `ssh-certificate` signed by an Ozma CA |
+| `vault` | A vault reachable from the host, named by `vault`, `item` and optional `field` | ssh key, password or known-hosts entry in Vaultwarden, 1Password, HashiCorp Vault |
+| `agent` | An ssh agent at a presentation or endpoint in the graph | the laptop's forwarded agent |
+
+The graph holds references only; a record containing key material, a password
+or a token is invalid. `release` states what leaves the holder:
+
+* `sign-only`: the holder signs the authentication challenge and the private
+  key never leaves it (vault ssh agents, Ozma CA, agent forwarding).
+* `secret`: the value is released to the transport's client side for one
+  authentication. Passwords are always `secret`. It is never sent to a
+  presentation, the remote program or a log.
+* `public`: host trust material only.
+
+An `ozma-session` credential always has source `ozma`. Each use is a
+`credential.use` scoped-access decision for this principal, transport and
+credential: possessing a reference, or vault access granted for another
+purpose, is not admission. A transport tries admitted credentials in order and
+reports the ones withheld. Without admitted host trust, or with no admitted
+client credential, the connection is refused; it does not fall back to
+trust-on-first-use or to unlisted keys. Replacing one transport with another
+reports any change in `auth` like any other property.
+
+## Presentations
+
+A session may have any number of presentations. `representation` is
+`byte-stream`, `cell-grid`, `frames` (rendered video) or `transcript` (plain
+text). Moving a presentation to a weaker representation is a declared change.
+`access` is `observe` or `input`; it is the outcome of a scoped-access
+decision, not a client claim. Each of `terminal.input`, `terminal.observe` and
+`terminal.resize` is a separate operation under
+[scoped access](../core/scoped-access.md). Input to a terminal is arbitrary
+command execution on the endpoint.
+
+**Indication.** Every presentation can learn how many presentations are
+attached and whether any can send input. A presentation authorised to inspect
+also learns each one's id, renderer, representation and access, and the size
+owner. Hosts must not hide input-capable observers from someone typing.
+
+**Size.** A pty has one size. `sizePolicy` chooses it:
+
+| Policy | Size |
+|---|---|
+| `smallest` | Per dimension, the smallest attached presentation (tmux default) |
+| `latest` | The presentation with the greatest `lastActive` |
+| `fixed` | `fixedSize`, changed only by `sizeOwner`; others letterbox or scale |
+
+The size is recomputed on attach, detach, activity change and admitted resize
+requests. A resize from an `observe` presentation, or under `fixed` from a
+presentation other than the owner, is denied and changes nothing.
+
+## Styles
+
+A style selects endpoints whose `attributes` contain every pair in `select`
+(an empty `select` matches all) and lists intents for `background`,
+`foreground` and `font` (also `cursor`, `banner`, `border`, `title-badge`).
+Colours are lowercase sRGB hex.
+
+* **Precedence:** `organisation` over `user` over `program`. A program's
+  OSC 10/11 colour request is a `program` intent; it never overrides a higher
+  source. Overridden properties are reported.
+* **Strength:** a presentation that cannot honour a `preferred` intent tries its
+  `fallback` chain, then reports the property as degraded. A `required` intent
+  it cannot honour is replaced by the first `alternatives` entry it supports
+  (for example a banner on a display without colour); if none, the attach is
+  refused. A required marker is never silently absent.
+* **Readability:** when a background applies, the foreground must have a WCAG
+  contrast ratio of at least 4.5:1. A preferred foreground that fails is
+  replaced by black or white and reported; a required one refuses the attach.
+* **Escape sequences:** OSC 0/2 title changes pass to a presentation only with
+  explicit permission; otherwise they are removed. OSC 52 is never rendered;
+  see [Clipboard](#clipboard).
+
+Example: organisation style `production` selects `environment=production` and
+requires background `#b00000` (alternatives: banner `PRODUCTION`, border),
+prefers foreground `#ffffff` and prefers font `Comic Sans MS` with fallback
+`Comic Neue`. xterm.js and alacritty show red and Comic Sans; a phone without
+the font shows red and reports `font` degraded; a frames-only wall display
+shows the banner.
+
+## Clipboard
+
+A clipboard is a graph record with a `kind` (`system`, `primary-selection`,
+`ring` or `buffer`) and a `location`. A session's `clipboard` policy says where
+its copies go and where its pastes come from:
+
+* **`follow-active` (default, also when the policy is absent):** the clipboard
+  of the session's active presentation, the input-capable presentation with
+  the greatest `lastActive`. A copy made from the laptop lands on the laptop;
+  when the user moves to the phone, the next copy lands on the phone.
+  Observe-only presentations never receive copies.
+* **`linked`:** explicit `links`, each naming any clipboard in the graph and a
+  direction (`write`, `read` or `both`). Use it to share a clipboard with
+  another node, a tmux buffer or a clipboard ring.
+
+A program's OSC 52 write becomes a request only with `clipboard-write`
+permission; a paste query (`?`) needs `clipboard-read`. Without permission the
+sequence is removed. A permitted request with no resolvable clipboard is
+refused and reported, never silently discarded. Clipboard reads disclose data
+from the user's device to the remote program and are a separate scoped-access
+operation from input.
+
+## Native configuration
+
+Native formats round-trip through the
+[shared harness](../../../conformance/roundtrip/README.md) byte-for-byte:
+`tmux-conf/3`, `alacritty-toml/0.13` and `ssh-config/1`. Session layouts use
+the tmux `window_layout` string (`tmux-window-layout/1`), whose checksum and
+pane count are verified against the window's panes.
+
+Under the harness, carrying a directive through without interpreting it
+counts as accepting it. Each draft dialect therefore covers only the subset
+below, and import refuses any other directive (hooks, key bindings, plugins,
+shaders, wildcard `Host` blocks and similar), naming its line. A real
+`tmux.conf` with key bindings cannot yet be held by the graph; widening a
+dialect means adding its interpretation, not passing lines through. The draft
+subsets are:
+
+| Dialect | Mapped to |
+|---|---|
+| `tmux-conf/3` | `history-limit` → `scrollbackLines`, `window-size` → `sizePolicy` (`manual` → `fixed`), `default-terminal` → `term` |
+| `alacritty-toml/0.13` | primary background/foreground and normal font family → `user` style intents |
+| `ssh-config/1` | literal `Host` blocks with `HostName`, `User`, `Port`, `ProxyJump` → transport targets |
+
+## Adoption
+
+Representing a running tmux or screen server does not move its processes.
+Ozma may attach to it and present it; replacing it applies to new sessions or
+after its clients detach. Removing the native tool must not be required to
+adopt it.
+
+## Runtime mapping (informative)
+
+| Runtime | Mapping |
+|---|---|
+| `controller/terminal.py` | Node-held pty sessions with 10,000-line scrollback → `sessions` with `persistence: ozma`; ssh relay, USB serial and local pty paths → `transports` and `endpoints`. No published size policy, presentation list or styles. |
+| `controller/terminal_bridge.py` | Cell grid with diff repaint and resize broadcast → `cell-grid` presentations. Single shared size; no per-presentation access. |
+| `ozma-clipboard` | Agent clipboard and history ring → `system` and `ring` clipboards. No per-session routing or active-presentation default. |
+| `ozma-auth/src/ssh.rs` | SSH key challenge authentication → principal evidence for `terminal.*` decisions. Inbound only; no Ozma-issued ssh certificate yet. |
+| `controller/vaultwarden.py` | Hosts a Vaultwarden instance with controller OIDC → a possible `vault` source. No item references, `credential.use` decisions or ssh-agent signing are published. |
+
+The reference semantics are in [`tools/terminal_graph.py`](../../../tools/terminal_graph.py)
+and tested by
+[`test_terminal_graph.py`](../../../conformance/suites/core/test_terminal_graph.py).
+No runtime endpoint has been qualified against this draft.
