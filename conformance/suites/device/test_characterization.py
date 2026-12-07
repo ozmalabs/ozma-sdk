@@ -35,6 +35,21 @@ class Characterization(unittest.TestCase):
                 del doc['claims'][0]['conditions'][condition]
                 self.assertFalse(self.check.is_valid(doc))
 
+    def test_projected_screen_response(self):
+        doc = json.loads((EXAMPLES / 'projector.json').read_text())
+        claims = doc['claims']
+        def presentation_style(context):
+            matching = [claim['value'] for claim in claims if claim['conditions'] == context]
+            return 'labelled outlines' if len(matching) == 1 and matching[0] < 10 else 'baseline'
+
+        setup = dict(screen='hall-matte', setup='hall-calibration/3', preset='cinema')
+        self.assertEqual(presentation_style(setup | {'ambientScreenLux': 90}), 'labelled outlines')
+        self.assertEqual(presentation_style(setup | {'ambientScreenLux': 2}), 'baseline')
+        self.assertEqual(presentation_style(setup), 'baseline')
+        self.assertEqual(presentation_style(setup | {'ambientScreenLux': 45}), 'baseline')
+        del claims[0]['conditions']['ambientScreenLux']
+        self.assertFalse(self.check.is_valid(doc))
+
     def test_conditional_lanes(self):
         doc = json.loads((EXAMPLES / 'motherboard.json').read_text())
         widths = {claim['conditions']['slotOccupancy']['M2_1']: claim['value']
