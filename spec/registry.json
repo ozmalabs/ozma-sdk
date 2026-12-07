@@ -3,6 +3,7 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.device-characterization/1","owner":"device","status":"draft","document":"schemas/device/characterization-v1.schema.json","description":"Evidence-backed physical device, port and display response claims."},
     {"id":"org.ozma.directory-ir/1","owner":"core","status":"draft","document":"schemas/core/directory-ir-v1.schema.json","description":"Scoped directory capture with recoverable Graph/LDIF documents and provenance-linked relationship projections."},
     {"id":"org.ozma.scoped-access/1","owner":"core","status":"draft","document":"schemas/core/scoped-access-v1.schema.json","description":"Session principal, role binding, control revision, object reference, decision and enforcement evidence."},
     {"id":"org.ozma.contract-ir/1","owner":"core","status":"draft","document":"schemas/core/contract-ir-v1.schema.json","description":"Ordered contract terms shared by native and imported declarations."},

@@ -1,0 +1,5 @@
+{
+  "schema":"org.ozma.device-characterization/1", "id":"example.crt", "revision":"1",
+  "subject":{"scope":"class","class":"CRT display"},
+  "claims":[{"property":"display.pixel-geometry","value":{"formation":"scanned-beam"},"conditions":{},"evidence":{"kind":"class-definition","source":"synthetic generic CRT definition"}}]
+}

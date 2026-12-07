@@ -1,0 +1,378 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/device/characterization-v1.schema.json",
+  "title": "Evidence-backed device characterization",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "revision",
+    "subject",
+    "claims"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.device-characterization/1"
+    },
+    "id": {
+      "$ref": "#/$defs/text"
+    },
+    "revision": {
+      "$ref": "#/$defs/text"
+    },
+    "subject": {
+      "type": "object",
+      "required": [
+        "scope",
+        "class"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "class",
+            "model",
+            "unit"
+          ]
+        },
+        "class": {
+          "$ref": "#/$defs/text"
+        },
+        "manufacturer": {
+          "$ref": "#/$defs/text"
+        },
+        "model": {
+          "$ref": "#/$defs/text"
+        },
+        "unit": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "enum": [
+                  "model",
+                  "unit"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "manufacturer",
+              "model"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "const": "unit"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "unit"
+            ]
+          }
+        }
+      ]
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/claim"
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "property",
+        "value",
+        "conditions",
+        "evidence"
+      ],
+      "properties": {
+        "property": {
+          "$ref": "#/$defs/text"
+        },
+        "value": true,
+        "conditions": {
+          "type": "object",
+          "properties": {
+            "port": {
+              "$ref": "#/$defs/text"
+            },
+            "protocol": {
+              "$ref": "#/$defs/text"
+            },
+            "mode": {
+              "$ref": "#/$defs/text"
+            },
+            "position": {
+              "$ref": "#/$defs/text"
+            },
+            "transition": {
+              "$ref": "#/$defs/text"
+            },
+            "preset": {
+              "$ref": "#/$defs/text"
+            },
+            "direction": {
+              "enum": [
+                "in",
+                "out"
+              ]
+            }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "required": [
+            "kind",
+            "source"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "class-definition",
+                "manufacturer",
+                "internal-datasheet",
+                "review-measurement",
+                "advertisement",
+                "negotiation",
+                "observation"
+              ]
+            },
+            "source": {
+              "$ref": "#/$defs/text"
+            },
+            "method": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"property": {"const": "display.pixel-geometry"}}},
+          "then": {"properties": {"value": {"oneOf": [
+            {
+              "type": "object", "additionalProperties": false,
+              "required": ["formation", "columns", "rows"],
+              "properties": {
+                "formation": {"const": "fixed-matrix"},
+                "columns": {"type": "integer", "minimum": 1},
+                "rows": {"type": "integer", "minimum": 1},
+                "subpixelLayout": {"$ref": "#/$defs/text"}
+              }
+            },
+            {
+              "type": "object", "additionalProperties": false, "required": ["formation"],
+              "properties": {
+                "formation": {"const": "scanned-beam"},
+                "maskPitchMm": {"type": "number", "exclusiveMinimum": 0}
+              }
+            }
+          ]}}}
+        },
+        {
+          "if": {"properties": {"property": {"const": "transport.wired-lanes"}}},
+          "then": {"properties": {
+            "value": {"type": "integer", "minimum": 0},
+            "conditions": {"required": ["port", "protocol"], "properties": {
+              "slotOccupancy": {"type": "object", "minProperties": 1,
+                "propertyNames": {"$ref": "#/$defs/text"}, "additionalProperties": {"type": "boolean"}}
+            }}
+          }}
+        },
+        {
+          "if": {
+            "properties": {
+              "property": {
+                "const": "display.sampling"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "enum": [
+                  "fixed-matrix",
+                  "scanned-beam",
+                  "other"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "property": {
+                "const": "display.input-to-light-ms"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "number",
+                "minimum": 0
+              },
+              "conditions": {
+                "required": [
+                  "port",
+                  "mode",
+                  "position",
+                  "transition"
+                ]
+              },
+              "evidence": {
+                "required": [
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "property": {
+                "const": "transport.capacity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "conditions": {
+                "required": [
+                  "port",
+                  "direction",
+                  "protocol"
+                ]
+              },
+              "value": {
+                "type": "object",
+                "required": [
+                  "bps",
+                  "basis"
+                ],
+                "properties": {
+                  "bps": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "basis": {
+                    "enum": [
+                      "signalling",
+                      "payload"
+                    ]
+                  },
+                  "sharedPool": {
+                    "$ref": "#/$defs/text"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "property": {
+                "const": "display.signal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "conditions": {
+                "required": [
+                  "port",
+                  "mode"
+                ]
+              },
+              "value": {
+                "type": "object",
+                "required": [
+                  "encoding",
+                  "transfer",
+                  "primaries",
+                  "bitsPerComponent"
+                ],
+                "properties": {
+                  "encoding": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "transfer": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "primaries": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "bitsPerComponent": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "property": {
+                "const": "display.luminance-cd-m2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "number",
+                "minimum": 0
+              },
+              "conditions": {
+                "required": [
+                  "windowPercent",
+                  "durationSeconds",
+                  "preset",
+                  "stimulus"
+                ],
+                "properties": {
+                  "windowPercent": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100
+                  },
+                  "durationSeconds": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "stimulus": {
+                    "$ref": "#/$defs/text"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
