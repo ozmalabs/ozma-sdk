@@ -61,6 +61,9 @@ def verify(doc):
                 raise ValueError(f'instance {i["id"]}: binding {b["resource"]} has no matching lease')
             if i['id'] not in lease['holders']:
                 raise ValueError(f'instance {i["id"]} is not a holder of lease {lease["id"]}')
+        bound = [b['resource'] for b in i['bindings']]
+        if i['state'] == 'running' and (len(bound) != len(set(bound)) or set(bound) != set(resources)):
+            raise ValueError(f'instance {i["id"]}: a running instance binds each template resource once')
         if i['state'] == 'running':
             running.setdefault((i['template']['id'], i['template']['revision']), []).append(i)
     for key, rows in running.items():
@@ -73,6 +76,7 @@ def verify(doc):
         limit = template.get('limits', {}).get('maxInstances')
         if limit is not None and len(rows) > limit:
             raise ValueError(f'template {key[0]}: more running instances than maxInstances')
+    shared = set()
     for lease in doc['leases']:
         template = templates.get((lease['template']['id'], lease['template']['revision']))
         resource = template and {r['id']: r for r in template['resources']}.get(lease['resource'])
@@ -85,8 +89,32 @@ def verify(doc):
         if resource['use'] == 'exclusive':
             if len(lease['holders']) > 1:
                 raise ValueError(f'lease {lease["id"]}: exclusive resource has several holders')
-            if lease['holders'] and lease['scope'] != lease['holders'][0]:
+            owner = instances.get(lease['scope'])
+            if owner is None or owner['template'] != lease['template'] \
+                    or (lease['holders'] and lease['scope'] != lease['holders'][0]):
                 raise ValueError(f'lease {lease["id"]}: exclusive lease scope must be its holder')
+        else:
+            claim = (lease['template']['id'], lease['template']['revision'], lease['resource'], lease['scope'])
+            if claim in shared:
+                raise ValueError(f'lease {lease["id"]}: duplicate shared claim in scope {lease["scope"]}')
+            shared.add(claim)
+            for holder in lease['holders']:
+                if not within(instances[holder], resource['shareWithin'], lease['scope']):
+                    raise ValueError(f'lease {lease["id"]}: holder {holder} is outside its '
+                                     f'{resource["shareWithin"]} scope {lease["scope"]}')
+
+
+def within(instance, domain, scope):
+    """Whether an instance's Ozma admission places it in a sharing domain.
+
+    Session and principal sharing need Ozma evidence. A host-native instance
+    carries no admitted decision, so it can share only within the mesh.
+    """
+    if domain == 'mesh':
+        return all(a['principal']['mesh'] == scope for a in instance['admitted'])
+    field = 'session' if domain == 'session' else 'principal'
+    return bool(instance['admitted']) and all(
+        field in a and a[field]['id'] == scope for a in instance['admitted'])
 
 
 # Keys this reader maps. Anything else, including drop-ins and specifiers,

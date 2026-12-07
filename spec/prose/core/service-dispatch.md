@@ -39,9 +39,16 @@ Drop-ins and generated units are separate documents and are not merged.
   invocation. `owner: host` means the host's service manager owns the listener
   and `unit` names its definition. `owner: ozma` means Ozma owns it.
 - **Instance.** One running or retired process for one key.
-- **Lease.** A claim on a resource. An exclusive lease has at most one holder
-  and is scoped to it. A shared lease may be held by several instances within
-  its `shareWithin` domain; an empty shared lease stays warm for reuse.
+- **Lease.** A claim on a resource. An exclusive lease has at most one holder,
+  and its `scope` is the ID of the instance it belongs to, even while warm and
+  unheld. A shared lease's `scope` is the ID of one `shareWithin` domain: a
+  session, a principal or a mesh. There is one shared lease per resource and
+  domain value. Every holder must fall inside that domain according to its
+  admitted decisions, so a host-native instance, which has none, can share only
+  within the mesh. An empty lease stays warm for reuse. A running instance
+  binds each template resource exactly once. `reused` is the provider's report
+  that the binding attached to an existing warm lease. It is informative and is
+  not checked.
 
 ## Admission
 
@@ -63,9 +70,11 @@ Ozma-owned listener. A `mesh-principal` peer identity requires the same.
 `tools/service_dispatch.py` checks what the schema cannot: references resolve;
 a `per-connection` template is reached only through a per-connection socket;
 `admitted` matches the dispatcher's admission; running instances have unique
-keys and stay within `singleton` and `maxInstances`; every binding has a lease
-it holds and every lease holder is a running instance bound to it; exclusive
-leases have one holder scoped to it. The
+keys and stay within `singleton` and `maxInstances`; running instances bind
+every template resource once; every binding has a lease it holds and every
+lease holder is a running instance bound to it; exclusive leases have one
+holder scoped to it; shared leases are unique per domain and hold only
+instances inside it. The
 [conformance suite](../../../conformance/suites/core/test_service_dispatch.py)
 exercises these, and the shared [round-trip suite](../../../conformance/roundtrip/README.md)
 covers `service-dispatch/1` and `systemd-unit/1`. No live service manager has

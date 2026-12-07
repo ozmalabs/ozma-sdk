@@ -19,11 +19,24 @@ class ServiceDispatch(unittest.TestCase):
         self.doc = json.loads((FIXTURES / 'service-dispatch.json').read_text())
         verify(self.doc)
 
-    def rejects(self, change, error=ValueError):
+    def rejects(self, change, error=ValueError, reason=None):
         doc = copy.deepcopy(self.doc)
         change(doc)
-        with self.assertRaises(error):
+        with self.assertRaises(error) as caught:
             verify(doc)
+        if reason is not None:
+            self.assertIn(reason, str(caught.exception))
+
+    def add_infer(self, doc, n, key):
+        # A complete running instance: shares the weights, holds its own context.
+        extra = copy.deepcopy(doc['instances'][1])
+        extra.update(id=f'infer-{n}', key=key, bindings=[
+            {'resource': 'weights', 'lease': 'weights', 'reused': True},
+            {'resource': 'ctx', 'lease': f'ctx-{n}', 'reused': False}])
+        doc['instances'].append(extra)
+        doc['leases'][2]['holders'].append(extra['id'])
+        doc['leases'].append(dict(copy.deepcopy(doc['leases'][3]), id=f'ctx-{n}',
+                                  scope=extra['id'], holders=[extra['id']]))
 
     def test_host_listener_cannot_claim_ozma_admission(self):
         def ozma(doc):
@@ -51,37 +64,91 @@ class ServiceDispatch(unittest.TestCase):
     def test_leases(self):
         def shared_pty(doc):
             doc['leases'][1]['holders'].append('infer-1')
-        self.rejects(shared_pty)
+        self.rejects(shared_pty, reason='not a running bound instance')
         def foreign_scope(doc):
             doc['leases'][1]['scope'] = 'other'
-        self.rejects(foreign_scope)
+        self.rejects(foreign_scope, reason='exclusive lease scope')
         def retired_holder(doc):
             doc['leases'][2]['holders'].append('infer-0')
-        self.rejects(retired_holder)
+        self.rejects(retired_holder, reason='not a running bound instance')
         def unheld(doc):
             doc['leases'][0]['holders'] = []
-        self.rejects(unheld)
-        # A warm shared lease with no holders stays valid once nothing binds it.
+        self.rejects(unheld, reason='is not a holder')
+        def two_exclusive(doc):
+            self.add_infer(doc, 2, 'session-b')
+            doc['instances'][-1]['bindings'][1]['lease'] = 'ctx-1'
+            doc['leases'][3]['holders'].append('infer-2')
+            doc['leases'].pop()
+        self.rejects(two_exclusive, reason='several holders')
+        def unheld_foreign_scope(doc):
+            self.retire_infer(doc)
+            doc['leases'][3]['scope'] = 'ssh-1'
+        self.rejects(unheld_foreign_scope, reason='exclusive lease scope')
+        def outside_mesh(doc):
+            doc['leases'][2]['scope'] = 'elsewhere'
+        self.rejects(outside_mesh, reason='outside its mesh scope')
+        def duplicate_claim(doc):
+            doc['leases'].append(dict(copy.deepcopy(doc['leases'][2]), id='weights-2', holders=[]))
+        self.rejects(duplicate_claim, reason='duplicate shared claim')
+        def host_native_session_share(doc):
+            doc['templates'][0]['resources'][0]['shareWithin'] = 'session'
+        self.rejects(host_native_session_share, reason='outside its session scope')
+        # Warm leases with no holders stay valid once nothing binds them.
         doc = copy.deepcopy(self.doc)
-        doc['instances'][0]['bindings'] = [b for b in doc['instances'][0]['bindings'] if b['lease'] != 'keys']
-        doc['leases'][0]['holders'] = []
+        self.retire_infer(doc)
         verify(doc)
 
+    def retire_infer(self, doc):
+        infer = doc['instances'][1]
+        infer.update(state='retired', retiredAt=infer['lastUsedAt'], bindings=[])
+        doc['leases'][2]['holders'] = doc['leases'][3]['holders'] = []
+
+    def test_bindings_cover_template(self):
+        def unbound(doc):
+            doc['instances'][1]['bindings'].pop()
+            doc['leases'][3]['holders'] = []
+        self.rejects(unbound, reason='binds each template resource once')
+        def unknown_lease(doc):
+            doc['instances'][1]['bindings'][1]['lease'] = 'missing'
+        self.rejects(unknown_lease, reason='has no matching lease')
+        def wrong_resource(doc):
+            doc['instances'][1]['bindings'][1]['lease'] = 'weights'
+        self.rejects(wrong_resource, reason='has no matching lease')
+
     def test_instance_limits(self):
-        def duplicate_key(doc):
-            extra = copy.deepcopy(doc['instances'][1])
-            extra.update(id='infer-2', bindings=[])
-            doc['instances'].append(extra)
-        self.rejects(duplicate_key)
+        doc = copy.deepcopy(self.doc)
+        self.add_infer(doc, 2, 'session-b')
+        verify(doc)
+        self.rejects(lambda doc: self.add_infer(doc, 2, 'session-a'), reason='share a key')
         def over_limit(doc):
             for n in (2, 3):
-                extra = copy.deepcopy(doc['instances'][1])
-                extra.update(id=f'infer-{n}', key=f'session-{n}', bindings=[])
-                doc['instances'].append(extra)
-        self.rejects(over_limit)
+                self.add_infer(doc, n, f'session-{n}')
+        self.rejects(over_limit, reason='maxInstances')
+        def singleton(doc):
+            doc['templates'][1]['instanceKey'] = 'singleton'
+            self.add_infer(doc, 2, 'session-b')
+        self.rejects(singleton, reason='singleton')
         def accept_mismatch(doc):
             doc['dispatchers'][0]['trigger']['accept'] = 'shared-listener'
-        self.rejects(accept_mismatch)
+        self.rejects(accept_mismatch, reason='per-connection')
+
+    def test_references(self):
+        cases = {
+            'unknown dispatcher': lambda d: d['instances'][1].update(dispatcher='nowhere'),
+            'differs from its dispatcher': lambda d: d['instances'][1].update(template={'id': 'ssh', 'revision': '1'}),
+            'unknown template revision': lambda d: d['dispatchers'][1]['template'].update(revision='9'),
+            'unknown unit': lambda d: d['dispatchers'][0].update(unit='missing.socket'),
+            'retires before it starts': lambda d: d['instances'][2].update(retiredAt=d['instances'][2]['startedAt'] - 1),
+            'duplicate instance': lambda d: d['instances'].append(copy.deepcopy(d['instances'][2])),
+            'duplicate lease': lambda d: d['leases'].append(copy.deepcopy(d['leases'][0])),
+            'duplicate dispatcher': lambda d: d['dispatchers'].append(copy.deepcopy(d['dispatchers'][0])),
+            'duplicate unit': lambda d: d['units'].append(copy.deepcopy(d['units'][0])),
+            'duplicate template revision': lambda d: d['templates'].append(copy.deepcopy(d['templates'][0])),
+            'duplicate resource': lambda d: d['templates'][0]['resources'].append(copy.deepcopy(d['templates'][0]['resources'][1])),
+        }
+        for reason, change in cases.items():
+            with self.subTest(reason=reason):
+                self.rejects(change, reason=reason)
 
     def test_user_unit_names_owner(self):
         def ownerless(doc):
