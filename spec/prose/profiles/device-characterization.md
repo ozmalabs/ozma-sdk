@@ -20,3 +20,29 @@ A renderer on a generic CRT can choose grayscale text antialiasing rather than p
 `display.pixel-geometry` describes the emitting surface. For `fixed-matrix`, `columns` and `rows` count addressable cells in the panel's native orientation; `horizontal-rgb-stripe` means red, green, blue from left to right as viewed from the front. For `scanned-beam`, omit matrix dimensions and stripe order. Include `maskPitchMm` only with evidence for the subject; the [generic CRT](../../../examples/device-characterization/generic-crt.json) supplies no pitch.
 
 `transport.wired-lanes` counts electrically available lanes (zero means disabled). The [synthetic motherboard](../../../examples/device-characterization/motherboard.json) exposes 16 lanes on PEG1 with M2_1 empty and eight with it occupied. `slotOccupancy` maps local slot identifiers to booleans; all listed states must match. Unknown occupancy selects neither row. Negotiated width and payload rate require separate evidence.
+
+## Independent projector keystone
+
+`projection.source-prewarp` characterizes a calibrated operating point for a
+planar screen. A source compositor (or an inline processor) can apply it even
+when the projector has no geometric correction. The claim names the screen,
+installation revision, input mode and exact native correction state used for
+calibration. Use `none` for a unit without correction and `off` for a disabled
+feature. Other state IDs identify exact settings, including a device at its
+correction limit. Changing any of these conditions invalidates the calibration.
+
+`rasterQuad` lists the destination positions of the desired content rectangle's
+TL, TR, BR, BL corners **in the input video raster**, normalized at its edges
+from (0,0) top left to (1,1) bottom right. Fit a planar homography from the
+unit square to these points. Inverse-sample content inside the quad, filling
+unused raster with black. Points must form a strictly convex clockwise quad in
+y-down raster space, with no repeated, collinear or out-of-bounds corners.
+Reject unusable geometry; never silently clamp. Report resampling, unused pixels
+and any resulting effective-resolution limit when qualifying a rendering path.
+Black fill does not eliminate projector black level or optical spill.
+
+The quad already accounts for optics **and** the named native setting. Apply
+it once, upstream of that setting. Do not add angle ratings or apply a second
+copy in the projector. The desired screen area must lie inside the reachable
+optical footprint. A source unable to perform the warp must not advertise the
+corrected result. Keystone describes geometry independently of ambient lighting.

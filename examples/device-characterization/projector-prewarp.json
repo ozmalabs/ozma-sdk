@@ -1,0 +1,10 @@
+{
+  "schema":"org.ozma.device-characterization/1", "id":"example.projector-warp", "revision":"1",
+  "subject":{"scope":"unit","class":"projector","manufacturer":"Example","model":"Slide","unit":"hall"},
+  "claims":[{
+    "property":"projection.source-prewarp",
+    "conditions":{"screen":"hall-matte","setup":"installation/4","mode":"1920x1080p60","nativeCorrection":"vertical-max/setting-4"},
+    "value":{"rasterQuad":[[0.125,0],[0.875,0],[1,1],[0,1]]},
+    "evidence":{"kind":"observation","source":"synthetic installation survey","method":"Locate raster coordinates of four rectangular screen fiducials with native vertical correction at setting 4."}
+  }]
+}

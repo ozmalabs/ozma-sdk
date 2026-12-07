@@ -192,6 +192,20 @@
           }}
         },
         {
+          "if": {"properties": {"property": {"const": "projection.source-prewarp"}}},
+          "then": {"properties": {
+            "conditions": {"required": ["screen", "setup", "mode", "nativeCorrection"], "properties": {
+              "screen": {"$ref": "#/$defs/text"}, "setup": {"$ref": "#/$defs/text"},
+              "nativeCorrection": {"$ref": "#/$defs/text"}
+            }},
+            "value": {"type": "object", "required": ["rasterQuad"], "properties": {
+              "rasterQuad": {"type": "array", "minItems": 4, "maxItems": 4, "uniqueItems": true,
+                "items": {"type": "array", "minItems": 2, "maxItems": 2,
+                  "items": {"type": "number", "minimum": 0, "maximum": 1}}}
+            }}, "evidence": {"required": ["method"]}
+          }}
+        },
+        {
           "if": {"properties": {"property": {"const": "display.pixel-geometry"}}},
           "then": {"properties": {"value": {"oneOf": [
             {
