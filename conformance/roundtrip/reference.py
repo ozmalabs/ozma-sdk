@@ -35,7 +35,7 @@ def main():
             raise ValueError('unsupported cross-dialect export')
         source = raise_json(ir)
         validate(source, profile)
-        return source.encode('utf-8') if operation == 'export' else json.dumps(json.loads(source)).encode()
+        return source.encode('utf-8')
     raise ValueError('unknown operation')
 
 

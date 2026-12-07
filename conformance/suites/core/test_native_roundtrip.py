@@ -6,10 +6,19 @@ import unittest
 
 SUITE = Path(__file__).resolve().parents[2] / 'roundtrip'
 sys.path.insert(0, str(SUITE))
-from check import check, invoke
+from check import check, invoke, normalize, parse_json
 
 
 class NativeRoundTrip(unittest.TestCase):
+    def test_observation_value_identity(self):
+        for ambiguous in ('{"op":0,"op":1}', '[NaN]'):
+            with self.assertRaises(ValueError):
+                parse_json(ambiguous)
+        value = lambda text: normalize(parse_json(text))
+        self.assertEqual(value('[1]'), value('[1.0]'))
+        self.assertNotEqual(value('[false]'), value('[0]'))
+        self.assertNotEqual(value('1'), value('1.00000000000000001'))
+
     def test_native_profiles(self):
         check([sys.executable, str(SUITE / 'reference.py')])
 
