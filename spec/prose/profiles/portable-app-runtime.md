@@ -54,6 +54,12 @@ to the host provider's declared storage model. A reply lost after commit is
 resolved with `settings.lookup` carrying the original request ID. A lookup is
 scoped to the authenticated app instance and returns the recorded result if
 known, or typed `not_found` if no request with that ID has been accepted.
+Lookup is a read of the original write receipt; using the write ID for this
+read does not conflict with the recorded write. Check authorization and replay
+of an already accepted write before comparing its expected revision. Persist
+the receipt and update together for the declared crash model. If receipt
+history is no longer available, report `outcome_uncertain` rather than treating
+the missing history as proof the write never happened.
 Retrying the same request ID and identical operation/payload is idempotent;
 reusing it with different content is a typed `conflict`. A host provider must document which crash model
 it supports (`process_crash`, `host_restart`, or `power_loss`); the shared SDK

@@ -10,7 +10,7 @@
   ],
   "$defs": {
     "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"},
-    "digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "digest": {"type": "string", "minLength": 71, "maxLength": 71, "pattern": "^sha256:[a-f0-9]{64}$"},
     "manifest": {
       "type": "object",
       "additionalProperties": false,
@@ -57,7 +57,7 @@
         {"if": {"properties": {"status": {"const": "value"}}, "required": ["status"]}, "then": {"required": ["revision", "value"], "not": {"anyOf": [{"required": ["dropped_records"]}, {"required": ["reason"]}, {"required": ["denial"]}]}}},
         {"if": {"properties": {"status": {"const": "dropped"}}, "required": ["status"]}, "then": {"required": ["dropped_records", "reason"], "not": {"anyOf": [{"required": ["revision"]}, {"required": ["value"]}, {"required": ["denial"]}]}}},
         {"if": {"properties": {"status": {"const": "denied"}}, "required": ["status"]}, "then": {"required": ["denial"], "not": {"anyOf": [{"required": ["revision"]}, {"required": ["value"]}, {"required": ["dropped_records"]}, {"required": ["reason"]}]}}},
-        {"if": {"properties": {"status": {"enum": ["accepted", "queued"]}}, "required": ["status"]}, "then": {"not": {"anyOf": [{"required": ["revision"]}, {"required": ["denial"]}, {"required": ["dropped_records"]}, {"required": ["reason"]}]}}}
+        {"if": {"properties": {"status": {"enum": ["accepted", "queued"]}}, "required": ["status"]}, "then": {"not": {"anyOf": [{"required": ["value"]}, {"required": ["revision"]}, {"required": ["denial"]}, {"required": ["dropped_records"]}, {"required": ["reason"]}]}}}
       ]
     }
   }

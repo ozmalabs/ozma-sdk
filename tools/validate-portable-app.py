@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -31,7 +32,14 @@ def load(path):
         Path(path).read_text(encoding="utf-8"),
         object_pairs_hook=_unique_object,
         parse_constant=_reject_nonfinite,
+        parse_float=_finite_float,
     )
+
+def _finite_float(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("number exceeds validator's finite floating-point range")
+    return value
 
 
 def validate(document):

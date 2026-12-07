@@ -61,6 +61,12 @@ class PortableAppSchemaConformance(unittest.TestCase):
             "revision": 4,
         }
         self.assertTrue(self.validate_document(queued_with_revision))
+        for status in ('accepted', 'queued'):
+            result = dict(queued_with_revision, status=status, value=None)
+            del result['revision']
+            self.assertTrue(self.validate_document(result))
+        request['context']['package_digest'] += '\n'
+        self.assertTrue(self.validate_document(request))
 
     def test_duplicate_capability_ids_are_rejected(self):
         manifest = next(v["document"] for v in VECTORS if "duplicate capability ID" in v["name"])
@@ -69,7 +75,7 @@ class PortableAppSchemaConformance(unittest.TestCase):
     def test_loader_rejects_duplicate_keys_and_nonfinite_numbers(self):
         from tempfile import NamedTemporaryFile
 
-        for source in ('{"a":1,"a":2}', '{"value":NaN}'):
+        for source in ('{"a":1,"a":2}', '{"value":NaN}', '{"value":1e999}'):
             with self.subTest(source=source), NamedTemporaryFile(mode="w", encoding="utf-8") as f:
                 f.write(source)
                 f.flush()
