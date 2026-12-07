@@ -15,6 +15,8 @@ on:
       - "buf.gen.yaml"
       - "scripts/check-generated.sh"
       - "scripts/check-ts-package.py"
+      - "scripts/test_release_checks.py"
+      - "VERSION"
       - ".github/workflows/typescript.yml"
   pull_request:
     paths:
@@ -28,6 +30,8 @@ on:
       - "buf.gen.yaml"
       - "scripts/check-generated.sh"
       - "scripts/check-ts-package.py"
+      - "scripts/test_release_checks.py"
+      - "VERSION"
       - ".github/workflows/typescript.yml"
 
 permissions:
@@ -39,6 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Check snapshot version
         if: github.ref_type == 'tag'
@@ -75,3 +81,4 @@ jobs:
         run: |
           tgz=$(npm pack --silent)
           python3 ../scripts/check-ts-package.py "$tgz"
+          python3 ../scripts/test_release_checks.py package "$tgz"

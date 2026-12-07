@@ -1,10 +1,36 @@
 # SPDX-License-Identifier: MIT
-"""Verify the actual npm pack archive from the typescript directory."""
+"""Verify the actual npm pack archive from the typescript directory.
+
+The package version is the SDK snapshot version in ../VERSION. When the
+v<VERSION> tag exists, the packaged sources must equal that tag's sources, so
+the version names exactly the snapshot the bindings were generated from.
+"""
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tarfile
+
+# Inputs that determine the published bindings.
+BINDING_INPUTS = (':(top)typescript/src', ':(top,glob)spec/proto/**/*.proto', ':(top)buf.gen.yaml')
+
+
+def git(*args):
+    return subprocess.run(['git', *args], capture_output=True, text=True)
+
+
+def check_provenance(package):
+    version = Path('../VERSION').read_text().strip()
+    if package['version'] != version:
+        raise ValueError(f'package version {package["version"]} is not SDK VERSION {version}')
+    tag = f'v{version}'
+    if git('rev-parse', '--verify', '--quiet', f'refs/tags/{tag}').returncode:
+        return  # Snapshot being prepared; the tag check runs when it is pushed.
+    changed = git('diff', '--name-only', tag, 'HEAD', '--', *BINDING_INPUTS)
+    if changed.returncode:
+        raise ValueError(f'cannot compare with {tag}: {changed.stderr.strip()}')
+    if changed.stdout.strip():
+        raise ValueError(f'bindings differ from {tag}; advance VERSION:\n{changed.stdout}')
 
 
 def verify(archive):
@@ -19,13 +45,18 @@ def verify(archive):
             or {m.name for m in members} != {'package/' + p for p in expected}):
         raise ValueError('unexpected or missing package files')
     for path in expected:
-        if archive.extractfile('package/' + path).read() != Path(path).read_bytes():
+        # Sources are compared with the commit, not the working tree, so a
+        # local edit cannot be packed under a committed identity.
+        wanted = (subprocess.check_output(['git', 'show', f'HEAD:./{path}'])
+                  if path in sources else Path(path).read_bytes())
+        if archive.extractfile('package/' + path).read() != wanted:
             raise ValueError(f'packaged bytes differ: {path}')
     package = json.loads(Path('package.json').read_text())
     lock = json.loads(Path('package-lock.json').read_text())
     for entry in (lock, lock['packages']['']):
         if any(entry[key] != package[key] for key in ('name', 'version')):
             raise ValueError('package/lock identity mismatch')
+    check_provenance(package)
 
 
 if __name__ == '__main__':

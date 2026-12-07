@@ -1,6 +1,6 @@
 {
   "name": "@ozma/sdk",
-  "version": "0.1.0-dev.8",
+  "version": "0.1.0-dev.11",
   "description": "MIT-licensed TypeScript bindings for the Ozma protocol",
   "license": "MIT",
   "type": "module",

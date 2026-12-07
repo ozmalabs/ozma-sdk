@@ -14,3 +14,4 @@ jobs:
           version: '1.47.2'
           github_token: ${{ github.token }}
       - run: ./scripts/check-proto.sh
+      - run: python3 scripts/test_release_checks.py proto
