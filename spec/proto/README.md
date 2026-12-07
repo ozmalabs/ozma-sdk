@@ -6,16 +6,26 @@ protocol. Rust bindings are generated at build time by the
 are generated from the same files. The runtime mounts this directory at
 `sdk/spec/proto`.
 
-SDK CI runs `./scripts/check-proto.sh` from a checkout with release tags and
+SDK CI runs `./scripts/check-proto.sh` from a full clone with release tags and
 Buf 1.47.2. The root `buf.yaml` sets STANDARD lint and WIRE_JSON compatibility.
-`baseline.bin` is a `FileDescriptorSet` built from all 14 proto files in
-`v0.1.0-dev.11`. CI reproduces it from that tag, checks the candidate and
-verifies that a temporary field renumber in `ids.proto` fails the check.
-The runtime helper from older Ozma checkouts omits source info and must not
-be used to update this SDK artifact.
-For a deliberate baseline refresh, build the tagged sources with the SDK
-module root and `buf build --as-file-descriptor-set -o baseline.bin`, retain
-source info, and update the pinned release in the check in the same PR.
+
+- **Floor.** `baseline.bin` is a `FileDescriptorSet` built from all 14 proto
+  files in the pinned `release` (currently `v0.1.0-dev.11`). The check rebuilds
+  it from that tag and fails if the bytes differ.
+- **Floor must advance.** The pin must name the newest release tag before
+  `HEAD`. After a tag is pushed, the next commit fails until the pin and
+  `baseline.bin` are advanced to it. A tag on `HEAD` must equal `v$(cat VERSION)`.
+- **Earlier floors stay checked.** The candidate is also checked against every
+  reachable `v*` tag, so neither advancing the pin nor a later release can
+  hide removal of a field from any published snapshot.
+
+To advance the floor, build the tagged sources with the SDK module root:
+`git archive <tag> spec/proto | tar -x -C <dir>`, copy `buf.yaml` there, run
+`buf build --as-file-descriptor-set -o baseline.bin` (source info retained),
+and update `release=` in the check in the same PR. The runtime helper from older
+Ozma checkouts omits source info and must not be used for this artifact.
+`scripts/test_release_checks.py proto` exercises these failure modes in
+scratch clones.
 
 ## Layout
 
