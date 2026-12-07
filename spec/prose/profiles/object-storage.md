@@ -22,6 +22,60 @@ rescan can identify unchanged bytes without establishing continuity of the
 catalog entry, annotations or album relationships. Mark unresolved bindings as
 such; do not migrate permissions or private annotations based on byte equality.
 
+## Libraries, shares and reachability
+
+A library is a named, scoped view with its own identity and a membership
+definition: explicit entries, a saved query, or a composition of views. A
+sublibrary selects within its parent. For example, `Home media / Family films`
+can select one album from the household library. A recipient can mount the
+share under a local alias. Traversal, search and caching are bounded by the
+intersection of the share, parent scope and caller grants. Sharing a child
+does not reveal its siblings or grant access to every copy of its content.
+
+A share declares which catalog fields the recipient may retain, for how long,
+and under what conditions offline disclosure remains authorized. A recipient
+may choose to retain less, including nothing. Catalog retention and media-byte
+caching are separate permissions. At search time report the catalog observation
+time and coverage separately from fulfillment reachability. With a valid
+offline grant and cached title, an unavailable origin can yield a historical
+catalog hit marked `unreachable` for the requested representation. Without a
+cached entry or another authorized source, return no such hit and incomplete
+coverage. An expired offline grant cannot disclose a cached title. An absent
+probe means `unknown`, not `unreachable`; an offline catalog does not make a
+separately authorized local playback copy unavailable.
+
+## Same work, different representations and delivery offers
+
+An index can assert `representation of edition` and `edition of work` with a
+source and scoped subject IDs. These are different relations from byte equality.
+A licensed catalog identifier or curated match may establish that a 720p encode
+and a 4K encode depict the same cut of a movie. Matching titles alone leave a
+candidate match. At work grain show one movie with its authorized alternatives;
+at representation grain retain each encode. A different cut, language track or
+accessibility feature can matter to selection even when the work is the same.
+
+Associate delivery offers with individual representations. Each offer describes
+its provider and method, availability as observed and when, prerequisites for
+activation, expected time to first usable bytes (estimate or bound), costs and
+applicable grants. A dynamic cache may admit newly added or frequently watched
+representations and evict them later; its policy is not evidence of residency.
+Eviction withdraws that cache offer, not the edition or origin copy.
+
+For example, a native streaming cache can serve 720p now, while an archive
+provider can serve 4K via a different protocol after waking a bulk server in
+an estimated 300 seconds. Advertise `ready` and `activatable` independently;
+`starting` becomes `ready` only on fresh evidence. Listing or searching must
+not initiate wake-up. A playback request allowing either resolution can select
+the ready copy. A mandatory 4K request can seek authorized activation and
+report the wait, or report no qualifying offer for its deadline. Neither
+a five-minute estimate nor permission to search constitutes a startup guarantee
+or authority to wake the server.
+
+The [shared-library example](../../../conformance/golden/shared-media-library.json)
+shows a parent, shared child, metadata-cache permission, edition identity and
+two time-stamped delivery offers. The identifiers and methods illustrate one
+provider's declarations, not a mandatory wire encoding.
+
 ## Searching by aperture
 
 A caller specifies the objects, relationships, views and metadata distinctions

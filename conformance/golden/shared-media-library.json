@@ -1,0 +1,13 @@
+{
+  "libraries": [
+    {"id": "home/media", "members": ["film:1"]},
+    {"id": "home/family", "parent": "home/media", "members": ["film:1"]}
+  ],
+  "share": {"library": "home/family", "localAlias": "shared films", "offlineFields": ["title"], "offlineUntil": "2027-01-01T00:00:00Z"},
+  "work": {"id": "film:1", "title": "River Journey"},
+  "edition": {"id": "cut:1", "work": "film:1", "source": "home/catalog-curator"},
+  "offers": [
+    {"representation": "encode:720", "edition": "cut:1", "height": 720, "provider": "recent-and-popular-cache", "method": "native-stream", "state": "ready", "observedAt": "2026-12-07T12:00:00Z"},
+    {"representation": "encode:2160", "edition": "cut:1", "height": 2160, "provider": "bulk-store", "method": "https-range", "state": "activatable", "estimatedSecondsToFirstBytes": 300, "requires": "wake-bulk-store", "observedAt": "2026-12-07T12:00:00Z"}
+  ]
+}
