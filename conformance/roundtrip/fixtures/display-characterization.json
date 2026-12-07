@@ -64,6 +64,12 @@
         "kind": "review-measurement",
         "source": "synthetic photometry table 2"
       }
+    },
+    {
+      "property": "display.pixel-geometry",
+      "value": {"formation": "fixed-matrix", "columns": 3840, "rows": 2160, "subpixelLayout": "horizontal-rgb-stripe"},
+      "conditions": {},
+      "evidence": {"kind": "internal-datasheet", "source": "synthetic panel drawing section 2"}
     }
   ]
 }

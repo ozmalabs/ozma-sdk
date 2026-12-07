@@ -1,0 +1,17 @@
+{
+  "schema": "org.ozma.device-characterization/1",
+  "id": "example.board", "revision": "1",
+  "subject": {"scope": "model", "class": "motherboard", "manufacturer": "Example", "model": "Split"},
+  "claims": [
+    {
+      "property": "transport.wired-lanes", "value": 16,
+      "conditions": {"port": "PEG1", "protocol": "PCIe", "slotOccupancy": {"M2_1": false}},
+      "evidence": {"kind": "manufacturer", "source": "synthetic board manual table 3"}
+    },
+    {
+      "property": "transport.wired-lanes", "value": 8,
+      "conditions": {"port": "PEG1", "protocol": "PCIe", "slotOccupancy": {"M2_1": true}},
+      "evidence": {"kind": "manufacturer", "source": "synthetic board manual table 3"}
+    }
+  ]
+}
