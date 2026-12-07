@@ -1,0 +1,291 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/directory-ir-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "snapshot",
+    "inventory",
+    "gaps",
+    "documents",
+    "nodes",
+    "edges",
+    "residuals"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.directory-ir/1"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/text"
+    },
+    "inventory": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "documents": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/document"
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ref",
+          "document",
+          "index",
+          "attributes"
+        ],
+        "properties": {
+          "ref": {
+            "$ref": "#/$defs/ref"
+          },
+          "attributes": {
+            "type": "object"
+          },
+          "document": {
+            "$ref": "#/$defs/text"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "relation",
+          "to",
+          "document",
+          "index"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/$defs/ref"
+          },
+          "relation": {
+            "$ref": "#/$defs/text"
+          },
+          "to": {
+            "$ref": "#/$defs/ref"
+          },
+          "document": {
+            "$ref": "#/$defs/text"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "trust": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "localDomain",
+              "partner",
+              "direction",
+              "attributes"
+            ],
+            "properties": {
+              "localDomain": {
+                "$ref": "#/$defs/text"
+              },
+              "partner": {
+                "$ref": "#/$defs/text"
+              },
+              "direction": {
+                "enum": [
+                  0,
+                  1,
+                  2,
+                  3
+                ]
+              },
+              "attributes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "roleScope": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "directoryScopeId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "appScopeId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "directoryScopeId"
+                ],
+                "properties": {
+                  "directoryScopeId": {
+                    "$ref": "#/$defs/text"
+                  }
+                }
+              },
+              {
+                "required": [
+                  "appScopeId"
+                ],
+                "properties": {
+                  "appScopeId": {
+                    "$ref": "#/$defs/text"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "relation": {
+                  "enum": [
+                    "assigned-role",
+                    "eligible-role"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "roleScope"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "residuals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "document",
+          "index",
+          "reason"
+        ],
+        "properties": {
+          "document": {
+            "$ref": "#/$defs/text"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "attribute": {
+            "$ref": "#/$defs/text"
+          },
+          "reason": {
+            "enum": [
+              "missing-source-id",
+              "missing-role-scope",
+              "unresolved-external-value"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ref": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "enum": [
+            "graph",
+            "ldif"
+          ]
+        },
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/text"
+        }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "scope",
+        "collection",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "kind": {
+          "enum": [
+            "graph",
+            "ldif"
+          ]
+        },
+        "scope": {
+          "$ref": "#/$defs/text"
+        },
+        "collection": {
+          "$ref": "#/$defs/text"
+        },
+        "owner": {
+          "$ref": "#/$defs/text"
+        },
+        "bytes": {
+          "type": "string",
+          "contentEncoding": "base64"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

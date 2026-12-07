@@ -1,0 +1,1 @@
+{"value":[{"id":"alice","@odata.type":"#microsoft.graph.user","displayName":"Alice","extension_example":null},{"id":"bob","userType":"Guest"}]}

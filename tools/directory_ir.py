@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: MIT
+"""Import an offline directory capture or recover one exact source document."""
+import argparse
+import base64
+import hashlib
+import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+SCHEMA = Path(__file__).resolve().parents[1] / 'spec/schemas/core/directory-ir-v1.schema.json'
+ID = 'org.ozma.directory-ir/1'
+
+
+def ldif_entries(data):
+    """Unfold LDIF content records; never fetch external attribute URLs."""
+    unfolded = data.replace(b'\r\n', b'\n').replace(b'\n ', b'')
+    for block in unfolded.split(b'\n\n'):
+        attrs = {}
+        for line in block.splitlines():
+            if not line or line.startswith(b'#') or line == b'version: 1':
+                continue
+            key, colon, rest = line.partition(b':')
+            if not colon:
+                raise ValueError('invalid LDIF attribute')
+            key = key.decode('ascii').lower()
+            if key == 'changetype':
+                raise ValueError('expected a content export, not a change record')
+            if rest.startswith(b'<'):
+                value = {'externalUrl': rest[1:].lstrip(b' ').decode('utf-8')}
+            elif rest.startswith(b':'):
+                value = base64.b64decode(rest[1:].lstrip(b' '), validate=True)
+            else:
+                value = rest.lstrip(b' ')
+            attrs.setdefault(key, []).append(value)
+        if attrs:
+            yield attrs
+
+
+def projection(documents):
+    nodes, edges, residuals = [], [], []
+    for doc in documents:
+        data = base64.b64decode(doc['bytes'], validate=True)
+        if hashlib.sha256(data).hexdigest() != doc['sha256']:
+            raise ValueError('source digest mismatch')
+        kind, scope = doc['kind'], doc['scope']
+        def ref(name):
+            return [kind, scope, name]
+
+        if kind == 'graph':
+            page = json.loads(data)
+            if ('@odata.deltaLink' in page or any(marker in str(page.get(key, '')).lower()
+                    for key in ('@odata.context', '@odata.nextLink')
+                    for marker in ('/delta', '$delta', '%24delta'))):
+                raise ValueError('delta pages require a base snapshot')
+            rows = page['value']
+        else:
+            rows = ldif_entries(data)
+        if kind == 'graph' and not isinstance(rows, list):
+            raise ValueError('expected a Graph collection page')
+        for i, row in enumerate(rows):
+            origin = {'document': doc['name'], 'index': i}
+            def edge(subject, relation, target):
+                edges.append({'from': ref(subject), 'relation': relation, 'to': ref(target), **origin})
+
+            if kind == 'graph':
+                if not isinstance(row, dict):
+                    raise ValueError('expected a Graph entity object')
+                if '@removed' in row or any(key.endswith('@delta') for key in row):
+                    raise ValueError('delta rows cannot be imported as snapshot entities')
+                # Some configuration collections have no id; retain them in the
+                # original page rather than inventing a cross-document identity.
+                if 'id' not in row:
+                    residuals.append(dict(origin, reason='missing-source-id'))
+                    continue
+                name = row['id']
+                if doc['collection'] == 'members':
+                    edge(doc['owner'], 'direct-member', name)
+                elif doc['collection'] in ('roleAssignments', 'roleEligibilitySchedules'):
+                    selector = {key: row[key] for key in ('directoryScopeId', 'appScopeId') if key in row}
+                    if not any(isinstance(v, str) and v for v in selector.values()):
+                        residuals.append(dict(origin, reason='missing-role-scope'))
+                    else:
+                        relation = 'assigned-role' if doc['collection'] == 'roleAssignments' else 'eligible-role'
+                        edge(row['principalId'], relation, row['roleDefinitionId'])
+                        edges[-1]['roleScope'] = selector
+                elif doc['collection'] == 'appRoleAssignments':
+                    edge(row['principalId'], 'app-role-on-resource', row['resourceId'])
+                elif doc['collection'] == 'oauth2PermissionGrants':
+                    edge(row['clientId'], 'delegated-consent-on-resource', row['resourceId'])
+            else:
+                external = [attr for attr, values in row.items() if any(isinstance(v, dict) for v in values)]
+                for attr in external:
+                    residuals.append(dict(origin, reason='unresolved-external-value', attribute=attr))
+                if set(external) & {'dn', 'member', 'objectclass', 'trustpartner', 'trustdirection', 'trustattributes'}:
+                    # Do not derive identity or authority edges from unresolved operands.
+                    continue
+                name, = [value.decode() for value in row['dn']]
+                for member in row.get('member', []):
+                    edge(name, 'direct-member', member.decode())
+                if b'trusteddomain' in [value.lower() for value in row.get('objectclass', [])]:
+                    # Direction is relative to the local domain; this edge locates
+                    # the partner record, not a derived grant or reciprocal trust.
+                    for partner in row.get('trustpartner', []):
+                        edge(name, 'trust-partner-name', partner.decode())
+                        direction, = row['trustdirection']
+                        flags, = row['trustattributes']
+                        edges[-1]['trust'] = dict(localDomain=doc['owner'], partner=partner.decode(),
+                                                  direction=int(direction), attributes=int(flags))
+            # Preserve typed graph fields and multivalued binary LDAP fields
+            # for consumers that need more than the selected relationship edges.
+            attributes = row if kind == 'graph' else {
+                attr: [v if isinstance(v, dict) else base64.b64encode(v).decode('ascii') for v in values]
+                for attr, values in row.items()
+            }
+            nodes.append({'ref': ref(name), 'attributes': attributes, **origin})
+    return nodes, edges, residuals
+
+
+def verify(ir):
+    Draft202012Validator(json.loads(SCHEMA.read_text())).validate(ir)
+    names = [doc['name'] for doc in ir['documents']]
+    if len(names) != len(set(names)):
+        raise ValueError('duplicate source document name')
+    expected = projection(ir['documents'])
+    if json.dumps(expected, sort_keys=True, allow_nan=False) != json.dumps(
+            (ir['nodes'], ir['edges'], ir['residuals']), sort_keys=True, allow_nan=False):
+        raise ValueError('directory projection differs from captured records')
+
+
+def ingest(manifest, directory):
+    docs = []
+    for source in manifest['documents']:
+        path = (directory / source['file']).resolve()
+        if not path.is_relative_to(directory.resolve()):
+            raise ValueError('source file outside capture directory')
+        data = path.read_bytes()
+        meta = {key: value for key, value in source.items() if key != 'file'}
+        docs.append(dict(meta, bytes=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest()))
+    nodes, edges, residuals = projection(docs)
+    ir = dict(schema=ID, snapshot=manifest['snapshot'], inventory=manifest['inventory'],
+              gaps=manifest['gaps'], documents=docs, nodes=nodes, edges=edges, residuals=residuals)
+    verify(ir)
+    return ir
+
+
+def recover(ir, name):
+    verify(ir)
+    for doc in ir['documents']:
+        if doc['name'] == name:
+            return base64.b64decode(doc['bytes'], validate=True)
+    raise ValueError('unknown document name')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    for cmd in ('import', 'export'):
+        sub = commands.add_parser(cmd)
+        sub.add_argument('input', type=Path)
+        sub.add_argument('output', type=Path)
+        if cmd == 'export':
+            sub.add_argument('--document', required=True)
+    args = parser.parse_args()
+    record = json.loads(args.input.read_text())
+    if args.command == 'import':
+        args.output.write_text(json.dumps(ingest(record, args.input.parent), indent=2) + '\n')
+    else:
+        args.output.write_bytes(recover(record, args.document))

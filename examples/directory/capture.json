@@ -1,0 +1,11 @@
+{
+  "snapshot":"synthetic-hybrid-1",
+  "inventory":["Graph v1.0 users, group members and directory role assignments", "AD DS trustedDomain attributes (LDIF content)"],
+  "gaps":["No live authority, credentials, effective access checks or consistency watermark", "Policies and other collections outside fixture scope"],
+  "documents":[
+    {"name":"users","file":"users.json","kind":"graph","scope":"tenant-A","collection":"users"},
+    {"name":"members","file":"members.json","kind":"graph","scope":"tenant-A","collection":"members","owner":"team"},
+    {"name":"assignments","file":"roles.json","kind":"graph","scope":"tenant-A","collection":"roleAssignments"},
+    {"name":"trusts","file":"trusts.ldif","kind":"ldif","scope":"forest-A","collection":"trustedDomain","owner":"a.example"}
+  ]
+}

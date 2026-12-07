@@ -29,8 +29,10 @@ All request and response bodies are JSON.  All timestamps are ISO 8601 UTC.
 
 ### Authentication
 
-None in V0.1 (isolated LAN, no internet routing).  A future version will add
-HMAC-signed tokens for multi-Controller or WAN deployments.
+Historical scope: the isolated-LAN HTTP/WS v0.1 interface described here
+specified no authentication. This is not the authentication policy of current
+OzmaOS hosts or the `ozma.v1` session protocol. For session identities and
+access decisions see [scoped access records](../core/scoped-access.md).
 
 ---
 
