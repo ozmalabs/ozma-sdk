@@ -28,7 +28,8 @@ not the entire catalog by default.
 | [Transport graph, draft 1](prose/profiles/transport-graph.md) | Core; existing wire contracts stay independent | Draft semantics; no provider or reducer qualification |
 | [Network, draft 1](prose/profiles/network.md) | Core and transport graph; no provider wire changes | Synthetic cutover fixture; no live forwarding qualification |
 | [App authoring, draft 1](prose/profiles/app-authoring.md) | Core, Widget IR, Application Graph; `org.ozma.authoring-package/1` | [Source vectors](../conformance/golden/authoring-package-draft.json) exercised by Python and TypeScript; scripted representation assessments; no runtime installation claim |
-| [Portable app runtime, draft 1](prose/profiles/portable-app-runtime.md) | Core identity and Control/security lifecycle; `org.ozma.portable-app/1` | Envelope schema vectors; provider semantics and host qualification pending |
+| [Object storage and indexed search, draft 1](prose/profiles/object-storage.md) | Core scoped references, provenance and Control disclosure apertures | Search/view vectors; no live provider qualification |
+| [Portable app runtime, draft 1](prose/profiles/portable-app-runtime.md) | Core identity and Control/security lifecycle; `org.ozma.portable-app/1`; private settings are distinct from object storage | Envelope schema vectors; provider semantics and host qualification pending |
 
 Prose defines semantics; schemas, Protobuf and API descriptions define their
 encoded boundaries. A contradiction blocks publication until reconciled.
@@ -52,6 +53,7 @@ their status and applicability are independent. The AGPL runtime
 | `schemas/device/firmware-manifest-v1.schema.json` | Target-bound Core + HAL + feature-module composition manifest | firmware builders and runtimes |
 | `schemas/device/device-hal-request-v1.schema.json` | Typed, bounded request/result contract between firmware modules and target HALs | firmware runtimes and HALs |
 | `schemas/display/` | Widget IR, physical scene, remote UI IR, display definition, application graph, font, source, report, vibe, asset pack | `ozma-display-ir`, renderer, controller |
+| `prose/profiles/object-storage.md` | Objects, storage views, revisions, references, disclosure-scoped indexed search and native storage adapters | storage/index providers and SDK consumers |
 | `registry.json` | Authoritative list of `org.ozma.*` schema ids with owner and status | drift CI, validators |
 | `prose/` | IR, display-platform and authoring specifications | humans |
 | `prose/protocol/` | Wire protocol prose (HID, discovery, video, audio, OTA) | humans |

@@ -8,6 +8,13 @@ schema defines manifest and request/result envelope shapes. It does not define
 an executable format, deployment mechanism, authentication protocol, or host
 security primitive.
 
+The separate [objects, storage views and indexed search profile](object-storage.md)
+governs user-visible files, object revisions, references, replicas and search.
+Portable app private settings are an app-scoped key/value facility, not entries
+or objects in that profile. This contract grants no filesystem, object-store,
+library-search, or media-byte access; such access requires separately defined
+operations and Control grants.
+
 ## Ownership and authority
 
 The host OS/runtime authenticates the installed package and running instance,
@@ -45,8 +52,9 @@ provider-local interpretation.
 
 ## Private settings
 
-Settings are scoped to the authenticated app identity and declared namespace;
-one app cannot address another app's namespace. Writes carry a stable
+Settings are scoped to the authenticated app identity and a host-reserved
+namespace; the app supplies a key, not a namespace, path or object reference,
+and cannot address another app's settings. Writes carry a stable
 `request_id` and the caller's expected revision. `accepted` means queued only;
 it is not a durable acknowledgement. `committed(revision)` means the complete
 new value and revision were atomically replaced and durably committed according
@@ -66,6 +74,10 @@ it supports (`process_crash`, `host_restart`, or `power_loss`); the shared SDK
 contract does not imply a stronger durability guarantee than that provider
 has qualified. Values and aggregate namespace storage are bounded by the
 manifest limits. Invalid size or quota is denied without partial replacement.
+Removing or replacing a setting only changes this settings value/revision under
+the provider's declared durability model. It is not a claim of secure erasure
+and says nothing about copies in logs, backups, replicas, caches or user objects;
+those remain governed by their own storage and data-lifecycle contracts.
 
 ## Bounded logging
 
