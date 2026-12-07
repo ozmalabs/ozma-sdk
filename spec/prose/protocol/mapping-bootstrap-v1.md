@@ -20,7 +20,10 @@ exchange. A raw multi-drop bus alone is not such a channel.
 Every control record is ASCII `OZMB`, one version octet `01`, one type octet,
 and a two-octet unsigned big-endian payload length followed by that many octets.
 Read exactly the declared length (stream reads need not align with records).
-Reject lengths over 513 before allocating. In v1 the complete grammar is:
+Reject lengths over 513 before allocating. SELECT, CONFIRM and READY each
+carry exactly one unsigned octet, with index strictly less than the count in
+this attachment's OFFER. Reject trailing octets within any record payload.
+In v1 the complete grammar is:
 
 | Type (hex) | Direction | Payload |
 |---|---|---|
@@ -38,6 +41,11 @@ understand the descriptor they select. A digest identifies bytes; it does not
 identify a mesh principal, grant use, or justify fetching untrusted artifacts.
 Resolve local aliases to descriptors before offering. Distinct serializations
 have distinct keys even if their authors intend equivalent semantics.
+
+If local admission yields no offerable descriptors, close without an OFFER.
+If more than sixteen qualify, offer at most the sixteen most preferred under
+local policy. A REJECT establishes only that this attempt did not bind; it
+does not establish that the peers have no possible mapping in common.
 
 ## Selection and activation
 
