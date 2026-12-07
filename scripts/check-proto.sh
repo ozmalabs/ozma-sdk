@@ -24,3 +24,14 @@ if (cd "$scratch" && buf breaking --against "$baseline") >"$scratch/result" 2>&1
   exit 1
 fi
 grep -F 'Previously present field "1" with name "value" on message "NodeId" was deleted' "$scratch/result"
+
+# Retain dev.11 even after later snapshots introduce new wire contracts.
+# Build each later released tree separately; comparing the candidate to its
+# own descriptor on a tag push cannot replace checking the preceding floors.
+while read -r tag; do
+  [[ -n "$tag" && "$tag" != "$release" ]] || continue
+  mkdir "$scratch/$tag"
+  git archive "$tag" spec/proto buf.yaml | tar -x -C "$scratch/$tag"
+  (cd "$scratch/$tag" && buf build --as-file-descriptor-set -o snapshot.bin)
+  buf breaking --against "$scratch/$tag/snapshot.bin"
+done < <(git tag --list 'v[0-9]*' --merged HEAD | sort -V | sed -n "/^${release//./\\.}$/,\$p")

@@ -3,6 +3,7 @@ name: TypeScript SDK
 on:
   push:
     branches: [main]
+    tags: ['v*']
     paths:
       - "typescript/**"
       - "spec/proto/**"
@@ -13,6 +14,7 @@ on:
       - "conformance/golden/authoring-package-draft.json"
       - "buf.gen.yaml"
       - "scripts/check-generated.sh"
+      - "scripts/check-ts-package.py"
       - ".github/workflows/typescript.yml"
   pull_request:
     paths:
@@ -25,6 +27,7 @@ on:
       - "conformance/golden/authoring-package-draft.json"
       - "buf.gen.yaml"
       - "scripts/check-generated.sh"
+      - "scripts/check-ts-package.py"
       - ".github/workflows/typescript.yml"
 
 permissions:
@@ -36,6 +39,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check snapshot version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
 
       - uses: actions/setup-node@v4
         with:
@@ -62,3 +69,9 @@ jobs:
       - name: Test
         working-directory: typescript
         run: npm test
+
+      - name: Verify package against tracked sources
+        working-directory: typescript
+        run: |
+          tgz=$(npm pack --silent)
+          python3 ../scripts/check-ts-package.py "$tgz"
