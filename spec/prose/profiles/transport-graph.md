@@ -32,6 +32,46 @@ the same semantics to those links.
 
 ## Aperture and conformance
 
+### Carrier-independent interfaces
+
+Declare the interface presented at each edge independently of the carriers
+between them. For example, two ordinary TCP endpoints may communicate through
+gateways joined by Ethernet, Zigbee, CAN or store-and-forward relationships.
+Admission depends on what the caller requires at the observable boundaries:
+
+| Interface promised | What the mapping must specify and preserve |
+|---|---|
+| IP packets | IP version, direction, packet boundaries, effective MTU and oversize behavior. State whether each edge acts as a link, router or tunnel; apply the corresponding forwarding, header and error semantics. Carrier segmentation is internal and must not change the promised IP behavior. |
+| Ordered byte stream | Octets in order in each supported direction, bounded buffering/backpressure, half-close, reset and failure reporting. Identify where TCP terminates and which endpoint each acknowledgement covers. A split TCP connection can carry opaque TLS bytes with TLS terminating only at the client and server. |
+| Service operation | Scoped service identity, contract revision, authorized interpreter, request correlation, outcomes and replay rules. A peer may translate into private commands only where it is authorized and can interpret the application protocol. Forwarding encrypted bytes supplies neither the plaintext nor that authority. |
+
+At establishment (including preconfiguration), agree on the scoped mapping
+profile and exact revision, endpoint roles, direction and local state lifetime.
+Identify the TCP endpoints, TLS peers and service principals separately where
+applicable. Declare how each direction handles frame limits, reassembly bounds,
+loss, delay and interrupted state. Evaluate those properties against the
+[Fabric assurance contract](../core/fabric-assurance.md). Reject unsupported
+mandatory semantics even if a lower-level path exists. The mapping reference
+may be implicit after agreement under the [negotiated representation rules](../core/service-contract.md#negotiated-wire-representation).
+`ozma.v1.TransportMode` continues to describe its existing session modes;
+an independent mapping uses its scoped profile reference, without assigning
+new meanings to those enum values. Independently implemented peers can use
+the [mapping bootstrap v1 exchange](../protocol/mapping-bootstrap-v1.md)
+to discover shared profiles and confirm the selection on a fresh attachment.
+
+**Qualification case:** Connect a TCP client and server through two stream
+gateways with only a non-IP carrier between the gateways. Identify any prior
+provisioning, verify the actual middle path and exclude fallback. Send multiple
+bytes in both directions. After the client half-closes its write side, the
+server must receive all preceding bytes in order followed by EOF, and the
+client must still receive the server's reply. In a separate run, interrupt
+the middle hop after ingress acceptance but before egress delivery. Exercise
+the declared recovery or failure path; a local TCP ACK must never be reported
+as remote delivery. Packet carriage and service translation need independent
+qualification; passing this case establishes only the selected stream mapping.
+
+### Catalog reduction
+
 A constrained profile can retain only the operations and decisions it needs
 from a pinned source catalog. Reduction must be deterministic under the
 declared source, target aperture and reducer revision. Preserve the required
