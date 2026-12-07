@@ -53,7 +53,8 @@ class NativeRoundTrip(unittest.TestCase):
                 self.assertTrue(profile['reject'])
                 for vector in profile['reject']:
                     data = (SUITE / 'fixtures' / vector['fixture']).read_bytes()
-                    self.assertIn(vector['token'], json.dumps(json.loads(data)))
+                    shown = data.decode() if profile.get('codec') == 'text' else json.dumps(json.loads(data))
+                    self.assertIn(vector['token'], shown)
                     self.assertNotEqual(data, (SUITE / 'fixtures' / profile['fixture']).read_bytes())
 
     def test_reject_vectors_differ_only_at_construct(self):
@@ -73,6 +74,16 @@ class NativeRoundTrip(unittest.TestCase):
             return out
 
         for dialect, profile in PROFILES.items():
+            if profile.get('codec') == 'text':
+                # Line-oriented native formats: exactly one line differs, at `construct`.
+                base = (SUITE / 'fixtures' / profile['fixture']).read_text().splitlines()
+                for vector in profile['reject']:
+                    with self.subTest(dialect=dialect, fixture=vector['fixture']):
+                        data = (SUITE / 'fixtures' / vector['fixture']).read_text().splitlines()
+                        number = int(vector['construct'].removeprefix('line '))
+                        self.assertEqual(data[:number - 1] + data[number:], base)
+                        self.assertIn(vector['token'], data[number - 1])
+                continue
             base = parse_json((SUITE / 'fixtures' / profile['fixture']).read_bytes())
             for vector in profile['reject']:
                 with self.subTest(dialect=dialect, fixture=vector['fixture']):

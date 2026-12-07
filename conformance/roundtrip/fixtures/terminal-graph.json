@@ -1,0 +1,308 @@
+{
+  "schema": "org.ozma.terminal-graph/1",
+  "revision": "r1",
+  "endpoints": [
+    {
+      "id": "db1.shell",
+      "kind": "pty",
+      "term": "xterm-256color",
+      "attributes": {
+        "environment": "production",
+        "host": "db1"
+      }
+    },
+    {
+      "id": "db1.logs",
+      "kind": "pty",
+      "term": "xterm-256color",
+      "attributes": {
+        "environment": "production",
+        "host": "db1"
+      }
+    }
+  ],
+  "sessions": [
+    {
+      "id": "db1.main",
+      "persistence": "tmux",
+      "scrollbackLines": 10000,
+      "sizePolicy": "smallest",
+      "windows": [
+        {
+          "id": "w0",
+          "layout": {
+            "dialect": "tmux-window-layout/1",
+            "value": "8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"
+          },
+          "panes": [
+            {
+              "id": "p0",
+              "endpoint": "db1.shell"
+            },
+            {
+              "id": "p1",
+              "endpoint": "db1.logs"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "transports": [
+    {
+      "id": "t.ssh",
+      "session": "db1.main",
+      "provider": "openssh",
+      "kind": "byte-stream",
+      "roaming": false,
+      "localEcho": "none",
+      "scrollback": "carried",
+      "auth": {
+        "credentials": [
+          "c.ozma-cert",
+          "c.deploy-key"
+        ],
+        "hostTrust": "c.prod-hosts"
+      }
+    },
+    {
+      "id": "t.mosh",
+      "session": "db1.main",
+      "provider": "mosh",
+      "kind": "screen-state",
+      "roaming": true,
+      "localEcho": "predictive",
+      "scrollback": "not-carried",
+      "auth": {
+        "credentials": [
+          "c.ozma-cert",
+          "c.deploy-key"
+        ],
+        "hostTrust": "c.prod-hosts"
+      }
+    }
+  ],
+  "presentations": [
+    {
+      "id": "v.web",
+      "session": "db1.main",
+      "renderer": "xterm.js",
+      "representation": "cell-grid",
+      "access": "input",
+      "size": {
+        "cols": 120,
+        "rows": 40
+      },
+      "lastActive": 20,
+      "capabilities": {
+        "colour": "truecolor",
+        "fonts": [
+          "Comic Sans MS",
+          "monospace"
+        ],
+        "properties": [
+          "background",
+          "foreground",
+          "font",
+          "banner",
+          "border",
+          "title-badge",
+          "cursor"
+        ]
+      },
+      "clipboard": "cb.web"
+    },
+    {
+      "id": "v.laptop",
+      "session": "db1.main",
+      "renderer": "alacritty",
+      "representation": "byte-stream",
+      "access": "input",
+      "size": {
+        "cols": 80,
+        "rows": 24
+      },
+      "lastActive": 30,
+      "capabilities": {
+        "colour": "truecolor",
+        "fonts": [
+          "Comic Sans MS",
+          "monospace"
+        ],
+        "properties": [
+          "background",
+          "foreground",
+          "font",
+          "banner",
+          "border",
+          "title-badge",
+          "cursor"
+        ]
+      },
+      "clipboard": "cb.laptop"
+    },
+    {
+      "id": "v.phone",
+      "session": "db1.main",
+      "renderer": "ozma-mobile",
+      "representation": "cell-grid",
+      "access": "input",
+      "size": {
+        "cols": 100,
+        "rows": 30
+      },
+      "lastActive": 10,
+      "capabilities": {
+        "colour": "truecolor",
+        "fonts": [
+          "monospace"
+        ],
+        "properties": [
+          "background",
+          "foreground",
+          "font",
+          "banner",
+          "border",
+          "title-badge",
+          "cursor"
+        ]
+      },
+      "clipboard": "cb.phone"
+    },
+    {
+      "id": "v.wall",
+      "session": "db1.main",
+      "renderer": "ozma-display",
+      "representation": "frames",
+      "access": "observe",
+      "size": {
+        "cols": 160,
+        "rows": 50
+      },
+      "lastActive": 0,
+      "capabilities": {
+        "colour": "none",
+        "fonts": [
+          "monospace"
+        ],
+        "properties": [
+          "banner",
+          "border"
+        ]
+      }
+    }
+  ],
+  "styles": [
+    {
+      "id": "production",
+      "source": "organisation",
+      "select": {
+        "environment": "production"
+      },
+      "intents": [
+        {
+          "property": "background",
+          "value": "#b00000",
+          "strength": "required",
+          "alternatives": [
+            {
+              "property": "banner",
+              "value": "PRODUCTION"
+            },
+            {
+              "property": "border",
+              "value": "#b00000"
+            }
+          ]
+        },
+        {
+          "property": "foreground",
+          "value": "#ffffff",
+          "strength": "preferred"
+        },
+        {
+          "property": "font",
+          "value": "Comic Sans MS",
+          "fallback": [
+            "Comic Neue"
+          ],
+          "strength": "preferred"
+        }
+      ]
+    },
+    {
+      "id": "matt",
+      "source": "user",
+      "select": {},
+      "intents": [
+        {
+          "property": "background",
+          "value": "#1e1e1e",
+          "strength": "preferred"
+        },
+        {
+          "property": "cursor",
+          "value": "block",
+          "strength": "preferred"
+        }
+      ]
+    }
+  ],
+  "extensions": {
+    "example.future/1": {
+      "note": "carried"
+    }
+  },
+  "clipboards": [
+    {
+      "id": "cb.web",
+      "kind": "system",
+      "location": "v.web"
+    },
+    {
+      "id": "cb.laptop",
+      "kind": "system",
+      "location": "v.laptop"
+    },
+    {
+      "id": "cb.phone",
+      "kind": "system",
+      "location": "v.phone"
+    },
+    {
+      "id": "cb.db1",
+      "kind": "buffer",
+      "location": "db1.shell"
+    }
+  ],
+  "credentials": [
+    {
+      "id": "c.ozma-cert",
+      "kind": "ssh-certificate",
+      "source": {
+        "type": "ozma"
+      },
+      "release": "sign-only"
+    },
+    {
+      "id": "c.deploy-key",
+      "kind": "ssh-key",
+      "source": {
+        "type": "vault",
+        "vault": "vaultwarden",
+        "item": "db1-deploy"
+      },
+      "release": "sign-only"
+    },
+    {
+      "id": "c.prod-hosts",
+      "kind": "ssh-host-trust",
+      "source": {
+        "type": "vault",
+        "vault": "vaultwarden",
+        "item": "prod-known-hosts"
+      },
+      "release": "public"
+    }
+  ]
+}

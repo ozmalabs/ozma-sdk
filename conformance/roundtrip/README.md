@@ -53,6 +53,13 @@ without interpreting it counts as acceptance. Any other exit status fails.
 
 ## Scope
 
+Text profiles (`codec: text`: `tmux-conf/3`, `alacritty-toml/0.13`,
+`ssh-config/1`) lower each line to a term; their reject vectors add one line
+and `construct` names it (`line N`). Their observations are the replacement
+mapping in `tools/terminal_graph.py`, so a reference import also refuses any
+directive that mapping cannot honour.
+
+
 The SDK reference preserves lexical JSON terms and validates against the named
 schemas. `display-definition-json/1` has no SDK schema; the reference checks
 only its field types against `ozma.v1.ValueType`, which is what its reject

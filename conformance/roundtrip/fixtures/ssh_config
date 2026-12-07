@@ -1,0 +1,8 @@
+Host db1
+  HostName db1.prod.example
+  User matt
+  ProxyJump bastion
+
+Host bastion
+  HostName bastion.example
+  Port 2222
