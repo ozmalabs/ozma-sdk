@@ -38,7 +38,9 @@ may choose to retain less, including nothing. Catalog retention and media-byte
 caching are separate permissions. At search time report the catalog observation
 time and coverage separately from fulfillment reachability. With a valid
 offline grant and cached title, an unavailable origin can yield a historical
-catalog hit marked `unreachable` for the requested representation. Without a
+catalog hit. Mark an observed failed offer `unreachable` only for that caller,
+path and observation interval. Do not promote one failed probe to a claim about
+all offers. Without a
 cached entry or another authorized source, return no such hit and incomplete
 coverage. An expired offline grant cannot disclose a cached title. An absent
 probe means `unknown`, not `unreachable`; an offline catalog does not make a
@@ -79,8 +81,12 @@ and current presentation position (including any seek during startup), and
 preserves required tracks. Switch at a decodable boundary within the caller's
 interruption allowance; a seamless-only request has zero allowance. If the
 upgrade fails, the timelines cannot be aligned, or the pause would exceed the
-allowance, keep the working offer and report the upgrade as unavailable or
-deferred. Ending the session cancels its pending handoff.
+allowance, keep the current offer while it remains authorized and usable and
+report the upgrade as unavailable or deferred. If both offers fail, report
+interrupted playback; if the current grant expires, stop using that offer.
+Bind preparation to the session and its current seek generation; a seek
+invalidates a prepared position. Revalidate before committing a switch or
+releasing the current stream. Ending the session cancels its pending handoff.
 
 The [shared-library example](../../../conformance/golden/shared-media-library.json)
 shows a parent, shared child, metadata-cache permission, edition identity and
@@ -90,7 +96,8 @@ provider's declarations, not a mandatory wire encoding.
 ## Searching by aperture
 
 A caller specifies the objects, relationships, views and metadata distinctions
-of interest, the grain of results (objects, revisions or entries), and which
+of interest, the grain of results (for example works, editions, representations,
+objects, revisions or entries), and which
 fields to return. Evaluate that request within the caller's [disclosure
 aperture](../core/control.md#disclosure-apertures-and-grain). Authorize predicate
 evaluation as well as projection: returning only public filenames still reveals
@@ -126,6 +133,10 @@ must not consult protected providers or reveal their availability.
 | Complete candidates | All matches are candidates; evaluate the remaining predicate before returning hits. Unknown candidates prevent a completeness claim. |
 | Verified but incomplete | Return verified hits with incomplete coverage. Rechecking an approximate index's candidates cannot recover omitted matches. |
 | Unsupported or unavailable | Seek other authorized evidence or report incomplete coverage. Neither condition proves absence. |
+
+An empty candidate list establishes absence only if candidate enumeration was
+complete for the requested scope and freshness. Verifying every returned row
+does not establish that an unavailable index or a truncated page omitted none.
 
 Bind a page cursor to the caller context, query, result grain and view; declare
 whether the view is pinned or changing. Recheck authority when resuming. Keep

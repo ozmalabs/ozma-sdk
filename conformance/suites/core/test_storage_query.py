@@ -3,11 +3,11 @@
 import unittest
 
 
-def search(snapshot, can_query_membership, lookup):
+def search(snapshot, can_query_membership, lookup, *, enumeration_complete):
     if not can_query_membership:
         return {'status': 'denied'}
     hits = []
-    complete = True
+    complete = enumeration_complete
     for revision in snapshot:
         member = lookup(revision)
         if member is None:
@@ -26,7 +26,12 @@ class StorageQuery(unittest.TestCase):
             ({'video@1': False, 'video@2': True}, {'hits': ['video@1'], 'complete': True}),
         ]:
             with self.subTest(membership=membership):
-                self.assertEqual(search(snapshot, True, membership.get), expected)
+                self.assertEqual(search(snapshot, True, membership.get, enumeration_complete=True), expected)
+
+    def test_verified_hits_do_not_complete_a_partial_enumeration(self):
+        for snapshot in ([], ['video@1']):
+            self.assertEqual(search(snapshot, True, lambda _: False, enumeration_complete=False),
+                             {'hits': snapshot, 'complete': False})
 
     def test_denied_predicate_never_queries_provider(self):
-        self.assertEqual(search(['video@1'], False, self.fail), {'status': 'denied'})
+        self.assertEqual(search(['video@1'], False, self.fail, enumeration_complete=True), {'status': 'denied'})
