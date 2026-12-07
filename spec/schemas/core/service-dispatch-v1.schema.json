@@ -1,0 +1,783 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/service-dispatch-v1.schema.json",
+  "title": "Service dispatch (draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "revision",
+    "units",
+    "templates",
+    "dispatchers",
+    "instances",
+    "leases"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.service-dispatch/1"
+    },
+    "revision": {
+      "$ref": "#/$defs/text"
+    },
+    "units": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/unit"
+      }
+    },
+    "templates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/template"
+      }
+    },
+    "dispatchers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dispatcher"
+      }
+    },
+    "instances": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/instance"
+      }
+    },
+    "leases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/lease"
+      }
+    },
+    "extensions": {
+      "$ref": "#/$defs/extensions"
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "token": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "time": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "extensions": {
+      "type": "object"
+    },
+    "ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mesh",
+        "id"
+      ],
+      "properties": {
+        "mesh": {
+          "$ref": "#/$defs/text"
+        },
+        "id": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "revision": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "use",
+        "access"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "kind": {
+          "$ref": "#/$defs/token",
+          "description": "For example pty, host-keys, gpu-context, model-weights, scratch."
+        },
+        "use": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "shareWithin": {
+          "enum": [
+            "session",
+            "principal",
+            "mesh"
+          ],
+          "description": "Widest domain whose instances may hold the same lease. Required for, and only allowed on, shared resources."
+        },
+        "access": {
+          "enum": [
+            "read",
+            "read-write"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "use": {
+            "const": "shared"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "shareWithin"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "shareWithin"
+          ]
+        }
+      }
+    },
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision",
+        "contract",
+        "provider",
+        "instanceKey",
+        "resources"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "revision": {
+          "$ref": "#/$defs/text"
+        },
+        "contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "revision"
+          ],
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/ref"
+            },
+            "revision": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        },
+        "provider": {
+          "$ref": "#/$defs/ref"
+        },
+        "instanceKey": {
+          "enum": [
+            "per-connection",
+            "per-invocation",
+            "per-session",
+            "per-principal",
+            "singleton"
+          ]
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/resource"
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxInstances": {
+              "$ref": "#/$defs/count"
+            },
+            "idleRetireMs": {
+              "$ref": "#/$defs/time"
+            }
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        }
+      }
+    },
+    "socketTrigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "transport",
+        "listen",
+        "accept",
+        "handoff",
+        "peerIdentity"
+      ],
+      "properties": {
+        "type": {
+          "const": "socket"
+        },
+        "transport": {
+          "enum": [
+            "stream",
+            "datagram",
+            "seqpacket"
+          ]
+        },
+        "listen": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "description": "Native listen addresses: port, host:port, or socket path."
+        },
+        "accept": {
+          "enum": [
+            "per-connection",
+            "shared-listener"
+          ],
+          "description": "per-connection: one instance per accepted connection (systemd Accept=yes, inetd nowait). shared-listener: one instance takes the listening socket (Accept=no, wait)."
+        },
+        "handoff": {
+          "enum": [
+            "fds",
+            "stdio",
+            "proxy"
+          ]
+        },
+        "peerIdentity": {
+          "enum": [
+            "none",
+            "address",
+            "mesh-principal"
+          ],
+          "description": "What the instance is told about the peer. mesh-principal needs an Ozma-owned, Ozma-admitted listener."
+        }
+      }
+    },
+    "invocationTrigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "operations"
+      ],
+      "properties": {
+        "type": {
+          "const": "invocation"
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      }
+    },
+    "dispatcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "template",
+        "owner",
+        "trigger",
+        "exposure",
+        "admission",
+        "state"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "template": {
+          "$ref": "#/$defs/version"
+        },
+        "owner": {
+          "enum": [
+            "ozma",
+            "host"
+          ]
+        },
+        "trigger": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/socketTrigger"
+            },
+            {
+              "$ref": "#/$defs/invocationTrigger"
+            }
+          ]
+        },
+        "exposure": {
+          "enum": [
+            "local",
+            "mesh",
+            "scope"
+          ]
+        },
+        "scope": {
+          "$ref": "#/$defs/ref"
+        },
+        "admission": {
+          "enum": [
+            "ozma",
+            "host-native",
+            "none"
+          ],
+          "description": "Who decides before an instance starts. host-native: the host dispatcher's own checks; Ozma did not admit."
+        },
+        "state": {
+          "enum": [
+            "armed",
+            "disarmed"
+          ]
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        },
+        "unit": {
+          "$ref": "#/$defs/text",
+          "description": "Unit whose native definition owns a host listener."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "exposure": {
+                "const": "scope"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "scope"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "scope"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {
+                "const": "host"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "unit"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "unit"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "exposure": {
+                "enum": [
+                  "mesh",
+                  "scope"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "admission": {
+                "const": "ozma"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {
+                "const": "host"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "admission": {
+                "enum": [
+                  "host-native",
+                  "none"
+                ]
+              },
+              "trigger": {
+                "properties": {
+                  "peerIdentity": {
+                    "enum": [
+                      "none",
+                      "address"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "trigger": {
+                "properties": {
+                  "peerIdentity": {
+                    "const": "mesh-principal"
+                  }
+                },
+                "required": [
+                  "peerIdentity"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "owner": {
+                "const": "ozma"
+              },
+              "admission": {
+                "const": "ozma"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "admitted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "principal",
+        "decision"
+      ],
+      "properties": {
+        "principal": {
+          "$ref": "#/$defs/ref"
+        },
+        "session": {
+          "$ref": "#/$defs/ref"
+        },
+        "decision": {
+          "$ref": "#/$defs/ref"
+        }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resource",
+        "lease",
+        "reused"
+      ],
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/text"
+        },
+        "lease": {
+          "$ref": "#/$defs/text"
+        },
+        "reused": {
+          "type": "boolean"
+        }
+      }
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "template",
+        "dispatcher",
+        "key",
+        "admitted",
+        "bindings",
+        "startedAt",
+        "state"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "template": {
+          "$ref": "#/$defs/version"
+        },
+        "dispatcher": {
+          "$ref": "#/$defs/text"
+        },
+        "key": {
+          "$ref": "#/$defs/text"
+        },
+        "admitted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/admitted"
+          },
+          "description": "Ozma decisions that admitted this instance. Required (non-empty) when its dispatcher's admission is ozma; empty otherwise."
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/binding"
+          }
+        },
+        "startedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "lastUsedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "state": {
+          "enum": [
+            "running",
+            "retired"
+          ]
+        },
+        "retiredAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "if": {
+        "properties": {
+          "state": {
+            "const": "retired"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "retiredAt"
+        ],
+        "properties": {
+          "bindings": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "retiredAt"
+          ]
+        }
+      }
+    },
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "template",
+        "resource",
+        "scope",
+        "holders"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "template": {
+          "$ref": "#/$defs/version"
+        },
+        "resource": {
+          "$ref": "#/$defs/text"
+        },
+        "scope": {
+          "$ref": "#/$defs/text",
+          "description": "Value of the sharing domain (session, principal or mesh ID), or the instance ID for an exclusive lease."
+        },
+        "holders": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "description": "Running instances bound to this lease. An empty shared lease is warm and reusable within its scope."
+        }
+      }
+    },
+    "enablement": {
+      "enum": [
+        "enabled",
+        "disabled",
+        "masked",
+        "static",
+        "manual"
+      ]
+    },
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "manager",
+        "scope",
+        "native",
+        "desired"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "manager": {
+          "$ref": "#/$defs/token",
+          "description": "Host service manager, for example systemd, launchd, windows-scm, openrc."
+        },
+        "scope": {
+          "enum": [
+            "system",
+            "user"
+          ]
+        },
+        "user": {
+          "$ref": "#/$defs/text",
+          "description": "Owning account of a user-scope unit."
+        },
+        "native": {
+          "$ref": "#/$defs/native"
+        },
+        "desired": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enablement",
+            "run"
+          ],
+          "properties": {
+            "enablement": {
+              "$ref": "#/$defs/enablement"
+            },
+            "run": {
+              "enum": [
+                "started",
+                "stopped",
+                "unchanged"
+              ]
+            }
+          }
+        },
+        "observed": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "at",
+            "source"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "active",
+                "inactive",
+                "activating",
+                "deactivating",
+                "failed",
+                "unknown"
+              ]
+            },
+            "enablement": {
+              "$ref": "#/$defs/enablement"
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "source": {
+              "$ref": "#/$defs/ref"
+            }
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        }
+      },
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "user"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "user"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "user"
+          ]
+        }
+      }
+    },
+    "native": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile",
+        "document"
+      ],
+      "properties": {
+        "profile": {
+          "$ref": "#/$defs/text"
+        },
+        "document": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "description": "Native round-trip profile and document name of the host's own definition."
+    }
+  }
+}

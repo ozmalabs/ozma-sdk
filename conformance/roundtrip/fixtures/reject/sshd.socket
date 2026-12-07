@@ -1,0 +1,11 @@
+[Unit]
+Description=OpenSSH server socket
+Before=sockets.target
+
+[Socket]
+ListenStream=22
+Accept=yes
+Future-Required-Option=yes
+
+[Install]
+WantedBy=sockets.target
