@@ -153,6 +153,17 @@ Qualify mappings by role rather than claiming equivalence between frameworks:
 | Data policy and lineage | [W3C ODRL](https://www.w3.org/TR/odrl-model/) and [W3C PROV](https://www.w3.org/TR/prov-dm/) | Scoped usage terms and duties, attributable lineage, and who owns those assertions. Metadata does not prove enforcement. |
 | Retention and disposal | Existing storage retention, legal hold, records-management or key-management controls | Per-copy retention, accepted disposal methods and supporting evidence. If a hold requires continued recoverability, key destruction is not an alternative way to satisfy the deletion promise. |
 
+## Trust providers and provenance
+
+Mesh policy selects which providers can establish which claims for a purpose.
+Retain the scoped subject and incarnation, original evidence source, interpreting
+provider, evidence references, observation time, validity and revocation state.
+Keep derived claims linked to their inputs: two providers quoting the same
+inventory entry are not independent witnesses. Record the deciding policy,
+decision time and unresolved conflicts. References may cross a disclosure
+boundary without disclosing the raw evidence. An identity or ownership claim
+does not by itself grant permission to commission or operate the resource.
+
 ## References (informative)
 
 [W3C PROV-DM](https://www.w3.org/TR/prov-dm/) provides a vocabulary for

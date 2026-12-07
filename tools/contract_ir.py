@@ -1,12 +1,23 @@
 # SPDX-License-Identifier: MIT
 """Reversible JSON concrete-syntax terms; no numeric conversion or key normalization."""
 import argparse
+from decimal import Decimal
 from copy import deepcopy
 import json
 import re
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
+
+
+def is_integer(checker, value):
+    if isinstance(value, Decimal):
+        return value.is_finite() and value == value.to_integral_value()
+    return Draft202012Validator.TYPE_CHECKER.is_type(value, 'integer')
+
+
+ContractValidator = validators.extend(Draft202012Validator, type_checker=
+    Draft202012Validator.TYPE_CHECKER.redefine('integer', is_integer))
 
 SCHEMAS = Path(__file__).resolve().parents[1] / 'spec/schemas/core'
 IR = 'org.ozma.contract-ir/1'
@@ -24,7 +35,7 @@ def unique(pairs):
 
 
 def validate(schema, document):
-    Draft202012Validator(json.loads((SCHEMAS / schema).read_text())).validate(document)
+    ContractValidator(json.loads((SCHEMAS / schema).read_text())).validate(document)
 
 
 def name_members(term, language, path=()):
@@ -68,11 +79,11 @@ def check_decision(operation):
             raise ValueError('decision references undeclared facts')
     for outcome in [case['then'] for case in decision['cases']] + [decision['otherwise']]:
         if 'return' in outcome:
-            Draft202012Validator(operation['output']).validate(outcome['return'])
+            ContractValidator(operation['output']).validate(outcome['return'])
         else:
             if outcome['fail'] not in operation['failures']:
                 raise ValueError('decision references undeclared failure')
-            Draft202012Validator(operation['failures'][outcome['fail']]).validate(outcome['payload'])
+            ContractValidator(operation['failures'][outcome['fail']]).validate(outcome['payload'])
 
 
 def evaluate_decision(decision, facts):
@@ -95,7 +106,6 @@ def lower(source, language):
     # contain repeated keys and integers wider than the host numeric types.
     json.loads(source, parse_int=str, parse_float=str)
     if language == NATIVE:
-        from decimal import Decimal
         document = json.loads(source, object_pairs_hook=unique, parse_float=Decimal)
         validate('service-contract-v1.schema.json', document)
         for operation in document['operations'].values():
