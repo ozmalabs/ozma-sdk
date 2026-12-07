@@ -4,6 +4,32 @@ The [native record](../../schemas/device/characterization-v1.schema.json) descri
 
 ## Using claims
 
+### Projection and room light
+
+`projection.on-screen-contrast` is a dimensionless ratio of observed white to
+black luminance, including reflected ambient light. Its conditions identify the
+screen, a revision of the installation setup (image size, throw, lamp setting,
+viewpoint and lighting geometry), preset and ambient illuminance in lux incident
+on the screen plane with projector light excluded. The method identifies the
+test pattern, viewing position and measurement location. Only compare results
+obtained with compatible methods; sequential white/black and checkerboard
+contrast answer different questions.
+
+An application may join an authorized room observation to this operating point.
+Use its location, orientation, time and calibration to establish applicability.
+A ceiling sensor needs a calibrated mapping to screen-plane lux. A dimmer
+percentage or lamp command alone does not measure it. If the observation is
+unavailable, stale, or outside the characterized conditions, keep a baseline
+rendering; do not substitute zero lux or interpolate without supporting evidence.
+
+The [synthetic projector](../../../examples/device-characterization/projector.json)
+reports 120:1 at 2 lux and 8:1 at 90 lux on the same screen. A presentation
+app could substitute outlines and labels for subtle shading at the second
+operating point. This adaptation changes the content sent to the projector;
+room sensing and lighting control remain optional.
+
+### Other device classes
+
 This profile applies to **any device**. Device classes and property names are open vocabularies. A sensor can describe its response to a stimulus; a transducer or actuator can describe the physical effect of an input. A multifunction device can supply all three kinds of claim in one record. Define each new property’s observable, unit or reference, endpoint, and applicable operating conditions. Preserve unfamiliar properties; use a claim for adaptation only when its meaning and conditions are understood.
 
 * A [passive speaker](../../../examples/device-characterization/speaker.json) can report `audio.spl-db`: unweighted RMS sound pressure level in air relative to 20 µPa for a steady sine. Each point names frequency, input RMS voltage, distance, measurement axis and environment. An application comparing speakers must match those conditions; one on-axis point supplies no off-axis response or full-band rating.

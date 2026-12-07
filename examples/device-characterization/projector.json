@@ -1,0 +1,12 @@
+{
+  "schema": "org.ozma.device-characterization/1", "id": "example.projection", "revision": "1",
+  "subject": {"scope": "unit", "class": "projector", "manufacturer": "Example", "model": "Hall", "unit": "hall-projector"},
+  "claims": [
+    {"property": "projection.on-screen-contrast", "value": 120,
+     "conditions": {"screen": "hall-matte", "setup": "hall-calibration/3", "preset": "cinema", "ambientScreenLux": 2},
+     "evidence": {"kind": "review-measurement", "source": "synthetic hall survey A", "method": "Centre-seat luminance meter, centre of screen, sequential full white and full black; incident ambient measured at screen centre with beam blocked."}},
+    {"property": "projection.on-screen-contrast", "value": 8,
+     "conditions": {"screen": "hall-matte", "setup": "hall-calibration/3", "preset": "cinema", "ambientScreenLux": 90},
+     "evidence": {"kind": "review-measurement", "source": "synthetic hall survey B", "method": "Centre-seat luminance meter, centre of screen, sequential full white and full black; incident ambient measured at screen centre with beam blocked."}}
+  ]
+}
