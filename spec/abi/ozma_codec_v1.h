@@ -22,7 +22,8 @@ typedef int ozma_s32;
 /* Return codes. Programs return OZMA_OK or a nonzero code. */
 #define OZMA_OK      0
 #define OZMA_EINVAL  1  /* bad argument, handle or range */
-#define OZMA_EBUSY   2  /* carrier full or sequence lead limit reached */
+#define OZMA_EBUSY   2  /* carrier full or sequence lead limit reached; from
+                           encode: payload not fully consumed, offer again */
 #define OZMA_ENOSPC  3  /* frame, retention or reassembly bound exceeded */
 #define OZMA_EPERM   4  /* not allowed: wrong direction or flow, duplicate frame,
                            reset or abandoned stream, or no flush program */
@@ -116,9 +117,19 @@ extern ozma_s32 ozma_ack(ozma_u16 flow, ozma_u64 seq) __ksym;
 extern ozma_s32 ozma_retained_drop(ozma_u16 flow, ozma_u64 seq) __ksym;
 extern ozma_s32 ozma_plain_read(struct ozma_plain *p, ozma_u32 off,
 				void *dst, ozma_u32 len) __ksym;
+/* Where delivered octets go. BPF calls take at most five arguments. */
+struct ozma_deliver_to {
+	ozma_u64 stream_off;   /* OZMA_MODE_STREAM only, else 0 */
+	ozma_u32 stream;
+	ozma_u8 mode;
+	ozma_u8 fin;
+	ozma_u8 pad[2];
+};
+
 extern ozma_s32 ozma_deliver(struct ozma_plain *p, ozma_u32 off, ozma_u32 len,
-			     ozma_u32 stream, ozma_u64 stream_off,
-			     ozma_u8 mode, ozma_u8 fin) __ksym;
+			     const struct ozma_deliver_to *to) __ksym;
+/* Marks the first len payload octets sent, for an encode returning OZMA_EBUSY. */
+extern ozma_s32 ozma_payload_consume(struct ozma_payload *p, ozma_u32 len) __ksym;
 /* Ends a stream locally after a peer reset or lost octets (for example on
  * OZMA_EV_GIVE_UP). Does not trigger a reset encode call. */
 extern ozma_s32 ozma_stream_reset(ozma_u32 stream, ozma_u32 code) __ksym;

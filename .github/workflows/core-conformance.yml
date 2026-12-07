@@ -25,6 +25,7 @@ on:
       - 'spec/prose/protocol/bpf-frame-mapping-v1.md'
       - 'tools/bpf_frame_mapping.py'
       - 'spec/abi/**'
+      - 'conformance/abi/**'
       - '.github/workflows/core-conformance.yml'
   pull_request:
     paths:
@@ -50,6 +51,7 @@ on:
       - 'spec/prose/protocol/bpf-frame-mapping-v1.md'
       - 'tools/bpf_frame_mapping.py'
       - 'spec/abi/**'
+      - 'conformance/abi/**'
       - '.github/workflows/core-conformance.yml'
 
 permissions:
@@ -69,5 +71,6 @@ jobs:
       - run: node --test conformance/suites/core/*-consumer.mjs
       - name: Compile codec ABI header for BPF
         run: |
-          printf '#include "ozma_codec_v1.h"\nint ozma_abi_check(struct ozma_encode_ctx *c) { return c->len ? OZMA_OK : OZMA_EINVAL; }\n' > "$RUNNER_TEMP/abi.c"
-          clang --target=bpf -O2 -Wall -Werror -I spec/abi -c "$RUNNER_TEMP/abi.c" -o "$RUNNER_TEMP/abi.o"
+          clang --target=bpf -mcpu=v3 -g -O2 -Wall -Werror -I spec/abi -c conformance/abi/ozma_codec_v1_check.c -o "$RUNNER_TEMP/abi.o"
+          readelf -S "$RUNNER_TEMP/abi.o" | grep -q "\.BTF "
+          for s in ozma/encode ozma/decode ozma/flush; do readelf -S "$RUNNER_TEMP/abi.o" | grep -q "$s"; done

@@ -11,8 +11,12 @@
   operations consume unconditionally (Linux kfunc release semantics); map
   helpers are allowed; retention requires a `flush` program; per-stream flow
   control, stream-number parity, a bounded ordered-stream send queue and a
-  forgery limit are defined. No reference codec, carrier-octet vectors or host
-  qualification yet.
+  forgery limit are defined. `ozma_deliver` takes its destination as a struct
+  (BPF calls take at most five arguments); `ozma_payload_consume` and an
+  `encode` result of `OZMA_EBUSY` give the codec backpressure; key schedule
+  `01` fixes the attachment secret as a TLS/QUIC exporter; map helper results
+  and preallocation are pinned. CI compiles a codec that calls every operation.
+  No reference codec, carrier-octet vectors or host qualification yet.
 
 ## 0.1.0-dev.12
 
