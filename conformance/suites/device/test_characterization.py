@@ -38,8 +38,12 @@ class Characterization(unittest.TestCase):
     def test_projected_screen_response(self):
         doc = json.loads((EXAMPLES / 'projector.json').read_text())
         claims = doc['claims']
-        def presentation_style(context):
-            matching = [claim['value'] for claim in claims if claim['conditions'] == context]
+        def presentation_style(context, *, authorized=True, fresh=True, screen_plane=True):
+            if not (authorized and fresh and screen_plane):
+                return 'baseline'
+            matching = [claim['value'] for claim in claims
+                        if claim['property'] == 'projection.on-screen-contrast'
+                        and claim['conditions'] == context]
             return 'labelled outlines' if len(matching) == 1 and matching[0] < 10 else 'baseline'
 
         setup = dict(screen='hall-matte', setup='hall-calibration/3', preset='cinema')
@@ -47,6 +51,14 @@ class Characterization(unittest.TestCase):
         self.assertEqual(presentation_style(setup | {'ambientScreenLux': 2}), 'baseline')
         self.assertEqual(presentation_style(setup), 'baseline')
         self.assertEqual(presentation_style(setup | {'ambientScreenLux': 45}), 'baseline')
+        bright = setup | {'ambientScreenLux': 90}
+        for flag in ('authorized', 'fresh', 'screen_plane'):
+            with self.subTest(flag=flag):
+                self.assertEqual(presentation_style(bright, **{flag: False}), 'baseline')
+        claims.append(claims[1] | {'property': 'example.unrelated'})
+        self.assertEqual(presentation_style(bright), 'labelled outlines')
+        claims.append(claims[1] | {'value': 15})
+        self.assertEqual(presentation_style(bright), 'baseline')
         del claims[0]['conditions']['ambientScreenLux']
         self.assertFalse(self.check.is_valid(doc))
 
