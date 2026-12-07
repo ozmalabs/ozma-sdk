@@ -10,13 +10,31 @@ SCHEMA = Path(__file__).resolve().parents[1] / 'spec/schemas/core/vault-v1.schem
 
 # The vault operation each release mode needs.
 RELEASE_OPERATION = {'sign-only': 'sign', 'secret': 'reveal', 'public': 'metadata'}
-# Kinds whose release modes are fixed by what the material is.
-KIND_RELEASE = {'password': {'secret'}, 'host-trust': {'public'}, 'note': {'secret'}}
-SECRET_MARKERS = re.compile(r'PRIVATE KEY|BEGIN OPENSSH|BEGIN PGP PRIVATE|^AGE-SECRET-KEY-', re.M)
+# Lint for obvious secret material. Passing it does not prove a record is free
+# of secrets; the schema's bounded fields are the actual boundary.
+SECRET_MARKERS = re.compile(
+    r'-----begin|private[ _-]?key|begin[ _-]openssh|begin[ _-]pgp[ _-]private|age-secret-key-|'
+    r'\b(ghp|gho|ghs|github_pat|xox[abprs]|sk_live|glpat)[-_][A-Za-z0-9_]{8,}|'
+    r'\bAKIA[0-9A-Z]{16}\b|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.', re.I)
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
 
 
 def verify(graph):
     Draft202012Validator(json.loads(SCHEMA.read_text())).validate(graph)
+    for text in strings(graph):
+        if SECRET_MARKERS.search(text):
+            raise ValueError('secret material in a vault record')
     ids = {}
     for group in ('vaults', 'items'):
         for record in graph[group]:
@@ -24,44 +42,42 @@ def verify(graph):
                 raise ValueError(f'duplicate id {record["id"]}')
             ids[record['id']] = group
     vaults = {v['id']: v for v in graph['vaults']}
-    for vault in vaults.values():
-        if vault['custody']['unlock'] == 'none' and vault['custody']['holder'] != 'device':
-            raise ValueError(f'{vault["id"]}: only device-held vaults may be always unlocked')
+    native = set()
     for item in graph['items']:
         vault = vaults.get(item['vault'])
         if vault is None:
             raise ValueError(f'{item["id"]} names no vault')
-        allowed = KIND_RELEASE.get(item['kind'])
-        if allowed is not None and not set(item['release']) <= allowed:
-            raise ValueError(f'{item["id"]}: {item["kind"]} cannot be released as {item["release"]}')
+        if (item['vault'], item['nativeRef']) in native:
+            raise ValueError(f'{item["id"]}: native item already described')
+        native.add((item['vault'], item['nativeRef']))
         for mode in item['release']:
             if RELEASE_OPERATION[mode] not in vault['operations']:
                 raise ValueError(f'{item["id"]}: vault {vault["id"]} cannot {RELEASE_OPERATION[mode]}')
-        for value in [item.get('publicPart', '')] + list(item.get('labels', {}).values()):
-            if SECRET_MARKERS.search(value):
-                raise ValueError(f'{item["id"]}: secret material in a vault record')
     return graph
 
 
 def use_item(graph, request, admitted, unlocked):
     """Outcome of one item use. Never returns material.
 
-    `request` names `item`, `mode` (a release mode) and optionally the pinned
-    `revision`. `admitted` is the set of item ids for which a `vault.use`
-    scoped-access decision admitted this principal, purpose and mode;
-    `unlocked` is the set of vault ids currently unlocked.
+    `request` names `item`, `mode`, `purpose` and optionally the pinned
+    `revision`. `admitted` is the set of `(item, mode, purpose)` tuples for
+    which a `vault.use` decision admitted this principal; `unlocked` is the
+    set of vault ids currently unlocked. Checks run in this order: admission,
+    lock, revision.
     """
+    if request.get('mode') not in RELEASE_OPERATION or not request.get('purpose'):
+        raise ValueError('malformed vault use request')
     items = {i['id']: i for i in graph['items']}
     item = items.get(request['item'])
-    # Unknown and unadmitted items are indistinguishable to the caller.
-    if item is None or request['item'] not in admitted:
+    # Unknown items, unadmitted tuples and modes the item does not allow are
+    # indistinguishable to the caller.
+    key = (request['item'], request['mode'], request['purpose'])
+    if item is None or key not in admitted or request['mode'] not in item['release']:
         return {'status': 'denied'}
     vault = {v['id']: v for v in graph['vaults']}[item['vault']]
-    if request['mode'] not in item['release']:
-        return {'status': 'refused', 'reason': 'release mode not permitted for item'}
+    if vault['custody']['unlock'] not in ('none', 'ephemeral') and vault['id'] not in unlocked:
+        return {'status': 'locked', 'vault': vault['id']}
     if 'revision' in request and request['revision'] != item['revision']:
         return {'status': 'unavailable', 'reason': 'pinned revision is not current'}
-    if vault['custody']['unlock'] != 'none' and vault['id'] not in unlocked:
-        return {'status': 'locked', 'vault': vault['id']}
     outcome = {'sign-only': 'signed-at-holder', 'secret': 'released-once', 'public': 'public-part'}
     return {'status': outcome[request['mode']], 'item': item['id'], 'revision': item['revision']}

@@ -20,7 +20,7 @@
     {
       "id": "vault.team",
       "provider": "vaultwarden",
-      "location": "controller/vaultwarden",
+      "location": "v.laptop/bitwarden-client",
       "custody": {
         "holder": "provider",
         "unlock": "provider-session"

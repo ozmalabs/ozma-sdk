@@ -16,8 +16,12 @@ profiles refer to items by id; none of them carries the material.
 `provider` names the implementation and `location` the graph node, service or
 device that holds it. `custody.holder` says who holds the unlocking key:
 `ozma` (an Ozma key store), `provider` (an external vault service) or `device`
-(a keychain or HSM on one device). `custody.unlock` says how it is opened. Only
-a device-held vault may declare `none`; a shared vault always needs an unlock.
+(a keychain or HSM on one device). `custody.unlock` says how it is opened.
+The holder follows from the provider: `os-keystore` and `hsm` are `device`,
+`ozma` is `ozma`, and external vault services are `provider`. Only a
+device-held vault may declare `none`. `ephemeral` is an Ozma store whose key
+exists only in memory and is replaced, with everything it protects, on
+restart. Every other vault needs an unlock.
 
 `operations` lists what the vault can do: `list`, `metadata`, `sign` (use a
 key without releasing it), `reveal` (release a value), `write`, `rotate` and
@@ -27,29 +31,56 @@ adopts an existing vault by describing it; adoption does not move its items.
 ## Items
 
 `nativeRef` is the provider's own identifier, compared exactly and never
-reinterpreted. `revision` identifies the version. A request pinned to a
+reinterpreted; one native item has one record per vault. `revision` identifies the version. A request pinned to a
 revision that is not current is `unavailable`; a newer value is never
-substituted. `publicPart` may hold a public key, fingerprint or host-key line.
-A record that contains private keys, passwords, tokens or other secret values
-is invalid.
+substituted. `publicPart` is limited to an OpenSSH public-key line, a
+known-hosts line or a `SHA256:` fingerprint, and is required whenever `public`
+is listed. Labels are short identifiers. Items have no `extensions`.
+
+A record must not contain private keys, passwords, tokens or other secret
+values. The bounded fields above are the enforceable boundary. The reference
+tool also scans every string for well-known secret formats; that scan is a
+lint and cannot prove a record is free of secrets.
 
 `release` lists how the item may leave the vault:
 
 * `sign-only`: the vault signs or decrypts with the key; the key never leaves.
-* `secret`: the value is released once to the requesting component. Passwords
-  and notes are always `secret`. The value never reaches logs, graph records
-  or presentations.
-* `public`: only `publicPart` is released. Host trust is always `public`.
+* `secret`: the value is released once to the requesting component. It never
+  reaches logs, graph records or presentations.
+* `public`: only `publicPart` is released.
+
+| Kind | Release modes allowed |
+|---|---|
+| `ssh-key`, `ssh-certificate-authority`, `tls-key`, `wrapped-key` | `sign-only`, `public` |
+| `password`, `token`, `api-key`, `note` | `secret` |
+| `host-trust` | `public` |
+
+Private keys are never `secret`. Moving a key between vaults is an export by
+the vault's own tooling and is outside this draft.
+
+## Rules beyond the schema
+
+A consumer must also reject a graph in which: an id repeats; an item names a
+vault that is not in the graph; a vault lists one native item twice; or an
+item's release mode needs a vault operation the vault does not list (`sign`
+for `sign-only`, `reveal` for `secret`, `metadata` for `public`). The SDK
+round-trip reference applies these rules on import and export.
 
 ## Use
 
 Each use is a `vault.use` decision under [scoped access](scoped-access.md) for
 the principal, the item, the release mode and the purpose (for example a
-terminal transport). Access to a vault for one purpose does not admit
-another. Admission and unlock are separate: an admitted use of a locked vault
-returns `locked` and the vault id. An item that does not exist and an item the
-caller may not use both return the same opaque `denied`; neither reveals the
-item's existence or metadata. Outcomes never include material: `sign-only`
+terminal transport). Admission for one mode or purpose does not admit
+another. A request without a known mode and a purpose is malformed.
+
+Checks run in this order:
+
+1. **Admission.** An item that does not exist, a request not admitted for
+   that item, mode and purpose, and a mode the item does not allow all return
+   the same opaque `denied`. None reveals the item's existence, metadata or
+   release modes.
+2. **Lock.** An admitted use of a locked vault returns `locked` and the vault id.
+3. **Revision.** A pinned revision that is not current returns `unavailable`. Outcomes never include material: `sign-only`
 reports that the holder signed, `secret` that a value was released once.
 
 Profiles that authenticate, such as [terminal](../profiles/terminal.md),
@@ -60,8 +91,8 @@ certificates signed by an Ozma CA, are items in an Ozma vault.
 
 | Runtime | Mapping |
 |---|---|
-| `controller/key_store.py` | Master key with Argon2id password, BIP39 mnemonic or ephemeral unlock; HKDF purpose subkeys → an `ozma` vault with `custody.unlock` `password` or `mnemonic`. Subkeys are `sign-only`-style uses; no item list is published. |
-| `controller/vaultwarden.py` | Hosted Vaultwarden with controller OIDC → a `vaultwarden` vault with `provider-session` unlock. Status and backup paths only; no item references or `vault.use` decisions. |
+| `controller/key_store.py` | Partial. Methods `password` (Argon2id), `export` (BIP39 mnemonic) and `none` (ephemeral, regenerated on start) → an `ozma` vault with `custody.unlock` `password`, `mnemonic` or `ephemeral`. HKDF purpose subkeys are used in place; no item list or `vault.use` decisions are published. |
+| `controller/vaultwarden.py` | Partial. Hosts a Vaultwarden server with controller OIDC. Items are encrypted on the client, so the controller cannot sign or reveal them. The usable vault is a `vaultwarden` vault located at a client (as in the fixture), with `provider-session` unlock. No item references are published. |
 | `ozma-client/src/connect_key_store.rs` | Connect device keys in the OS credential store, failing closed → an `os-keystore` vault on the device. |
 
 Reference semantics are in [`tools/vault_graph.py`](../../../tools/vault_graph.py),

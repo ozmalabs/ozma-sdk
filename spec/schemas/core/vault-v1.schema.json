@@ -100,6 +100,7 @@
                 "hardware",
                 "provider-session",
                 "os-session",
+                "ephemeral",
                 "none"
               ]
             }
@@ -124,7 +125,128 @@
         "extensions": {
           "$ref": "#/$defs/extensions"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "enum": [
+                  "os-keystore",
+                  "hsm"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "custody": {
+                "properties": {
+                  "holder": {
+                    "const": "device"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "enum": [
+                  "ozma"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "custody": {
+                "properties": {
+                  "holder": {
+                    "const": "ozma"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "enum": [
+                  "vaultwarden",
+                  "bitwarden",
+                  "1password",
+                  "hashicorp-vault",
+                  "keepass"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "custody": {
+                "properties": {
+                  "holder": {
+                    "const": "provider"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "custody": {
+                "properties": {
+                  "unlock": {
+                    "const": "none"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "custody": {
+                "properties": {
+                  "holder": {
+                    "const": "device"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "custody": {
+                "properties": {
+                  "unlock": {
+                    "const": "ephemeral"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "custody": {
+                "properties": {
+                  "holder": {
+                    "const": "ozma"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "item": {
       "type": "object",
@@ -158,7 +280,8 @@
           ]
         },
         "nativeRef": {
-          "$ref": "#/$defs/text",
+          "type": "string",
+          "pattern": "^[^\\s]{1,256}$",
           "description": "Provider-native item identifier, opaque."
         },
         "revision": {
@@ -177,19 +300,130 @@
           }
         },
         "publicPart": {
-          "$ref": "#/$defs/text",
-          "description": "Public key, fingerprint or host-key line. Never secret material."
+          "$ref": "#/$defs/publicPart"
         },
         "labels": {
           "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "$ref": "#/$defs/label"
+          },
           "additionalProperties": {
-            "type": "string"
+            "$ref": "#/$defs/label"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ssh-key",
+                  "ssh-certificate-authority",
+                  "tls-key",
+                  "wrapped-key"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "release": {
+                "items": {
+                  "enum": [
+                    "sign-only",
+                    "public"
+                  ]
+                }
+              }
+            }
           }
         },
-        "extensions": {
-          "$ref": "#/$defs/extensions"
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "password",
+                  "token",
+                  "api-key",
+                  "note"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "release": {
+                "items": {
+                  "enum": [
+                    "secret"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "host-trust"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "release": {
+                "items": {
+                  "enum": [
+                    "public"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "release": {
+                "contains": {
+                  "const": "public"
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "publicPart"
+            ]
+          }
         }
-      }
+      ]
+    },
+    "publicPart": {
+      "description": "Public key line, host-key line or SHA256 fingerprint. Never secret material.",
+      "type": "string",
+      "maxLength": 16384,
+      "oneOf": [
+        {
+          "pattern": "^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com) [A-Za-z0-9+/]+={0,2}( [A-Za-z0-9@._-]{1,128})?$"
+        },
+        {
+          "pattern": "^[A-Za-z0-9.*?\\[\\]:,-]{1,253} (ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com) [A-Za-z0-9+/]+={0,2}$"
+        },
+        {
+          "pattern": "^SHA256:[A-Za-z0-9+/]{43}$"
+        }
+      ]
+    },
+    "label": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
     }
   }
 }
