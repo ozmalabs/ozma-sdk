@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+import json
+import unittest
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+SDK = Path(__file__).resolve().parents[3]
+
+
+class Handoff(unittest.TestCase):
+    def test_lost_reply_and_delayed_release(self):
+        contract = json.loads((SDK / 'spec/contracts/generation-management-draft-1.json').read_text())
+        schema = json.loads((SDK / 'spec/schemas/core/service-contract-v1.schema.json').read_text())
+        Draft202012Validator(schema).validate(contract)
+        vector = json.loads((SDK / 'conformance/golden/managed-handoff.json').read_text())
+        owner = vector['initialGeneration']
+        receipts = {}
+        for step in vector['steps']:
+            op, args = step['op'], step['args']
+            declaration = contract['operations'][op]
+            Draft202012Validator(declaration['input']).validate(args)
+            rid = args['requestId']
+            failure = None
+            if not step.get('authorized', True):
+                failure = 'denied'
+            elif op == 'inspect':
+                result = receipts[rid][2]
+            elif rid in receipts:
+                prior_op, prior_args, result = receipts[rid]
+                if (op, args) != (prior_op, prior_args):
+                    failure = 'conflict'
+            elif owner != args['expectedGeneration']:
+                failure = 'stale-generation'
+            elif not step.get('fenceVerified', False):
+                failure = 'uncertain'
+            else:
+                owner += 1
+                result = {'generation': owner, 'state': 'cutover'}
+                receipts[rid] = (op, args, result)
+            self.assertEqual(failure, step.get('failure'), step)
+            if failure:
+                Draft202012Validator(declaration['failures'][failure]).validate(None)
+            else:
+                Draft202012Validator(declaration['output']).validate(result)
+                self.assertEqual(result, step['result'])
+            if step.get('lostReply'):
+                del result  # client must inspect/replay; retain provider receipt
+        self.assertEqual(owner, 5)
+        self.assertEqual(len(receipts), 1)

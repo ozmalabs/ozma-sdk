@@ -5,6 +5,7 @@ on:
     paths:
       - 'conformance/**'
       - 'spec/schemas/**'
+      - 'spec/contracts/**'
       - 'spec/registry.json'
       - 'tools/contract_ir.py'
       - 'spec/prose/core/**'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'conformance/**'
       - 'spec/schemas/**'
+      - 'spec/contracts/**'
       - 'spec/registry.json'
       - 'tools/contract_ir.py'
       - 'spec/prose/core/**'
