@@ -6,7 +6,7 @@ root=$PWD
 baseline=$root/spec/proto/baseline.bin
 # Compatibility floor: the newest release tag before the candidate. After each
 # tag, advance this pin and rebuild baseline.bin from that tag.
-release=v0.1.0-dev.11
+release=v0.1.0-dev.12
 version=v$(cat VERSION)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT

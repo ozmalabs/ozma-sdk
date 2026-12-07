@@ -10,7 +10,7 @@ SDK CI runs `./scripts/check-proto.sh` from a full clone with release tags and
 Buf 1.47.2. The root `buf.yaml` sets STANDARD lint and WIRE_JSON compatibility.
 
 - **Floor.** `baseline.bin` is a `FileDescriptorSet` built from all 14 proto
-  files in the pinned `release` (currently `v0.1.0-dev.11`). The check rebuilds
+  files in the pinned `release` (currently `v0.1.0-dev.12`). The check rebuilds
   it from that tag and fails if the bytes differ.
 - **Floor must advance.** The pin must name the newest release tag before
   `HEAD`. After a tag is pushed, the next commit fails until the pin and
