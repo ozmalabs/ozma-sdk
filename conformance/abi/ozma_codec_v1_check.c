@@ -44,7 +44,9 @@ int decode(struct ozma_decode_ctx *c)
 
 	if (ozma_plain_read(c->plain, 0, buf, sizeof(buf)))
 		return OZMA_EINVAL;
-	ozma_ack(c->flow, c->seq);
+	/* Compile-only: a real codec acks a send flow with a number it parsed
+	 * from the body, not the inbound flow and sequence. */
+	ozma_ack(0, 0);
 	return ozma_deliver(c->plain, 8, c->len - 8, &to);
 }
 

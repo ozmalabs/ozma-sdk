@@ -41,12 +41,27 @@ delivers whole datagrams to the attachment, separated from other traffic by a
 selector the adapter fixed for this attachment during the bootstrap. Examples
 are QUIC DATAGRAM frames ([RFC 9221](https://www.rfc-editor.org/rfc/rfc9221))
 on the connection that carried the bootstrap, or an EtherType, CAN identifier
-or USB endpoint plus an attachment selector on a non-IP link. The selector
+or USB endpoint plus an attachment selector on a non-IP link. Key schedule
+`01`, the only one defined, needs the bootstrap to run inside TLS 1.3 or
+QUIC, so in revision 1 a non-IP link carries this profile only with TLS 1.3
+running over the link's bootstrap channel; native non-IP key agreement needs
+a future key schedule. The selector
 only routes datagrams; authenticity comes from the per-attachment keys, so a
 datagram injected from elsewhere fails authentication. Datagrams can overtake
 the bootstrap channel: the responder drops frames that arrive before it sends
 READY, and the initiator drops frames that arrive before it receives READY.
 Neither side holds them for later.
+
+**Closing.** On an ordered-stream carrier, closing the attachment closes the
+channel. On a datagram carrier the bootstrap channel stays open for the life
+of the attachment and carries nothing after READY; closing the attachment
+closes that channel, an octet received on it after READY closes the
+attachment, and when the channel closes each side discards the attachment's
+keys and drops later datagrams for its selector. A host also closes an
+attachment that has received no authenticated frame for its local idle
+timeout. There is no key update in revision 1: an attachment that reaches a
+sequence, stream-number or forgery limit closes, and the edge contract decides
+whether to bootstrap a new one.
 
 No carrier adapter splits or merges frames. A carrier that cannot carry a
 maximum-size frame in one datagram is offered only with the ordered-stream
@@ -145,7 +160,7 @@ BTF. It contains:
 - maps declared through BTF in `.maps`, of array or preallocated hash type
   only (no `BPF_F_NO_PREALLOC`), with no per-CPU maps. Initial contents come
   from the object's data sections, or zero. Map memory is the sum over maps of
-  maximum entries times key size plus value size, excluding engine overhead;
+  `max_entries × (key_size + value_size)`, excluding engine overhead;
 - calls only to the ABI operations, declared as BTF external functions
   (kfuncs in Linux) with the function names and types in
   [`ozma_codec_v1.h`](../../abi/ozma_codec_v1.h) (argument names are not part
@@ -190,7 +205,7 @@ to program stack or map value memory of at least `len` octets.
 | `ozma_plain_read` | Copies octets of the authenticated inbound body into program memory. |
 | `ozma_deliver` | Passes authenticated octets to the edge consumer, to the stream, offset, mode and end-of-stream flag in a `struct ozma_deliver_to` on program memory. `OZMA_MODE_STREAM` places them at `stream_off` in an ordered stream, which the host reassembles within the reassembly bound. Beyond it, `ENOSPC`: the host resets that stream with `OZMA_RESET_FLOW_CONTROL` after the invocation, and the call does not fail the invocation (see Flow control). `OZMA_MODE_MESSAGE` hands over one whole message, at most once and in no particular order; `stream_off` must be 0. A message comes from one frame body, so it is at most one body long. `EPERM` for a duplicate frame or a reset stream; the octets are ignored. |
 | `ozma_stream_reset` | Ends a stream with a code, because the peer abandoned it or the codec lost its octets. The host tells the local sending and receiving consumers, frees the stream's reassembly state, and stops offering its payload to `encode`. Later `ozma_deliver` calls for that stream return `EPERM`. The host does not call `encode` with `reset` for a codec reset; the codec tells the peer itself if needed. The codec passes `OZMA_RESET_CODEC_FAILURE` only to relay a peer reset that carried it. |
-| `ozma_flush_after` | Asks the host to run `flush` with `OZMA_EV_TIMER` after a delay in microseconds (finer than the descriptor's millisecond retransmission timeout, for acknowledgement delays). One timer per attachment; a new call replaces it. `EPERM` without a `flush` program. |
+| `ozma_flush_after` | Asks the host to run `flush` with `OZMA_EV_TIMER` after a delay in microseconds (finer than the descriptor's millisecond retransmission timeout, for acknowledgement delays). One timer per attachment; a new call replaces it, and a delay of 0 cancels it. `EPERM` without a `flush` program. |
 | `ozma_flow_param` | Reads one negotiated parameter by key code. |
 
 **Encode.** The host calls `encode` for each outbound payload with its stream,
@@ -207,8 +222,19 @@ take place, and the host keeps the payload octets after the last
 `ozma_payload_consume` length (all of them if it was never called) and offers
 them to `encode` again, at the matching stream offset, after the next
 invocation that may have freed capacity: a `decode`, or a `flush` with
-`OZMA_EV_WRITABLE` or `OZMA_EV_TIMER`. Until then it offers no other payload on
-the attachment. A codec that returns `OZMA_OK` has consumed the whole payload.
+`OZMA_EV_WRITABLE`, `OZMA_EV_TIMER` or `OZMA_EV_GIVE_UP`. While the carrier is
+busy after an `ozma_emit` `EBUSY`, only the writable event resumes payload;
+a `decode` does not. Until the waiting octets are offered again the host
+offers no other payload on the attachment, but it still makes `encode` calls that carry only a reset. If the
+waiting octets' stream is reset meanwhile, the host drops them and the pause
+for them ends. An `encode` carrying only a reset that returns `OZMA_EBUSY` is
+offered again on the same triggers. A codec that returns `OZMA_OK` has
+consumed the whole payload. An `ozma_payload_consume` that decreases `len`, or
+that consumes part of a message, returns `EINVAL` and fails the invocation.
+
+A descriptor without a `flush` program resumes the same way, except that
+where the host would run `flush` with `OZMA_EV_WRITABLE`, it offers the
+waiting payload to `encode` directly.
 
 **Streams.** A stream number names one `OZMA_MODE_STREAM` stream per
 attachment, used in either direction. The side that opens a stream picks its
@@ -251,8 +277,9 @@ Recovery is correct while fewer than half the sequence item's range of frames
 are lost in a row. The `ozma_seal` lead limits keep retained frames inside
 the replay window and acknowledged flows inside that range; a codec on an
 unacknowledged flow chooses a sequence width for the losses it must survive.
-Numbers assigned but never sent (a failed invocation, `ozma_sealed_drop`, or
-a handle dropped at return) count as losses on every carrier. The host
+Numbers assigned but never sent (a failed invocation, `ozma_sealed_drop`, a
+handle dropped at return, or an unretained frame discarded after an
+`ozma_emit` `EBUSY`) count as losses on every carrier. The host
 closes the attachment before a flow's run of consecutive unsent numbers
 reaches half the sequence item's range.
 
@@ -373,7 +400,12 @@ The bootstrap channel identifier is the 8-octet big-endian QUIC stream ID on
 QUIC, and empty on TLS over an ordered octet stream, which carries one
 attachment per TLS session. Salt and info are the same for every attachment
 that uses the same descriptor, so the context is what keeps two attachments on
-one session apart. Carriers with another key agreement need a new key
+one session apart.
+
+Under key schedule `01` every frame is also inside the TLS or QUIC session,
+so traffic is encrypted twice. Revision 1 accepts that cost; whether a later
+key schedule lets the outer session alone protect frames is open (see
+Qualification). Carriers with another key agreement need a new key
 schedule code. Sequence numbers start at 0 on each flow and are never
 reused. A host closes the attachment before a flow's sequence number would
 wrap.
@@ -421,7 +453,13 @@ The descriptor and key-schedule vectors above are the only vectors so far.
 Before this profile leaves draft it needs a reference codec, a userspace ABI
 implementation, a differential harness that runs a native codec against the
 reference program, and vectors of carrier octets for a fixed attachment
-secret, sequence and payload. Negative cases must cover:
+secret, sequence and payload. It also needs at least one registered edge
+contract: `org.ozma.example-edge/1` is a placeholder, and no usable
+descriptor exists until a real edge contract defines what its streams and
+message labels mean. Two design questions stay open: a key schedule for
+non-IP links without TLS, and whether a key schedule may rely on the outer
+TLS or QUIC session alone to avoid encrypting twice. Negative cases must
+cover:
 
 - handles: `emit` of an unsealed handle, a handle from another attachment or
   invocation, a handle stored in a map, a program returning while holding a
@@ -458,7 +496,12 @@ secret, sequence and payload. Negative cases must cover:
   being offered the unconsumed rest of the payload, a flow with no retained
   frames never stalled by the acknowledgement lead limit, a run of unsent
   sequence numbers closing the attachment before it reaches half the range,
-  and stream-number exhaustion closing the attachment;
+  and stream-number exhaustion closing the attachment, a reset-only `encode`
+  passing while payload waits, waiting octets dropped when their stream is
+  reset, a `decode` not resuming payload while the carrier is busy, and a
+  descriptor without `flush` resuming after the carrier becomes writable;
+- closing: an octet on the bootstrap channel after READY closing a datagram
+  attachment, and the idle timeout closing it;
 - engines: identical map helper results in kernel and userspace engines, and
   a `struct_ops` registration of `ozma_seal` (release and acquire in one
   kfunc) accepted by the Linux verifier.
