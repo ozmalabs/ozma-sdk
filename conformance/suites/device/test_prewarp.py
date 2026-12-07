@@ -32,16 +32,23 @@ class Prewarp(unittest.TestCase):
             conditions = claim['conditions']
             setup = {key: value for key, value in conditions.items() if key != 'nativeCorrection'}
 
-            def select(context):
+            def select(context, content_aspect):
+                target = claim['value'].get('targetAspect')
+                if not target or target[0]*content_aspect[1] != target[1]*content_aspect[0]:
+                    return None
                 if all(context.get(key) == value for key, value in conditions.items()):
                     return claim['value']['rasterQuad']
 
             with self.subTest(state=state):
-                quad = select(setup | {'nativeCorrection': state})
+                matched = setup | {'nativeCorrection': state}
+                quad = select(matched, (1920, 1080))
+                self.assertIsNone(select(matched, (4, 3)))
                 self.assertAlmostEqual(raster_point(quad, .5, .5)[1], center_y)
-                self.assertIsNone(select(setup))
+                self.assertIsNone(select(setup, (16, 9)))
                 for other in {'none', 'off', 'vertical-max/setting-3', 'vertical-max/setting-4'} - {state}:
-                    self.assertIsNone(select(setup | {'nativeCorrection': other}))
+                    self.assertIsNone(select(setup | {'nativeCorrection': other}, (16, 9)))
+                del claim['value']['targetAspect']
+                self.assertIsNone(select(matched, (16, 9)))
 
     def test_residual_in_raster_space(self):
         record = json.loads((ROOT/'examples/device-characterization/projector-prewarp.json').read_text())
