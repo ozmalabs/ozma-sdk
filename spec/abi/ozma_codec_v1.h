@@ -106,6 +106,8 @@ extern ozma_s32 ozma_retain(struct ozma_sealed *s) __ksym;
 /* Consumes s without sending and releases any retained copy. */
 extern void ozma_sealed_drop(struct ozma_sealed *s) __ksym;
 extern ozma_s32 ozma_ack(ozma_u16 flow, ozma_u64 seq) __ksym;
+/* Releases a retained frame without an acknowledgement; no retransmission. */
+extern ozma_s32 ozma_retained_drop(ozma_u16 flow, ozma_u64 seq) __ksym;
 extern ozma_s32 ozma_plain_read(struct ozma_plain *p, ozma_u32 off,
 				void *dst, ozma_u32 len) __ksym;
 extern ozma_s32 ozma_deliver(struct ozma_plain *p, ozma_u32 off, ozma_u32 len,
