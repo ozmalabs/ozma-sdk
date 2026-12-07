@@ -28,6 +28,13 @@ class ConditionalShapes(unittest.TestCase):
             with self.subTest(fmt=fmt, device=device):
                 self.assertEqual(check.is_valid(doc), valid)
 
+    def test_behaviour_trace_discriminator(self):
+        check = validator('device/partial-import-v1.schema.json')
+        path = SCHEMAS.parents[1] / 'conformance/golden/device-behaviour-trace-partial-v1.json'
+        trace = json.loads(path.read_text())
+        self.assertTrue(check.is_valid(trace))
+        self.assertFalse(check.is_valid(trace | {'device': {'frames': []}}))
+
     def test_asset_sandbox(self):
         for shape, kind in [('FontAssetRef', 'font'), ('AssetRef', 'image')]:
             asset = dict(id='a', path='a', mime='application/octet-stream', sha256='0'*64, kind=kind)
