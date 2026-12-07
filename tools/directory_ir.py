@@ -10,6 +10,13 @@ from jsonschema import Draft202012Validator
 
 SCHEMA = Path(__file__).resolve().parents[1] / 'spec/schemas/core/directory-ir-v1.schema.json'
 ID = 'org.ozma.directory-ir/1'
+# Graph assignment target type -> (mode, subject).
+INTUNE_TARGETS = {
+    '#microsoft.graph.groupAssignmentTarget': ('include', 'group'),
+    '#microsoft.graph.exclusionGroupAssignmentTarget': ('exclude', 'group'),
+    '#microsoft.graph.allLicensedUsersAssignmentTarget': ('include', 'all-users'),
+    '#microsoft.graph.allDevicesAssignmentTarget': ('include', 'all-devices'),
+}
 
 
 def ldif_entries(data):
@@ -88,6 +95,25 @@ def projection(documents):
                     edge(row['principalId'], 'app-role-on-resource', row['resourceId'])
                 elif doc['collection'] == 'oauth2PermissionGrants':
                     edge(row['clientId'], 'delegated-consent-on-resource', row['resourceId'])
+                elif doc['collection'] == 'intuneAssignments':
+                    target = row.get('target') or {}
+                    kind_ = INTUNE_TARGETS.get(target.get('@odata.type'))
+                    if kind_ is None:
+                        # An unknown target type may narrow or widen scope; never guess.
+                        residuals.append(dict(origin, reason='unrecognised-assignment-target'))
+                    else:
+                        mode, subject = kind_
+                        edge(doc['owner'], 'assignment-' + mode,
+                             target['groupId'] if subject == 'group' else subject)
+                        detail = {'mode': mode, 'subject': subject}
+                        if target.get('deviceAndAppManagementAssignmentFilterType', 'none') != 'none':
+                            detail['filter'] = {'id': target['deviceAndAppManagementAssignmentFilterId'],
+                                                'mode': target['deviceAndAppManagementAssignmentFilterType']}
+                        edges[-1]['assignment'] = detail
+                for i_setting, setting in enumerate(row.get('omaSettings') or []):
+                    if isinstance(setting, dict) and (setting.get('isEncrypted') or setting.get('secretReferenceValueId')):
+                        residuals.append(dict(origin, reason='non-exportable-secret',
+                                              attribute=f'omaSettings/{i_setting}/value'))
             else:
                 external = [attr for attr, values in row.items() if any(isinstance(v, dict) for v in values)]
                 for attr in external:

@@ -168,6 +168,48 @@
                 }
               }
             ]
+          },
+          "assignment": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "subject"
+            ],
+            "properties": {
+              "mode": {
+                "enum": [
+                  "include",
+                  "exclude"
+                ]
+              },
+              "subject": {
+                "enum": [
+                  "group",
+                  "all-users",
+                  "all-devices"
+                ]
+              },
+              "filter": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "mode"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "mode": {
+                    "enum": [
+                      "include",
+                      "exclude"
+                    ]
+                  }
+                }
+              }
+            }
           }
         },
         "allOf": [
@@ -185,6 +227,23 @@
             "then": {
               "required": [
                 "roleScope"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "relation": {
+                  "enum": [
+                    "assignment-include",
+                    "assignment-exclude"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "assignment"
               ]
             }
           }
@@ -216,7 +275,9 @@
             "enum": [
               "missing-source-id",
               "missing-role-scope",
-              "unresolved-external-value"
+              "unresolved-external-value",
+              "unrecognised-assignment-target",
+              "non-exportable-secret"
             ]
           }
         }
