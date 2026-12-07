@@ -4,7 +4,7 @@
   "claims":[{
     "property":"projection.source-prewarp",
     "conditions":{"screen":"studio-matte","setup":"installation/1","mode":"1920x1080p60","nativeCorrection":"none"},
-    "value":{"rasterQuad":[[0,0],[1,0],[0.75,1],[0.25,1]]},
+    "value":{"targetAspect":[16,9],"rasterQuad":[[0,0],[1,0],[0.75,1],[0.25,1]]},
     "evidence":{"kind":"observation","source":"synthetic installation survey","method":"Locate the four screen fiducials in the input raster of a projector without native correction."}
   }]
 }

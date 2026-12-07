@@ -4,7 +4,7 @@
   "claims":[{
     "property":"projection.source-prewarp",
     "conditions":{"screen":"hall-matte","setup":"installation/4","mode":"1920x1080p60","nativeCorrection":"vertical-max/setting-4"},
-    "value":{"rasterQuad":[[0.125,0],[0.875,0],[1,1],[0,1]]},
+    "value":{"targetAspect":[16,9],"rasterQuad":[[0.125,0],[0.875,0],[1,1],[0,1]]},
     "evidence":{"kind":"observation","source":"synthetic installation survey","method":"Locate raster coordinates of four rectangular screen fiducials with native vertical correction at setting 4."}
   }]
 }

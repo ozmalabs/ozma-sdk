@@ -72,3 +72,16 @@ it once, upstream of that setting. Do not add angle ratings or apply a second
 copy in the projector. The desired screen area must lie inside the reachable
 optical footprint. A source unable to perform the warp must not advertise the
 corrected result. Keystone describes geometry independently of ambient lighting.
+
+`value.targetAspect` is the calibrated rectangle's **physical display width to
+height** on the screen, as a pair of positive integers. Compare ratios by cross
+multiplication using the content's display aspect (including pixel aspect).
+Withhold the warp on missing aspect or mismatch. A caller may first explicitly
+letterbox or pillarbox into a matching canvas; never silently stretch or crop.
+Older calibration documents can still be retained without inventing an aspect.
+
+For contrast adaptation, establish authorization, freshness and screen-plane
+applicability before selection. Match every claim condition; extra observation
+metadata need not match. Compatible corroborating measurements are usable.
+Withhold adaptation on unresolved disagreement or incompatible methods. The
+example policy conservatively requires identical method and contrast value.
