@@ -55,6 +55,41 @@ redacted semantic projections have their own identity and coverage. Pin reads
 by object ID after resolution; a moved ref is never a substitute for a missing
 object. Pinning an ID does not guarantee retention.
 
+## An open file is a lease on data
+
+A directory entry is a durable reference; opening it acquires scoped,
+time-bounded access to an exact revision or representation. Resolve a live
+entry at acquisition, then keep that revision for the life of the handle.
+For Git this can include the repository, commit and tree entry; the bytes may
+be served by any currently authorized binding that preserves the requested
+representation. A lease does not transfer ownership or promise a local copy.
+
+Distinguish an **access lease** (permission to use data), a **residency lease**
+(an admitted reservation to keep verified bytes at a named cache/tier), and
+the source's **retention policy**. They can expire independently. Access
+revocation denies new I/O, with in-flight read and open-handle behavior governed
+by the binding contract. Expiring a residency lease releases its reservation;
+it does not erase bytes, remove a reference or revoke another consumer's lease.
+Renewal rechecks current policy and does not silently retarget the revision.
+
+The SDK should expose independently negotiated operations:
+
+| Operation | Observable behavior |
+|---|---|
+| Notify intent | Declare expected revisions or ranges, purpose, likely access time, priority and expiry. A hint grants no read, fetch, wake-up or residency authority. Report whether it was accepted, coalesced or declined. |
+| Prefetch / warm | Explicitly request background materialization of authorized data at an allowed tier. Return a cancellable request handle; inspect queued, fetching, verified ready, partial, unavailable, cancelled or expired state. Report verified ranges and their observation time. Completion alone is not a residency guarantee. |
+| Readahead | A bounded speculative range policy on an active read lease. Honor byte, I/O and network budgets, apply backpressure, and cancel obsolete work on seek, release or expiry. A foreground read has its own outcome. |
+| Acquire / renew / release | Bind the handle to caller, revision, allowed operations and expiry. Optionally admit a separate residency lease with a quota and scope. Report policy limits and whether offline reads are authorized. |
+| Remove cached data | Release a caller's reservation or request eviction in an authorized cache scope. Report blocked by another reservation, deferred, evicted, or unknown. Distinguish logical unavailability from verified physical erasure. Never delete the authoritative copy as a side effect. |
+
+Cache keys preserve scoped authority and representation identity even where
+the provider deduplicates verified bytes. Report cache residency separately
+from authorization, source reachability and backup durability. Do not disclose
+another caller's use via cache status or intent notifications. Use bounded
+TTL and eviction policies, and account for ongoing reservations, in-flight
+fetches and shared bytes. Intent, prefetch and residency operations must stay
+within current grants and policy; listing or search alone triggers none of them.
+
 ## Contracts to add before v1 promotion
 
 1. **Items and views:** staged and verified streaming/range I/O, with a
@@ -70,7 +105,10 @@ object. Pinning an ID does not guarantee retention.
    validation separately. Qualification must exercise standard Git tooling.
 4. **Recovery:** consistent checkpoint export, verification and restore evidence,
    with a watermark and failure-domain scope for each acknowledged copy.
-5. **Adjacent services:** bounded log read/tail/export with gaps and separate
+5. **Access and materialization:** lease acquisition and expiry, bounded
+   intent notification, prefetch status and cancellation, readahead and scoped
+   cache removal. Qualify offline and in-flight behavior per binding.
+6. **Adjacent services:** bounded log read/tail/export with gaps and separate
    remote acknowledgements; storage capability and lease operations; writable
    attachments and failover only where the backend can demonstrate fencing.
    Databases and graph engines can remain independent consumers of a qualified

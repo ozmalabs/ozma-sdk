@@ -64,6 +64,16 @@ consistency boundary and the interface that exposes it. Examples:
   without surviving an object export. Ceph replication may protect underlying
   bytes without making an RGW operation equivalent to a CephFS transaction.
 
+A cache is another storage resource and a dependency of any residency claim.
+Expose the features of the actual access binding: hint-only versus actionable
+prefetch, verified-range status, cancellable readahead, reservable residency,
+offline access, eviction and revocation behavior. Translation can preserve
+pinned reads while losing a cache feature: a provider with opaque internal
+caching cannot claim caller-controlled warming or a residency deadline. An
+Ozma-managed cache can supply either only if the relevant quota, authority
+and verified delivery evidence are available. Report observed cache presence
+separately from an admitted residency lease, source retention and backup.
+
 ## Initial provider mappings
 
 | Provider | Common resources and edges | Native distinctions to preserve |
