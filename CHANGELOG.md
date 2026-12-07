@@ -1,5 +1,23 @@
 # SDK reference changelog
 
+## Unreleased
+
+- **Breaking (draft):** the mapping bootstrap rendezvous selector is now
+  `org.ozma.mapping-bootstrap/1`, replacing `ozma.mapping-bootstrap/1` from
+  0.1.0-dev.12. Peers advertising the old selector do not match.
+- Add draft BPF frame mapping `org.ozma.bpf-frame-mapping/1`: binary
+  descriptor encoding, codec ABI revision 1 (`spec/abi/ozma_codec_v1.h`) and
+  key schedule `01`, with descriptor and key-schedule vectors. Handle-consuming
+  operations consume unconditionally (Linux kfunc release semantics); map
+  helpers are allowed; retention requires a `flush` program; per-stream flow
+  control, stream-number parity, a bounded ordered-stream send queue and a
+  forgery limit are defined. `ozma_deliver` takes its destination as a struct
+  (BPF calls take at most five arguments); `ozma_payload_consume` and an
+  `encode` result of `OZMA_EBUSY` give the codec backpressure; key schedule
+  `01` fixes the attachment secret as a TLS/QUIC exporter; map helper results
+  and preallocation are pinned. CI compiles a codec that calls every operation.
+  No reference codec, carrier-octet vectors or host qualification yet.
+
 ## 0.1.0-dev.12
 
 - Fix schema acceptance of valid CMSIS-SVD imports, non-executable widget

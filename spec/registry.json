@@ -3,6 +3,8 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.mapping-bootstrap/1","owner":"core","status":"draft","description":"Rendezvous selector for the mapping bootstrap exchange that selects one mapping descriptor per attachment (spec/prose/protocol/mapping-bootstrap-v1.md)."},
+    {"id":"org.ozma.bpf-frame-mapping/1","owner":"core","status":"draft","description":"Mapping descriptor profile whose frame codec is a BPF program under codec ABI v1 (spec/prose/protocol/bpf-frame-mapping-v1.md)."},
     {"id":"org.ozma.service-dispatch/1","owner":"core","status":"draft","document":"schemas/core/service-dispatch-v1.schema.json","description":"Host service units, on-demand dispatchers, instances and resource leases, with native unit definitions kept for round trip."},
     {"id":"org.ozma.device-management/1","owner":"core","status":"draft","document":"schemas/core/device-management-v1.schema.json","description":"Device configuration, compliance, app, update and script intents with include/exclude targeting, remote actions and per-device status."},
     {"id":"org.ozma.software-inventory/1","owner":"core","status":"draft","document":"schemas/core/software-inventory-v1.schema.json","description":"Per-host installed software snapshot with source-native identity, update ownership and source operations."},

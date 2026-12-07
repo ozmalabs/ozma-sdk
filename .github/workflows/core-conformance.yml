@@ -22,6 +22,10 @@ on:
       - 'spec/prose/core/**'
       - 'spec/prose/profiles/**'
       - 'spec/prose/protocol/mapping-bootstrap-v1.md'
+      - 'spec/prose/protocol/bpf-frame-mapping-v1.md'
+      - 'tools/bpf_frame_mapping.py'
+      - 'spec/abi/**'
+      - 'conformance/abi/**'
       - '.github/workflows/core-conformance.yml'
   pull_request:
     paths:
@@ -44,6 +48,10 @@ on:
       - 'spec/prose/core/**'
       - 'spec/prose/profiles/**'
       - 'spec/prose/protocol/mapping-bootstrap-v1.md'
+      - 'spec/prose/protocol/bpf-frame-mapping-v1.md'
+      - 'tools/bpf_frame_mapping.py'
+      - 'spec/abi/**'
+      - 'conformance/abi/**'
       - '.github/workflows/core-conformance.yml'
 
 permissions:
@@ -61,3 +69,8 @@ jobs:
       - run: python3 -m unittest discover -s conformance/suites/core -v
       - run: python3 -m unittest discover -s conformance/suites/device -v
       - run: node --test conformance/suites/core/*-consumer.mjs
+      - name: Compile codec ABI header for BPF
+        run: |
+          clang --target=bpf -mcpu=v3 -g -O2 -Wall -Werror -I spec/abi -c conformance/abi/ozma_codec_v1_check.c -o "$RUNNER_TEMP/abi.o"
+          readelf -S "$RUNNER_TEMP/abi.o" | grep -q "\.BTF "
+          for s in ozma/encode ozma/decode ozma/flush; do readelf -S "$RUNNER_TEMP/abi.o" | grep -q "$s"; done
