@@ -227,7 +227,7 @@
         "targets": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/target"}},
         "startAt": {"$ref": "#/$defs/time"},
         "deadlineAt": {"$ref": "#/$defs/time"},
-        "useLocalTime": {"type": "boolean", "description": "Interpret startAt and deadlineAt as device wall-clock time rather than UTC instants."},
+        "useLocalTime": {"type": "boolean", "description": "When true, startAt and deadlineAt are device wall-clock times: their date and time fields encoded as if UTC. They do not identify an instant."},
         "restart": {"type": "object", "additionalProperties": false, "required": ["graceMinutes"],
                     "properties": {"graceMinutes": {"$ref": "#/$defs/minutes"}, "countdownMinutes": {"$ref": "#/$defs/minutes"}, "snoozeMinutes": {"$ref": "#/$defs/minutes"}}},
         "notifications": {"enum": ["show-all", "show-reboot", "hide-all"]},

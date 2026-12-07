@@ -245,21 +245,42 @@ class IntuneImport(unittest.TestCase):
         self.assertEqual((edges, residuals[0]['reason']), ([], 'unrecognised-install-intent'))
 
     def test_install_time_settings_are_projected(self):
-        window = {'@odata.type': '#microsoft.graph.mobileAppInstallTimeSettings', 'useLocalTime': True,
-                  'startDateTime': '2026-01-01T09:00:00Z', 'deadlineDateTime': '2026-01-08T09:00:00.1234567+00:00'}
-        row = dict(self.rows[1], settings={'@odata.type': '#microsoft.graph.win32LobAppAssignmentSettings',
-                                           'installTimeSettings': window, 'notifications': None})
-        (edge,), residuals = graph_page('intuneAssignments', [row], owner='editor')[1:]
+        kind = '#microsoft.graph.win32LobAppAssignmentSettings'
+        def project(**window):
+            window.setdefault('@odata.type', '#microsoft.graph.mobileAppInstallTimeSettings')
+            row = dict(self.rows[1], settings={'@odata.type': kind, 'installTimeSettings': window,
+                                               'notifications': None})
+            (edge,), residuals = graph_page('intuneAssignments', [row], owner='editor')[1:]
+            return edge['assignment'], residuals
+        # Wall-clock: the fields are kept as written, encoded as if UTC.
+        detail, residuals = project(useLocalTime=True, startDateTime='2026-01-01T09:00:00Z',
+                                    deadlineDateTime='2026-01-08T09:00:00.1230000+00:00')
         self.assertEqual(residuals, [])
-        self.assertEqual({k: edge['assignment'][k] for k in ('startAt', 'deadlineAt', 'useLocalTime')},
-                         {'startAt': 1767258000000, 'deadlineAt': 1767862800123, 'useLocalTime': True})
-        for extra in ({'restartSettings': {'gracePeriodInMinutes': 60}},
-                      {'installTimeSettings': dict(window, startDateTime='2026-01-01T09:00:00')},
-                      {'installTimeSettings': dict(window, futureField=1)}):
-            with self.subTest(extra=extra):
-                (edge,), residuals = graph_page('intuneAssignments',
-                                                [dict(row, settings=dict(row['settings'], **extra))], owner='e')[1:]
+        self.assertEqual({k: detail[k] for k in ('startAt', 'deadlineAt', 'useLocalTime', 'settingsType')},
+                         {'startAt': 1767258000000, 'deadlineAt': 1767862800123, 'useLocalTime': True,
+                          'settingsType': kind})
+        # Instant: the offset is applied. 09:00+10:00 is 23:00 UTC the previous day.
+        detail, residuals = project(useLocalTime=False, startDateTime='2026-01-01T09:00:00+10:00')
+        self.assertEqual((detail['startAt'], residuals), (1767222000000, []))
+        refused = {
+            'wall clock with offset': dict(useLocalTime=True, startDateTime='2026-01-01T09:00:00+10:00'),
+            'no offset': dict(useLocalTime=False, startDateTime='2026-01-01T09:00:00'),
+            'before 1970': dict(useLocalTime=False, startDateTime='0001-01-01T00:00:00Z'),
+            'sub-millisecond': dict(useLocalTime=False, startDateTime='2026-01-01T09:00:00.1234567Z'),
+            'inverted window': dict(useLocalTime=False, startDateTime='2026-01-08T09:00:00Z',
+                                    deadlineDateTime='2026-01-01T09:00:00Z'),
+            'missing flag': dict(startDateTime='2026-01-01T09:00:00Z'),
+            'unknown field': dict(useLocalTime=False, futureField=1),
+            'unknown type': {'@odata.type': '#microsoft.graph.futureInstallTime', 'useLocalTime': False},
+        }
+        for name, window in refused.items():
+            with self.subTest(name):
+                detail, residuals = project(**window)
                 self.assertEqual(residuals[0]['reason'], 'uninterpreted-assignment-settings')
+                self.assertNotIn('startAt', detail)
+        row = dict(self.rows[1], settings={'@odata.type': kind, 'restartSettings': {'gracePeriodInMinutes': 60}})
+        (edge,), residuals = graph_page('intuneAssignments', [row], owner='e')[1:]
+        self.assertEqual(residuals[0]['reason'], 'uninterpreted-assignment-settings')
 
     def test_encrypted_setting_is_reported(self):
         rows = [{'id': 'p1', 'omaSettings': [

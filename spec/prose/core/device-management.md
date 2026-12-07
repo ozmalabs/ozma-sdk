@@ -3,7 +3,11 @@
 A device-management document records the state an administrator wants on
 managed devices, which devices and users each intent applies to, and what each
 device reports back. The [schema](../../schemas/core/device-management-v1.schema.json)
-is registered as `org.ozma.device-management/1`. Times are Unix milliseconds.
+is registered as `org.ozma.device-management/1`. Times are Unix milliseconds,
+except an assignment window with `useLocalTime`: its `startAt` and
+`deadlineAt` are device wall-clock times, stored as the date and time fields
+encoded as if UTC. Such a value does not identify an instant; each device
+applies it in its own time zone.
 
 The reference for this profile is intent parity with Microsoft Intune: every
 kind of intent an Intune administrator can express should be expressible here,
@@ -39,7 +43,8 @@ that any Ozma host enforces these intents.
 - **App protection targeting.** Intune targets app protection at users. Device
   management state (managed or unmanaged) is chosen by an assignment filter,
   so one policy can reach managed and unmanaged devices with separate
-  assignments. App protection assignments cannot target `all-devices`; a
+  assignments. App protection assignments cannot target `all-devices` (and,
+  as for every assignment, exclusion targets are always groups). A
   device-group target is invalid but needs the directory to detect.
 - **Remote action.** A one-shot request against one device, with requester
   and expiry. Actions that remove data or management (`retire`, `wipe`,
@@ -124,11 +129,15 @@ collections are also interpreted:
   set source. A row produces a residual instead of an edge when the owner is
   missing, the target type is unrecognised, a group target has no group, a
   filter is incomplete, or the install intent is unrecognised. Assignment
-  `installTimeSettings` project to `startAt`, `deadlineAt` and `useLocalTime`.
-  Any other non-null assignment setting (restart grace, notifications, VPP
-  licensing), an unrecognised install-time field, or a timestamp without an
-  offset stays in the source row and produces an
-  `uninterpreted-assignment-settings` residual.
+  `installTimeSettings` project to `startAt`, `deadlineAt` and `useLocalTime`,
+  and the settings `@odata.type` to `settingsType`. A projected time must be
+  exact. The row stays in the source and produces an
+  `uninterpreted-assignment-settings` residual if it has any other non-null
+  assignment setting (restart grace, notifications, VPP licensing), an
+  unrecognised install-time field or type, a missing `useLocalTime`, a
+  timestamp without an offset, a wall-clock time with a nonzero offset,
+  precision below a millisecond, a time outside the Unix-millisecond range,
+  or a deadline before its start.
 - Any value Graph does not export in clear produces a `non-exportable-secret`
   residual at its JSON pointer: encrypted OMA-URI values, settings-catalog
   secret values that are not `notEncrypted`, and non-null `preSharedKey`,

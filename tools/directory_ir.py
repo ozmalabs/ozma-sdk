@@ -4,7 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -53,18 +53,36 @@ def intune_assignment(row, owner):
     return detail
 
 
-def graph_time(value):
-    """Graph DateTimeOffset -> Unix milliseconds."""
+INSTALL_TIME_TYPE = '#microsoft.graph.mobileAppInstallTimeSettings'
+MAX_TIME = 9007199254740991
+
+
+def graph_time(value, local):
+    """Graph DateTimeOffset -> Unix milliseconds, or raise for anything not exact.
+
+    With `local` (Intune useLocalTime) the value is device wall-clock time: its
+    date and time fields are encoded as if UTC. A nonzero offset then has no
+    defined meaning, so it is refused rather than applied.
+    """
     if not isinstance(value, str):
         raise ValueError('expected a timestamp')
     head, dot, tail = value.partition('.')
     if dot:
         digits = len(tail) - len(tail.lstrip('0123456789'))
+        if not digits or tail[3:digits].strip('0'):
+            raise ValueError('sub-millisecond precision')
         tail = tail[:min(digits, 6)] + tail[digits:]
     instant = datetime.fromisoformat(head + dot + tail)
     if instant.tzinfo is None:
         raise ValueError('timestamp without offset')
-    return int(instant.timestamp() * 1000)
+    if local:
+        if instant.utcoffset():
+            raise ValueError('wall-clock time with a nonzero offset')
+        instant = instant.replace(tzinfo=timezone.utc)
+    ms = (instant - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(milliseconds=1)
+    if not 0 <= ms <= MAX_TIME:
+        raise ValueError('timestamp out of range')
+    return ms
 
 
 def assignment_settings(settings, detail):
@@ -73,22 +91,30 @@ def assignment_settings(settings, detail):
         return True
     if not isinstance(settings, dict):
         return False
+    if settings.get('@odata.type') is not None:
+        if not isinstance(settings['@odata.type'], str):
+            return False
+        detail['settingsType'] = settings['@odata.type']
     rest = {k: v for k, v in settings.items() if k != '@odata.type' and v is not None}
     window = rest.pop('installTimeSettings', None)
     if window is not None:
-        if not isinstance(window, dict) or set(window) - {'@odata.type', 'useLocalTime', 'startDateTime', 'deadlineDateTime'}:
+        if (not isinstance(window, dict)
+                or set(window) - {'@odata.type', 'useLocalTime', 'startDateTime', 'deadlineDateTime'}
+                or window.get('@odata.type') not in (None, INSTALL_TIME_TYPE)):
+            return False
+        local = window.get('useLocalTime')
+        if not isinstance(local, bool):
+            # Without the flag the timestamps cannot be classed as instants or wall-clock times.
             return False
         try:
-            projected = {key: graph_time(window[name]) for key, name in
+            projected = {key: graph_time(window[name], local) for key, name in
                          (('startAt', 'startDateTime'), ('deadlineAt', 'deadlineDateTime'))
                          if window.get(name) is not None}
         except ValueError:
             return False
-        if 'useLocalTime' in window:
-            if not isinstance(window['useLocalTime'], bool):
-                return False
-            projected['useLocalTime'] = window['useLocalTime']
-        detail.update(projected)
+        if projected.get('deadlineAt', MAX_TIME) < projected.get('startAt', 0):
+            return False
+        detail.update(projected, useLocalTime=local)
     return not rest
 
 

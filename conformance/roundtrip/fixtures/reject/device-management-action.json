@@ -265,7 +265,13 @@
         "example.future/1": {
           "note": "carried"
         }
-      }
+      },
+      "appSettings": [
+        {
+          "setting": "win32.allowAvailableUninstall",
+          "value": true
+        }
+      ]
     },
     {
       "id": "a-mam",

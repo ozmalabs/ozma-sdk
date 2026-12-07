@@ -265,7 +265,13 @@
         "example.future/1": {
           "note": "carried"
         }
-      }
+      },
+      "appSettings": [
+        {
+          "setting": "win32.allowAvailableUninstall",
+          "value": false
+        }
+      ]
     },
     {
       "id": "a-mam",
@@ -279,7 +285,7 @@
           "subject": "all-users",
           "filter": {
             "id": "unmanaged-ios",
-            "mode": "include"
+            "mode": "exclude"
           }
         }
       ]

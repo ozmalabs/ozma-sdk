@@ -234,7 +234,13 @@
                 "maximum": 9007199254740991
               },
               "useLocalTime": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "When true, startAt and deadlineAt are device wall-clock times with their date and time fields encoded as if UTC; they do not identify an instant."
+              },
+              "settingsType": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Graph @odata.type of the assignment settings object."
               }
             }
           }
