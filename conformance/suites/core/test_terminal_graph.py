@@ -7,6 +7,8 @@ import subprocess
 import sys
 import unittest
 
+from jsonschema import ValidationError
+
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
 from terminal_graph import (Unsupported, alacritty_replacement, filter_program_output, indication,
@@ -110,15 +112,21 @@ class TerminalGraph(unittest.TestCase):
         changes = {c['property']: c['to'] for c in substitution(ssh, mosh)}
         self.assertEqual(changes, {'kind': 'screen-state', 'roaming': True,
                                    'localEcho': 'predictive', 'scrollback': 'not-carried'})
+        changes = {c['property'] for c in substitution(ssh, mosh | {'auth': ssh['auth'] | {'credentials': ['c.deploy-key']}})}
+        self.assertIn('auth', changes)
 
     def test_graph_integrity(self):
         for mutate in (lambda g: g['sessions'][0]['windows'][0]['panes'].pop(),
                        lambda g: g['presentations'][0].update(session='missing'),
                        lambda g: g['sessions'][0]['windows'][0]['layout'].update(value='0000,80x24,0,0,0'),
-                       lambda g: g['presentations'].append(dict(g['presentations'][0]))):
+                       lambda g: g['presentations'].append(dict(g['presentations'][0])),
+                       lambda g: g['presentations'][0].pop('lastActive'),
+                       lambda g: g['sessions'][0]['windows'][0]['panes'][1].update(id='p0'),
+                       lambda g: g['sessions'][0].update(sizePolicy='fixed', fixedSize={'cols': 80, 'rows': 24},
+                                                         sizeOwner='v.wall')):
             graph = copy.deepcopy(self.graph)
             mutate(graph)
-            with self.assertRaises(ValueError):
+            with self.assertRaises((ValueError, ValidationError)):
                 verify(graph)
 
     def test_native_replacement_refuses_unknown(self):

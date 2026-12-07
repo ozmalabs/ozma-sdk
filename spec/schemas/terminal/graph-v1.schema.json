@@ -457,7 +457,23 @@
         "clipboard": {
           "$ref": "#/$defs/id"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "access": {
+                "const": "input"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "lastActive"
+            ]
+          }
+        }
+      ]
     },
     "property": {
       "enum": [

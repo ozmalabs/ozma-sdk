@@ -33,14 +33,18 @@ def verify(graph):
                 raise ValueError(f'duplicate id {record["id"]}')
             ids[record['id']] = group
     for session in graph['sessions']:
+        windows = [window['id'] for window in session['windows']]
+        panes = [pane['id'] for window in session['windows'] for pane in window['panes']]
+        if len(set(windows)) != len(windows) or len(set(panes)) != len(panes):
+            raise ValueError(f'session {session["id"]} repeats a window or pane id')
         for window in session['windows']:
             for pane in window['panes']:
                 if ids.get(pane['endpoint']) != 'endpoints':
                     raise ValueError(f'pane {pane["id"]} names no endpoint')
             if 'layout' in window and len(tmux_layout_leaves(window['layout']['value'])) != len(window['panes']):
                 raise ValueError(f'window {window["id"]} layout and panes disagree')
-        if 'sizeOwner' in session and ids.get(session['sizeOwner']) != 'presentations':
-            raise ValueError('size owner is not a presentation')
+        if 'sizeOwner' in session and session['sizeOwner'] not in {v['id'] for v in inputs(graph, session['id'])}:
+            raise ValueError('size owner is not an input presentation of this session')
         links = session.get('clipboard', {}).get('links', [])
         for link in links:
             if ids.get(link['clipboard']) != 'clipboards':
@@ -650,7 +654,7 @@ def credential_plan(graph, transport_id, usable):
 def substitution(old, new):
     """Observable differences when one transport replaces another."""
     changes = []
-    for key in ('kind', 'roaming', 'localEcho', 'scrollback'):
+    for key in ('kind', 'roaming', 'localEcho', 'scrollback', 'auth'):
         if old[key] != new[key]:
             changes.append({'property': key, 'from': old[key], 'to': new[key]})
     return changes
