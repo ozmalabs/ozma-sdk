@@ -1,0 +1,267 @@
+{
+  "schema": "org.ozma.service-catalog/1",
+  "catalog": {
+    "mesh": "home",
+    "id": "catalog"
+  },
+  "entries": [
+    {
+      "id": {
+        "mesh": "home",
+        "id": "game"
+      },
+      "name": "Example game",
+      "service": {
+        "contract": "org.example.game/1"
+      },
+      "source": {
+        "system": "steam",
+        "nativeId": "000000"
+      },
+      "offers": [
+        {
+          "id": "desktop-install",
+          "provider": {
+            "mesh": "home",
+            "id": "desktop"
+          },
+          "availability": {
+            "state": "activatable",
+            "observedAt": 1000,
+            "source": {
+              "mesh": "home",
+              "id": "catalog-probe"
+            }
+          },
+          "steps": [
+            {
+              "id": "buy",
+              "kind": "purchase",
+              "mustUnderstand": true,
+              "after": [],
+              "measures": [],
+              "satisfiedBy": "caller",
+              "authority": "store-account",
+              "cost": {
+                "amount": "19.99",
+                "currency": "GBP",
+                "recurrence": "once"
+              }
+            },
+            {
+              "id": "fetch",
+              "kind": "download",
+              "mustUnderstand": true,
+              "after": [
+                "buy"
+              ],
+              "measures": [
+                {
+                  "quantity": 500,
+                  "unit": "MB",
+                  "basis": "declared"
+                },
+                {
+                  "quantity": 300,
+                  "unit": "s",
+                  "basis": "estimate"
+                }
+              ],
+              "satisfiedBy": "provider"
+            },
+            {
+              "id": "setup",
+              "kind": "install",
+              "mustUnderstand": true,
+              "after": [
+                "fetch"
+              ],
+              "measures": [
+                {
+                  "quantity": 600,
+                  "unit": "s",
+                  "basis": "estimate"
+                }
+              ],
+              "satisfiedBy": "provider"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": {
+        "mesh": "home",
+        "id": "photos"
+      },
+      "name": "Photo library",
+      "service": {
+        "contract": "org.example.photos/1"
+      },
+      "offers": [
+        {
+          "id": "nas",
+          "provider": {
+            "mesh": "home",
+            "id": "nas"
+          },
+          "availability": {
+            "state": "activatable",
+            "observedAt": 1000,
+            "source": {
+              "mesh": "home",
+              "id": "catalog-probe"
+            }
+          },
+          "steps": [
+            {
+              "id": "thaw",
+              "kind": "thaw",
+              "mustUnderstand": true,
+              "after": [],
+              "measures": [
+                {
+                  "quantity": 180,
+                  "unit": "s",
+                  "basis": "upper-bound"
+                }
+              ],
+              "satisfiedBy": "provider"
+            }
+          ],
+          "power": [
+            {
+              "state": "activatable",
+              "draw": {
+                "quantity": 2,
+                "unit": "W",
+                "basis": "observed"
+              }
+            },
+            {
+              "state": "ready",
+              "draw": {
+                "quantity": 45,
+                "unit": "W",
+                "basis": "observed"
+              }
+            }
+          ],
+          "dormancy": {
+            "returnsTo": "activatable",
+            "after": {
+              "quantity": 1800,
+              "unit": "s",
+              "basis": "declared"
+            }
+          }
+        },
+        {
+          "id": "cache",
+          "provider": {
+            "mesh": "home",
+            "id": "laptop"
+          },
+          "availability": {
+            "state": "ready",
+            "observedAt": 1000,
+            "source": {
+              "mesh": "home",
+              "id": "catalog-probe"
+            }
+          },
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": {
+        "mesh": "home",
+        "id": "gpu"
+      },
+      "name": "Render GPU",
+      "hardware": {
+        "resource": {
+          "mesh": "home",
+          "id": "gpu0"
+        },
+        "class": "gpu"
+      },
+      "offers": [
+        {
+          "id": "slot",
+          "provider": {
+            "mesh": "home",
+            "id": "workstation"
+          },
+          "availability": {
+            "state": "activatable",
+            "observedAt": 1000,
+            "source": {
+              "mesh": "home",
+              "id": "catalog-probe"
+            }
+          },
+          "steps": [
+            {
+              "id": "power",
+              "kind": "power-on",
+              "mustUnderstand": true,
+              "after": [],
+              "measures": [
+                {
+                  "quantity": 20,
+                  "unit": "s",
+                  "basis": "estimate"
+                }
+              ],
+              "satisfiedBy": "provider"
+            },
+            {
+              "id": "link",
+              "kind": "example.vendor/firmware-train",
+              "mustUnderstand": false,
+              "after": [
+                "power"
+              ],
+              "measures": [
+                {
+                  "quantity": 5,
+                  "unit": "s",
+                  "basis": "estimate"
+                }
+              ],
+              "satisfiedBy": "provider"
+            }
+          ],
+          "power": [
+            {
+              "state": "activatable",
+              "draw": {
+                "quantity": 0,
+                "unit": "W",
+                "basis": "observed"
+              }
+            },
+            {
+              "state": "ready",
+              "draw": {
+                "quantity": 30,
+                "unit": "W",
+                "basis": "observed"
+              }
+            }
+          ],
+          "dormancy": {
+            "returnsTo": "activatable",
+            "after": {
+              "quantity": 600,
+              "unit": "s",
+              "basis": "declared"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
