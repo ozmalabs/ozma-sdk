@@ -10,6 +10,7 @@ def load_registry(spec: Path) -> dict[str, Path | None]:
     registry = json.loads((spec / 'registry.json').read_text())
     index = {}
     files = set()
+    schemas = set()
 
     def bind(identifier, path):
         if identifier in index and index[identifier] != path:
@@ -24,11 +25,16 @@ def load_registry(spec: Path) -> dict[str, Path | None]:
                 if not path.is_relative_to(spec) or not path.is_file():
                     raise ValueError(f'invalid registry path: {row[field]}')
                 files.add(path)
+                if section == 'schemas':
+                    schemas.add(path)
             elif section == 'documents':
                 raise ValueError(f'missing path: {row["id"]}')
             bind(row['id'], path)
 
     for path in files:
-        if path.name.endswith('.schema.json'):
-            bind(json.loads(path.read_text())['$id'], path)
+        if path in schemas or path.name.endswith('.schema.json'):
+            identifier = json.loads(path.read_text()).get('$id')
+            if not isinstance(identifier, str) or not identifier:
+                raise ValueError(f'schema without $id: {path.relative_to(spec)}')
+            bind(identifier, path)
     return index

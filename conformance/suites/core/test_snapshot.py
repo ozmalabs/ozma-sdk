@@ -45,6 +45,19 @@ class Snapshot(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'ambiguous identifier: duplicate'):
                 load_registry(spec)
 
+    def test_registered_schema_requires_id(self):
+        with TemporaryDirectory() as directory:
+            spec = Path(directory)
+            (spec / 'custom.json').write_text(json.dumps({'type': 'object'}))
+            (spec / 'registry.json').write_text(json.dumps({
+                'schemas': [{'id': 'example', 'document': 'custom.json'}],
+                'documents': [],
+            }))
+            with self.assertRaisesRegex(ValueError, r'schema without \$id: custom.json'):
+                load_registry(spec)
+            (spec / 'custom.json').write_text(json.dumps({'$id': 'urn:example'}))
+            self.assertEqual(load_registry(spec)['urn:example'], (spec / 'custom.json').resolve())
+
     def test_reference_side_of_private_binding(self):
         golden = SDK / 'conformance/golden'
         contract = json.loads((golden / 'cleaning-status-contract.json').read_text())

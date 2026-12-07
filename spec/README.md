@@ -70,7 +70,8 @@ Use the registry and files from the same pinned SDK snapshot. Each
 `schemas[].id` is a contract identifier. Its optional `document` is relative
 to `spec/`; absence means a known marker without a packaged document. Each
 `documents[].id` names the local file at `path` (including prose). Each
-packaged JSON Schema's root `$id` names that same file. Different identifiers
+packaged JSON Schema's root `$id` names that same file; a registered schema
+document without a nonempty root `$id` fails loading. Different identifiers
 for one file are lookup aliases; they do not change the value accepted in a
 payload's `schema` or `schema_id` field. For example, `org.ozma.widget-ir/1`
 and `https://ozma.io/schemas/display/ir-v1.schema.json` resolve to one file.
