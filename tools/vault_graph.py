@@ -85,9 +85,14 @@ def check_key_blob(name, blob):
             raise ValueError('publicPart RSA integer is not a positive minimal mpint')
         if kind == 'application' and not value.startswith(b'ssh:'):
             raise ValueError('publicPart security-key application must start with ssh:')
-    if name == 'ssh-rsa' and len(fields[2].lstrip(b'\x00')) < 256:
+    if name == 'ssh-rsa' and modulus_bits(fields[2]) < 2048:
         raise ValueError('publicPart RSA modulus is shorter than 2048 bits')
+    return fields
 
+
+def modulus_bits(value):
+    value = value.lstrip(b'\x00')
+    return (len(value) - 1) * 8 + value[0].bit_length() if value else 0
 
 def check_public_part(kind, text):
     """Check `publicPart` against the form its item kind allows."""
@@ -100,9 +105,15 @@ def check_public_part(kind, text):
         position = 2 if words[0] in ('@cert-authority', '@revoked') else 1
     else:
         raise ValueError(f'{kind} items may carry only a SHA256 fingerprint')
-    if len(words) <= position + 1 or words[position] not in KEY_LAYOUTS:
+    if len(words) <= position + 1:
         raise ValueError('publicPart has no public key in the expected position')
-    check_key_blob(words[position], words[position + 1])
+    name = words[position]
+    if name not in KEY_LAYOUTS:
+        if name.startswith(('ssh-mldsa', 'mldsa')) or name.endswith('-cert-v01@openssh.com'):
+            raise ValueError(f'publicPart key type {name} is not supported by this draft; '
+                             'record a SHA256 fingerprint instead')
+        raise ValueError('publicPart has no public key in the expected position')
+    return check_key_blob(name, words[position + 1])
 
 
 def verify(graph):
@@ -131,6 +142,44 @@ def verify(graph):
             if RELEASE_OPERATION[mode] not in vault['operations']:
                 raise ValueError(f'{item["id"]}: vault {vault["id"]} cannot {RELEASE_OPERATION[mode]}')
     return graph
+
+
+# Advisories do not reject a graph. Sources: CNSA 1.0 / CNSSP 15 (ECDSA
+# P-384 only, RSA >= 3072); NIST IR 8547 (112-bit classical signatures
+# deprecated after 2030; all classical signatures disallowed after 2035).
+BELOW_CNSA_1 = {'ssh-ed25519', 'sk-ssh-ed25519@openssh.com', 'ecdsa-sha2-nistp256',
+                'sk-ecdsa-sha2-nistp256@openssh.com', 'ecdsa-sha2-nistp521'}
+
+
+def key_of(item):
+    text = item.get('publicPart', '')
+    if not text or text.startswith('SHA256:'):
+        return None
+    words = text.split(' ')
+    if item['kind'] == 'host-trust':
+        words = words[2:] if words[0] in ('@cert-authority', '@revoked') else words[1:]
+    return words[0], words[1]
+
+
+def advisories(graph):
+    """Warnings for keys in a verified graph. Never changes or rejects it."""
+    found = []
+    for item in verify(graph)['items']:
+        if item['kind'] not in KEY_LINE_KINDS | {'host-trust'}:
+            continue
+        key = key_of(item)
+        if key is None:
+            found.append({'item': item['id'], 'code': 'algorithm-unknown'})
+            continue
+        name, blob = key
+        found.append({'item': item['id'], 'code': 'quantum-vulnerable', 'algorithm': name})
+        weak = name in BELOW_CNSA_1
+        if name == 'ssh-rsa':
+            # Parsed fields, so trailing bytes cannot inflate the modulus.
+            weak = modulus_bits(check_key_blob(name, blob)[2]) < 3072
+        if weak:
+            found.append({'item': item['id'], 'code': 'below-cnsa-1', 'algorithm': name})
+    return found
 
 
 def use_item(graph, request, admitted, unlocked):
