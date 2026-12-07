@@ -47,9 +47,7 @@
           "state": {
             "enum": [
               "prepared",
-              "cutover",
-              "released",
-              "cancelled"
+              "cutover"
             ]
           }
         }
@@ -81,7 +79,8 @@
       "guarantees": [
         "Check current authority before returning any receipt.",
         "Generation and state describe the recorded disposition; release does not prove I/O settlement.",
-        "Identical replay returns the recorded disposition before checking generation; conflicting reuse fails. A new mutation requires the current generation."
+        "Identical replay returns the recorded disposition before checking generation; conflicting reuse fails. A new mutation requires the current generation.",
+        "A prepared receipt is not evidence of exclusive ownership. On an uncertain attempt recover its state before resuming; absence of a reply cannot authorize a second writer."
       ]
     },
     "inspect": {
@@ -143,7 +142,8 @@
       ],
       "guarantees": [
         "Check current authority before returning any receipt.",
-        "Generation and state describe the recorded disposition; release does not prove I/O settlement."
+        "Generation and state describe the recorded disposition; release does not prove I/O settlement.",
+        "Return not-found only if no such mutation is known to have been admitted and receipt coverage establishes absence. Missing history yields uncertain."
       ]
     },
     "cancel": {
@@ -189,9 +189,6 @@
           },
           "state": {
             "enum": [
-              "prepared",
-              "cutover",
-              "released",
               "cancelled"
             ]
           }
@@ -265,10 +262,7 @@
           },
           "state": {
             "enum": [
-              "prepared",
-              "cutover",
-              "released",
-              "cancelled"
+              "released"
             ]
           }
         }

@@ -25,13 +25,22 @@ class Handoff(unittest.TestCase):
             if not step.get('authorized', True):
                 failure = 'denied'
             elif op == 'inspect':
-                result = receipts[rid][2]
+                if rid in receipts:
+                    result = receipts[rid][2]
+                else:
+                    failure = 'not-found' if step['historyComplete'] else 'uncertain'
             elif rid in receipts:
                 prior_op, prior_args, result = receipts[rid]
                 if (op, args) != (prior_op, prior_args):
                     failure = 'conflict'
             elif owner != args['expectedGeneration']:
                 failure = 'stale-generation'
+            elif op == 'cancel':
+                failure = 'ineligible'  # this fixture has no pending prepared plan
+            elif op == 'release':
+                owner += 1
+                result = {'generation': owner, 'state': 'released'}
+                receipts[rid] = (op, args, result)
             elif not step.get('fenceVerified', False):
                 failure = 'uncertain'
             else:
@@ -46,5 +55,5 @@ class Handoff(unittest.TestCase):
                 self.assertEqual(result, step['result'])
             if step.get('lostReply'):
                 del result  # client must inspect/replay; retain provider receipt
-        self.assertEqual(owner, 5)
-        self.assertEqual(len(receipts), 1)
+        self.assertEqual(owner, vector['finalGeneration'])
+        self.assertEqual(len(receipts), vector['recordedMutations'])
