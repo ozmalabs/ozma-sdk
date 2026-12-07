@@ -160,7 +160,7 @@ def proto_scenarios():
         c.version(FINAL)
         c.commit('release', tag=FINAL)
         expect(c.check_proto(), ok=True)
-        c.version(FINAL[:-1] + str(int(FINAL[-1]) + 1))
+        c.version(re.sub(r'(\d+)$', lambda m: str(int(m[1]) + 1), FINAL))
         c.commit('next snapshot')
         expect(c.check_proto(), f'compatibility floor {FLOOR} is not the previous release {FINAL}')
 
