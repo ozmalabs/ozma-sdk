@@ -1,5 +1,25 @@
 # SDK reference changelog
 
+## 0.1.0-dev.12
+
+- Fix schema acceptance of valid CMSIS-SVD imports, non-executable widget
+  assets and blocked or unknown firmware transitions without a method.
+- Check protobuf compatibility in SDK CI against all 14 released descriptors.
+- Require native-state fidelity across IR profiles with a shared round-trip
+  suite, including reject-rather-than-drop vectors. Resolve registry schema
+  identifiers offline.
+- Add draft scoped access records and an offline Graph/LDIF directory IR.
+- Add draft device characterization (displays, projectors, per-port
+  capability), terminal graph, vaults with key advisories, service catalog,
+  software inventory, device-management intent, service dispatch and boot
+  integrity evidence profiles.
+
+Qualification covers schema and contract fixtures, round-trip and synthetic
+decision vectors, examples, language tests and generated bindings. Live
+directory tenants, device-management providers, attestation verifiers and
+provider hardware are outside the qualification of this tag. Language
+packages are versioned separately.
+
 ## 0.1.0-dev.11
 
 - Add draft native service contracts, Contract IR, resource adoption, and
