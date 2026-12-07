@@ -23,6 +23,26 @@ def raster_point(quad, u, v):
 
 
 class Prewarp(unittest.TestCase):
+    def test_calibration_requires_matching_native_state(self):
+        examples = ROOT / 'examples/device-characterization'
+        for filename, state, center_y in [
+                ('projector-prewarp-none.json', 'none', 2/3),
+                ('projector-prewarp.json', 'vertical-max/setting-4', 3/7)]:
+            claim = json.loads((examples / filename).read_text())['claims'][0]
+            conditions = claim['conditions']
+            setup = {key: value for key, value in conditions.items() if key != 'nativeCorrection'}
+
+            def select(context):
+                if all(context.get(key) == value for key, value in conditions.items()):
+                    return claim['value']['rasterQuad']
+
+            with self.subTest(state=state):
+                quad = select(setup | {'nativeCorrection': state})
+                self.assertAlmostEqual(raster_point(quad, .5, .5)[1], center_y)
+                self.assertIsNone(select(setup))
+                for other in {'none', 'off', 'vertical-max/setting-3', 'vertical-max/setting-4'} - {state}:
+                    self.assertIsNone(select(setup | {'nativeCorrection': other}))
+
     def test_residual_in_raster_space(self):
         record = json.loads((ROOT/'examples/device-characterization/projector-prewarp.json').read_text())
         quad = record['claims'][0]['value']['rasterQuad']
