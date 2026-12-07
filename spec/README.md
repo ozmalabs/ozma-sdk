@@ -21,6 +21,7 @@ not the entire catalog by default.
 | [Scoped access, draft 1](prose/core/scoped-access.md) | `org.ozma.scoped-access/1` | Synthetic pinned-read and revocation cases; no live provider qualification |
 | [Object storage and indexed search, draft 1](prose/profiles/object-storage.md) | Scoped references, provenance and disclosure apertures across storage views | [Snapshot/album negative-query fixture](../conformance/suites/core/test_storage_query.py); no live provider qualification |
 | [OzmaFS, draft 1](prose/profiles/ozmafs.md) | Item, catalog and native Git graph service contracts | Contract validation and native Git graph vectors; no provider qualification |
+| [Storage IR, draft model](prose/profiles/storage-ir.md) | Provider-preserving infrastructure graph for storage topology, capabilities and evidence | Mapping and qualification plan; schema and adapters pending |
 | [Native service contracts and Contract IR](prose/core/service-contract.md) | `org.ozma.service-contract/1`, `org.ozma.contract-ir/1` | JSON reconstruction and synthetic cross-binding coverage outcomes; no general dialect equivalence claim |
 | [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1` | TypeScript planning with scoped evidence; no hardware qualification |
 | [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |

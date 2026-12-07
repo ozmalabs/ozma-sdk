@@ -7,6 +7,9 @@ The [object storage profile](object-storage.md) governs views and indexing;
 and graph edges. The [data lifecycle](../core/security-and-data-lifecycle.md)
 profile governs retained copies and claims of erasure.
 
+[Storage IR](storage-ir.md) describes the resources and backing relationships
+used by those operations, including Git, Ceph, S3, ZFS, Btrfs, LVM and XFS.
+
 ## First SDK contracts
 
 - [Item store](../../contracts/item-store-draft-1.json): resolve a current item,
