@@ -1,0 +1,575 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/terminal/graph-v1.schema.json",
+  "title": "Ozma terminal graph (draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "revision",
+    "endpoints",
+    "sessions",
+    "transports",
+    "presentations",
+    "styles"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.terminal-graph/1"
+    },
+    "revision": {
+      "$ref": "#/$defs/text"
+    },
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/endpoint"
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/session"
+      }
+    },
+    "transports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/transport"
+      }
+    },
+    "presentations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/presentation"
+      }
+    },
+    "styles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/style"
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+(/[0-9]+)?$"
+      }
+    },
+    "clipboards": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/clipboard"
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "size": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cols",
+        "rows"
+      ],
+      "properties": {
+        "cols": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "colour": {
+      "type": "string",
+      "pattern": "^#[0-9a-f]{6}$"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "term",
+        "attributes"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "pty",
+            "serial",
+            "process"
+          ]
+        },
+        "term": {
+          "$ref": "#/$defs/text"
+        },
+        "attributes": {
+          "$ref": "#/$defs/attributes"
+        }
+      }
+    },
+    "pane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "endpoint"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "endpoint": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "persistence",
+        "scrollbackLines",
+        "sizePolicy",
+        "windows"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "persistence": {
+          "enum": [
+            "none",
+            "ozma",
+            "tmux",
+            "screen"
+          ]
+        },
+        "scrollbackLines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sizePolicy": {
+          "enum": [
+            "smallest",
+            "latest",
+            "fixed"
+          ]
+        },
+        "fixedSize": {
+          "$ref": "#/$defs/size"
+        },
+        "sizeOwner": {
+          "$ref": "#/$defs/id"
+        },
+        "windows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "panes"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "layout": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "dialect",
+                  "value"
+                ],
+                "properties": {
+                  "dialect": {
+                    "const": "tmux-window-layout/1"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/text"
+                  }
+                }
+              },
+              "panes": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/pane"
+                }
+              }
+            }
+          }
+        },
+        "clipboard": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "enum": [
+                "follow-active",
+                "linked"
+              ]
+            },
+            "links": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clipboard",
+                  "direction"
+                ],
+                "properties": {
+                  "clipboard": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "direction": {
+                    "enum": [
+                      "write",
+                      "read",
+                      "both"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "mode": {
+                    "const": "linked"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "links"
+                ]
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "links"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "sizePolicy": {
+                "const": "fixed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fixedSize",
+              "sizeOwner"
+            ]
+          }
+        }
+      ]
+    },
+    "transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "session",
+        "provider",
+        "kind",
+        "roaming",
+        "localEcho",
+        "scrollback"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "provider": {
+          "$ref": "#/$defs/text"
+        },
+        "kind": {
+          "enum": [
+            "byte-stream",
+            "screen-state"
+          ]
+        },
+        "roaming": {
+          "type": "boolean"
+        },
+        "localEcho": {
+          "enum": [
+            "none",
+            "predictive"
+          ]
+        },
+        "scrollback": {
+          "enum": [
+            "carried",
+            "not-carried"
+          ]
+        }
+      }
+    },
+    "presentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "session",
+        "renderer",
+        "representation",
+        "access",
+        "size",
+        "capabilities"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "renderer": {
+          "$ref": "#/$defs/text"
+        },
+        "representation": {
+          "enum": [
+            "byte-stream",
+            "cell-grid",
+            "frames",
+            "transcript"
+          ]
+        },
+        "access": {
+          "enum": [
+            "observe",
+            "input"
+          ]
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "lastActive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "colour",
+            "fonts",
+            "properties"
+          ],
+          "properties": {
+            "colour": {
+              "enum": [
+                "none",
+                "16",
+                "256",
+                "truecolor"
+              ]
+            },
+            "fonts": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "properties": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/property"
+              }
+            }
+          }
+        },
+        "clipboard": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "property": {
+      "enum": [
+        "background",
+        "foreground",
+        "font",
+        "cursor",
+        "banner",
+        "border",
+        "title-badge"
+      ]
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "property",
+        "value",
+        "strength"
+      ],
+      "properties": {
+        "property": {
+          "$ref": "#/$defs/property"
+        },
+        "value": {
+          "$ref": "#/$defs/text"
+        },
+        "fallback": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "strength": {
+          "enum": [
+            "required",
+            "preferred"
+          ]
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "property",
+              "value"
+            ],
+            "properties": {
+              "property": {
+                "$ref": "#/$defs/property"
+              },
+              "value": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "property": {
+                "enum": [
+                  "background",
+                  "foreground"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/colour"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source",
+        "select",
+        "intents"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "source": {
+          "enum": [
+            "organisation",
+            "user",
+            "program"
+          ]
+        },
+        "select": {
+          "$ref": "#/$defs/attributes"
+        },
+        "intents": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/intent"
+          }
+        }
+      }
+    },
+    "clipboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "location"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "system",
+            "primary-selection",
+            "ring",
+            "buffer"
+          ]
+        },
+        "location": {
+          "$ref": "#/$defs/text",
+          "description": "Graph id of the presentation, endpoint or node holding the clipboard, or a mesh-resolvable name."
+        }
+      }
+    }
+  }
+}

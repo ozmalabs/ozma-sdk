@@ -12,6 +12,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools'))
+from terminal_graph import native_observation
+
 ROUNDTRIP = Path(__file__).resolve().parents[4] / 'conformance/roundtrip'
 FIXTURES = ROUNDTRIP / 'fixtures'
 PROFILES = json.loads((ROUNDTRIP / 'profiles.json').read_text())
@@ -39,8 +42,11 @@ def main(mode, operation, dialect):
         sys.exit(2)
     if dialect not in PROFILES:
         sys.exit(2)
+    text = PROFILES[dialect].get('codec') == 'text'
     if operation == 'import':
-        if mode == 'drop':
+        if mode == 'drop' and text:
+            data = b''.join(l for l in data.splitlines(keepends=True) if b'future' not in l.lower())
+        elif mode == 'drop':
             doc = json.loads(data)
             if discard(doc) != doc:
                 data = (json.dumps(discard(doc), indent=2) + '\n').encode()
@@ -50,8 +56,8 @@ def main(mode, operation, dialect):
         return source
     if operation == 'observe':
         if mode == 'constant':
-            return (FIXTURES / PROFILES[dialect]['fixture']).read_bytes()
-        return source
+            source = (FIXTURES / PROFILES[dialect]['fixture']).read_bytes()
+        return json.dumps(native_observation(dialect, source)).encode() if text else source
     sys.exit(2)
 
 

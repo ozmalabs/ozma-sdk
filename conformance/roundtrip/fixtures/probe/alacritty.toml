@@ -1,0 +1,6 @@
+[colors.primary]
+background = "#002B36"
+foreground = "#D4D4D4"
+
+[font.normal]
+family = "Comic Sans MS"

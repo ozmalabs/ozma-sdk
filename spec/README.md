@@ -11,6 +11,7 @@ not the entire catalog by default.
 | Profile and revision | Dependencies and encoded boundary | Evidence in this snapshot |
 |---|---|---|
 | [Extended device characterization](prose/profiles/device-characterization.md) | `org.ozma.device-characterization/1` | Synthetic class, model and connector claims; native document round trip |
+| [Terminal graph, draft 1](prose/profiles/terminal.md) | `org.ozma.terminal-graph/1` | Synthetic multi-presentation, style, resize and clipboard-routing cases; tmux, alacritty and ssh_config round trips; live tmux layout check; no runtime qualification |
 | [Directory fidelity](prose/core/scoped-access.md#directory-fidelity-target-normative) | `org.ozma.directory-ir/1` | Offline Graph collection and AD LDIF reconstruction; synthetic hybrid scope only |
 | [Scoped access, draft 1](prose/core/scoped-access.md) | `org.ozma.scoped-access/1` | Synthetic pinned-read and revocation cases; no live provider qualification |
 | [Object storage and indexed search, draft 1](prose/profiles/object-storage.md) | Scoped references, provenance and disclosure apertures across storage views | [Snapshot/album negative-query fixture](../conformance/suites/core/test_storage_query.py); no live provider qualification |
