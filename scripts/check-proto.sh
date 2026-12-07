@@ -23,4 +23,4 @@ if (cd "$scratch" && buf breaking --against "$baseline") >"$scratch/result" 2>&1
   echo 'breaking NodeId renumber was accepted' >&2
   exit 1
 fi
-grep -F 'NodeId' "$scratch/result"
+grep -F 'Previously present field "1" with name "value" on message "NodeId" was deleted' "$scratch/result"
