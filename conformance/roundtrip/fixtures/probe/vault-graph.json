@@ -1,0 +1,113 @@
+{
+  "schema": "org.ozma.vault-graph/1",
+  "revision": "2",
+  "vaults": [
+    {
+      "id": "vault.controller",
+      "provider": "ozma",
+      "location": "controller",
+      "custody": {
+        "holder": "ozma",
+        "unlock": "password"
+      },
+      "operations": [
+        "list",
+        "metadata",
+        "sign",
+        "rotate"
+      ]
+    },
+    {
+      "id": "vault.team",
+      "provider": "vaultwarden",
+      "location": "controller/vaultwarden",
+      "custody": {
+        "holder": "provider",
+        "unlock": "provider-session"
+      },
+      "operations": [
+        "list",
+        "metadata",
+        "sign",
+        "reveal",
+        "write"
+      ]
+    },
+    {
+      "id": "vault.laptop",
+      "provider": "os-keystore",
+      "location": "v.laptop",
+      "custody": {
+        "holder": "device",
+        "unlock": "os-session"
+      },
+      "operations": [
+        "list",
+        "metadata",
+        "sign"
+      ],
+      "extensions": {
+        "example.future/1": {
+          "note": "carried"
+        }
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "item.ssh-ca",
+      "vault": "vault.controller",
+      "kind": "ssh-certificate-authority",
+      "nativeRef": "ozma:v1:ssh_ca",
+      "revision": "3",
+      "release": [
+        "sign-only"
+      ],
+      "publicPart": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleCaPublicKeyOnly"
+    },
+    {
+      "id": "item.db1-deploy",
+      "vault": "vault.team",
+      "kind": "ssh-key",
+      "nativeRef": "5f0c2a3e-0000-4000-8000-000000000001",
+      "revision": "2026-12-01T00:00:00Z",
+      "release": [
+        "sign-only"
+      ],
+      "labels": {
+        "environment": "production"
+      }
+    },
+    {
+      "id": "item.db1-sudo",
+      "vault": "vault.team",
+      "kind": "password",
+      "nativeRef": "5f0c2a3e-0000-4000-8000-000000000002",
+      "revision": "2026-11-20T00:00:00Z",
+      "release": [
+        "secret"
+      ]
+    },
+    {
+      "id": "item.prod-hosts",
+      "vault": "vault.team",
+      "kind": "host-trust",
+      "nativeRef": "5f0c2a3e-0000-4000-8000-000000000003",
+      "revision": "7",
+      "release": [
+        "public"
+      ],
+      "publicPart": "db1.prod.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleHostKey"
+    },
+    {
+      "id": "item.laptop-key",
+      "vault": "vault.laptop",
+      "kind": "ssh-key",
+      "nativeRef": "io.ozmalabs.ssh/laptop",
+      "revision": "1",
+      "release": [
+        "sign-only"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/vault-v1.schema.json",
+  "title": "Ozma vault graph (draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "revision",
+    "vaults",
+    "items"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.vault-graph/1"
+    },
+    "revision": {
+      "$ref": "#/$defs/text"
+    },
+    "vaults": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/vault"
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    },
+    "extensions": {
+      "$ref": "#/$defs/extensions"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+(/[0-9]+)?$"
+      }
+    },
+    "vault": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "provider",
+        "location",
+        "custody",
+        "operations"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "provider": {
+          "enum": [
+            "ozma",
+            "vaultwarden",
+            "bitwarden",
+            "1password",
+            "hashicorp-vault",
+            "keepass",
+            "os-keystore",
+            "hsm"
+          ]
+        },
+        "location": {
+          "$ref": "#/$defs/text",
+          "description": "Graph node, service or device that holds the vault."
+        },
+        "custody": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "holder",
+            "unlock"
+          ],
+          "properties": {
+            "holder": {
+              "enum": [
+                "ozma",
+                "provider",
+                "device"
+              ]
+            },
+            "unlock": {
+              "enum": [
+                "password",
+                "mnemonic",
+                "hardware",
+                "provider-session",
+                "os-session",
+                "none"
+              ]
+            }
+          }
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "list",
+              "metadata",
+              "sign",
+              "reveal",
+              "write",
+              "rotate",
+              "export"
+            ]
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "vault",
+        "kind",
+        "nativeRef",
+        "revision",
+        "release"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "vault": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "ssh-key",
+            "ssh-certificate-authority",
+            "password",
+            "token",
+            "api-key",
+            "tls-key",
+            "host-trust",
+            "wrapped-key",
+            "note"
+          ]
+        },
+        "nativeRef": {
+          "$ref": "#/$defs/text",
+          "description": "Provider-native item identifier, opaque."
+        },
+        "revision": {
+          "$ref": "#/$defs/text"
+        },
+        "release": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "sign-only",
+              "secret",
+              "public"
+            ]
+          }
+        },
+        "publicPart": {
+          "$ref": "#/$defs/text",
+          "description": "Public key, fingerprint or host-key line. Never secret material."
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        }
+      }
+    }
+  }
+}
