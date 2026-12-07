@@ -1,4 +1,5 @@
 {
+  "device-characterization/1": {"equality":"bytes", "fixture":"display-characterization.json", "schema":"device/characterization-v1.schema.json", "observe":{"/claims/2/value":12.4}},
   "device-ir/1": {"equality":"bytes", "fixture":"device.json", "schema":"device/ir-v1.schema.json", "observe":{"/program/sample/0/op":"delay", "/program/sample/0/milliseconds":1}},
   "svd-partial-import/1": {"equality":"bytes", "fixture":"svd-import.json", "schema":"device/partial-import-v1.schema.json", "observe":{"/device/name":"STM32F0", "/source/format":"CMSIS-SVD", "/completeness/executable":false}},
   "widget-ir/1": {"equality":"bytes", "fixture":"widget.json", "schema":"display/ir-v1.schema.json", "observe":{"/assets/0/kind":"image", "/binding/metric":"temperature", "/extensions/example.future~11/thresholds":[10,20]}},

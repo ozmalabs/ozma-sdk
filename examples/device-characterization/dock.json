@@ -1,0 +1,8 @@
+{
+  "schema":"org.ozma.device-characterization/1", "id":"example.dock", "revision":"1",
+  "subject":{"scope":"model","class":"Thunderbolt dock","manufacturer":"Example","model":"Twin"},
+  "claims":[
+    {"property":"transport.capacity","value":{"bps":16000000000,"basis":"payload","sharedPool":"upstream-display"},"conditions":{"port":"DP-1","direction":"out","protocol":"DisplayPort","otherDisplayIdle":true},"evidence":{"kind":"manufacturer","source":"synthetic topology table 1"}},
+    {"property":"transport.capacity","value":{"bps":16000000000,"basis":"payload","sharedPool":"upstream-display"},"conditions":{"port":"DP-2","direction":"out","protocol":"DisplayPort","otherDisplayIdle":true},"evidence":{"kind":"manufacturer","source":"synthetic topology table 1"}}
+  ]
+}
