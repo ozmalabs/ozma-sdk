@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
 import json
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 
@@ -18,6 +20,20 @@ class Characterization(unittest.TestCase):
         for path in EXAMPLES.glob('*.json'):
             with self.subTest(path=path):
                 self.check.validate(json.loads(path.read_text()))
+
+    def test_unidentified_unit_preserves_foreign_evidence(self):
+        source = (EXAMPLES / 'unidentified-unit.json').read_bytes()
+        doc = json.loads(source)
+        self.check.validate(doc)
+        adapter = ROOT / 'conformance/roundtrip/reference.py'
+        def invoke(operation, data):
+            return subprocess.run([sys.executable, str(adapter), operation, 'device-characterization/1'],
+                                  input=data, capture_output=True, check=True).stdout
+        self.assertEqual(invoke('export', invoke('import', source)), source)
+        del doc['subject']['unit']
+        self.assertFalse(self.check.is_valid(doc))
+        doc['subject']['scope'] = 'model'
+        self.assertFalse(self.check.is_valid(doc))
 
     def test_geometry(self):
         doc = json.loads((EXAMPLES / 'generic-crt.json').read_text())
@@ -44,6 +60,7 @@ class Characterization(unittest.TestCase):
                 return 'baseline'
             measurements = {(claim['evidence']['method'], claim['value']) for claim in claims
                             if claim['property'] == 'projection.on-screen-contrast'
+                            and claim['evidence']['kind'] in {'review-measurement', 'observation'}
                             and all(key in context and context[key] == value
                                     for key, value in claim['conditions'].items())}
             if len(measurements) == 1:
@@ -69,6 +86,8 @@ class Characterization(unittest.TestCase):
             claims.append(claims[1] | conflicting)
             self.assertEqual(presentation_style(bright, verified), 'baseline')
             claims.pop()
+        claims[:] = [claims[1] | {'evidence': claims[1]['evidence'] | {'kind':'example.lab/simulation'}}]
+        self.assertEqual(presentation_style(bright, verified), 'baseline')
         del claims[0]['conditions']['ambientScreenLux']
         self.assertFalse(self.check.is_valid(doc))
 

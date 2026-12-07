@@ -85,3 +85,12 @@ applicability before selection. Match every claim condition; extra observation
 metadata need not match. Compatible corroborating measurements are usable.
 Withhold adaptation on unresolved disagreement or incompatible methods. The
 example policy conservatively requires identical method and contrast value.
+
+A `unit` identifies an individual in the record's resolution context. Its
+manufacturer and model may be unknown. Binding a measurement to that unit
+establishes nothing about other units, even of the same class. `model` scope
+continues to require a manufacturer and model. Additional evidence kinds use a
+publisher namespace and local name (for example `example.lab/optical-simulation`).
+Preserve the complete evidence even when its kind is unfamiliar. Consumers may
+rely on a claim only when they understand the evidence kind and establish that
+it is adequate for the decision; an unfamiliar simulation is not a measurement.
