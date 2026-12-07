@@ -13,6 +13,7 @@ combines several of the parts below; the graph keeps them separate.
 | `transports` | How a session reaches a client, and what that path carries. | openssh, mosh, Ozma QUIC |
 | `presentations` | One attached view of a session: renderer, representation, access, size and capabilities. | xterm.js, alacritty, a display widget |
 | `styles` | Display intent applied to endpoints selected by attributes. | production terminals are red |
+| `credentials` | A reference to authentication material and where it is held: Ozma, a vault or an agent. Never the material. | Ozma-issued ssh certificate, Vaultwarden ssh key, known-hosts entry |
 | `clipboards` | A clipboard and where it lives: a presentation's device, an endpoint's host, or any other graph location. | macOS pasteboard, X11 selections, tmux buffers |
 
 Records cross-reference by `id`; ids are unique across the whole graph.
@@ -26,6 +27,37 @@ intermediate output). `scrollback`, `roaming` and `localEcho` state what the
 path carries. Replacing one transport with another must report every property
 that changes; replacing ssh with mosh is a declared loss of carried scrollback,
 not an equivalent swap.
+
+## Authentication
+
+A transport's `auth` lists, in order, the `credentials` its client may try,
+and optionally a `hostTrust` record for verifying the server. Ozma
+authentication and vault-held keys are both credentials:
+
+| `source.type` | Material held by | Examples |
+|---|---|---|
+| `ozma` | Ozma, issued for the authenticated Ozma principal | `ozma-session` for Ozma QUIC; short-lived `ssh-certificate` signed by an Ozma CA |
+| `vault` | A vault reachable from the host, named by `vault`, `item` and optional `field` | ssh key, password or known-hosts entry in Vaultwarden, 1Password, HashiCorp Vault |
+| `agent` | An ssh agent at a presentation or endpoint in the graph | the laptop's forwarded agent |
+
+The graph holds references only; a record containing key material, a password
+or a token is invalid. `release` states what leaves the holder:
+
+* `sign-only`: the holder signs the authentication challenge and the private
+  key never leaves it (vault ssh agents, Ozma CA, agent forwarding).
+* `secret`: the value is released to the transport's client side for one
+  authentication. Passwords are always `secret`. It is never sent to a
+  presentation, the remote program or a log.
+* `public`: host trust material only.
+
+An `ozma-session` credential always has source `ozma`. Each use is a
+`credential.use` scoped-access decision for this principal, transport and
+credential: possessing a reference, or vault access granted for another
+purpose, is not admission. A transport tries admitted credentials in order and
+reports the ones withheld. Without admitted host trust, or with no admitted
+client credential, the connection is refused; it does not fall back to
+trust-on-first-use or to unlisted keys. Replacing one transport with another
+reports any change in `auth` like any other property.
 
 ## Presentations
 
@@ -142,7 +174,8 @@ adopt it.
 | `controller/terminal.py` | Node-held pty sessions with 10,000-line scrollback → `sessions` with `persistence: ozma`; ssh relay, USB serial and local pty paths → `transports` and `endpoints`. No published size policy, presentation list or styles. |
 | `controller/terminal_bridge.py` | Cell grid with diff repaint and resize broadcast → `cell-grid` presentations. Single shared size; no per-presentation access. |
 | `ozma-clipboard` | Agent clipboard and history ring → `system` and `ring` clipboards. No per-session routing or active-presentation default. |
-| `ozma-auth/src/ssh.rs` | SSH key challenge authentication → principal evidence for `terminal.*` decisions. |
+| `ozma-auth/src/ssh.rs` | SSH key challenge authentication → principal evidence for `terminal.*` decisions. Inbound only; no Ozma-issued ssh certificate yet. |
+| `controller/vaultwarden.py` | Hosts a Vaultwarden instance with controller OIDC → a possible `vault` source. No item references, `credential.use` decisions or ssh-agent signing are published. |
 
 The reference semantics are in [`tools/terminal_graph.py`](../../../tools/terminal_graph.py)
 and tested by

@@ -56,7 +56,14 @@
       "kind": "byte-stream",
       "roaming": false,
       "localEcho": "none",
-      "scrollback": "carried"
+      "scrollback": "carried",
+      "auth": {
+        "credentials": [
+          "c.ozma-cert",
+          "c.deploy-key"
+        ],
+        "hostTrust": "c.prod-hosts"
+      }
     },
     {
       "id": "t.mosh",
@@ -65,7 +72,14 @@
       "kind": "screen-state",
       "roaming": true,
       "localEcho": "predictive",
-      "scrollback": "not-carried"
+      "scrollback": "not-carried",
+      "auth": {
+        "credentials": [
+          "c.ozma-cert",
+          "c.deploy-key"
+        ],
+        "hostTrust": "c.prod-hosts"
+      }
     }
   ],
   "presentations": [
@@ -259,6 +273,36 @@
       "id": "cb.db1",
       "kind": "buffer",
       "location": "db1.shell"
+    }
+  ],
+  "credentials": [
+    {
+      "id": "c.ozma-cert",
+      "kind": "ssh-certificate",
+      "source": {
+        "type": "ozma"
+      },
+      "release": "sign-only"
+    },
+    {
+      "id": "c.deploy-key",
+      "kind": "ssh-key",
+      "source": {
+        "type": "vault",
+        "vault": "vaultwarden",
+        "item": "db1-deploy"
+      },
+      "release": "sign-only"
+    },
+    {
+      "id": "c.prod-hosts",
+      "kind": "ssh-host-trust",
+      "source": {
+        "type": "vault",
+        "vault": "vaultwarden",
+        "item": "prod-known-hosts"
+      },
+      "release": "public"
     }
   ]
 }

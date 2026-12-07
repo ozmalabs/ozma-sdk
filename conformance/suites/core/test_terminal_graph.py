@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
 from terminal_graph import (Unsupported, alacritty_replacement, filter_program_output, indication,
-                            request_resize, resolve_size, resolve_style, route_clipboard, ssh_replacement,
+                            credential_plan, request_resize, resolve_size, resolve_style, route_clipboard, ssh_replacement,
                             substitution, tmux_layout_panes, tmux_replacement, verify)
 
 FIXTURES = ROOT / 'conformance/roundtrip/fixtures'
@@ -102,7 +102,8 @@ class TerminalGraph(unittest.TestCase):
     def test_escape_permissions(self):
         title = b'\x1b]2;owned\x07'
         self.assertEqual(filter_program_output(title)[0], b'')
-        self.assertEqual(filter_program_output(title, {'title'})[0], title)
+        # Permitted titles are re-emitted with the standard ST terminator.
+        self.assertEqual(filter_program_output(title, {'title'})[0], b'\x1b]2;owned\x1b\\')
 
     def test_transport_substitution_is_declared(self):
         ssh, mosh = self.graph['transports']
@@ -167,7 +168,7 @@ class Clipboard(unittest.TestCase):
         self.assertEqual(request, self.copy)
         # v.laptop has the greatest lastActive among input presentations.
         self.assertEqual(route_clipboard(self.graph, 'db1.main', request),
-                         {'status': 'routed', 'targets': ['cb.laptop']})
+                         {'status': 'routed', 'operation': 'write', 'targets': ['cb.laptop']})
         self.graph['presentations'][2]['lastActive'] = 99
         self.assertEqual(route_clipboard(self.graph, 'db1.main', request)['targets'], ['cb.phone'])
 
@@ -200,3 +201,49 @@ class Clipboard(unittest.TestCase):
         self.graph['sessions'][0]['clipboard'] = {'mode': 'follow-active', 'links': [{'clipboard': 'cb.web', 'direction': 'write'}]}
         with self.assertRaises(Exception):
             verify(self.graph)
+
+
+class Credentials(unittest.TestCase):
+    def setUp(self):
+        self.graph = verify(json.loads((FIXTURES / 'terminal-graph.json').read_text()))
+
+    def test_plan_uses_only_admitted_references(self):
+        plan = credential_plan(self.graph, 't.ssh', {'c.ozma-cert', 'c.deploy-key', 'c.prod-hosts'})
+        self.assertEqual(plan, {'status': 'planned', 'hostTrust': 'c.prod-hosts', 'withheld': [],
+                                'try': [{'credential': 'c.ozma-cert', 'release': 'sign-only'},
+                                        {'credential': 'c.deploy-key', 'release': 'sign-only'}]})
+        # The Ozma-issued certificate alone is enough; the vault key is reported withheld.
+        plan = credential_plan(self.graph, 't.ssh', {'c.ozma-cert', 'c.prod-hosts'})
+        self.assertEqual([c['credential'] for c in plan['try']], ['c.ozma-cert'])
+        self.assertEqual(plan['withheld'], ['c.deploy-key'])
+
+    def test_refuses_without_host_trust_or_credential(self):
+        self.assertEqual(credential_plan(self.graph, 't.ssh', {'c.ozma-cert'})['reason'], 'host trust unavailable')
+        self.assertEqual(credential_plan(self.graph, 't.ssh', {'c.prod-hosts'})['reason'], 'no usable credential')
+
+    def test_graph_holds_references_not_material(self):
+        bad = copy.deepcopy(self.graph)
+        bad['credentials'][1]['privateKey'] = '-----BEGIN OPENSSH PRIVATE KEY-----'
+        with self.assertRaises(Exception):
+            verify(bad)
+
+    def test_credential_rules(self):
+        cases = [
+            ('ozma session from a vault', 0, {'kind': 'ozma-session', 'source': {'type': 'vault', 'vault': 'v', 'item': 'i'}}),
+            ('sign-only password', 1, {'kind': 'password'}),
+            ('public private key', 1, {'release': 'public'}),
+            ('agent outside the graph', 1, {'source': {'type': 'agent', 'location': 'nowhere'}}),
+        ]
+        for name, index, change in cases:
+            with self.subTest(name):
+                bad = copy.deepcopy(self.graph)
+                bad['credentials'][index].update(change)
+                with self.assertRaises(ValueError):
+                    verify(bad)
+        bad = copy.deepcopy(self.graph)
+        bad['transports'][0]['auth']['credentials'].append('c.prod-hosts')
+        with self.assertRaises(ValueError):
+            verify(bad)
+        agent = copy.deepcopy(self.graph)
+        agent['credentials'][1]['source'] = {'type': 'agent', 'location': 'v.laptop'}
+        verify(agent)

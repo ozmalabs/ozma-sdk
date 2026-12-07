@@ -61,6 +61,12 @@
       "items": {
         "$ref": "#/$defs/clipboard"
       }
+    },
+    "credentials": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/credential"
+      }
     }
   },
   "$defs": {
@@ -349,6 +355,26 @@
             "carried",
             "not-carried"
           ]
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "credentials"
+          ],
+          "properties": {
+            "credentials": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "hostTrust": {
+              "$ref": "#/$defs/id"
+            }
+          }
         }
       }
     },
@@ -568,6 +594,93 @@
         "location": {
           "$ref": "#/$defs/text",
           "description": "Graph id of the presentation, endpoint or node holding the clipboard, or a mesh-resolvable name."
+        }
+      }
+    },
+    "credential": {
+      "description": "A reference to authentication material held by Ozma or a vault. Never the material itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "source",
+        "release"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "ozma-session",
+            "ssh-certificate",
+            "ssh-key",
+            "password",
+            "ssh-host-trust"
+          ]
+        },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "ozma"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "vault",
+                "item"
+              ],
+              "properties": {
+                "type": {
+                  "const": "vault"
+                },
+                "vault": {
+                  "$ref": "#/$defs/text"
+                },
+                "item": {
+                  "$ref": "#/$defs/text"
+                },
+                "field": {
+                  "$ref": "#/$defs/text"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "location"
+              ],
+              "properties": {
+                "type": {
+                  "const": "agent"
+                },
+                "location": {
+                  "$ref": "#/$defs/id"
+                }
+              }
+            }
+          ]
+        },
+        "release": {
+          "enum": [
+            "sign-only",
+            "secret",
+            "public"
+          ]
         }
       }
     }
