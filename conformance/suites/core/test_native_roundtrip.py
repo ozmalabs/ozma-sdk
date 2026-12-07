@@ -8,7 +8,7 @@ import unittest
 SUITE = Path(__file__).resolve().parents[2] / 'roundtrip'
 FAULTY = Path(__file__).resolve().parent / 'roundtrip_adapters/faulty.py'
 sys.path.insert(0, str(SUITE))
-from check import CheckFailed, check, invoke, normalize, parse_json
+from check import CheckFailed, check, invoke, normalize, parse_json, pointer_value
 
 REFERENCE = [sys.executable, str(SUITE / 'reference.py')]
 PROFILES = json.loads((SUITE / 'profiles.json').read_text())
@@ -78,9 +78,21 @@ class NativeRoundTrip(unittest.TestCase):
                 with self.subTest(dialect=dialect, fixture=vector['fixture']):
                     data = parse_json((SUITE / 'fixtures' / vector['fixture']).read_bytes())
                     construct = vector['construct']
-                    # An appended array element shows up as a length change of its parent.
-                    parent = construct.rsplit('/', 1)[0]
-                    self.assertIn(paths(base, data), ([construct], [parent]))
+                    # The token is the unknown member name or lies inside its value.
+                    at = json.dumps(pointer_value(json.loads(
+                        (SUITE / 'fixtures' / vector['fixture']).read_bytes()), construct))
+                    self.assertTrue(vector['token'] == construct.rsplit('/', 1)[1]
+                                    or vector['token'] in at)
+                    parent, index = construct.rsplit('/', 1)
+                    diff = paths(base, data)
+                    if diff != [construct]:
+                        # Only one element appended at exactly `construct`.
+                        self.assertEqual(diff, [parent])
+                        self.assertIsInstance(pointer_value(data, parent), list)
+                        self.assertEqual(index, str(len(pointer_value(base, parent))))
+                        self.assertEqual(len(pointer_value(data, parent)), int(index) + 1)
+                        self.assertEqual(normalize(pointer_value(data, parent)[:-1]),
+                                         normalize(pointer_value(base, parent)))
 
     def test_reference_rejects_for_the_construct(self):
         for dialect, profile in PROFILES.items():
