@@ -55,6 +55,13 @@
       "description": "Application/window graph projected into remote display frames."
     },
     {
+      "id": "org.ozma.portable-app/1",
+      "owner": "security",
+      "status": "draft",
+      "document": "schemas/runtime/portable-app-v1.schema.json",
+      "description": "Portable app runtime envelopes; authority and data lifecycle are governed by the common Core security and Control profiles."
+    },
+    {
       "id": "org.ozma.remote-ui-ir/2",
       "owner": "display",
       "status": "draft",

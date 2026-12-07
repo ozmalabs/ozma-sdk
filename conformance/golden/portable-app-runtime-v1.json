@@ -1,0 +1,68 @@
+[
+  {
+    "name": "minimal portable app manifest",
+    "expected": "valid",
+    "document": {
+      "schema": "org.ozma.portable-app/1",
+      "app_id": "org.example.dashboard",
+      "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sdk_contract": "1",
+      "capabilities": [
+        {"id": "org.ozma.status.read", "requirement": "required"},
+        {"id": "org.ozma.notifications", "requirement": "optional"}
+      ],
+      "settings": {"namespace": "org.example.dashboard", "max_value_bytes": 4096, "max_total_bytes": 32768},
+      "logging": {"max_record_bytes": 2048, "max_records_per_minute": 60, "max_total_bytes_per_minute": 16384}
+    }
+  },
+  {
+    "name": "settings commit acknowledgement",
+    "expected": "valid",
+    "document": {"schema": "org.ozma.portable-app/1", "request_id": "req-1", "status": "committed", "revision": 4}
+  },
+  {
+    "name": "settings accepted is queued not committed",
+    "expected": "valid",
+    "document": {"schema": "org.ozma.portable-app/1", "request_id": "req-2", "status": "accepted"}
+  },
+  {
+    "name": "settings lookup uses original request ID",
+    "expected": "valid",
+    "document": {"schema": "org.ozma.portable-app/1", "request_id": "write-req-1", "operation": "settings.lookup", "context": {"app_id": "org.example.dashboard", "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "instance_id": "inst-1", "session_id": "session-1", "contract_version": "1", "granted_capabilities": []}}
+  },
+  {
+    "name": "accepted cannot claim a committed revision",
+    "expected": "invalid",
+    "document": {"schema": "org.ozma.portable-app/1", "request_id": "req-2b", "status": "accepted", "revision": 4}
+  },
+  {
+    "name": "typed denial",
+    "expected": "valid",
+    "document": {"schema": "org.ozma.portable-app/1", "request_id": "req-3", "status": "denied", "denial": {"code": "unauthorized", "retryable": false}}
+  },
+  {
+    "name": "unknown denial codes rejected",
+    "expected": "invalid",
+    "document": {"schema": "org.ozma.portable-app/1", "request_id": "req-4", "status": "denied", "denial": {"code": "try_something_else", "retryable": false}}
+  },
+  {
+    "name": "manifest missing digest rejected",
+    "expected": "invalid",
+    "document": {"schema": "org.ozma.portable-app/1", "app_id": "org.example.dashboard", "sdk_contract": "1", "capabilities": [], "settings": {"namespace": "org.example.dashboard", "max_value_bytes": 128}, "logging": {"max_record_bytes": 128, "max_records_per_minute": 10}}
+  },
+  {
+    "name": "context requires host-issued session and instance references",
+    "expected": "invalid",
+    "document": {"schema": "org.ozma.portable-app/1", "request_id": "req-5", "operation": "settings.get", "context": {"app_id": "org.example.dashboard", "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "contract_version": "1", "granted_capabilities": []}}
+  },
+  {
+    "name": "duplicate capability ID rejected by semantic validator",
+    "expected": "invalid",
+    "document": {"schema": "org.ozma.portable-app/1", "app_id": "org.example.dashboard", "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "sdk_contract": "1", "capabilities": [{"id": "org.ozma.app.settings.private", "requirement": "required"}, {"id": "org.ozma.app.settings.private", "requirement": "optional"}], "settings": {"namespace": "org.example.dashboard", "max_value_bytes": 4096}, "logging": {"max_record_bytes": 2048, "max_records_per_minute": 60}}
+  },
+  {
+    "name": "well-formed request without grant reaches authorization denial",
+    "expected": "valid",
+    "document": {"schema": "org.ozma.portable-app/1", "request_id": "req-6", "operation": "settings.get", "key": "theme", "context": {"app_id": "org.example.dashboard", "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "instance_id": "inst-1", "session_id": "session-1", "contract_version": "1", "granted_capabilities": []}}
+  }
+]
