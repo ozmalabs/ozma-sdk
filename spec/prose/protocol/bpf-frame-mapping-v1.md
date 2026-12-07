@@ -26,7 +26,9 @@ The codec decides what goes in the body plaintext: payload framing, stream
 multiplexing, coalescing, segmentation and acknowledgements. The host never
 splits or merges sealed frames. A frame is at most the descriptor's maximum
 frame size. On a datagram carrier each datagram holds exactly one frame; with
-no length item, the sealed body runs to the end of the datagram.
+no length item, the sealed body runs to the end of the datagram. With a length
+item, a datagram whose octets do not end exactly at the end of the sealed body
+is dropped without calling the codec.
 
 The ABI keeps payload plaintext off the carrier except inside a sealed body.
 It does not hide frame length, timing or flow choice, which a codec can vary.
@@ -34,15 +36,22 @@ Local admission of the exact descriptor is the control against a codec that
 signals through them.
 
 **Carriers.** An ordered-stream carrier is the bootstrap channel itself: frames
-follow READY on the same octets. A datagram carrier may be offered only where
-the carrier binds its datagrams to the same authenticated attachment as the
-bootstrap channel, for example QUIC DATAGRAM frames
-([RFC 9221](https://www.rfc-editor.org/rfc/rfc9221)) on the connection that
-carried the bootstrap. A host does not offer a datagram descriptor on a
-carrier without that binding. Datagrams can overtake the bootstrap channel:
-the responder drops frames that arrive before it sends READY, and the
-initiator drops frames that arrive before it receives READY. Neither side
-holds them for later.
+follow READY on the same octets. A datagram carrier is one whose adapter
+delivers whole datagrams to the attachment, separated from other traffic by a
+selector the adapter fixed for this attachment during the bootstrap. Examples
+are QUIC DATAGRAM frames ([RFC 9221](https://www.rfc-editor.org/rfc/rfc9221))
+on the connection that carried the bootstrap, or an EtherType, CAN identifier
+or USB endpoint plus an attachment selector on a non-IP link. The selector
+only routes datagrams; authenticity comes from the per-attachment keys, so a
+datagram injected from elsewhere fails authentication. Datagrams can overtake
+the bootstrap channel: the responder drops frames that arrive before it sends
+READY, and the initiator drops frames that arrive before it receives READY.
+Neither side holds them for later.
+
+No carrier adapter splits or merges frames. A carrier that cannot carry a
+maximum-size frame in one datagram is offered only with the ordered-stream
+class, through an adapter that itself provides reliable, ordered octets (for
+example with its own segmentation and retransmission below this profile).
 
 An ordered-stream carrier is already reliable and in order, so a stream
 descriptor has no retention, retransmission or replay window: those fields are
@@ -67,13 +76,13 @@ value or trailing octets.
 | 1 | AEAD suite, `01` (see [Keys](#keys)) |
 | 1 | Key schedule, `01` |
 | 2 | Flow count, 1–1024, and at most 256 with a 1-octet flow item. Flows are numbered from 0 in each direction. |
-| 2 | Carrier MTU: the minimum datagram size on a datagram carrier; `0` on an ordered stream |
+| 2 | Carrier MTU: on a datagram carrier, the datagram size the carrier guarantees to deliver whole; `0` on an ordered stream |
 | 2 | Maximum frame size, header plus sealed body: at least the rendered header plus the 16-octet tag, and at most the carrier MTU on a datagram carrier |
 | 2 | Replay window in frames per flow, 1–4096; `1` on an ordered stream |
 | 2 | Retention limit in frames per send flow, 0 to the replay window; `0` on an ordered stream |
 | 2 | Initial retransmission timeout in milliseconds, 1–60000; `0` when the retention limit is 0 |
 | 1 | Maximum retransmissions per frame, 0–15; `0` when the retention limit is 0 |
-| 4 | Reassembly bytes per attachment, at least the maximum frame size |
+| 4 | Reassembly bytes per attachment, at least the maximum frame size. The same bound applies to the host's send queue on the attachment. |
 | 4 | Map memory bytes, at least what the object's maps declare; checked at program validation |
 | 4 | Maximum instruction slots per program, 1–1048576 |
 | 1 + L | Edge contract identifier: length L (1–255), then L octets of UTF-8 |
@@ -83,7 +92,9 @@ value or trailing octets.
 
 Initiator and responder roles are those of the bootstrap exchange. A
 descriptor with a nonzero retention limit must have direction `03`, so the
-receiver has a send flow for acknowledgements. A host also rejects a
+receiver has a send flow for acknowledgements, and its object must contain an
+`ozma/flush` program, which a host checks at program validation. A host also
+rejects a
 descriptor whose reassembly bytes, map memory or instruction slots exceed its
 local limits; it does not run the codec with smaller bounds.
 
@@ -130,13 +141,15 @@ BTF. It contains:
   `OZMA_OK` (0) or an error code;
 - instructions from the [RFC 9669](https://www.rfc-editor.org/rfc/rfc9669)
   conformance groups `base32`, `base64`, `divmul32` and `divmul64` only. The
-  `atomic32`, `atomic64` and `packet` groups are excluded;
+  `atomic32`, `atomic64`, `callx` and `packet` groups are excluded;
 - maps declared through BTF in `.maps`, of array or hash type only, with no
   per-CPU maps. Initial contents come from the object's data sections, or zero;
 - calls only to the ABI operations, declared as BTF external functions
   (kfuncs in Linux) with the names and types in
-  [`ozma_codec_v1.h`](../../abi/ozma_codec_v1.h). A call to any other function
-  or helper rejects the descriptor.
+  [`ozma_codec_v1.h`](../../abi/ozma_codec_v1.h), and to the map helpers
+  `map_lookup_elem` (1), `map_update_elem` (2) and `map_delete_elem` (3),
+  numbered as in Linux. A call to any other function or helper rejects the
+  descriptor.
 
 Instruction slots count 8-octet instructions, two for a wide immediate. A host
 also rejects a program its verifier cannot prove terminates. Verifier
@@ -158,13 +171,13 @@ to program stack or map value memory of at least `len` octets.
 | `ozma_payload_read` | Copies octets of the outbound payload into program memory. |
 | `ozma_body_new` / `ozma_body_drop` | Starts an empty body plaintext bound to one send flow, or discards it. `ozma_body_new` returns NULL for a flow this side does not send on, and the codec must check it. |
 | `ozma_body_write` / `ozma_body_append` | Appends codec octets, or outbound payload octets, to the body. |
-| `ozma_seal` | Consumes the body, assigns the flow's next sequence number, renders the header and encrypts. `ENOSPC` if the frame would exceed the maximum frame size. `EBUSY` if the new number would lead the flow's oldest retained frame by the replay window or more, or, when the retention limit is above 0, lead the flow's largest acknowledged number (0 before any acknowledgement) by half the sequence item's range or more. A failed seal assigns no number and leaves the body held, so the codec retries `ozma_seal` or calls `ozma_body_drop`. |
-| `ozma_emit` | The only way to send octets to the carrier. Consumes a sealed handle from this invocation. A successful emit reserves carrier space, so the frame is sent when the invocation succeeds. `EBUSY` when the carrier cannot accept the frame. On a datagram carrier an unretained frame is then discarded and a retained frame is sent by the host when the carrier becomes writable. On an ordered-stream carrier the frame is never discarded: the host queues it in order and sends it when the carrier becomes writable. In both cases the host later runs `flush` with `OZMA_EV_WRITABLE`. |
+| `ozma_seal` | Always consumes the body. On success it assigns the flow's next sequence number, renders the header, encrypts and returns a sealed handle. `ENOSPC` if the frame would exceed the maximum frame size. `EBUSY` if the new number would lead the flow's oldest retained frame by the replay window or more, or, when the retention limit is above 0, lead the flow's largest acknowledged number (0 before any acknowledgement) by half the sequence item's range or more. A failed seal returns NULL, assigns no number and discards the body; to retry, the codec builds a new body. |
+| `ozma_emit` | The only way to send octets to the carrier. Always consumes a sealed handle from this invocation. A successful emit reserves carrier space, so the frame is sent when the invocation succeeds. `EBUSY` when the carrier cannot accept the frame: on a datagram carrier an unretained frame is then discarded and a retained frame is sent by the host when the carrier becomes writable. On an ordered-stream carrier the frame is not discarded: the host queues it in order and sends it when the carrier becomes writable. That queue holds at most the reassembly bound; an emit beyond it returns `ENOSPC` and discards the frame, and since an ordered stream cannot skip a sequence number, the host closes the attachment after the invocation. After any `EBUSY` the host offers no new payload to `encode` on the attachment until the carrier becomes writable, then runs `flush` with `OZMA_EV_WRITABLE`; consumers see the pause as backpressure. |
 | `ozma_retain` / `ozma_sealed_drop` | `ozma_retain` keeps a copy of a sealed frame in the host retention buffer without consuming the handle, and must come before `ozma_emit`. `ENOSPC` above the retention limit. `ozma_sealed_drop` consumes a handle without sending and releases any retained copy; the sequence number stays used. |
 | `ozma_retained_drop` | Releases the retained frame with that flow and sequence number without an acknowledgement, so it is not retransmitted. Does not advance the largest acknowledged number. Unknown numbers are ignored. |
 | `ozma_ack` | Records that the peer acknowledged a sequence number on a send flow and releases a retained frame with that number. A number above the last one assigned on that flow is ignored; any other number advances the flow's largest acknowledged number if larger. `OZMA_P_LARGEST_ACKED` reports `UINT64_MAX` until the first acknowledgement; the `ozma_seal` lead limit counts from 0 until then. |
 | `ozma_plain_read` | Copies octets of the authenticated inbound body into program memory. |
-| `ozma_deliver` | Passes authenticated octets to the edge consumer. `OZMA_MODE_STREAM` places them at `stream_off` in an ordered stream, which the host reassembles within the reassembly bound (`ENOSPC` beyond it). `OZMA_MODE_MESSAGE` hands over one whole message, at most once and in no particular order; `stream_off` must be 0. A message comes from one frame body, so it is at most one body long. `EPERM` for a duplicate frame or a reset stream; the octets are ignored. |
+| `ozma_deliver` | Passes authenticated octets to the edge consumer. `OZMA_MODE_STREAM` places them at `stream_off` in an ordered stream, which the host reassembles within the reassembly bound. Beyond it, `ENOSPC`: the host resets that stream with `OZMA_RESET_FLOW_CONTROL` after the invocation, and the call does not fail the invocation (see Flow control). `OZMA_MODE_MESSAGE` hands over one whole message, at most once and in no particular order; `stream_off` must be 0. A message comes from one frame body, so it is at most one body long. `EPERM` for a duplicate frame or a reset stream; the octets are ignored. |
 | `ozma_stream_reset` | Ends a stream with a code, because the peer abandoned it or the codec lost its octets. The host tells the local sending and receiving consumers, frees the stream's reassembly state, and stops offering its payload to `encode`. Later `ozma_deliver` calls for that stream return `EPERM`. The host does not call `encode` with `reset` for a codec reset; the codec tells the peer itself if needed. The codec passes `OZMA_RESET_CODEC_FAILURE` only to relay a peer reset that carried it. |
 | `ozma_flush_after` | Asks the host to run `flush` with `OZMA_EV_TIMER` after a delay. One timer per attachment; a new call replaces it. `EPERM` without a `flush` program. |
 | `ozma_flow_param` | Reads one negotiated parameter by key code. |
@@ -176,8 +189,15 @@ size minus the rendered header and the 16-octet tag without calling `encode`.
 If the codec's own framing does not leave room, `encode` returns
 `OZMA_ENOSPC` for that message; see Failure.
 
-**Streams.** A stream number names one stream per attachment, used in either
-direction. Stream numbers are never reused within an attachment. A stream is
+**Streams.** A stream number names one `OZMA_MODE_STREAM` stream per
+attachment, used in either direction. The side that opens a stream picks its
+number: even numbers for the initiator, odd for the responder, so both sides
+can open streams at once without a clash. The host rejects an outbound
+payload on a new stream number of the other side's parity, and `ozma_deliver`
+returns `EINVAL` for a new inbound stream of this side's parity. Stream
+numbers are never reused within an attachment. In `OZMA_MODE_MESSAGE`,
+`stream` is a channel label whose meaning the edge contract defines; the
+numbering, reliability and reset rules below do not apply to it. A stream is
 reliable, meaning every octet is delivered or the stream is reset, in two
 cases: on an ordered-stream carrier, or on a datagram carrier when the codec
 retains every frame carrying its octets, which requires a retention limit
@@ -188,7 +208,8 @@ When a local consumer abandons a stream, sending or receiving, the host frees
 that stream's reassembly state, `ozma_deliver` for it returns `EPERM`, and the
 host calls `encode` with `reset` set, no payload and the consumer's code, so
 the codec can tell the peer. The host does the same for its own resets, with
-code `OZMA_RESET_CODEC_FAILURE`. After a stream is reset by any side, the host
+code `OZMA_RESET_CODEC_FAILURE` after a failed invocation or
+`OZMA_RESET_FLOW_CONTROL` after a reassembly overflow. After a stream is reset by any side, the host
 never calls `encode` with payload for it.
 
 **Decode.** The host splits carrier input into frames using the template,
@@ -208,6 +229,19 @@ Recovery is correct while fewer than half the sequence item's range of frames
 are lost in a row. The `ozma_seal` lead limits keep retained frames inside
 the replay window and acknowledged flows inside that range; a codec on an
 unacknowledged flow chooses a sequence width for the losses it must survive.
+
+**Flow control.** The receiver's reassembly bound is shared by all streams on
+the attachment. `OZMA_P_REASSEMBLY_FREE` reports the receiving side's free
+reassembly octets, so a codec can advertise credit to its peer in its own
+framing (as QUIC `MAX_DATA` does) and a sending codec can hold back stream
+octets beyond the credit it was given. An `ozma_deliver` that would exceed the
+bound resets only that stream, with code `OZMA_RESET_FLOW_CONTROL`, as a host
+reset under Streams; other streams and the invocation are unaffected.
+
+**Forgery limit.** On a datagram carrier a host counts frames that fail
+authentication on each flow key and closes the attachment when the count
+reaches 2^36, the integrity limit QUIC sets for ChaCha20-Poly1305
+([RFC 9001](https://www.rfc-editor.org/rfc/rfc9001) section 6.6).
 
 **Large units.** An application unit larger than one frame body, such as a
 video frame, travels in `OZMA_MODE_STREAM` on its own stream. A receiving
@@ -232,8 +266,7 @@ can repair.
 
 **Failure.** The effects of an invocation (deliveries, emitted frames,
 retained frames, acknowledgements, resets and the timer) take effect only if
-it returns `OZMA_OK` and no `ozma_deliver` call in it returned `EINVAL` or
-`ENOSPC`. Otherwise the host discards them and counts a codec failure. The
+it returns `OZMA_OK` and no `ozma_deliver` call in it returned `EINVAL`. Otherwise the host discards them and counts a codec failure. The
 host therefore transmits emitted frames only after the invocation returns.
 Map writes are not rolled back, and sequence numbers assigned by `ozma_seal`
 stay used, so a nonce is never reused.
@@ -256,8 +289,11 @@ local policy after repeated failures. It never falls back to another mapping.
 
 **Handles.** Every handle belongs to one attachment and is valid only during
 the invocation that produced it. `ozma_body_new` and `ozma_seal` acquire a
-handle; a successful `ozma_seal` or `ozma_body_drop` releases the body, and
-`ozma_emit` or `ozma_sealed_drop` releases a sealed handle. A verifier rejects
+handle; `ozma_seal` (whether it succeeds or fails) or `ozma_body_drop`
+releases the body, and `ozma_emit` (whatever it returns) or
+`ozma_sealed_drop` releases a sealed handle. Every consuming operation
+consumes its handle unconditionally, as a Linux kfunc argument marked for
+release does. A verifier rejects
 a program that can return while holding a body or sealed handle; an engine
 without that check drops held handles at return, and their sequence numbers
 stay used. A retained frame stays with the host and is named afterwards by its
@@ -289,10 +325,16 @@ Key schedule `01` derives each flow's key and nonce seed with HKDF-SHA256
 - output: 48 octets, the 32-octet key then the 16-octet nonce seed.
 
 The attachment secret comes from the attachment's authenticated key
-agreement, for example a TLS 1.3 exporter with label
-`EXPORTER-org.ozma.bpf-frame-mapping/1` and empty context. It must be fresh
-for each attachment and known only to the two peers; establishing it is
-outside this profile. Sequence numbers start at 0 on each flow and are never
+agreement. It must be fresh for each attachment and known only to the two
+peers; establishing it is outside this profile. Salt and info are the same
+for every attachment that uses the same descriptor, so a secret shared by two
+attachments gives them the same keys and nonces. For example, where several
+attachments share one TLS 1.3 or QUIC connection, use the exporter with label
+`EXPORTER-org.ozma.bpf-frame-mapping/1` and, as context, the SHA-256 of the
+attachment's complete bootstrap transcript (every bootstrap record both peers
+sent, in order) followed by the carrier's identifier for the bootstrap channel
+(for example the 8-octet QUIC stream ID). A host never derives two
+attachments' secrets from the same exporter context. Sequence numbers start at 0 on each flow and are never
 reused. A host closes the attachment before a flow's sequence number would
 wrap.
 
@@ -307,7 +349,10 @@ seed `4c67269e2a35a87bcebba022a0b4d4ef`.
 The BPF program in the descriptor is the reference implementation of the
 mapping. A host runs it in one of three ways:
 
-- in-kernel BPF (OzmaOS);
+- in-kernel BPF (OzmaOS). On Linux the host module registers the three
+  programs as the operations of a `struct_ops` type (kernel 6.9 or later for
+  module-defined types) and exposes the ABI operations as kfuncs; its loader
+  maps the `ozma/*` sections onto that type;
 - a userspace BPF interpreter or JIT implementing the same ABI, the default
   on other hosts;
 - a native codec, where performance requires it.
@@ -344,12 +389,17 @@ secret, sequence and payload. Negative cases must cover:
 - receive: on an ordered stream, a skipped sequence number accepted and a
   lower or equal one closing the attachment; replay, a duplicate that tries to
   deliver, a message delivered twice, a frame failing authentication,
-  reassembly overflow, a reset or abandoned stream receiving octets, and a
-  `decode` failure with its effects discarded and open streams reset;
+  reassembly overflow resetting only that stream with
+  `OZMA_RESET_FLOW_CONTROL`, a new inbound stream of the receiver's parity, a
+  datagram with octets after its sealed body, the forgery limit closing the
+  attachment, a reset or abandoned stream receiving octets, and a `decode`
+  failure with its effects discarded and open streams reset;
 - send: an oversize frame, a seal past either lead limit, a failed seal
-  leaving the body held, a dropped retained frame never retransmitted, `EBUSY`
-  followed by `OZMA_EV_WRITABLE` (with the frame queued, not discarded, on an
-  ordered stream), a message `ENOSPC` after a successful seal counted as a
+  consuming the body and assigning no number, a dropped retained frame never
+  retransmitted, `EBUSY` followed by `OZMA_EV_WRITABLE` with no payload offered
+  in between (and the frame queued, not discarded, on an ordered stream), an
+  ordered-stream queue overflow closing the attachment, an outbound stream of
+  the peer's parity rejected, a message `ENOSPC` after a successful seal counted as a
   codec failure, give-up after the maximum retransmissions with the affected
   streams reset by the codec, payload never offered for a reset stream, a
   retained frame released by `ozma_retained_drop` never retransmitted, and a
@@ -357,5 +407,8 @@ secret, sequence and payload. Negative cases must cover:
   a reset `encode` call;
 - descriptors: an unknown code, trailing octets, an invalid template, a
   maximum frame below header plus tag, a retention limit above the replay
-  window, retention without direction `03`, and retransmissions without
-  retention.
+  window, retention without direction `03` or without a `flush` program, and
+  retransmissions without retention;
+- objects: a call to a helper other than the three map helpers, and a `callx`
+  instruction;
+- keys: two attachments on one connection deriving different flow keys.

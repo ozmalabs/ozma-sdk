@@ -7,8 +7,12 @@
   0.1.0-dev.12. Peers advertising the old selector do not match.
 - Add draft BPF frame mapping `org.ozma.bpf-frame-mapping/1`: binary
   descriptor encoding, codec ABI revision 1 (`spec/abi/ozma_codec_v1.h`) and
-  key schedule `01`, with descriptor and key-schedule vectors. No reference
-  codec, carrier-octet vectors or host qualification yet.
+  key schedule `01`, with descriptor and key-schedule vectors. Handle-consuming
+  operations consume unconditionally (Linux kfunc release semantics); map
+  helpers are allowed; retention requires a `flush` program; per-stream flow
+  control, stream-number parity, a bounded ordered-stream send queue and a
+  forgery limit are defined. No reference codec, carrier-octet vectors or host
+  qualification yet.
 
 ## 0.1.0-dev.12
 

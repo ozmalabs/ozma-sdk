@@ -47,10 +47,13 @@ typedef int ozma_s32;
 #define OZMA_P_TAG_BYTES      7  /* AEAD tag size */
 #define OZMA_P_LARGEST_ACKED  8  /* per send flow; UINT64_MAX before any ack,
                                     while the seal lead limit counts from 0 */
+#define OZMA_P_REASSEMBLY_FREE 9 /* free receive reassembly octets */
 
 /* Reset code for host-originated resets after a failed invocation. Codecs
  * pass it to ozma_stream_reset only to relay a peer reset that carried it. */
 #define OZMA_RESET_CODEC_FAILURE 0xffffffffu
+/* Host reset of one stream whose octets exceeded the reassembly bound. */
+#define OZMA_RESET_FLOW_CONTROL  0xfffffffeu
 
 /* Opaque handles. Valid only within the invocation that produced them. */
 struct ozma_payload;
@@ -100,8 +103,10 @@ extern ozma_s32 ozma_body_write(struct ozma_body *b, const void *src,
 extern ozma_s32 ozma_body_append(struct ozma_body *b, struct ozma_payload *p,
 				 ozma_u32 off, ozma_u32 len) __ksym;
 extern void ozma_body_drop(struct ozma_body *b) __ksym;
-/* On success consumes b. On failure returns NULL, sets *err and leaves b held. */
+/* Always consumes b. On failure returns NULL, sets *err and assigns no
+ * sequence number. */
 extern struct ozma_sealed *ozma_seal(struct ozma_body *b, ozma_s32 *err) __ksym;
+/* Always consumes s, whatever it returns. */
 extern ozma_s32 ozma_emit(struct ozma_sealed *s) __ksym;
 extern ozma_s32 ozma_retain(struct ozma_sealed *s) __ksym;
 /* Consumes s without sending and releases any retained copy. */
