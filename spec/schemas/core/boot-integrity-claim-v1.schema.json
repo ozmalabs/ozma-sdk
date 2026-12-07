@@ -21,17 +21,19 @@
     },
     "mode": {
       "type": "object", "additionalProperties": false,
-      "required": ["value", "profile_revision"],
+      "required": ["value", "profile_revision", "claim_status"],
       "properties": {
         "value": {"enum": ["protected", "flexible", "development", "unknown"]},
         "profile_revision": {"$ref": "#/$defs/id"},
+        "claim_status": {"enum": ["appraised", "self_reported", "pending", "rejected", "unavailable"]},
         "effective_control_revisions": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}}
       }
     },
     "active_generation": {"$ref": "#/$defs/generation"},
     "standby_generations": {
       "type": "array", "maxItems": 8,
-      "items": {"$ref": "#/$defs/generation_role"}
+      "items": {"$ref": "#/$defs/generation_role"},
+      "uniqueItems": true
     },
     "appraisal": {
       "type": "object", "additionalProperties": false,
@@ -77,15 +79,16 @@
     },
     "transition": {
       "type": "object", "additionalProperties": false,
-      "required": ["transition_id", "from_mode", "to_mode", "status", "decision_ref", "receipt_refs"],
+      "required": ["transition_id", "from_mode", "to_mode", "status", "recorded_at", "decision_ref", "receipt_refs"],
       "properties": {
         "transition_id": {"$ref": "#/$defs/id"},
         "from_mode": {"enum": ["protected", "flexible", "development", "unknown"]},
         "to_mode": {"enum": ["protected", "flexible", "development", "unknown"]},
         "status": {"enum": ["requested", "authorized", "applied", "verified", "denied", "uncertain"]},
+        "recorded_at": {"type": "string", "format": "date-time"},
         "decision_ref": {"$ref": "#/$defs/scoped_ref"},
-        "receipt_refs": {"type": "array", "items": {"$ref": "#/$defs/scoped_ref"}},
-        "data_disposition_refs": {"type": "array", "items": {"$ref": "#/$defs/scoped_ref"}}
+        "receipt_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}},
+        "data_disposition_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}}
       }
     }
   }

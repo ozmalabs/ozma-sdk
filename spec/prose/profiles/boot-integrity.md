@@ -26,6 +26,12 @@ The profile distinguishes at least:
   control requiring those guarantees;
 - `unknown`: the mode or its integrity basis cannot currently be established.
 
+The record marks whether this mode claim is `appraised`, `self_reported`,
+`pending`, `rejected` or `unavailable`. Only `appraised` is eligible to satisfy a
+control requiring independently appraised posture, and only when the selected
+provider and its evidence meet that control's requirements. Schema validity,
+issuer authentication and a valid signature do not alone establish claim truth.
+
 Implementations may add modes through a versioned profile. They must not map an
 unknown or unappraised mode to a stronger assurance class. A relying control can
 require `protected` evidence for a workload, accept a constrained `flexible`

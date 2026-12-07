@@ -42,6 +42,7 @@ class BootIntegrityClaimConformance(unittest.TestCase):
             if item["expected"] == "schema-valid-but-untrusted"
         )
         Draft202012Validator(SCHEMA).validate(vector)
+        self.assertEqual(vector["mode"]["claim_status"], "self_reported")
         self.assertEqual(vector["appraisal"]["status"], "unavailable")
         self.assertIn("Self-report only", vector["appraisal"]["limitations"][0])
 
