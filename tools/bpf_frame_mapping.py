@@ -33,8 +33,12 @@ def parse(octets):
         raise ValueError('flow count or replay window out of range')
     if carrier == 1 and not 0 < max_frame <= mtu:
         raise ValueError('maximum frame exceeds datagram MTU')
-    if carrier == 2 and mtu != 0:
-        raise ValueError('stream carrier MTU must be 0')
+    if carrier == 2 and (mtu, window, retention, timeout, retransmissions) != (0, 1, 0, 0, 0):
+        raise ValueError('stream carrier needs MTU 0, window 1 and no retention')
+    if not 1 <= slots <= 1 << 20:
+        raise ValueError('instruction slots out of range')
+    if reassembly < max_frame:
+        raise ValueError('reassembly below maximum frame')
     if retention > window:
         raise ValueError('retention limit exceeds replay window')
     if retention and (direction != 3 or not 1 <= timeout <= 60000):
@@ -52,6 +56,8 @@ def parse(octets):
     size, = struct.unpack('>I', take(4))
     obj = take(size)
     header = sum(n if kind != 'const' else len(n) for kind, n in template)
+    if dict(template).get('flow') == 1 and flows > 256:
+        raise ValueError('flow count exceeds 1-octet flow item')
     if max_frame < header + 16:
         raise ValueError('maximum frame below header plus tag')
     if pos != len(octets):

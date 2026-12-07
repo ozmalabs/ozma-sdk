@@ -1,5 +1,15 @@
 # SDK reference changelog
 
+## Unreleased
+
+- **Breaking (draft):** the mapping bootstrap rendezvous selector is now
+  `org.ozma.mapping-bootstrap/1`, replacing `ozma.mapping-bootstrap/1` from
+  0.1.0-dev.12. Peers advertising the old selector do not match.
+- Add draft BPF frame mapping `org.ozma.bpf-frame-mapping/1`: binary
+  descriptor encoding, codec ABI revision 1 (`spec/abi/ozma_codec_v1.h`) and
+  key schedule `01`, with descriptor and key-schedule vectors. No reference
+  codec, carrier-octet vectors or host qualification yet.
+
 ## 0.1.0-dev.12
 
 - Fix schema acceptance of valid CMSIS-SVD imports, non-executable widget

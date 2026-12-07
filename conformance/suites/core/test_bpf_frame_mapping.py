@@ -12,6 +12,18 @@ PROSE = (ROOT / 'spec/prose/protocol/bpf-frame-mapping-v1.md').read_text()
 VECTOR = bytes.fromhex(''.join(re.search(r'```\n(4f5a4246.*?)```', PROSE, re.S).group(1).split()))
 
 
+def FLOWS(count):
+    template = VECTOR.index(bytes.fromhex('03030404'))
+    return (VECTOR[:10] + count.to_bytes(2, 'big') + VECTOR[12:template]
+            + bytes.fromhex('050201030404') + VECTOR[template + 4:])
+
+
+def STREAM(window=1, retention=0, timeout=0, retransmissions=0):
+    return (VECTOR[:6] + b'\x02' + VECTOR[7:12] + b'\x00\x00' + VECTOR[14:16]
+            + window.to_bytes(2, 'big') + retention.to_bytes(2, 'big')
+            + timeout.to_bytes(2, 'big') + bytes([retransmissions]) + VECTOR[23:])
+
+
 class BpfFrameMapping(unittest.TestCase):
     def test_descriptor_vector(self):
         mapping = parse(VECTOR)
@@ -44,6 +56,9 @@ class BpfFrameMapping(unittest.TestCase):
             'timeout without retention': VECTOR[:18] + b'\x00\x00' + VECTOR[20:],
             'retention without timeout': VECTOR[:20] + b'\x00\x00' + VECTOR[22:],
             'too many retransmissions': VECTOR[:22] + b'\x10' + VECTOR[23:],
+            'zero instruction slots': VECTOR[:31] + b'\x00\x00\x00\x00' + VECTOR[35:],
+            'reassembly below frame': VECTOR[:23] + b'\x00\x00\x04\xaf' + VECTOR[27:],
+            'flows exceed 1-octet item': FLOWS(300),
             'retransmissions without retention': VECTOR[:18] + b'\x00\x00\x00\x00\x03' + VECTOR[23:],
             'frame below header plus tag': VECTOR[:14] + b'\x00\x15' + VECTOR[16:],
             'zero stream frame': VECTOR[:6] + b'\x02' + VECTOR[7:12] + b'\x00\x00\x00\x00' + VECTOR[16:],
@@ -56,15 +71,20 @@ class BpfFrameMapping(unittest.TestCase):
             with self.subTest(name), self.assertRaises(ValueError):
                 parse(octets)
 
-    def test_stream_carrier_needs_length(self):
+    def test_flow_item_width(self):
+        self.assertEqual(parse(FLOWS(256))['flows'], 256)
+
+    def test_stream_carrier(self):
         template = VECTOR.index(bytes.fromhex('03030404'))
-        stream = VECTOR[:6] + b'\x02' + VECTOR[7:12] + b'\x00\x00' + VECTOR[14:]
-        parse(stream)
-        with self.assertRaises(ValueError):
-            parse(VECTOR[:6] + b'\x02' + VECTOR[7:])
-        no_length = stream[:template] + bytes.fromhex('020304') + stream[template + 4:]
-        with self.assertRaises(ValueError):
-            parse(no_length)
+        parse(STREAM())
+        for name, octets in {
+            'datagram MTU': VECTOR[:6] + b'\x02' + VECTOR[7:],
+            'replay window': STREAM(window=64),
+            'retention': STREAM(window=64, retention=32, timeout=20, retransmissions=3),
+            'no length item': STREAM()[:template] + bytes.fromhex('020304') + STREAM()[template + 4:],
+        }.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                parse(octets)
 
 
 if __name__ == '__main__':

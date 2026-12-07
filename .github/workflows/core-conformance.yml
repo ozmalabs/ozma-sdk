@@ -67,3 +67,7 @@ jobs:
       - run: python3 -m unittest discover -s conformance/suites/core -v
       - run: python3 -m unittest discover -s conformance/suites/device -v
       - run: node --test conformance/suites/core/*-consumer.mjs
+      - name: Compile codec ABI header for BPF
+        run: |
+          printf '#include "ozma_codec_v1.h"\nint ozma_abi_check(struct ozma_encode_ctx *c) { return c->len ? OZMA_OK : OZMA_EINVAL; }\n' > "$RUNNER_TEMP/abi.c"
+          clang --target=bpf -O2 -Wall -Werror -I spec/abi -c "$RUNNER_TEMP/abi.c" -o "$RUNNER_TEMP/abi.o"
