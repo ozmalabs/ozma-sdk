@@ -90,6 +90,54 @@ TTL and eviction policies, and account for ongoing reservations, in-flight
 fetches and shared bytes. Intent, prefetch and residency operations must stay
 within current grants and policy; listing or search alone triggers none of them.
 
+## Multiple opens and collaboration
+
+Several callers can open the same item with different semantics. A pinned
+reader can keep reading revision A while a writer publishes B and collaborators
+edit a live document. A live open binds to a named head or collaboration
+session; it has an explicit starting revision and a policy for following
+changes. A pinned open never silently becomes live. Each handle has its own
+principal, grant, expiry, view and requested behavior. The provider reports
+what it admitted, or rejects an incompatible combination without silently
+changing existing handles.
+
+| Open mode | Contract |
+|---|---|
+| Pinned read | Read one exact revision. May coexist with later publications when the provider can still serve the pinned bytes. |
+| Follow | Observe an authorized head or session, with ordering, gaps and resync behavior declared. Each read identifies the revision or session version served. |
+| Exclusive write | The provider enforces one admitted writer at the relevant resource boundary, with explicit compatibility with readers, expiry and fencing. |
+| Optimistic edit | Several callers edit from named base revisions; publication compares the expected head. Competing publications can conflict or create separate branches if that operation was explicitly admitted. |
+| Collaborative edit | Participants join a scoped live session. Its protocol defines the edit model, visibility, ordering or causal rules, offline/rejoin behavior, acknowledgement and durability, and how work becomes an immutable revision. A shared writable handle alone does not provide these semantics. |
+
+A provider declares its compatibility rules at the scope where it can enforce
+them: item, document session, collection or backing resource. Requirements
+such as stable reads, concurrent editing or open-handle revocation belong in
+admission. For collaboration, separately declare **how peers communicate** and
+**who decides** conflicts and publication:
+
+- **Peer-negotiated:** authorized participants can discover one another and
+  negotiate coordination directly over scoped authenticated channels. They may
+  agree to take turns, keep separate branches, or exchange edit operations
+  under an agreed convergence protocol. Presence disclosure and invitations
+  need their own grants. Peer agreement affects only the session unless the
+  storage authority can enforce it at publication.
+- **Arbitrated:** a named service mediates admission, ordering, locks or
+  conflict resolution, and can record decisions. It can relay edits or let
+  peers exchange them directly. Declare its authority, failover and partition
+  behavior; an unreachable arbitrator does not imply permission to bypass it.
+
+Bind negotiation and edits to the session, resource, participant and current
+policy or generation. Session membership permits only the agreed operations;
+viewing a document grants neither presence visibility nor editorial authority.
+Report provisional edits, peer or arbitrator acknowledgement, and durable
+publication separately. Reject or explicitly retain conflicting edits as
+branches; never silently overwrite them on reconnect. A collaboration
+algorithm such as a CRDT or operational transformation is an advertised
+document protocol, not a universal rule for arbitrary byte streams. Git can
+provide branching, review and immutable checkpoints without claiming live
+co-editing; an editor service can add co-editing and publish checkpoints to Git
+or the item store under a separate grant.
+
 ## Contracts to add before v1 promotion
 
 1. **Items and views:** staged and verified streaming/range I/O, with a
@@ -108,7 +156,10 @@ within current grants and policy; listing or search alone triggers none of them.
 5. **Access and materialization:** lease acquisition and expiry, bounded
    intent notification, prefetch status and cancellation, readahead and scoped
    cache removal. Qualify offline and in-flight behavior per binding.
-6. **Adjacent services:** bounded log read/tail/export with gaps and separate
+6. **Concurrent opens:** explicit compatibility and contention outcomes,
+   scoped peer/session discovery and coordination, and publication semantics.
+   Qualify peer negotiation and arbitrated collaboration independently.
+7. **Adjacent services:** bounded log read/tail/export with gaps and separate
    remote acknowledgements; storage capability and lease operations; writable
    attachments and failover only where the backend can demonstrate fencing.
    Databases and graph engines can remain independent consumers of a qualified

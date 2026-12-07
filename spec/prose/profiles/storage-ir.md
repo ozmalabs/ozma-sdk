@@ -74,6 +74,13 @@ Ozma-managed cache can supply either only if the relevant quota, authority
 and verified delivery evidence are available. Report observed cache presence
 separately from an admitted residency lease, source retention and backup.
 
+Concurrent opens are also a binding feature. Record supported open modes,
+compatibility and enforcement scope, and whether coordination is direct,
+arbitrated, or composed across layers. A translation may preserve concurrent
+pinned readers and optimistic commits while losing live collaboration. A
+collaboration service can supply the missing semantics only when the combined
+binding preserves the required edit, authority, checkpoint and failure behavior.
+
 ## Initial provider mappings
 
 | Provider | Common resources and edges | Native distinctions to preserve |
