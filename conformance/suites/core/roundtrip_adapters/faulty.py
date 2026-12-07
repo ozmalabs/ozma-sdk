@@ -3,7 +3,7 @@
 
 drop       re-serializes after discarding members it does not recognise
 passthru   carries every byte through, so unrecognised constructs are accepted
-constant   recovers bytes and returns remembered observations as interpreter output
+constant   recovers bytes but observes a remembered fixture, under a declared interpreter
 raw        recovers bytes and observes document values without declaring evidence
 attested   like raw, but declares a named validator for its observations
 """
@@ -12,7 +12,9 @@ import json
 import sys
 from pathlib import Path
 
-PROFILES = json.loads((Path(__file__).resolve().parents[4] / 'conformance/roundtrip/profiles.json').read_text())
+ROUNDTRIP = Path(__file__).resolve().parents[4] / 'conformance/roundtrip'
+FIXTURES = ROUNDTRIP / 'fixtures'
+PROFILES = json.loads((ROUNDTRIP / 'profiles.json').read_text())
 
 
 def unknown(value):
@@ -48,7 +50,7 @@ def main(mode, operation, dialect):
         return source
     if operation == 'observe':
         if mode == 'constant':
-            return json.dumps(PROFILES[dialect]['observe']).encode()
+            return (FIXTURES / PROFILES[dialect]['fixture']).read_bytes()
         return source
     sys.exit(2)
 

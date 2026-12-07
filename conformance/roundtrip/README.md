@@ -18,7 +18,7 @@ exits 1 if any outcome is `fail`.
 |---|---|
 | `source-recovery` | `fixture` imports and exports to a result equal under the profile's `equality` rule. |
 | `interpretation` | `observe` returns the catalogued values for `fixture` and for the `probe` vector, whose values differ. Reported as `qualified` only when the adapter declares an evidence source; otherwise `self-reported`. |
-| `reject-rather-than-drop` | Every native `reject` vector is refused, and export to `example.unsupported/<dialect>` is refused. |
+| `reject-rather-than-drop` | Every native `reject` vector is refused, and export to `example.unsupported/<dialect>` is refused. Fails if `fixture` cannot be imported, since the cross-dialect check then cannot run. |
 
 `profiles.json` declares the equality rule for each vector. All current cases
 require source bytes; `json-value` permits only lexical differences for profiles
@@ -54,16 +54,20 @@ without interpreting it counts as acceptance. Any other exit status fails.
 ## Scope
 
 The SDK reference preserves lexical JSON terms and validates against the named
-schemas; for display definitions it also checks field types against
-`ozma.v1.ValueType`. It observes document values, not device execution or
+schemas. `display-definition-json/1` has no SDK schema; the reference checks
+only its field types against `ozma.v1.ValueType`, which is what its reject
+vector exercises. It observes document values, not device execution or
 rendered pixels. The SVD vector covers the native partial-import JSON, not
 recovery of original XML. Display-definition coverage is authored JSON, not the
 compiled protobuf.
 
 The core suite runs the reference adapter and deliberately faulty adapters
 (`conformance/suites/core/roundtrip_adapters/faulty.py`): one that drops
-unknown constructs, one that passes them through, one that returns remembered
-observations under a declared interpreter, and undeclared and declared
-observers. It also injects an unknown term into the SDK reference IR encoding;
+unknown constructs, one that passes them through, one that declares an interpreter but
+observes a remembered fixture (caught by the probe), and undeclared and declared
+observers. Tests also pin that each reject vector differs from its fixture only
+at `construct`, that the reference rejects it naming `token`, and that each
+probe changes at least one observed value. Adapter timeouts and launch failures
+are reported as failed outcomes. It also injects an unknown term into the SDK reference IR encoding;
 that test is specific to the reference encoding, and external adapters are
 covered by the native reject vectors above.

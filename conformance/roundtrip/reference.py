@@ -21,7 +21,7 @@ def validate(source, profile):
     if profile.get('fieldTypes'):
         for field in doc.get('fields', []):
             if field.get('type') not in FIELD_TYPES:
-                raise ValueError('unrecognised field type')
+                raise ValueError(f'unrecognised field type {field.get("type")!r}')
     if 'schema' in profile:
         schema = json.loads((SDK / 'spec/schemas' / profile['schema']).read_text())
         Draft202012Validator(schema).validate(doc)

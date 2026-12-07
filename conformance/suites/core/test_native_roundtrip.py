@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 
@@ -55,6 +56,56 @@ class NativeRoundTrip(unittest.TestCase):
                     self.assertIn(vector['token'], json.dumps(json.loads(data)))
                     self.assertNotEqual(data, (SUITE / 'fixtures' / profile['fixture']).read_bytes())
 
+    def test_reject_vectors_differ_only_at_construct(self):
+        def paths(a, b, at=''):
+            if type(a) is not type(b) or not isinstance(a, (dict, list)):
+                return [] if normalize(a) == normalize(b) else [at]
+            if isinstance(a, list) and len(a) != len(b):
+                return [at]
+            keys = set(a) | set(b) if isinstance(a, dict) else range(len(a))
+            out = []
+            for k in keys:
+                child = at + '/' + str(k).replace('~', '~0').replace('/', '~1')
+                if isinstance(a, dict) and (k not in a or k not in b):
+                    out.append(child)
+                else:
+                    out += paths(a[k], b[k], child)
+            return out
+
+        for dialect, profile in PROFILES.items():
+            base = parse_json((SUITE / 'fixtures' / profile['fixture']).read_bytes())
+            for vector in profile['reject']:
+                with self.subTest(dialect=dialect, fixture=vector['fixture']):
+                    data = parse_json((SUITE / 'fixtures' / vector['fixture']).read_bytes())
+                    construct = vector['construct']
+                    # An appended array element shows up as a length change of its parent.
+                    parent = construct.rsplit('/', 1)[0]
+                    self.assertIn(paths(base, data), ([construct], [parent]))
+
+    def test_reference_rejects_for_the_construct(self):
+        for dialect, profile in PROFILES.items():
+            for vector in profile['reject']:
+                with self.subTest(dialect=dialect):
+                    data = (SUITE / 'fixtures' / vector['fixture']).read_bytes()
+                    result = subprocess.run([*REFERENCE, 'import', dialect], input=data,
+                                            capture_output=True, timeout=30)
+                    self.assertEqual((result.returncode, result.stdout), (2, b''))
+                    self.assertIn(vector['token'], result.stderr.decode())
+
+    def test_probe_observations_differ(self):
+        for dialect, profile in PROFILES.items():
+            with self.subTest(dialect=dialect):
+                probe = profile['probe']['observe']
+                self.assertTrue(any(normalize(probe.get(k)) != normalize(v)
+                                    for k, v in profile['observe'].items()))
+
+    def test_adapter_failures_are_reported(self):
+        rows = report(['/nonexistent/ozma-adapter'])
+        self.assertEqual(set(rows), set(PROFILES))
+        for row in rows.values():
+            self.assertEqual({r['status'] for r in row.values()}, {'fail'})
+            self.assertIn('could not run', row['source-recovery']['detail'])
+
     def test_dropping_adapter_fails_reject(self):
         rows = report(faulty('drop'))
         # The dropper round-trips ordinary fixtures, so only the native
@@ -76,8 +127,12 @@ class NativeRoundTrip(unittest.TestCase):
     def test_remembered_observations_fail_interpretation(self):
         rows = report(faulty('constant'))
         self.assertEqual(set(statuses(rows, 'source-recovery').values()), {'pass'})
-        # Declaring an interpreter does not qualify constant answers.
-        self.assertEqual(set(statuses(rows, 'interpretation').values()), {'fail'})
+        # Correct answers for the main fixture plus a declared interpreter are
+        # not enough: the probe vector exposes values not derived from the IR.
+        for dialect, row in rows.items():
+            with self.subTest(dialect=dialect):
+                self.assertEqual(row['interpretation']['status'], 'fail')
+                self.assertIn('changed observable', row['interpretation']['detail'])
 
     def test_undeclared_observations_are_self_reported(self):
         rows = report(faulty('raw'))

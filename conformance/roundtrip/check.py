@@ -17,7 +17,12 @@ class CheckFailed(ValueError):
 
 
 def run(command, op, dialect, data):
-    return subprocess.run([*command, op, dialect], input=data, capture_output=True, timeout=30)
+    try:
+        return subprocess.run([*command, op, dialect], input=data, capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f'{op} {dialect}: adapter timed out')
+    except OSError as error:
+        raise ValueError(f'{op} {dialect}: adapter could not run: {error}')
 
 
 def invoke(command, op, dialect, data, reject=False):
@@ -65,10 +70,14 @@ def outcome(status, detail=None, **extra):
     return dict(status=status, **({'detail': detail} if detail else {}), **extra)
 
 
-def source_recovery(command, dialect, profile, source):
+def import_state(command, dialect, source):
     ir = invoke(command, 'import', dialect, source)
     if not ir:
         raise ValueError('empty intermediate state')
+    return ir
+
+
+def source_recovery(command, dialect, profile, source, ir):
     restored = invoke(command, 'export', dialect, ir)
     rule = profile['equality']
     if rule == 'bytes':
@@ -142,9 +151,10 @@ def reject_vector(command, dialect, source, vector):
 
 def reject_rather_than_drop(command, dialect, profile, source, ir):
     results = [reject_vector(command, dialect, source, v) for v in profile['reject']]
-    if ir is not None:
-        invoke(command, 'export', 'example.unsupported/' + dialect, ir, reject=True)
-        results.append('rejected cross-dialect export')
+    if ir is None:
+        raise ValueError('cross-dialect export not checked: fixture import failed')
+    invoke(command, 'export', 'example.unsupported/' + dialect, ir, reject=True)
+    results.append('rejected cross-dialect export')
     return outcome('pass', vectors=results)
 
 
@@ -157,7 +167,8 @@ def check(command, profiles=None):
         source = (HERE / 'fixtures' / profile['fixture']).read_bytes()
         row, ir = {}, None
         try:
-            ir = source_recovery(command, dialect, profile, source)
+            ir = import_state(command, dialect, source)
+            source_recovery(command, dialect, profile, source, ir)
             row['source-recovery'] = outcome('pass')
         except ValueError as error:
             row['source-recovery'] = outcome('fail', str(error))
