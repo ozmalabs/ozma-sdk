@@ -8,6 +8,13 @@ schema defines manifest and request/result envelope shapes. It does not define
 an executable format, deployment mechanism, authentication protocol, or host
 security primitive.
 
+The separate [objects, storage views and indexed search profile](object-storage.md)
+governs user-visible files, object revisions, references, replicas and search.
+Portable app private settings are an app-scoped key/value facility, not entries
+or objects in that profile. This contract grants no filesystem, object-store,
+library-search, or media-byte access; such access requires separately defined
+operations and Control grants.
+
 ## Ownership and authority
 
 The host OS/runtime authenticates the installed package and running instance,
@@ -45,8 +52,10 @@ provider-local interpretation.
 
 ## Private settings
 
-Settings are scoped to the authenticated app identity and declared namespace;
-one app cannot address another app's namespace. Writes carry a stable
+At activation, the host binds the manifest's `settings.namespace` to the
+authenticated app identity. Two apps declaring the same namespace still have
+separate settings. Keyed operations supply a key within that binding; requests
+cannot select another namespace. Writes carry a stable
 `request_id` and the caller's expected revision. `accepted` means queued only;
 it is not a durable acknowledgement. `committed(revision)` means the complete
 new value and revision were atomically replaced and durably committed according
@@ -66,6 +75,10 @@ it supports (`process_crash`, `host_restart`, or `power_loss`); the shared SDK
 contract does not imply a stronger durability guarantee than that provider
 has qualified. Values and aggregate namespace storage are bounded by the
 manifest limits. Invalid size or quota is denied without partial replacement.
+V1 has no portable settings delete operation. A committed `settings.put` with
+`value: null` stores JSON null as the value at the new revision. Neither a
+replacement nor host-managed removal guarantees secure erasure of earlier
+values; retained copies remain subject to their own data-lifecycle contracts.
 
 ## Bounded logging
 
