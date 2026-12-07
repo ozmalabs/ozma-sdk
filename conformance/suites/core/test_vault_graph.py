@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
 from jsonschema import Draft202012Validator, ValidationError
-from vault_graph import SCHEMA, use_item, verify
+from vault_graph import SCHEMA, advisories, use_item, verify
 
 FIXTURE = ROOT / 'conformance/roundtrip/fixtures/vault-graph.json'
 
@@ -174,3 +174,38 @@ class VaultGraph(unittest.TestCase):
                                  'import', 'vault-graph/1'], input=json.dumps(bad).encode(),
                                 capture_output=True)
         self.assertEqual((result.returncode, result.stdout), (2, b''))
+
+
+class KeyAdvisories(unittest.TestCase):
+    def setUp(self):
+        self.graph = verify(json.loads(FIXTURE.read_text()))
+
+    def codes(self, public_part, index=0):
+        graph = copy.deepcopy(self.graph)
+        graph['items'][index]['publicPart'] = public_part
+        before = json.dumps(graph)
+        found = advisories(graph)
+        self.assertEqual(json.dumps(graph), before)
+        return {a['code'] for a in found if a['item'] == graph['items'][index]['id']}
+
+    def test_p256_is_flagged(self):
+        p256 = blob(b'ecdsa-sha2-nistp256', b'nistp256', POINT)
+        self.assertEqual(self.codes('ecdsa-sha2-nistp256 ' + p256), {'quantum-vulnerable', 'below-cnsa-1'})
+        self.assertEqual(self.codes('sk-ecdsa-sha2-nistp256@openssh.com ' + SK_ECDSA),
+                         {'quantum-vulnerable', 'below-cnsa-1'})
+        self.assertEqual(self.codes('@cert-authority *.example ecdsa-sha2-nistp256 ' + p256, index=3),
+                         {'quantum-vulnerable', 'below-cnsa-1'})
+
+    def test_every_classical_key_is_quantum_vulnerable(self):
+        p384 = blob(b'ecdsa-sha2-nistp384', b'nistp384', b'\x04' + bytes(96))
+        self.assertEqual(self.codes('ecdsa-sha2-nistp384 ' + p384), {'quantum-vulnerable'})
+        self.assertEqual(self.codes('ssh-ed25519 ' + ED), {'quantum-vulnerable', 'below-cnsa-1'})
+        rsa = lambda bits: blob(b'ssh-rsa', b'\x01\x00\x01', b'\x00' + b'\xff' * (bits // 8))
+        self.assertEqual(self.codes('ssh-rsa ' + rsa(2048)), {'quantum-vulnerable', 'below-cnsa-1'})
+        self.assertEqual(self.codes('ssh-rsa ' + rsa(3072)), {'quantum-vulnerable'})
+
+    def test_unknown_algorithm_is_reported(self):
+        self.assertEqual(self.codes('SHA256:' + 'A' * 43), {'algorithm-unknown'})
+        found = advisories(copy.deepcopy(self.graph))
+        self.assertIn({'item': 'item.laptop-key', 'code': 'algorithm-unknown'}, found)
+        self.assertFalse([a for a in found if a['item'] == 'item.db1-sudo'])

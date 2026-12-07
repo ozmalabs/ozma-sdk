@@ -133,6 +133,47 @@ def verify(graph):
     return graph
 
 
+# Advisories do not reject a graph. Sources: NSA PQC advisory, 2 Dec 2026
+# (inventory curves other than P-384/P-521, EdDSA, small RSA); CNSA 1.0
+# (ECDSA P-384, RSA >= 3072); NIST IR 8547 (classical signatures deprecated
+# after 2030, disallowed after 2035).
+BELOW_CNSA_1 = {'ssh-ed25519', 'sk-ssh-ed25519@openssh.com', 'ecdsa-sha2-nistp256',
+                'sk-ecdsa-sha2-nistp256@openssh.com'}
+
+
+def key_of(item):
+    text = item.get('publicPart', '')
+    if not text or text.startswith('SHA256:'):
+        return None
+    words = text.split(' ')
+    if item['kind'] == 'host-trust':
+        words = words[2:] if words[0] in ('@cert-authority', '@revoked') else words[1:]
+    return words[0], words[1]
+
+
+def advisories(graph):
+    """Warnings for keys in a verified graph. Never changes or rejects it."""
+    found = []
+    for item in verify(graph)['items']:
+        if item['kind'] not in KEY_LINE_KINDS | {'host-trust'}:
+            continue
+        key = key_of(item)
+        if key is None:
+            found.append({'item': item['id'], 'code': 'algorithm-unknown'})
+            continue
+        name, blob = key
+        found.append({'item': item['id'], 'code': 'quantum-vulnerable', 'algorithm': name})
+        weak = name in BELOW_CNSA_1
+        if name == 'ssh-rsa':
+            data = base64.b64decode(blob)
+            e_len = struct.unpack('>I', data[4 + 7:4 + 7 + 4])[0]
+            modulus = data[4 + 7 + 4 + e_len + 4:].lstrip(b'\x00')
+            weak = len(modulus) * 8 < 3072
+        if weak:
+            found.append({'item': item['id'], 'code': 'below-cnsa-1', 'algorithm': name})
+    return found
+
+
 def use_item(graph, request, admitted, unlocked):
     """Outcome of one item use. Never returns material.
 

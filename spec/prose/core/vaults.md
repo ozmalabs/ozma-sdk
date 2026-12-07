@@ -100,6 +100,28 @@ checked), an RSA exponent and modulus of at least
 A prefix that decodes correctly does not make the rest public. The SDK
 round-trip reference applies these rules on import and export.
 
+## Key advisories
+
+A consumer must report advisories for every key-bearing item (`ssh-key`,
+`ssh-certificate-authority`, `host-trust`) of a valid graph. Advisories are
+warnings: they never reject, alter or reorder a graph, so adoption and the
+round trip are unaffected. Each advisory names the item, a code and, where
+known, the algorithm.
+
+| Code | When | Basis |
+|---|---|---|
+| `quantum-vulnerable` | Every supported key type. RSA, ECDSA and EdDSA are all broken by a cryptographically relevant quantum computer; a larger key does not help. | [NSA PQC advisory, 2 Dec 2026](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/); [CNSA 2.0 FAQ](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF); NIST IR 8547 (classical signatures deprecated after 2030, disallowed after 2035) |
+| `below-cnsa-1` | Also below the classical interim floor: ECDSA P-256 (including `sk-ecdsa`), Ed25519 (including `sk-ssh-ed25519`), or RSA below 3072 bits. P-384, P-521 and RSA 3072 or more do not get this code. | The NSA advisory lists curves other than P-384 and P-521, and EdDSA, for inventory; CNSA 1.0 sets ECDSA P-384 and RSA 3072 |
+| `algorithm-unknown` | The algorithm cannot be determined: `publicPart` is absent or is a `SHA256:` fingerprint. | Unknown is not reported as safe |
+
+No key type in this draft is quantum-resistant, so every key with a known
+algorithm gets `quantum-vulnerable`. The hybrid OpenSSH signature types
+(`ssh-mldsa44-ed25519`, enabled in OpenSSH 10.6, and the not-yet-enabled
+`ssh-mldsa87-p384`) follow IETF drafts whose encodings may still change, so
+this draft does not accept them yet. A later revision will add them without
+the `quantum-vulnerable` code. Policies that must refuse classical keys do
+so through a `vault.use` control, not by rejecting the graph.
+
 ## Use
 
 Each use is a `vault.use` decision under [scoped access](scoped-access.md) for
@@ -132,7 +154,7 @@ certificates signed by an Ozma CA, are items in an Ozma vault.
 | `controller/vaultwarden.py` | Partial. Hosts a Vaultwarden server with controller OIDC. Items are encrypted on the client, so the controller cannot sign or reveal them. The usable vault is a `vaultwarden` vault located at a client (as in the fixture), with `provider-session` unlock. No item references are published. |
 | `ozma-client/src/connect_key_store.rs` | Connect device keys in the OS credential store, failing closed → an `os-keystore` vault on the device. |
 
-Reference semantics are in [`tools/vault_graph.py`](../../../tools/vault_graph.py),
+Reference semantics, including `advisories`, are in [`tools/vault_graph.py`](../../../tools/vault_graph.py),
 tested by [`test_vault_graph.py`](../../../conformance/suites/core/test_vault_graph.py).
 The graph round-trips byte-for-byte under the
 [shared harness](../../../conformance/roundtrip/README.md) as `vault-graph/1`.
