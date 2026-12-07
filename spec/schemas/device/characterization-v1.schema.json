@@ -167,6 +167,31 @@
       },
       "allOf": [
         {
+          "if": {"properties": {"property": {"const": "audio.spl-db"}}},
+          "then": {"properties": {
+            "value": {"type": "number"},
+            "conditions": {"required": ["frequencyHz", "distanceM", "axis", "driveVrms", "environment"], "properties": {
+              "frequencyHz": {"type": "number", "exclusiveMinimum": 0},
+              "distanceM": {"type": "number", "exclusiveMinimum": 0},
+              "axis": {"$ref": "#/$defs/text"},
+              "driveVrms": {"type": "number", "exclusiveMinimum": 0},
+              "environment": {"$ref": "#/$defs/text"}
+            }}
+          }}
+        },
+        {
+          "if": {"properties": {"property": {"const": "motion.linear-speed-mm-s"}}},
+          "then": {"properties": {
+            "value": {"type": "number", "minimum": 0},
+            "conditions": {"required": ["axis", "travel", "opposingLoadN", "supplyV"], "properties": {
+              "axis": {"$ref": "#/$defs/text"},
+              "travel": {"enum": ["extend", "retract"]},
+              "opposingLoadN": {"type": "number", "minimum": 0},
+              "supplyV": {"type": "number", "exclusiveMinimum": 0}
+            }}
+          }}
+        },
+        {
           "if": {"properties": {"property": {"const": "display.pixel-geometry"}}},
           "then": {"properties": {"value": {"oneOf": [
             {

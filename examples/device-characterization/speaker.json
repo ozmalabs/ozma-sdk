@@ -1,0 +1,9 @@
+{
+  "schema": "org.ozma.device-characterization/1", "id": "example.passive-speaker", "revision": "1",
+  "subject": {"scope": "model", "class": "passive loudspeaker", "manufacturer": "Example", "model": "Nearfield"},
+  "claims": [{
+    "property": "audio.spl-db", "value": 86,
+    "conditions": {"frequencyHz": 1000, "distanceM": 1, "axis": "on-axis", "driveVrms": 2.83, "environment": "free field"},
+    "evidence": {"kind": "review-measurement", "source": "synthetic acoustic bench record", "method": "steady sine; unweighted RMS pressure"}
+  }]
+}

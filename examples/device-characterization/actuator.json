@@ -1,0 +1,9 @@
+{
+  "schema": "org.ozma.device-characterization/1", "id": "example.linear-drive", "revision": "1",
+  "subject": {"scope": "model", "class": "linear actuator", "manufacturer": "Example", "model": "Slide"},
+  "claims": [{
+    "property": "motion.linear-speed-mm-s", "value": 8,
+    "conditions": {"axis": "slide", "travel": "extend", "opposingLoadN": 4, "supplyV": 12},
+    "evidence": {"kind": "manufacturer", "source": "synthetic operating curve, point A"}
+  }]
+}

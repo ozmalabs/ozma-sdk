@@ -28,6 +28,13 @@ class Characterization(unittest.TestCase):
                 doc['claims'][0]['value'] = value
                 self.assertFalse(self.check.is_valid(doc))
 
+    def test_transducer_claim_requires_operating_point(self):
+        for filename, condition in [('speaker.json', 'distanceM'), ('actuator.json', 'opposingLoadN')]:
+            with self.subTest(filename=filename):
+                doc = json.loads((EXAMPLES / filename).read_text())
+                del doc['claims'][0]['conditions'][condition]
+                self.assertFalse(self.check.is_valid(doc))
+
     def test_conditional_lanes(self):
         doc = json.loads((EXAMPLES / 'motherboard.json').read_text())
         widths = {claim['conditions']['slotOccupancy']['M2_1']: claim['value']
