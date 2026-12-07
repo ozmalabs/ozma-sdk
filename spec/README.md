@@ -28,7 +28,6 @@ not the entire catalog by default.
 | [Transport graph, draft 1](prose/profiles/transport-graph.md) | Core; existing wire contracts stay independent | Draft semantics; no provider or reducer qualification |
 | [Network, draft 1](prose/profiles/network.md) | Core and transport graph; no provider wire changes | Synthetic cutover fixture; no live forwarding qualification |
 | [App authoring, draft 1](prose/profiles/app-authoring.md) | Core, Widget IR, Application Graph; `org.ozma.authoring-package/1` | [Source vectors](../conformance/golden/authoring-package-draft.json) exercised by Python and TypeScript; scripted representation assessments; no runtime installation claim |
-| [Object storage and indexed search, draft 1](prose/profiles/object-storage.md) | Core scoped references, provenance and Control disclosure apertures | Search/view vectors; no live provider qualification |
 | [Portable app runtime, draft 1](prose/profiles/portable-app-runtime.md) | Core identity and Control/security lifecycle; `org.ozma.portable-app/1`; private settings are distinct from object storage | Envelope schema vectors; provider semantics and host qualification pending |
 
 Prose defines semantics; schemas, Protobuf and API descriptions define their

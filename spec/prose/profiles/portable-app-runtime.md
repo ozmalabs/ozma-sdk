@@ -52,9 +52,10 @@ provider-local interpretation.
 
 ## Private settings
 
-Settings are scoped to the authenticated app identity and a host-reserved
-namespace; the app supplies a key, not a namespace, path or object reference,
-and cannot address another app's settings. Writes carry a stable
+At activation, the host binds the manifest's `settings.namespace` to the
+authenticated app identity. Two apps declaring the same namespace still have
+separate settings. Keyed operations supply a key within that binding; requests
+cannot select another namespace. Writes carry a stable
 `request_id` and the caller's expected revision. `accepted` means queued only;
 it is not a durable acknowledgement. `committed(revision)` means the complete
 new value and revision were atomically replaced and durably committed according
@@ -74,10 +75,10 @@ it supports (`process_crash`, `host_restart`, or `power_loss`); the shared SDK
 contract does not imply a stronger durability guarantee than that provider
 has qualified. Values and aggregate namespace storage are bounded by the
 manifest limits. Invalid size or quota is denied without partial replacement.
-Removing or replacing a setting only changes this settings value/revision under
-the provider's declared durability model. It is not a claim of secure erasure
-and says nothing about copies in logs, backups, replicas, caches or user objects;
-those remain governed by their own storage and data-lifecycle contracts.
+V1 has no portable settings delete operation. A committed `settings.put` with
+`value: null` stores JSON null as the value at the new revision. Neither a
+replacement nor host-managed removal guarantees secure erasure of earlier
+values; retained copies remain subject to their own data-lifecycle contracts.
 
 ## Bounded logging
 
