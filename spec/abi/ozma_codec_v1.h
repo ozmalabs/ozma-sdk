@@ -24,10 +24,11 @@ typedef int ozma_s32;
 #define OZMA_EINVAL  1  /* bad argument, handle or range */
 #define OZMA_EBUSY   2  /* carrier full or sequence lead limit reached */
 #define OZMA_ENOSPC  3  /* frame, retention or reassembly bound exceeded */
-#define OZMA_EPERM   4  /* operation not allowed for this direction or flow */
+#define OZMA_EPERM   4  /* not allowed: wrong direction or flow, duplicate frame,
+                           reset or abandoned stream, or no flush program */
 
 /* ozma_encode_ctx.mode and ozma_deliver mode */
-#define OZMA_MODE_STREAM  1  /* ordered, reliable octets at an offset */
+#define OZMA_MODE_STREAM  1  /* ordered octets at an offset; reliable only when retained */
 #define OZMA_MODE_MESSAGE 2  /* one whole message, delivered at most once, unordered */
 
 /* ozma_flush_ctx.event */
@@ -43,9 +44,11 @@ typedef int ozma_s32;
 #define OZMA_P_REVISION       5  /* edge contract revision */
 #define OZMA_P_HEADER_BYTES   6  /* rendered header size */
 #define OZMA_P_TAG_BYTES      7  /* AEAD tag size */
-#define OZMA_P_LARGEST_ACKED  8  /* per send flow; UINT64_MAX before any ack */
+#define OZMA_P_LARGEST_ACKED  8  /* per send flow; UINT64_MAX before any ack,
+                                    while the seal lead limit counts from 0 */
 
-/* Host reset code for streams lost to a failed decode */
+/* Reset code for host-originated resets after a failed invocation. Codecs
+ * pass it to ozma_stream_reset only to relay a peer reset that carried it. */
 #define OZMA_RESET_CODEC_FAILURE 0xffffffffu
 
 /* Opaque handles. Valid only within the invocation that produced them. */
@@ -62,7 +65,7 @@ struct ozma_encode_ctx {
 	ozma_u32 stream;
 	ozma_u8 mode;
 	ozma_u8 fin;           /* OZMA_MODE_STREAM: last octets of the stream */
-	ozma_u8 reset;         /* consumer reset this stream; len is 0 */
+	ozma_u8 reset;         /* local consumer or host reset this stream; len is 0 */
 	ozma_u8 pad;
 	ozma_u32 reset_code;
 };
@@ -96,9 +99,11 @@ extern ozma_s32 ozma_body_write(struct ozma_body *b, const void *src,
 extern ozma_s32 ozma_body_append(struct ozma_body *b, struct ozma_payload *p,
 				 ozma_u32 off, ozma_u32 len) __ksym;
 extern void ozma_body_drop(struct ozma_body *b) __ksym;
+/* On success consumes b. On failure returns NULL, sets *err and leaves b held. */
 extern struct ozma_sealed *ozma_seal(struct ozma_body *b, ozma_s32 *err) __ksym;
 extern ozma_s32 ozma_emit(struct ozma_sealed *s) __ksym;
 extern ozma_s32 ozma_retain(struct ozma_sealed *s) __ksym;
+/* Consumes s without sending and releases any retained copy. */
 extern void ozma_sealed_drop(struct ozma_sealed *s) __ksym;
 extern ozma_s32 ozma_ack(ozma_u16 flow, ozma_u64 seq) __ksym;
 extern ozma_s32 ozma_plain_read(struct ozma_plain *p, ozma_u32 off,
