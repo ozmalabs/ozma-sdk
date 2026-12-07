@@ -9,6 +9,11 @@ connector, and a link or address does not grant access.
 
 ## Claims and constraints
 
+A network selector applies at the boundary where its protocol is present.
+For [carrier-independent mappings](transport-graph.md#carrier-independent-interfaces),
+an ingress TCP address identifies a TCP endpoint; it does not identify the
+service principal or establish that any intermediate hop uses IP.
+
 Name the selector's scope, direction, endpoints, protocol revision and
 connection or packet state when applicable. A plan must preserve pinned
 positions, ordered rules, default actions, and where transforms occur. If the
