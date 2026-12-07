@@ -32,19 +32,38 @@ adopts an existing vault by describing it; adoption does not move its items.
 ## Items
 
 `nativeRef` is the provider's own identifier, compared exactly and never
-reinterpreted; one native item has one record per vault. `revision` identifies the version. A request pinned to a
-revision that is not current is `unavailable`; a newer value is never
-substituted. `publicPart` is limited to an OpenSSH public-key line, a
-known-hosts line or a `SHA256:` fingerprint, and is required whenever `public`
-is listed, and its encoded key type must match the algorithm it names. Labels
-are short identifiers. Items have no `extensions`; vault and graph
-`extensions` hold only numbers, booleans and identifier-shaped strings, so
-free text and blobs cannot be represented there.
+reinterpreted; one native item has one record per vault. `revision`
+identifies the version. A request pinned to a revision that is not current is
+`unavailable`; a newer value is never substituted. `revision`, `location` and
+the graph `revision` are bounded identifiers: at most 128 characters, no
+whitespace.
+
+`publicPart` is required whenever `public` is listed. Its form depends on the
+item kind:
+
+| Kind | `publicPart` form |
+|---|---|
+| `ssh-key`, `ssh-certificate-authority` | OpenSSH public-key line (type, key, optional comment without spaces) or `SHA256:` fingerprint. `authorized_keys` options are not represented. |
+| `host-trust` | `known_hosts` line (optional `@cert-authority` or `@revoked` marker, plain or hashed host field, key, optional comment) or fingerprint |
+| other kinds | `SHA256:` fingerprint only |
+
+Supported key types are `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256/384/521`
+and the `sk-` security-key forms of ed25519 and ecdsa-nistp256. OpenSSH
+certificate lines (`*-cert-v01@openssh.com`) are not supported in this draft;
+describe the signing CA as a `ssh-certificate-authority` item instead.
+
+Labels are short identifiers. Items have no `extensions`; vault and graph
+`extensions` hold numbers, booleans, null and identifier-shaped strings, so
+free-text strings cannot be represented there. Extensions are not a
+confidentiality boundary: numbers and identifier strings can still encode
+data, so a producer must not place secret values in them.
 
 A record must not contain private keys, passwords, tokens or other secret
-values. The bounded fields above are the enforceable boundary. The reference
-tool also scans every string for well-known secret formats; that scan is a
-lint and cannot prove a record is free of secrets.
+values. The schema's bounded fields reduce where such values can appear; the
+key-blob and graph rules below complete the boundary, so schema validity alone
+does not satisfy it. The reference tool also scans every string for
+well-known secret formats; that scan is a lint and cannot prove a record is
+free of secrets.
 
 `release` lists how the item may leave the vault:
 
@@ -67,7 +86,14 @@ the vault's own tooling and is outside this draft.
 A consumer must also reject a graph in which: an id repeats; an item names a
 vault that is not in the graph; a vault lists one native item twice; or an
 item's release mode needs a vault operation the vault does not list (`sign`
-for `sign-only`, `reveal` for `secret`, `metadata` for `public`). The SDK
+for `sign-only`, `reveal` for `secret`, `metadata` for `public`).
+
+It must also decode every `publicPart` key and reject it unless the base64
+blob is exactly a public key of the named type: the encoded type matches the
+name, the fields have the lengths that type defines (a 32-byte ed25519 key, an
+uncompressed point on the named curve, an RSA exponent and modulus of at least
+2048 bits, an `ssh:` application for security keys), and no bytes follow.
+A prefix that decodes correctly does not make the rest public. The SDK
 round-trip reference applies these rules on import and export.
 
 ## Use
@@ -75,7 +101,8 @@ round-trip reference applies these rules on import and export.
 Each use is a `vault.use` decision under [scoped access](scoped-access.md) for
 the principal, the item, the release mode and the purpose (for example a
 terminal transport). Admission for one mode or purpose does not admit
-another. A request without a known mode and a purpose is malformed.
+another. A request whose item, purpose or pinned revision is not a string, or
+without a known mode and a nonempty purpose, is malformed.
 
 Checks run in this order:
 

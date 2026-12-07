@@ -15,7 +15,7 @@
       "const": "org.ozma.vault-graph/1"
     },
     "revision": {
-      "$ref": "#/$defs/text"
+      "$ref": "#/$defs/token"
     },
     "vaults": {
       "type": "array",
@@ -37,10 +37,6 @@
     "id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
-    },
-    "text": {
-      "type": "string",
-      "minLength": 1
     },
     "extensions": {
       "type": "object",
@@ -79,7 +75,7 @@
           ]
         },
         "location": {
-          "$ref": "#/$defs/text",
+          "$ref": "#/$defs/token",
           "description": "Graph node, service or device that holds the vault."
         },
         "custody": {
@@ -313,7 +309,7 @@
           "description": "Provider-native item identifier, opaque."
         },
         "revision": {
-          "$ref": "#/$defs/text"
+          "$ref": "#/$defs/token"
         },
         "release": {
           "type": "array",
@@ -430,31 +426,107 @@
               "publicPart"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ssh-key",
+                  "ssh-certificate-authority"
+                ]
+              }
+            },
+            "required": [
+              "publicPart"
+            ]
+          },
+          "then": {
+            "properties": {
+              "publicPart": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/keyLine"
+                  },
+                  {
+                    "$ref": "#/$defs/fingerprint"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "host-trust"
+                ]
+              }
+            },
+            "required": [
+              "publicPart"
+            ]
+          },
+          "then": {
+            "properties": {
+              "publicPart": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/knownHostsLine"
+                  },
+                  {
+                    "$ref": "#/$defs/fingerprint"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "password",
+                  "token",
+                  "api-key",
+                  "tls-key",
+                  "wrapped-key",
+                  "note"
+                ]
+              }
+            },
+            "required": [
+              "publicPart"
+            ]
+          },
+          "then": {
+            "properties": {
+              "publicPart": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/fingerprint"
+                  }
+                ]
+              }
+            }
+          }
         }
       ]
     },
     "publicPart": {
-      "description": "Public key line, host-key line or SHA256 fingerprint. Never secret material.",
+      "description": "Public material only. Its accepted form depends on the item kind.",
       "type": "string",
-      "maxLength": 16384,
-      "oneOf": [
-        {
-          "pattern": "^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com) [A-Za-z0-9+/]+={0,2}( [A-Za-z0-9@._-]{1,128})?$"
-        },
-        {
-          "pattern": "^[A-Za-z0-9.*?\\[\\]:,-]{1,253} (ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com) [A-Za-z0-9+/]+={0,2}$"
-        },
-        {
-          "pattern": "^SHA256:[A-Za-z0-9+/]{43}$"
-        }
-      ]
+      "maxLength": 16384
     },
     "label": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
     },
     "extensionValue": {
-      "description": "Extension data. Strings are identifier-shaped; free text and blobs are not representable.",
+      "description": "Extension data. Strings are identifier-shaped; free-text strings are not representable.",
       "oneOf": [
         {
           "type": [
@@ -484,6 +556,25 @@
           }
         }
       ]
+    },
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,127}$",
+      "description": "Bounded identifier: no whitespace, at most 128 characters."
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^SHA256:[A-Za-z0-9+/]{43}$"
+    },
+    "keyLine": {
+      "type": "string",
+      "pattern": "^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com) [A-Za-z0-9+/]+={0,2}( [A-Za-z0-9@._:+=-]{1,128})?$",
+      "description": "OpenSSH public-key line without options."
+    },
+    "knownHostsLine": {
+      "type": "string",
+      "pattern": "^(@cert-authority |@revoked )?(\\|1\\|[A-Za-z0-9+/]{27}=\\|[A-Za-z0-9+/]{27}=|[A-Za-z0-9.*?\\[\\]:,-]{1,253}) (ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com) [A-Za-z0-9+/]+={0,2}( [A-Za-z0-9@._:+=-]{1,128})?$",
+      "description": "known_hosts line: optional marker, plain or hashed host field, key, optional comment."
     }
   }
 }

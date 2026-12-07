@@ -33,33 +33,76 @@ def strings(value):
             yield from strings(item)
 
 
-KEY_TYPES = {'ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384',
-             'ecdsa-sha2-nistp521', 'sk-ssh-ed25519@openssh.com'}
+# Public-key wire layouts (RFC 4253 6.6, RFC 5656 3.1, RFC 8709 4, OpenSSH
+# PROTOCOL.u2f). Each field is a length-prefixed string; `point` is an
+# uncompressed EC point of the stated length.
+EC_POINT = {'nistp256': 65, 'nistp384': 97, 'nistp521': 133}
+KEY_LAYOUTS = {
+    'ssh-ed25519': ('ed25519',),
+    'ssh-rsa': ('mpint', 'mpint'),
+    'ecdsa-sha2-nistp256': ('curve', 'point'),
+    'ecdsa-sha2-nistp384': ('curve', 'point'),
+    'ecdsa-sha2-nistp521': ('curve', 'point'),
+    'sk-ssh-ed25519@openssh.com': ('ed25519', 'application'),
+    'sk-ecdsa-sha2-nistp256@openssh.com': ('curve', 'point', 'application'),
+}
+KEY_LINE_KINDS = {'ssh-key', 'ssh-certificate-authority'}
 
 
-def check_public_part(text):
-    """Require an OpenSSH public-key blob whose encoded type matches its name.
+def check_key_blob(name, blob):
+    """Require a complete public-key blob of type `name` and nothing more.
 
-    Spelling alone admits any base64, including an `openssh-key-v1` private
-    key, in the key position.
+    Every byte must belong to a public field of that key type, so no private
+    key or other payload can ride along after a valid prefix.
     """
+    try:
+        data = base64.b64decode(blob, validate=True)
+    except binascii.Error:
+        raise ValueError('publicPart is not base64') from None
+    fields, offset = [], 0
+    while offset < len(data):
+        if offset + 4 > len(data):
+            raise ValueError('publicPart has a truncated field')
+        (size,) = struct.unpack('>I', data[offset:offset + 4])
+        offset += 4
+        if offset + size > len(data):
+            raise ValueError('publicPart has a truncated field')
+        fields.append(data[offset:offset + size])
+        offset += size
+    layout = KEY_LAYOUTS[name]
+    if len(fields) != 1 + len(layout) or fields[0] != name.encode():
+        raise ValueError('publicPart key type does not match its encoding')
+    curve = name.split('-')[-1].split('@')[0]
+    for kind, value in zip(layout, fields[1:]):
+        if kind == 'ed25519' and len(value) != 32:
+            raise ValueError('publicPart ed25519 key must be 32 bytes')
+        if kind == 'curve' and value != curve.encode():
+            raise ValueError('publicPart curve does not match its key type')
+        if kind == 'point' and (len(value) != EC_POINT[curve] or value[:1] != b'\x04'):
+            raise ValueError('publicPart is not an uncompressed EC point')
+        if kind == 'mpint' and (not value or value[0] & 0x80 or (value[0] == 0 and len(value) > 1
+                                                                 and not value[1] & 0x80)):
+            raise ValueError('publicPart RSA integer is not a positive minimal mpint')
+        if kind == 'application' and not value.startswith(b'ssh:'):
+            raise ValueError('publicPart security-key application must start with ssh:')
+    if name == 'ssh-rsa' and len(fields[2].lstrip(b'\x00')) < 256:
+        raise ValueError('publicPart RSA modulus is shorter than 2048 bits')
+
+
+def check_public_part(kind, text):
+    """Check `publicPart` against the form its item kind allows."""
     if text.startswith('SHA256:'):
         return
     words = text.split(' ')
-    for i, word in enumerate(words[:-1]):
-        if word in KEY_TYPES:
-            name, blob = word, words[i + 1]
-            break
+    if kind in KEY_LINE_KINDS:
+        position = 0
+    elif kind == 'host-trust':
+        position = 2 if words[0] in ('@cert-authority', '@revoked') else 1
     else:
-        raise ValueError('publicPart has no public key')
-    try:
-        data = base64.b64decode(blob, validate=True)
-        (size,) = struct.unpack('>I', data[:4])
-        encoded = data[4:4 + size].decode('ascii')
-    except (binascii.Error, struct.error, UnicodeDecodeError):
-        raise ValueError('publicPart is not an OpenSSH public key') from None
-    if encoded != name:
-        raise ValueError('publicPart key type does not match its encoding')
+        raise ValueError(f'{kind} items may carry only a SHA256 fingerprint')
+    if len(words) <= position + 1 or words[position] not in KEY_LAYOUTS:
+        raise ValueError('publicPart has no public key in the expected position')
+    check_key_blob(words[position], words[position + 1])
 
 
 def verify(graph):
@@ -83,7 +126,7 @@ def verify(graph):
             raise ValueError(f'{item["id"]}: native item already described')
         native.add((item['vault'], item['nativeRef']))
         if 'publicPart' in item:
-            check_public_part(item['publicPart'])
+            check_public_part(item['kind'], item['publicPart'])
         for mode in item['release']:
             if RELEASE_OPERATION[mode] not in vault['operations']:
                 raise ValueError(f'{item["id"]}: vault {vault["id"]} cannot {RELEASE_OPERATION[mode]}')
@@ -99,8 +142,9 @@ def use_item(graph, request, admitted, unlocked):
     set of vault ids currently unlocked. Checks run in this order: admission,
     lock, revision.
     """
+    purpose, revision = request.get('purpose'), request.get('revision', '')
     if (not isinstance(request.get('item'), str) or request.get('mode') not in RELEASE_OPERATION
-            or not request.get('purpose')):
+            or not isinstance(purpose, str) or not purpose or not isinstance(revision, str)):
         raise ValueError('malformed vault use request')
     items = {i['id']: i for i in graph['items']}
     item = items.get(request['item'])

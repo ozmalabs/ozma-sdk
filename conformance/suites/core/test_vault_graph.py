@@ -1,18 +1,33 @@
 # SPDX-License-Identifier: MIT
+import base64
 import copy
 import json
+import struct
 from pathlib import Path
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
-from vault_graph import use_item, verify
+from jsonschema import Draft202012Validator, ValidationError
+from vault_graph import SCHEMA, use_item, verify
 
 FIXTURE = ROOT / 'conformance/roundtrip/fixtures/vault-graph.json'
 
 
 PURPOSE = 'terminal:t.ssh'
+SCHEMA_ONLY = Draft202012Validator(json.loads(SCHEMA.read_text()))
+
+
+def blob(*fields):
+    return base64.b64encode(b''.join(struct.pack('>I', len(f)) + f for f in fields)).decode()
+
+
+ED = blob(b'ssh-ed25519', bytes(range(32)))
+POINT = b'\x04' + bytes(64)
+SK_ECDSA = blob(b'sk-ecdsa-sha2-nistp256@openssh.com', b'nistp256', POINT, b'ssh:')
+SK_ED = blob(b'sk-ssh-ed25519@openssh.com', bytes(32), b'ssh:')
+HASHED = '|1|' + base64.b64encode(bytes(20)).decode() + '|' + base64.b64encode(bytes(range(20))).decode()
 
 
 class VaultGraph(unittest.TestCase):
@@ -66,37 +81,76 @@ class VaultGraph(unittest.TestCase):
 
     def test_structural_rules(self):
         pem = '-----BEGIN OPENSSH PRIVATE KEY-----'
+        hidden = blob(b'ssh-ed25519', bytes(32), pem.encode())
+        key = lambda value: lambda g: g['items'][0].update(publicPart=value)
+        host = lambda value: lambda g: g['items'][3].update(publicPart=value)
+        # (name, mutation, rejected by the JSON Schema alone?)
         cases = [
-            ('private key in publicPart', lambda g: g['items'][1].update(publicPart=pem)),
-            ('token in publicPart', lambda g: g['items'][0].update(publicPart='ghp_abcdefghijklmnopqrstuvwxyz0123456789')),
-            ('private key in nativeRef', lambda g: g['items'][1].update(nativeRef='-----BEGIN')),
-            ('lowercase key in label value', lambda g: g['items'][1].update(labels={'k': 'private-key'})),
-            ('label key with spaces', lambda g: g['items'][1].update(labels={'BEGIN OPENSSH PRIVATE KEY': 'x'})),
-            ('item extensions', lambda g: g['items'][2].update(extensions={'example.x/1': {'password': 'hunter2'}})),
-            ('age key in graph extensions', lambda g: g.update(extensions={'example.x/1': 'AGE-SECRET-KEY-1QQQ'})),
-            ('password signs', lambda g: g['items'][2].update(release=['sign-only'])),
-            ('token signs', lambda g: g['items'][2].update(kind='token', release=['sign-only'])),
-            ('private key released', lambda g: g['items'][1].update(release=['secret'])),
-            ('host trust secret', lambda g: g['items'][3].update(release=['secret'])),
-            ('public without public part', lambda g: g['items'][4].update(release=['public'])),
-            ('vault cannot sign', lambda g: g['vaults'][2].update(operations=['list', 'metadata'])),
-            ('dangling vault', lambda g: g['items'][0].update(vault='vault.missing')),
-            ('shared vault always unlocked', lambda g: g['vaults'][1]['custody'].update(unlock='none')),
-            ('ozma vault claims device custody', lambda g: g['vaults'][0]['custody'].update(holder='device', unlock='none')),
-            ('duplicate native item', lambda g: g['items'][2].update(nativeRef=g['items'][1]['nativeRef'])),
-            ('private key blob as public key', lambda g: g['items'][0].update(publicPart='ssh-rsa b3BlbnNzaC1rZXktdjEAAAAA')),
-            ('key type mismatch', lambda g: g['items'][0].update(publicPart='ssh-rsa ' + g['items'][0]['publicPart'].split()[1])),
-            ('password in vault extensions', lambda g: g['vaults'][2].update(extensions={'example.x/1': {'pw': 'hunter2!'}})),
-            ('free text in graph extensions', lambda g: g.update(extensions={'example.x/1': 'two words'})),
-            ('ozma vault with OS unlock', lambda g: g['vaults'][0]['custody'].update(unlock='os-session')),
-            ('duplicate id', lambda g: g['items'][1].update(id='vault.team')),
+            ('private key in publicPart', lambda g: g['items'][1].update(publicPart=pem), True),
+            ('token in publicPart', key('ghp_abcdefghijklmnopqrstuvwxyz0123456789'), True),
+            ('private key in nativeRef', lambda g: g['items'][1].update(nativeRef='-----BEGIN'), False),
+            ('lowercase key in label value', lambda g: g['items'][1].update(labels={'k': 'private-key'}), False),
+            ('label key with spaces', lambda g: g['items'][1].update(labels={'BEGIN OPENSSH PRIVATE KEY': 'x'}), True),
+            ('item extensions', lambda g: g['items'][2].update(extensions={'example.x/1': {'password': 'hunter2'}}), True),
+            ('age key in graph extensions', lambda g: g.update(extensions={'example.x/1': 'AGE-SECRET-KEY-1QQQ'}), False),
+            ('password signs', lambda g: g['items'][2].update(release=['sign-only']), True),
+            ('token signs', lambda g: g['items'][2].update(kind='token', release=['sign-only']), True),
+            ('private key released', lambda g: g['items'][1].update(release=['secret']), True),
+            ('host trust secret', lambda g: g['items'][3].update(release=['secret']), True),
+            ('public without public part', lambda g: g['items'][4].update(release=['public']), True),
+            ('vault cannot sign', lambda g: g['vaults'][2].update(operations=['list', 'metadata']), False),
+            ('dangling vault', lambda g: g['items'][0].update(vault='vault.missing'), False),
+            ('shared vault always unlocked', lambda g: g['vaults'][1]['custody'].update(unlock='none'), True),
+            ('ozma vault claims device custody',
+             lambda g: g['vaults'][0]['custody'].update(holder='device', unlock='none'), True),
+            ('duplicate native item', lambda g: g['items'][2].update(nativeRef=g['items'][1]['nativeRef']), False),
+            ('private key blob as public key', key('ssh-rsa b3BlbnNzaC1rZXktdjEAAAAA'), False),
+            ('key type mismatch', key('ssh-rsa ' + ED), False),
+            ('private key after a valid key', key('ssh-ed25519 ' + hidden), False),
+            ('type string without key', key('ssh-ed25519 ' + blob(b'ssh-ed25519')), False),
+            ('oversized ed25519 key', key('ssh-ed25519 ' + blob(b'ssh-ed25519', bytes(64))), False),
+            ('authorized_keys options on a key', key('restrict ssh-ed25519 ' + ED), True),
+            ('host line on a key item', key('db1 ssh-ed25519 ' + ED), True),
+            ('key line on host trust', host('ssh-ed25519 ' + ED), True),
+            ('public key on a password', lambda g: g['items'][2].update(publicPart='ssh-ed25519 ' + ED), True),
+            ('password in vault extensions', lambda g: g['vaults'][2].update(extensions={'example.x/1': {'pw': 'hunter2!'}}), True),
+            ('free text in graph extensions', lambda g: g.update(extensions={'example.x/1': 'two words'}), True),
+            ('free text in location', lambda g: g['vaults'][0].update(location='hunter2 correct horse'), True),
+            ('free text in item revision', lambda g: g['items'][2].update(revision='my password is hunter2'), True),
+            ('long blob in graph revision', lambda g: g.update(revision='b3BlbnNzaC1rZXktdjE' * 10), True),
+            ('ozma vault with OS unlock', lambda g: g['vaults'][0]['custody'].update(unlock='os-session'), True),
+            ('duplicate id', lambda g: g['items'][1].update(id='vault.team'), False),
         ]
-        for name, change in cases:
+        for name, change, by_schema in cases:
             with self.subTest(name):
                 bad = copy.deepcopy(self.graph)
                 change(bad)
-                with self.assertRaises(Exception):
+                self.assertEqual(not SCHEMA_ONLY.is_valid(bad), by_schema)
+                with self.assertRaises(ValidationError if by_schema else ValueError):
                     verify(bad)
+
+    def test_public_forms_accepted(self):
+        forms = [
+            (0, 'ssh-ed25519 ' + ED + ' ca@example'),
+            (0, 'sk-ecdsa-sha2-nistp256@openssh.com ' + SK_ECDSA),
+            (0, 'sk-ssh-ed25519@openssh.com ' + SK_ED + ' yubikey'),
+            (0, 'SHA256:' + 'A' * 43),
+            (3, HASHED + ' ssh-ed25519 ' + ED),
+            (3, '@cert-authority *.prod.example ssh-ed25519 ' + ED),
+            (3, '[db1.prod.example]:2222 ssh-ed25519 ' + ED + ' rotated-2026'),
+        ]
+        for index, value in forms:
+            with self.subTest(value[:40]):
+                graph = copy.deepcopy(self.graph)
+                graph['items'][index]['publicPart'] = value
+                verify(graph)
+
+    def test_malformed_request_types(self):
+        for request in [dict(item='item.prod-hosts', mode='public', purpose=['x']),
+                        dict(item='item.prod-hosts', mode='public', purpose=''),
+                        dict(item='item.prod-hosts', mode='public', purpose=PURPOSE, revision=['4'])]:
+            with self.subTest(request), self.assertRaises(ValueError):
+                use_item(self.graph, request, self.all, self.open)
 
     def test_ephemeral_ozma_store(self):
         graph = copy.deepcopy(self.graph)
