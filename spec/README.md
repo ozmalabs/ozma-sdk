@@ -64,6 +64,26 @@ their status and applicability are independent. The AGPL runtime
 | `../conformance/golden/device-firmware-manifest-v1.json` | Initial shared Core/HAL/module acceptance vectors | firmware runtimes, builders |
 | `../conformance/golden/device-hal-request-v1.json` | Device HAL v1 typed request/result acceptance vectors | firmware runtimes, target HALs |
 
+## Offline identifier resolution
+
+Use the registry and files from the same pinned SDK snapshot. Each
+`schemas[].id` is a contract identifier. Its optional `document` is relative
+to `spec/`; absence means a known marker without a packaged document. Each
+`documents[].id` names the local file at `path` (including prose). Each
+packaged JSON Schema's root `$id` names that same file. Different identifiers
+for one file are lookup aliases; they do not change the value accepted in a
+payload's `schema` or `schema_id` field. For example, `org.ozma.widget-ir/1`
+and `https://ozma.io/schemas/display/ir-v1.schema.json` resolve to one file.
+Some `$id` values are already contract IDs.
+
+Match the entire identifier exactly. Do not rewrite domains or versions,
+derive paths from URLs, or fetch missing documents. Multiple bindings for
+one spelling must agree or loading fails. In Python, use
+[`load_registry(spec)`](../tools/schema_registry.py): `index[identifier]`
+returns a local `Path`, returns `None` for a known documentless marker, or
+raises `KeyError` for an unknown identifier. This is whole-document lookup;
+fragment evaluation is a separate JSON Schema operation.
+
 ## Rules
 
 **Native-state fidelity applies across IRs.** For each supported native
