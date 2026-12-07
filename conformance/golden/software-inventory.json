@@ -1,0 +1,113 @@
+{
+  "records": [
+    {
+      "name": "Half-Life",
+      "source": "steam",
+      "source_id": "70",
+      "version": "123",
+      "latest_version": "",
+      "install_path": "C:\\Steam\\steamapps\\common\\Half-Life",
+      "scope": "user",
+      "user_id": "",
+      "channel": "",
+      "architecture": "",
+      "managed_by": "steam",
+      "update_state": "external_managed",
+      "license_state": "",
+      "identifiers": {
+        "steam_appid": "70"
+      },
+      "metadata": {
+        "appid": "70",
+        "installdir": "Half-Life",
+        "buildid": "123",
+        "StateFlags": 4,
+        "SizeOnDisk": 524288000
+      }
+    },
+    {
+      "name": "Example Notes",
+      "source": "microsoft_store",
+      "source_id": "Example.Notes_8wekyb3d8bbwe",
+      "version": "2.1.0.0",
+      "latest_version": "",
+      "install_path": "",
+      "scope": "provisioned",
+      "user_id": "",
+      "channel": "",
+      "architecture": "x64",
+      "managed_by": "microsoft_store",
+      "update_state": "external_managed",
+      "license_state": "",
+      "identifiers": {
+        "package_family_name": "Example.Notes_8wekyb3d8bbwe",
+        "package_full_name": "Example.Notes_2.1.0.0_x64__8wekyb3d8bbwe"
+      },
+      "metadata": {
+        "publisher": "CN=Example",
+        "is_framework": false,
+        "signature_kind": "Store",
+        "status": "Ok"
+      }
+    },
+    {
+      "name": "vim",
+      "source": "dpkg",
+      "source_id": "vim",
+      "version": "2:9.1.0016-1",
+      "latest_version": "",
+      "install_path": "",
+      "scope": "unknown",
+      "user_id": "",
+      "channel": "",
+      "architecture": "",
+      "managed_by": "dpkg",
+      "update_state": "unknown",
+      "license_state": "",
+      "identifiers": {},
+      "metadata": {}
+    },
+    {
+      "name": "7-Zip",
+      "source": "winget",
+      "source_id": "7zip.7zip",
+      "version": "24.09",
+      "latest_version": "25.01",
+      "install_path": "",
+      "scope": "unknown",
+      "user_id": "",
+      "channel": "",
+      "architecture": "",
+      "managed_by": "winget",
+      "update_state": "outdated",
+      "license_state": "",
+      "identifiers": {},
+      "metadata": {}
+    }
+  ],
+  "reported_at": 1796011200.5,
+  "sources": [
+    {
+      "source": "steam",
+      "operations": [
+        "discover",
+        "inventory",
+        "launch"
+      ],
+      "external_only": true,
+      "observed": true
+    },
+    {
+      "source": "winget",
+      "operations": [
+        "inventory",
+        "latest",
+        "install",
+        "update",
+        "remove"
+      ],
+      "external_only": false,
+      "observed": true
+    }
+  ]
+}

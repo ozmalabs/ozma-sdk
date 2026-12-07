@@ -3,6 +3,7 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.software-inventory/1","owner":"core","status":"draft","document":"schemas/core/software-inventory-v1.schema.json","description":"Per-host installed software snapshot with source-native identity, update ownership and source operations."},
     {"id":"org.ozma.terminal-graph/1","owner":"core","status":"draft","document":"schemas/terminal/graph-v1.schema.json","description":"Terminal endpoints, sessions, transports, presentations, style intent and clipboard routing."},
     {"id":"org.ozma.device-characterization/1","owner":"device","status":"draft","document":"schemas/device/characterization-v1.schema.json","description":"Evidence-backed physical device, port and display response claims."},
     {"id":"org.ozma.directory-ir/1","owner":"core","status":"draft","document":"schemas/core/directory-ir-v1.schema.json","description":"Scoped directory capture with recoverable Graph/LDIF documents and provenance-linked relationship projections."},

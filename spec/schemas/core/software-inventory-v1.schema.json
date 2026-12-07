@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/software-inventory-v1.schema.json",
+  "title": "Software inventory snapshot (draft)",
+  "description": "Body of one host inventory report. Field names match the runtime wire format.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["records", "reported_at"],
+  "properties": {
+    "records": {"type": "array", "items": {"$ref": "#/$defs/record"}},
+    "reported_at": {"type": "number", "minimum": 0},
+    "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}}
+  },
+  "$defs": {
+    "token": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_]*$"},
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "source"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "source": {"$ref": "#/$defs/token"},
+        "source_id": {"type": "string"},
+        "version": {"type": "string"},
+        "latest_version": {"type": "string"},
+        "install_path": {"type": "string"},
+        "scope": {"enum": ["system", "user", "provisioned", "unknown"]},
+        "user_id": {"type": "string"},
+        "user_sid": {"type": "string"},
+        "channel": {"type": "string"},
+        "architecture": {"type": "string"},
+        "managed_by": {"type": "string"},
+        "update_state": {"enum": ["current", "outdated", "external_managed", "unknown", "unsupported"]},
+        "license_state": {"type": "string"},
+        "identifiers": {"type": "object", "additionalProperties": {"type": "string"}},
+        "metadata": {"type": "object"}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "operations"],
+      "properties": {
+        "source": {"$ref": "#/$defs/token"},
+        "operations": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["discover", "inventory", "latest", "install", "update", "remove", "launch"]}
+        },
+        "external_only": {"type": "boolean"},
+        "observed": {"type": "boolean"}
+      },
+      "if": {"properties": {"external_only": {"const": true}}, "required": ["external_only"]},
+      "then": {"properties": {"operations": {"not": {"contains": {"enum": ["install", "update", "remove"]}}}}}
+    }
+  }
+}
