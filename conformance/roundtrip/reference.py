@@ -12,8 +12,16 @@ sys.path.insert(0, str(SDK / 'tools'))
 from contract_ir import lower, raise_json, unique
 
 
+# Field types of ozma.v1.ValueType (spec/proto/ozma/v1/data.proto).
+FIELD_TYPES = {'sint', 'uint', 'real', 'bool', 'string', 'enum', 'bytes', 'timestamp'}
+
+
 def validate(source, profile):
     doc = json.loads(source, object_pairs_hook=unique)
+    if profile.get('fieldTypes'):
+        for field in doc.get('fields', []):
+            if field.get('type') not in FIELD_TYPES:
+                raise ValueError(f'unrecognised field type {field.get("type")!r}')
     if 'schema' in profile:
         schema = json.loads((SDK / 'spec/schemas' / profile['schema']).read_text())
         Draft202012Validator(schema).validate(doc)
