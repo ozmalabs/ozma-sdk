@@ -1,0 +1,77 @@
+# OzmaFS: versioned items and native storage graphs (draft)
+
+OzmaFS connects storage providers through scoped identity, pinned references,
+observable consistency, and lifecycle evidence. It is not a common disk format.
+The [object storage profile](object-storage.md) governs views and indexing;
+[Control](../core/control.md) governs access, including evaluation of predicates
+and graph edges. The [data lifecycle](../core/security-and-data-lifecycle.md)
+profile governs retained copies and claims of erasure.
+
+## First SDK contracts
+
+- [Item store](../../contracts/item-store-draft-1.json): resolve a current item,
+  read a pinned revision, publish a bounded inline record or byte value, and
+  recover a commit receipt. Collections scope identities, authorization and
+  atomicity. A revision is immutable; neither its byte digest nor a path is
+  the item ID. Providers advertise an inline size limit and qualified crash
+  model before clients select them.
+- [Git graph](../../contracts/git-graph-draft-1.json): resolve refs, read native
+  objects, test inclusive ancestry, compute all merge bases, and separately
+  advertise guarded branch advancement where recoverable. Availability and
+  authority are evaluated in the selected repository. A service may expose
+  the graph without exposing a mounted tree or any mutation.
+- [Item catalog](../../contracts/item-catalog-draft-1.json): snapshot listing
+  and an exact media-type filter, with pinned hits and explicit coverage.
+
+## Git is a native graph
+
+A commit has an ordered parent list and a root tree. Tree edges carry native
+path bytes and modes. A blob holds bytes; an annotated tag is an object with
+its own target and metadata; a ref is a mutable name. A gitlink names a commit
+in another repository and grants no access to that repository. A Git LFS
+pointer is a blob; its payload is separately authorized, verified and reported
+unavailable if missing. Verify native IDs with Git's type/length framing and
+the repository's hash algorithm. Never reinterpret a Git ID as an Ozma item
+ID. A commit maps to a collection snapshot; a tree entry is a view at that
+snapshot. Continuity of an item across a rename requires an explicit domain ID
+or a versioned mapping.
+
+Keep source history distinct from derived domain graphs. A projection records
+repository, commit, source path and object ID, plus the semantics/validator
+revision used. Approval, admission, artifacts and observed deployments link to
+that projection as separate records. A valid signature authenticates a Git
+object under a key; authorization, admission, and whether that key is trusted
+for a purpose belong to Control. A textually clean merge can still produce an
+invalid graph, such as two workloads claiming exclusive access to one volume.
+
+Honor shallow boundaries, missing objects and disclosure limits when answering
+graph queries. Use the actual Git parent graph, without replacement objects or
+grafts. A visible ref or commit ID is not a grant to every reachable object.
+Expose exact native objects only when their entire contents can be disclosed;
+redacted semantic projections have their own identity and coverage. Pin reads
+by object ID after resolution; a moved ref is never a substitute for a missing
+object. Pinning an ID does not guarantee retention.
+
+## Contracts to add before v1 promotion
+
+1. **Items and views:** staged and verified streaming/range I/O, with a
+   collection-scoped transaction for revision/head/entry/edge mutations. An
+   entry can pin a revision or follow its head. Unlinking is separate from
+   retiring revisions and from confirmed erasure.
+2. **Catalog:** exact typed filters and direct edge lookup, snapshot-bound
+   pagination and a committed change feed; bind cursors to query and caller,
+   communicate freshness/coverage, and require a rescan after invalidation.
+3. **Git projections:** pinned tree reads and diffs, semantic diffs, and typed
+   source/projection/provenance links. Use opaque bounded cursors for listing;
+   preserve native details when round-tripping. Record raw history and domain
+   validation separately. Qualification must exercise standard Git tooling.
+4. **Recovery:** consistent checkpoint export, verification and restore evidence,
+   with a watermark and failure-domain scope for each acknowledged copy.
+5. **Adjacent services:** bounded log read/tail/export with gaps and separate
+   remote acknowledgements; storage capability and lease operations; writable
+   attachments and failover only where the backend can demonstrate fencing.
+   Databases and graph engines can remain independent consumers of a qualified
+   volume or supply records and indexes under their own operation contracts.
+
+The draft contracts specify payloads and outcomes. They do not include a
+transport binding, production provider, or hardware durability claim.
