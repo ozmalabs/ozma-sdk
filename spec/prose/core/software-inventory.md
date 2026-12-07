@@ -75,7 +75,7 @@ Inspected runtime revision `edf87ce5eb61bd1cc0a02d857a3b58c607d89812`.
 
 | Producer → consumer | Mapping and limits |
 |---|---|
-| `ozma-node/src/software/` (`steam.rs`, `microsoft_store.rs`, `native.rs`) → `report.rs` | Exact for records and `{records, reported_at}`. The node does not send `sources` yet, so consumers cannot tell a failed source from an empty one. |
+| `ozma-node/src/software/` (`steam.rs`, `microsoft_store.rs`, `native.rs`) → `report.rs` | Exact for `{records, reported_at}` and every record field except `user_sid`. `SoftwareRecord` has no `user_sid`, so the node ignores it on input and never emits it; it is a controller field. The node does not send `sources` yet, so consumers cannot tell a failed source from an empty one. |
 | Controller `POST /api/v1/software/hosts/{host_id}/inventory` | Partial. The controller accepts the same body but rewrites it on ingest. Scope and update-state aliases are coerced, unknown values become `unknown`, and unknown top-level fields move into `metadata`. A controller export therefore does not round-trip the producer's bytes. A conforming consumer refuses unknown values instead. |
 | `docs/software-source-management-plan.md` §4 adapter contract | Partial. `capabilities()` maps to `sources[].operations` and `external_only`. Mutation operations are not wired in the runtime. |
 
