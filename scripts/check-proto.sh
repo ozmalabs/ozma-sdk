@@ -11,6 +11,8 @@ version=v$(cat VERSION)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 status=0
+# Semver order: a pre-release sorts before its release (v0.1.0-dev.11 < v0.1.0).
+semver_sort() { sed 's/-/~/' | sort -V | sed 's/~/-/'; }
 fail() {
   echo "error: $*" >&2
   status=1
@@ -32,11 +34,11 @@ while read -r tag; do
   else
     previous=$tag
   fi
-done < <(git tag --list 'v[0-9]*' --merged HEAD | sort -V)
+done < <(git tag --list 'v[0-9]*' --merged HEAD | semver_sort)
 
 [[ $previous == "$release" ]] ||
   fail "compatibility floor $release is not the previous release ${previous:-<none>}; rebuild baseline.bin from it (spec/proto/README.md)"
-[[ $(printf '%s\n' "$release" "$version" | sort -V | head -n 1) == "$release" ]] ||
+[[ $(printf '%s\n' "$release" "$version" | semver_sort | head -n 1) == "$release" ]] ||
   fail "VERSION $version precedes compatibility floor $release"
 
 # Rebuild the pinned release, not the candidate. Updating only baseline.bin

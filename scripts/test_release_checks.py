@@ -17,8 +17,10 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-FLOOR = 'v0.1.0-dev.11'
-NEXT = 'v0.1.0-dev.12'
+FLOOR = re.search(r'^release=(\S+)$', (ROOT / 'scripts/check-proto.sh').read_text(), re.M)[1]
+# Scenarios cut the next pre-release; final_release cuts the release itself.
+NEXT = re.sub(r'(\d+)$', lambda m: str(int(m[1]) + 1), FLOOR)
+FINAL = FLOOR.split('-')[0]
 
 
 def run(*args, cwd, check=True):
@@ -107,7 +109,7 @@ def proto_scenarios():
 
     def tag_mismatches_version(c):
         c.commit('release', tag=NEXT)
-        expect(c.check_proto(), f'tag {NEXT} does not match VERSION (v0.1.0-dev.11)')
+        expect(c.check_proto(), f'tag {NEXT} does not match VERSION ({FLOOR})')
 
     def tag_with_advanced_floor_passes(c):
         c.version(NEXT)
@@ -118,7 +120,7 @@ def proto_scenarios():
         expect(c.check_proto(), ok=True)
 
     def later_field_disappears(c):
-        # The floor is still dev.11, which never had `note`; only the dev.12
+        # The floor still predates `note`; only the NEXT
         # snapshot can detect its removal.
         c.version(NEXT)
         c.edit(PROTO, *NOTE)
@@ -129,8 +131,8 @@ def proto_scenarios():
                'Previously present field "2" with name "note" on message "NodeId" was deleted')
 
     def earlier_floor_retained(c):
-        # dev.12 (tagged without CI) broke dev.11. The candidate equals dev.12
-        # and the floor is advanced, yet dev.11 must still be enforced.
+        # NEXT (tagged without CI) broke FLOOR. The candidate equals NEXT and
+        # the floor is advanced, yet FLOOR must still be enforced.
         c.version(NEXT)
         c.edit(PROTO, *CLIENT)
         c.commit('release', tag=NEXT)
@@ -150,7 +152,19 @@ def proto_scenarios():
         c.commit('advance pin only')
         expect(c.check_proto(), f'baseline.bin is not built from {NEXT}')
 
-    for case in (current, floor_not_advanced, tag_mismatches_version,
+    def final_release(c):
+        # A release sorts after its pre-releases: cutting it passes, and the
+        # next commit must advance the floor to it.
+        if FINAL == FLOOR:
+            return  # The floor is already a final release.
+        c.version(FINAL)
+        c.commit('release', tag=FINAL)
+        expect(c.check_proto(), ok=True)
+        c.version(FINAL[:-1] + str(int(FINAL[-1]) + 1))
+        c.commit('next snapshot')
+        expect(c.check_proto(), f'compatibility floor {FLOOR} is not the previous release {FINAL}')
+
+    for case in (current, final_release, floor_not_advanced, tag_mismatches_version,
                  tag_with_advanced_floor_passes, later_field_disappears,
                  earlier_floor_retained, stale_baseline):
         scenario(case.__name__, case)
@@ -235,6 +249,35 @@ def package_scenarios(tgz):
         finally:
             os.chdir(here)
     print('ok bindings changed after tag rejected')
+
+    with tempfile.TemporaryDirectory() as tmp:
+        clone = Clone(tmp)
+        clone.edit('typescript/package.json', '"@bufbuild/protobuf": "^', '"@bufbuild/protobuf": ">=')
+        clone.commit('widen dependency')
+        version = (clone.path / 'VERSION').read_text().strip()
+        in_clone(clone.path, lambda: expect_error(lambda: check.check_provenance({'version': version}),
+                                                  r'(?s)bindings differ from v.*typescript/package\.json'))
+    print('ok package manifest changed after tag rejected')
+
+    with tempfile.TemporaryDirectory() as tmp:
+        shallow = Path(tmp) / 'shallow'
+        run('git', 'clone', '-q', '--depth', '1', ROOT.as_uri(), str(shallow), cwd=tmp)
+        in_clone(shallow, lambda: expect_error(lambda: check.check_provenance({'version': version}),
+                                               'needs a full clone'))
+        run('git', 'fetch', '-q', '--unshallow', '--no-tags', cwd=shallow)
+        run('git', 'tag', '-d', *run('git', 'tag', cwd=shallow).stdout.split(), cwd=shallow, check=False)
+        in_clone(shallow, lambda: expect_error(lambda: check.check_provenance({'version': version}),
+                                               'no release tags fetched'))
+    print('ok shallow or tagless clone rejected')
+
+
+def in_clone(path, action):
+    here = os.getcwd()
+    os.chdir(path / 'typescript')
+    try:
+        action()
+    finally:
+        os.chdir(here)
 
 
 if __name__ == '__main__':

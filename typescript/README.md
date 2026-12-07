@@ -34,10 +34,11 @@ Generated modules are re-exported from the package root. Use `toJson` /
 
 The package version equals the SDK snapshot in [`VERSION`](../VERSION).
 `@ozma/sdk` is not published to public npm. When tag `v<VERSION>` exists, CI
-requires the packaged sources, proto files and `buf.gen.yaml` to equal that
-tag, so `0.1.0-dev.11` means "bindings of `v0.1.0-dev.11`". Changing the
+requires the packaged sources, proto files, `buf.gen.yaml`, `tsconfig.json`
+and the package manifest and lockfile (apart from their version fields) to equal
+that tag, so `0.1.0-dev.11` means "bindings of `v0.1.0-dev.11`". Changing the
 bindings after a tag requires advancing `VERSION` to the snapshot being
-prepared. CI also packs the package and requires every file in the archive to
+prepared. The check needs a full clone with tags. CI also packs the package and requires every file in the archive to
 match the committed `src/` and fresh `dist/` build exactly
 (`scripts/check-ts-package.py`; negative cases in
 `scripts/test_release_checks.py package`).

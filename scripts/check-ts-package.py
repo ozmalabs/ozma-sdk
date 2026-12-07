@@ -12,11 +12,27 @@ import sys
 import tarfile
 
 # Inputs that determine the published bindings.
-BINDING_INPUTS = (':(top)typescript/src', ':(top,glob)spec/proto/**/*.proto', ':(top)buf.gen.yaml')
+BINDING_INPUTS = (':(top)typescript/src', ':(top,glob)spec/proto/**/*.proto', ':(top)buf.gen.yaml',
+                  ':(top)typescript/tsconfig.json')
+# Compared without `version`, which names the snapshot, and `files`, whose
+# effect verify() checks directly. Dependency, export or lock changes count.
+MANIFESTS = ('typescript/package.json', 'typescript/package-lock.json')
 
 
 def git(*args):
     return subprocess.run(['git', *args], capture_output=True, text=True)
+
+
+def manifest(rev, path):
+    data = json.loads(subprocess.check_output(['git', 'show', f'{rev}:{path}'], cwd=git_root()))
+    data.pop('version', None)
+    data.pop('files', None)
+    data.get('packages', {}).get('', {}).pop('version', None)
+    return data
+
+
+def git_root():
+    return git('rev-parse', '--show-toplevel').stdout.strip()
 
 
 def check_provenance(package):
@@ -24,13 +40,21 @@ def check_provenance(package):
     if package['version'] != version:
         raise ValueError(f'package version {package["version"]} is not SDK VERSION {version}')
     tag = f'v{version}'
+    # Without history and tags a missing v<VERSION> tag is indistinguishable
+    # from an unreleased snapshot, so the comparison would be skipped silently.
+    if git('rev-parse', '--is-shallow-repository').stdout.strip() != 'false':
+        raise ValueError('provenance check needs a full clone (fetch-depth: 0)')
+    if not git('tag', '--list', 'v[0-9]*').stdout.strip():
+        raise ValueError('no release tags fetched; cannot establish provenance')
     if git('rev-parse', '--verify', '--quiet', f'refs/tags/{tag}').returncode:
         return  # Snapshot being prepared; the tag check runs when it is pushed.
     changed = git('diff', '--name-only', tag, 'HEAD', '--', *BINDING_INPUTS)
     if changed.returncode:
         raise ValueError(f'cannot compare with {tag}: {changed.stderr.strip()}')
-    if changed.stdout.strip():
-        raise ValueError(f'bindings differ from {tag}; advance VERSION:\n{changed.stdout}')
+    paths = changed.stdout.split()
+    paths += [path for path in MANIFESTS if manifest(tag, path) != manifest('HEAD', path)]
+    if paths:
+        raise ValueError(f'bindings differ from {tag}; advance VERSION:\n' + '\n'.join(paths))
 
 
 def verify(archive):
