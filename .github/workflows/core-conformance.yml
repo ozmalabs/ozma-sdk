@@ -22,6 +22,8 @@ on:
       - 'spec/prose/core/**'
       - 'spec/prose/profiles/**'
       - 'spec/prose/protocol/mapping-bootstrap-v1.md'
+      - 'spec/prose/protocol/bpf-frame-mapping-v1.md'
+      - 'tools/bpf_frame_mapping.py'
       - '.github/workflows/core-conformance.yml'
   pull_request:
     paths:
@@ -44,6 +46,8 @@ on:
       - 'spec/prose/core/**'
       - 'spec/prose/profiles/**'
       - 'spec/prose/protocol/mapping-bootstrap-v1.md'
+      - 'spec/prose/protocol/bpf-frame-mapping-v1.md'
+      - 'tools/bpf_frame_mapping.py'
       - '.github/workflows/core-conformance.yml'
 
 permissions:

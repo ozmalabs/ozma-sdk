@@ -6,7 +6,7 @@ attachment. A carrier adapter supplies a fresh, ordered, reliable, bidirectional
 octet channel with initiator/responder roles, authenticated peer identities,
 integrity and replay protection. Require confidentiality when disclosing the
 offer would otherwise exceed the discovery aperture. The adapter advertises or
-provisions the rendezvous selector `ozma.mapping-bootstrap/1` in its own link
+provisions the rendezvous selector `org.ozma.mapping-bootstrap/1` in its own link
 context (for example a local service selector). The authenticated attachment
 must bind the intended service instance and caller scope as well as the peer:
 two services implementing the same descriptor are not interchangeable. Reject

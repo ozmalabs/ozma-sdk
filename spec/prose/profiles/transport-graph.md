@@ -59,7 +59,8 @@ new meanings to those enum values. Independently implemented peers can use
 the [mapping bootstrap v1 exchange](../protocol/mapping-bootstrap-v1.md)
 to discover shared profiles and confirm the selection on a fresh attachment.
 A [BPF frame mapping](../protocol/bpf-frame-mapping-v1.md) carries its frame
-codec in the descriptor, so the frame layout itself is negotiated.
+codec and header template in the descriptor, so selecting a descriptor also
+selects the frame layout.
 
 **Qualification case:** Connect a TCP client and server through two stream
 gateways with only a non-IP carrier between the gateways. Identify any prior
