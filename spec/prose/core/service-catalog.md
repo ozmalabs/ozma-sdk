@@ -43,8 +43,9 @@ a frozen VM, or powering on a GPU. Steps form a dependency graph through
   treat the offer as not activatable for that caller. If `false`, it may
   treat the step as an opaque wait.
 - `measures`: any quantities with units, each marked `declared`, `estimate`,
-  `upper-bound` or `observed`. Times and sizes are estimates unless stated
-  otherwise. An estimate is not a startup guarantee.
+  `upper-bound` or `observed`. Durations use unit `s` so planners can compare
+  them; other units are informative. Times and sizes are estimates unless
+  stated otherwise. An estimate is not a startup guarantee.
 - `cost`: a decimal amount and ISO 4217 currency, charged once, per use or
   per period. Usage costs that apply after activation go in `usageCosts`.
 - `satisfiedBy`: who must act, the provider, the caller, an operator or an
@@ -52,8 +53,9 @@ a frozen VM, or powering on a GPU. Steps form a dependency graph through
 
 ## Energy
 
-Leaving services and hardware dormant until they are needed saves energy only
-if they remain discoverable while dormant. The catalog makes that possible.
+The catalog lets services and hardware stay dormant until needed while
+remaining discoverable. This draft records the inputs for energy-aware
+choices; it does not measure or guarantee savings.
 An offer can declare its power draw in each state (`power`) and a `dormancy`
 policy that returns it to `activatable` after an idle period. A planner can
 then compare a ready offer against waking a lower-energy or better-placed one,
@@ -66,16 +68,22 @@ would itself wake a device must not be used to refresh `availability`.
 ## Planning
 
 A request states its tolerance: which kinds it understands, its deadline
-and its budget. The [conformance case](../../../conformance/suites/core/test_service_catalog.py)
+in seconds and a budget per currency. Schema validation does not check the
+step graph; a planner must check that every `after` names a step in the same
+offer and that the graph has no cycle. The [conformance case](../../../conformance/suites/core/test_service_catalog.py)
 uses a reference planner with these rules:
 
-1. Prefer a `ready` offer when one exists, unless the request requires a
-   property only another offer has.
+1. Prefer a `ready` offer when one exists. Plan only `activatable` offers
+   otherwise; `starting`, `unavailable` and `unknown` offers are not chosen.
 2. Exclude an offer whose step graph has a cycle or names a missing step, has
-   a `mustUnderstand` step of an unknown kind, or whose one-time costs exceed
-   the budget.
+   a `mustUnderstand` step of an unknown kind, or whose one-time step costs
+   exceed the budget in their currency. A cost in a currency the request has
+   no budget for excludes the offer. `per-use`, `period` and `usageCosts`
+   are reported but not counted against the budget.
 3. Estimate time to ready as the longest path through the step graph using
-   each step's largest time measure. Exclude offers over the deadline.
+   each step's largest `s` measure. A step with no `s` measure counts as zero,
+   so the estimate is then a lower bound. Exclude offers over the
+   deadline.
 4. Among the remaining offers, choose the lowest declared ready-state draw.
    Report the steps and costs the choice incurs; do not execute them.
 

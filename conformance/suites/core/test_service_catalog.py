@@ -44,7 +44,10 @@ def ready_draw(offer):
 
 
 def plan(entry, deadline, budget, understood=CORE_KINDS):
-    """Reference planner from service-catalog.md. Returns (offer id, steps) or None; never executes."""
+    """Reference planner from service-catalog.md. `budget` maps currency to Decimal.
+
+    Returns (offer id, steps) or None; never executes.
+    """
     ready = [o for o in entry['offers'] if o['availability']['state'] == 'ready']
     if ready:
         return ready[0]['id'], []
@@ -54,10 +57,15 @@ def plan(entry, deadline, budget, understood=CORE_KINDS):
             continue
         if any(s['mustUnderstand'] and s['kind'] not in understood for s in offer['steps']):
             continue
-        spend = sum((Decimal(s['cost']['amount']) for s in offer['steps']
-                     if 'cost' in s and s['cost']['recurrence'] == 'once'), Decimal(0))
+        spend = {}
+        for step in offer['steps']:
+            cost = step.get('cost')
+            if cost and cost['recurrence'] == 'once':
+                spend[cost['currency']] = spend.get(cost['currency'], Decimal(0)) + Decimal(cost['amount'])
         wait = time_to_ready(offer)
-        if wait is None or wait > deadline or spend > budget:
+        if wait is None or wait > deadline:
+            continue
+        if any(currency not in budget or amount > budget[currency] for currency, amount in spend.items()):
             continue
         candidates.append((ready_draw(offer), offer['id'], [s['id'] for s in offer['steps']]))
     if not candidates:
@@ -99,26 +107,26 @@ class ServiceCatalog(unittest.TestCase):
         game = self.entries['game']
         self.assertEqual(game['offers'][0]['availability']['state'], 'activatable')
         self.assertEqual(time_to_ready(game['offers'][0]), 900)
-        self.assertEqual(plan(game, deadline=3600, budget=Decimal('20')),
+        self.assertEqual(plan(game, deadline=3600, budget={'GBP': Decimal('20')}),
                          ('desktop-install', ['buy', 'fetch', 'setup']))
-        self.assertIsNone(plan(game, deadline=3600, budget=Decimal('10')))
-        self.assertIsNone(plan(game, deadline=600, budget=Decimal('20')))
+        self.assertIsNone(plan(game, deadline=3600, budget={'GBP': Decimal('10')}))
+        self.assertIsNone(plan(game, deadline=600, budget={'GBP': Decimal('20')}))
 
     def test_ready_offer_wins_and_planning_has_no_side_effects(self):
         photos = self.entries['photos']
         before = copy.deepcopy(photos)
-        self.assertEqual(plan(photos, deadline=0, budget=Decimal(0)), ('cache', []))
+        self.assertEqual(plan(photos, deadline=0, budget={}), ('cache', []))
         self.assertEqual(photos, before)
         photos['offers'] = [o for o in photos['offers'] if o['id'] != 'cache']
-        self.assertEqual(plan(photos, deadline=300, budget=Decimal(0)), ('nas', ['thaw']))
-        self.assertIsNone(plan(photos, deadline=60, budget=Decimal(0)))
+        self.assertEqual(plan(photos, deadline=300, budget={}), ('nas', ['thaw']))
+        self.assertIsNone(plan(photos, deadline=60, budget={}))
 
     def test_hardware_and_opaque_extension_steps(self):
         gpu = self.entries['gpu']
-        self.assertEqual(plan(gpu, deadline=30, budget=Decimal(0)), ('slot', ['power', 'link']))
+        self.assertEqual(plan(gpu, deadline=30, budget={}), ('slot', ['power', 'link']))
         gpu['offers'][0]['steps'][1]['mustUnderstand'] = True
-        self.assertIsNone(plan(gpu, deadline=30, budget=Decimal(0)))
-        self.assertEqual(plan(gpu, deadline=30, budget=Decimal(0),
+        self.assertIsNone(plan(gpu, deadline=30, budget={}))
+        self.assertEqual(plan(gpu, deadline=30, budget={},
                               understood=CORE_KINDS | {'example.vendor/firmware-train'})[0], 'slot')
 
     def test_lowest_ready_draw_is_preferred(self):
@@ -126,12 +134,29 @@ class ServiceCatalog(unittest.TestCase):
         hungry = copy.deepcopy(nas) | {'id': 'big-server'}
         hungry['power'][1]['draw']['quantity'] = 200
         entry = {'offers': [hungry, nas]}
-        self.assertEqual(plan(entry, deadline=300, budget=Decimal(0))[0], 'nas')
+        self.assertEqual(plan(entry, deadline=300, budget={})[0], 'nas')
 
     def test_broken_step_graph_is_excluded(self):
         gpu = self.entries['gpu']
         gpu['offers'][0]['steps'][0]['after'] = ['link']
         self.assertIsNone(time_to_ready(gpu['offers'][0]))
-        self.assertIsNone(plan(gpu, deadline=999, budget=Decimal(0)))
+        self.assertIsNone(plan(gpu, deadline=999, budget={}))
         gpu['offers'][0]['steps'][0]['after'] = ['missing']
-        self.assertIsNone(plan(gpu, deadline=999, budget=Decimal(0)))
+        self.assertIsNone(plan(gpu, deadline=999, budget={}))
+
+    def test_budget_is_per_currency(self):
+        game = self.entries['game']
+        self.assertIsNone(plan(game, deadline=3600, budget={'USD': Decimal('100')}))
+        self.assertEqual(plan(game, deadline=3600, budget={'GBP': Decimal('19.99')})[0], 'desktop-install')
+
+    def test_only_activatable_offers_are_planned(self):
+        gpu = self.entries['gpu']
+        for state in ('starting', 'unavailable', 'unknown'):
+            gpu['offers'][0]['availability']['state'] = state
+            with self.subTest(state):
+                self.assertIsNone(plan(gpu, deadline=999, budget={}))
+
+    def test_non_second_durations_do_not_count(self):
+        offer = copy.deepcopy(self.entries['gpu']['offers'][0])
+        offer['steps'][0]['measures'] = [{'quantity': 10, 'unit': 'min', 'basis': 'estimate'}]
+        self.assertEqual(time_to_ready(offer), 5)
