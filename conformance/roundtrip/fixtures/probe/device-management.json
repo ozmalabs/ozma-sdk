@@ -63,7 +63,13 @@
         {
           "action": "notify",
           "afterHours": 0,
-          "template": "t1"
+          "template": "t1",
+          "cc": [
+            {
+              "mesh": "home",
+              "id": "helpdesk"
+            }
+          ]
         },
         {
           "action": "retire",
@@ -94,7 +100,6 @@
         "source": "winget",
         "source_id": "Example.Editor"
       },
-      "install": "required",
       "context": "system",
       "detection": {
         "language": "intune.win32-detection",
@@ -118,7 +123,8 @@
         "feature": 90
       },
       "deadlineDays": 3,
-      "graceDays": 2
+      "graceDays": 2,
+      "update": "ring"
     },
     {
       "id": "cleanup",
@@ -129,8 +135,9 @@
       ],
       "runAs": "system",
       "schedule": {
-        "mode": "interval",
-        "intervalMs": 86400000
+        "mode": "daily",
+        "timeOfDay": "02:30",
+        "useLocalTime": true
       },
       "detect": {
         "interpreter": "powershell",
@@ -144,6 +151,28 @@
           "id": "it"
         }
       }
+    },
+    {
+      "id": "mam",
+      "revision": "1",
+      "kind": "app-protection",
+      "platforms": [
+        "ios",
+        "android-enterprise"
+      ],
+      "apps": [
+        {
+          "source": "app_store",
+          "source_id": "com.example.mail"
+        }
+      ],
+      "enrollment": "unmanaged-device",
+      "settings": [
+        {
+          "setting": "dataProtection.blockCopyPaste",
+          "value": true
+        }
+      ]
     }
   ],
   "filters": [
@@ -212,7 +241,19 @@
         }
       ],
       "startAt": 1765000000000,
-      "deadlineAt": 1765600000000
+      "deadlineAt": 1765600000000,
+      "install": "uninstall",
+      "useLocalTime": true,
+      "restart": {
+        "graceMinutes": 1440,
+        "countdownMinutes": 15
+      },
+      "notifications": "show-reboot",
+      "extensions": {
+        "example.future/1": {
+          "note": "carried"
+        }
+      }
     }
   ],
   "actions": [
@@ -301,6 +342,23 @@
       "source": {
         "mesh": "home",
         "id": "intune"
+      }
+    },
+    {
+      "device": {
+        "mesh": "home",
+        "id": "laptop-1"
+      },
+      "intent": {
+        "id": "editor",
+        "revision": "2"
+      },
+      "assignment": "a2",
+      "state": "installed",
+      "observedAt": 1765000200000,
+      "source": {
+        "mesh": "home",
+        "id": "laptop-1-agent"
       }
     }
   ]

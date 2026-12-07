@@ -208,6 +208,20 @@
                     ]
                   }
                 }
+              },
+              "install": {
+                "enum": [
+                  "required",
+                  "available",
+                  "available-without-enrollment",
+                  "uninstall"
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "sourceId": {
+                "type": "string"
               }
             }
           }
@@ -277,7 +291,12 @@
               "missing-role-scope",
               "unresolved-external-value",
               "unrecognised-assignment-target",
-              "non-exportable-secret"
+              "non-exportable-secret",
+              "missing-assignment-owner",
+              "missing-assignment-group",
+              "unresolved-assignment-filter",
+              "unrecognised-install-intent",
+              "uninterpreted-assignment-settings"
             ]
           }
         }

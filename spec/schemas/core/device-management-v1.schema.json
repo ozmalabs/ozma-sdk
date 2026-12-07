@@ -20,8 +20,10 @@
     "text": {"type": "string", "minLength": 1},
     "token": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$"},
     "time": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
-    "hours": {"type": "number", "minimum": 0},
+    "hours": {"type": "integer", "minimum": 0, "maximum": 8760},
     "days": {"type": "integer", "minimum": 0},
+    "minutes": {"type": "integer", "minimum": 0},
+    "platform": {"enum": ["windows", "macos", "ios", "ipados", "android-enterprise", "android-device-admin", "android-aosp", "linux", "chromeos"]},
     "ref": {
       "type": "object", "additionalProperties": false, "required": ["mesh", "id"],
       "properties": {"mesh": {"$ref": "#/$defs/text"}, "id": {"$ref": "#/$defs/text"}}
@@ -52,6 +54,10 @@
         "signer": {"$ref": "#/$defs/ref"}
       }
     },
+    "appRef": {
+      "type": "object", "additionalProperties": false, "required": ["source", "source_id"],
+      "properties": {"source": {"$ref": "#/$defs/token"}, "source_id": {"$ref": "#/$defs/text"}, "version": {"$ref": "#/$defs/text"}}
+    },
     "setting": {
       "type": "object", "additionalProperties": false, "required": ["setting"],
       "properties": {
@@ -61,6 +67,7 @@
       },
       "oneOf": [{"required": ["value"]}, {"required": ["secret"]}]
     },
+    "settings": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/setting"}},
     "rule": {
       "type": "object", "additionalProperties": false,
       "properties": {
@@ -69,18 +76,28 @@
         "value": {},
         "native": {"$ref": "#/$defs/native"}
       },
-      "oneOf": [{"required": ["setting", "operator"]}, {"required": ["native"]}]
+      "oneOf": [
+        {"required": ["setting", "operator", "value"], "not": {"required": ["native"]},
+         "properties": {"operator": {"enum": ["eq", "ne", "lt", "le", "gt", "ge", "in"]}}},
+        {"required": ["setting", "operator"], "not": {"anyOf": [{"required": ["value"]}, {"required": ["native"]}]},
+         "properties": {"operator": {"enum": ["present", "absent"]}}},
+        {"required": ["native"], "not": {"anyOf": [{"required": ["setting"]}, {"required": ["operator"]}, {"required": ["value"]}]}}
+      ]
     },
     "complianceAction": {
+      "description": "Graph deviceComplianceActionType: block = mark-noncompliant, notification = notify, pushNotification = push-notification, removeResourceAccessProfiles = remove-resource-access-profiles.",
       "type": "object", "additionalProperties": false, "required": ["action", "afterHours"],
       "properties": {
-        "action": {"enum": ["mark-noncompliant", "block-access", "notify", "push-notification", "remote-lock", "retire", "wipe"]},
+        "action": {"enum": ["mark-noncompliant", "notify", "push-notification", "remote-lock", "remove-resource-access-profiles", "retire", "wipe"]},
         "afterHours": {"$ref": "#/$defs/hours"},
         "template": {"$ref": "#/$defs/text"},
+        "cc": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/ref"}},
         "approval": {"$ref": "#/$defs/approval"}
       },
-      "if": {"properties": {"action": {"enum": ["retire", "wipe"]}}},
-      "then": {"required": ["approval"]}
+      "allOf": [
+        {"if": {"properties": {"action": {"enum": ["retire", "wipe"]}}}, "then": {"required": ["approval"]}},
+        {"if": {"properties": {"action": {"const": "notify"}}}, "then": {"required": ["template"]}}
+      ]
     },
     "approval": {
       "type": "object", "additionalProperties": false, "required": ["policy", "approvers"],
@@ -96,7 +113,7 @@
         "id": {"$ref": "#/$defs/text"},
         "revision": {"$ref": "#/$defs/text"},
         "name": {"type": "string"},
-        "platforms": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/token"}},
+        "platforms": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/platform"}},
         "extensions": {"$ref": "#/$defs/extensions"}
       }
     },
@@ -108,7 +125,7 @@
         {"properties": {
           "kind": {"const": "configuration"},
           "family": {"$ref": "#/$defs/token", "description": "For example antivirus, firewall, disk-encryption, local-admin-password, baseline."},
-          "settings": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/setting"}}
+          "settings": {"$ref": "#/$defs/settings"}
         }, "required": ["settings"]},
         {"properties": {
           "kind": {"const": "compliance"},
@@ -117,36 +134,73 @@
         }, "required": ["rules", "actions"]},
         {"properties": {
           "kind": {"const": "app"},
-          "app": {"type": "object", "additionalProperties": false, "required": ["source", "source_id"],
-                  "properties": {"source": {"$ref": "#/$defs/token"}, "source_id": {"$ref": "#/$defs/text"}, "version": {"$ref": "#/$defs/text"}}},
-          "install": {"enum": ["required", "available", "uninstall"]},
+          "app": {"$ref": "#/$defs/appRef"},
           "context": {"enum": ["system", "user"]},
-          "detection": {"$ref": "#/$defs/native"}
-        }, "required": ["app", "install", "context"]},
+          "detection": {"$ref": "#/$defs/native"},
+          "settings": {"$ref": "#/$defs/settings", "description": "Platform app settings, for example licensing or removability."}
+        }, "required": ["app", "context"]},
+        {"properties": {
+          "kind": {"const": "app-protection"},
+          "apps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/appRef"}},
+          "enrollment": {"enum": ["managed-device", "unmanaged-device", "any"]},
+          "settings": {"$ref": "#/$defs/settings"}
+        }, "required": ["apps", "enrollment", "settings"]},
+        {"properties": {
+          "kind": {"const": "app-configuration"},
+          "apps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/appRef"}},
+          "channel": {"enum": ["managed-device", "managed-app"]},
+          "settings": {"$ref": "#/$defs/settings"}
+        }, "required": ["apps", "channel", "settings"]},
         {"properties": {
           "kind": {"const": "update"},
+          "update": {"enum": ["ring", "feature", "quality", "driver", "os-version"]},
           "channel": {"$ref": "#/$defs/token"},
+          "targetVersion": {"$ref": "#/$defs/text"},
+          "expedite": {"type": "boolean"},
+          "driverApproval": {"enum": ["manual", "automatic"]},
           "deferral": {"type": "object", "additionalProperties": {"$ref": "#/$defs/days"}},
           "deadlineDays": {"$ref": "#/$defs/days"},
           "graceDays": {"$ref": "#/$defs/days"},
           "pausedUntil": {"$ref": "#/$defs/time"}
-        }, "required": ["channel"]},
+        }, "required": ["update"],
+          "allOf": [
+            {"if": {"properties": {"update": {"const": "ring"}}}, "then": {"required": ["channel"]}},
+            {"if": {"properties": {"update": {"enum": ["feature", "os-version"]}}}, "then": {"required": ["targetVersion"]}},
+            {"if": {"properties": {"update": {"const": "driver"}}}, "then": {"required": ["driverApproval"]}, "else": {"not": {"required": ["driverApproval"]}}},
+            {"if": {"properties": {"update": {"const": "quality"}}}, "else": {"not": {"required": ["expedite"]}}}
+          ]},
         {"properties": {
           "kind": {"const": "script"},
           "run": {"$ref": "#/$defs/content"},
           "detect": {"$ref": "#/$defs/content"},
           "runAs": {"enum": ["system", "user"]},
-          "schedule": {"type": "object", "additionalProperties": false, "required": ["mode"],
-                       "properties": {"mode": {"enum": ["once", "interval", "at-login"]}, "intervalMs": {"type": "integer", "minimum": 1}}}
+          "schedule": {"$ref": "#/$defs/schedule"},
+          "enforceSignature": {"type": "boolean"},
+          "run32Bit": {"type": "boolean"},
+          "maxRetries": {"type": "integer", "minimum": 0}
         }, "required": ["run", "runAs", "schedule"]}
       ]
     },
+    "schedule": {
+      "type": "object", "additionalProperties": false, "required": ["mode"],
+      "properties": {
+        "mode": {"enum": ["once", "interval", "daily", "at-login"]},
+        "intervalMs": {"type": "integer", "minimum": 1},
+        "timeOfDay": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+        "useLocalTime": {"type": "boolean"}
+      },
+      "allOf": [
+        {"if": {"properties": {"mode": {"const": "interval"}}}, "then": {"required": ["intervalMs"]}, "else": {"not": {"required": ["intervalMs"]}}},
+        {"if": {"properties": {"mode": {"const": "daily"}}}, "then": {"required": ["timeOfDay"]}, "else": {"not": {"anyOf": [{"required": ["timeOfDay"]}, {"required": ["useLocalTime"]}]}}}
+      ]
+    },
     "filter": {
+      "description": "A document carries one revision of each filter; targets reference it by id.",
       "type": "object", "additionalProperties": false, "required": ["id", "revision", "platform", "rule"],
       "properties": {
         "id": {"$ref": "#/$defs/text"},
         "revision": {"$ref": "#/$defs/text"},
-        "platform": {"$ref": "#/$defs/token"},
+        "platform": {"$ref": "#/$defs/platform"},
         "rule": {"$ref": "#/$defs/native"}
       }
     },
@@ -169,16 +223,27 @@
       "properties": {
         "id": {"$ref": "#/$defs/text"},
         "intent": {"$ref": "#/$defs/version"},
+        "install": {"enum": ["required", "available", "available-without-enrollment", "uninstall"],
+                    "description": "Required for, and only allowed on, assignments of app intents."},
         "targets": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/target"}},
         "startAt": {"$ref": "#/$defs/time"},
-        "deadlineAt": {"$ref": "#/$defs/time"}
+        "deadlineAt": {"$ref": "#/$defs/time"},
+        "useLocalTime": {"type": "boolean", "description": "Interpret startAt and deadlineAt as device wall-clock time rather than UTC instants."},
+        "restart": {"type": "object", "additionalProperties": false, "required": ["graceMinutes"],
+                    "properties": {"graceMinutes": {"$ref": "#/$defs/minutes"}, "countdownMinutes": {"$ref": "#/$defs/minutes"}, "snoozeMinutes": {"$ref": "#/$defs/minutes"}}},
+        "notifications": {"enum": ["show-all", "show-reboot", "hide-all"]},
+        "deliveryPriority": {"enum": ["foreground", "background"]},
+        "extensions": {"$ref": "#/$defs/extensions"}
       }
     },
     "remoteAction": {
       "type": "object", "additionalProperties": false, "required": ["id", "action", "device", "requestedBy", "requestedAt", "expiresAt"],
       "properties": {
         "id": {"$ref": "#/$defs/text"},
-        "action": {"enum": ["sync", "restart", "lock", "locate", "rename", "rotate-local-admin-password", "rotate-disk-recovery-key", "retire", "wipe", "fresh-start"]},
+        "action": {"enum": ["sync", "restart", "shutdown", "lock", "locate", "rename", "lost-mode", "reset-passcode",
+                            "rotate-local-admin-password", "rotate-disk-recovery-key", "defender-scan", "collect-diagnostics",
+                            "remove-work-profile", "retire", "wipe", "fresh-start", "autopilot-reset", "delete", "native"]},
+        "native": {"$ref": "#/$defs/token", "description": "Provider action name when action is native."},
         "device": {"$ref": "#/$defs/ref"},
         "parameters": {"type": "object"},
         "requestedBy": {"$ref": "#/$defs/ref"},
@@ -186,8 +251,11 @@
         "expiresAt": {"$ref": "#/$defs/time"},
         "approval": {"$ref": "#/$defs/approval"}
       },
-      "if": {"properties": {"action": {"enum": ["retire", "wipe", "fresh-start"]}}},
-      "then": {"required": ["approval"]}
+      "allOf": [
+        {"if": {"properties": {"action": {"enum": ["retire", "wipe", "fresh-start", "autopilot-reset", "delete", "remove-work-profile", "native"]}}},
+         "then": {"required": ["approval"]}},
+        {"if": {"properties": {"action": {"const": "native"}}}, "then": {"required": ["native"]}, "else": {"not": {"required": ["native"]}}}
+      ]
     },
     "status": {
       "type": "object", "additionalProperties": false, "required": ["device", "intent", "state", "observedAt", "source"],
@@ -196,8 +264,9 @@
         "user": {"$ref": "#/$defs/ref"},
         "intent": {"$ref": "#/$defs/version"},
         "assignment": {"$ref": "#/$defs/text"},
-        "action": {"$ref": "#/$defs/text"},
-        "state": {"enum": ["pending", "applied", "compliant", "noncompliant", "in-grace-period", "conflict", "error", "not-applicable", "not-evaluable"]},
+        "setting": {"$ref": "#/$defs/text", "description": "Present when the row reports one setting of the intent."},
+        "state": {"enum": ["pending", "applied", "compliant", "noncompliant", "in-grace-period", "installed", "install-failed",
+                           "uninstalled", "uninstall-failed", "conflict", "error", "not-applicable", "not-evaluable"]},
         "conflictsWith": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/version"}},
         "observedAt": {"$ref": "#/$defs/time"},
         "source": {"$ref": "#/$defs/ref"},

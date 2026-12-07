@@ -17,6 +17,58 @@ INTUNE_TARGETS = {
     '#microsoft.graph.allLicensedUsersAssignmentTarget': ('include', 'all-users'),
     '#microsoft.graph.allDevicesAssignmentTarget': ('include', 'all-devices'),
 }
+# Graph installIntent -> device-management install value.
+INSTALL_INTENTS = {'required': 'required', 'available': 'available', 'uninstall': 'uninstall',
+                   'availableWithoutEnrollment': 'available-without-enrollment'}
+# Graph properties that hold a secret Graph returns masked or not at all.
+SECRET_PROPERTIES = {'preSharedKey', 'sharedSecret', 'password'}
+
+
+def intune_assignment(row, owner):
+    """Interpret one Intune assignment row, or return a residual reason."""
+    if not owner:
+        return 'missing-assignment-owner'
+    target = row.get('target')
+    kind = INTUNE_TARGETS.get(target.get('@odata.type')) if isinstance(target, dict) else None
+    if kind is None:
+        # An unknown target type may narrow or widen scope; never guess.
+        return 'unrecognised-assignment-target'
+    mode, subject = kind
+    if subject == 'group' and not target.get('groupId'):
+        return 'missing-assignment-group'
+    detail = {'mode': mode, 'subject': subject, 'to': target['groupId'] if subject == 'group' else subject}
+    filter_type = target.get('deviceAndAppManagementAssignmentFilterType', 'none')
+    if filter_type not in ('none', None):
+        if filter_type not in ('include', 'exclude') or not target.get('deviceAndAppManagementAssignmentFilterId'):
+            return 'unresolved-assignment-filter'
+        detail['filter'] = {'id': target['deviceAndAppManagementAssignmentFilterId'], 'mode': filter_type}
+    if 'intent' in row:
+        if row['intent'] not in INSTALL_INTENTS:
+            return 'unrecognised-install-intent'
+        detail['install'] = INSTALL_INTENTS[row['intent']]
+    for key in ('source', 'sourceId'):
+        if row.get(key) is not None:
+            detail[key] = row[key]
+    return detail
+
+
+def secret_values(value, at=''):
+    """JSON pointers of values Graph does not export in clear."""
+    if isinstance(value, list):
+        for i, item in enumerate(value):
+            yield from secret_values(item, f'{at}/{i}')
+        return
+    if not isinstance(value, dict):
+        return
+    if value.get('isEncrypted') or value.get('secretReferenceValueId') or (
+            value.get('@odata.type') == '#microsoft.graph.deviceManagementConfigurationSecretSettingValue'
+            and value.get('valueState') != 'notEncrypted'):
+        yield at + '/value'
+    for key, item in value.items():
+        if key in SECRET_PROPERTIES and item is not None:
+            yield f'{at}/{key}'
+        else:
+            yield from secret_values(item, f'{at}/{key.replace("~", "~0").replace("/", "~1")}')
 
 
 def ldif_entries(data):
@@ -96,24 +148,19 @@ def projection(documents):
                 elif doc['collection'] == 'oauth2PermissionGrants':
                     edge(row['clientId'], 'delegated-consent-on-resource', row['resourceId'])
                 elif doc['collection'] == 'intuneAssignments':
-                    target = row.get('target') or {}
-                    kind_ = INTUNE_TARGETS.get(target.get('@odata.type'))
-                    if kind_ is None:
-                        # An unknown target type may narrow or widen scope; never guess.
-                        residuals.append(dict(origin, reason='unrecognised-assignment-target'))
+                    detail = intune_assignment(row, doc.get('owner'))
+                    if isinstance(detail, str):
+                        residuals.append(dict(origin, reason=detail))
                     else:
-                        mode, subject = kind_
-                        edge(doc['owner'], 'assignment-' + mode,
-                             target['groupId'] if subject == 'group' else subject)
-                        detail = {'mode': mode, 'subject': subject}
-                        if target.get('deviceAndAppManagementAssignmentFilterType', 'none') != 'none':
-                            detail['filter'] = {'id': target['deviceAndAppManagementAssignmentFilterId'],
-                                                'mode': target['deviceAndAppManagementAssignmentFilterType']}
+                        to = detail.pop('to')
+                        edge(doc['owner'], 'assignment-' + detail['mode'], to)
                         edges[-1]['assignment'] = detail
-                for i_setting, setting in enumerate(row.get('omaSettings') or []):
-                    if isinstance(setting, dict) and (setting.get('isEncrypted') or setting.get('secretReferenceValueId')):
-                        residuals.append(dict(origin, reason='non-exportable-secret',
-                                              attribute=f'omaSettings/{i_setting}/value'))
+                        if row.get('settings') not in (None, {}):
+                            # Deadlines, restart grace and similar stay in the source row.
+                            residuals.append(dict(origin, reason='uninterpreted-assignment-settings',
+                                                  attribute='settings'))
+                for pointer in secret_values(row):
+                    residuals.append(dict(origin, reason='non-exportable-secret', attribute=pointer))
             else:
                 external = [attr for attr, values in row.items() if any(isinstance(v, dict) for v in values)]
                 for attr in external:
