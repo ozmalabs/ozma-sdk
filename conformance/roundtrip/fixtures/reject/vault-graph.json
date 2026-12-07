@@ -63,7 +63,7 @@
       "release": [
         "sign-only"
       ],
-      "publicPart": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleCaPublicKeyOnly"
+      "publicPart": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJ7DermrtCZhrPJDPUIT5Sc+Vnqy1Khe0y9zztiG1yw"
     },
     {
       "id": "item.db1-deploy",
@@ -97,7 +97,7 @@
       "release": [
         "public"
       ],
-      "publicPart": "db1.prod.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleHostKey"
+      "publicPart": "db1.prod.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII8fBGb8QbsVC0oVwbyCeAW4bXKIK/KiquommNrmAYAn"
     },
     {
       "id": "item.laptop-key",

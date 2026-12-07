@@ -18,7 +18,8 @@ device that holds it. `custody.holder` says who holds the unlocking key:
 `ozma` (an Ozma key store), `provider` (an external vault service) or `device`
 (a keychain or HSM on one device). `custody.unlock` says how it is opened.
 The holder follows from the provider: `os-keystore` and `hsm` are `device`,
-`ozma` is `ozma`, and external vault services are `provider`. Only a
+`ozma` is `ozma` (unlocked by `password`, `mnemonic` or `ephemeral`), and
+external vault services are `provider`. Only a
 device-held vault may declare `none`. `ephemeral` is an Ozma store whose key
 exists only in memory and is replaced, with everything it protects, on
 restart. Every other vault needs an unlock.
@@ -35,7 +36,10 @@ reinterpreted; one native item has one record per vault. `revision` identifies t
 revision that is not current is `unavailable`; a newer value is never
 substituted. `publicPart` is limited to an OpenSSH public-key line, a
 known-hosts line or a `SHA256:` fingerprint, and is required whenever `public`
-is listed. Labels are short identifiers. Items have no `extensions`.
+is listed, and its encoded key type must match the algorithm it names. Labels
+are short identifiers. Items have no `extensions`; vault and graph
+`extensions` hold only numbers, booleans and identifier-shaped strings, so
+free text and blobs cannot be represented there.
 
 A record must not contain private keys, passwords, tokens or other secret
 values. The bounded fields above are the enforceable boundary. The reference
@@ -80,8 +84,10 @@ Checks run in this order:
    the same opaque `denied`. None reveals the item's existence, metadata or
    release modes.
 2. **Lock.** An admitted use of a locked vault returns `locked` and the vault id.
-3. **Revision.** A pinned revision that is not current returns `unavailable`. Outcomes never include material: `sign-only`
-reports that the holder signed, `secret` that a value was released once.
+3. **Revision.** A pinned revision that is not current returns `unavailable`.
+
+Outcomes never include material: `sign-only` reports that the holder signed,
+`secret` that a value was released once.
 
 Profiles that authenticate, such as [terminal](../profiles/terminal.md),
 reference vault items by id. Ozma-issued credentials, for example ssh

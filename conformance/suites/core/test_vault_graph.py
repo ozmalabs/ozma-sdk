@@ -41,6 +41,8 @@ class VaultGraph(unittest.TestCase):
                          {'status': 'denied'})
         with self.assertRaises(ValueError):
             self.use('item.prod-hosts', 'bogus')
+        with self.assertRaises(ValueError):
+            use_item(self.graph, {'mode': 'public', 'purpose': PURPOSE}, self.all, self.open)
 
     def test_admission_and_unlock_are_separate(self):
         denied = self.use('item.db1-sudo', 'secret', admitted=set())
@@ -82,6 +84,11 @@ class VaultGraph(unittest.TestCase):
             ('shared vault always unlocked', lambda g: g['vaults'][1]['custody'].update(unlock='none')),
             ('ozma vault claims device custody', lambda g: g['vaults'][0]['custody'].update(holder='device', unlock='none')),
             ('duplicate native item', lambda g: g['items'][2].update(nativeRef=g['items'][1]['nativeRef'])),
+            ('private key blob as public key', lambda g: g['items'][0].update(publicPart='ssh-rsa b3BlbnNzaC1rZXktdjEAAAAA')),
+            ('key type mismatch', lambda g: g['items'][0].update(publicPart='ssh-rsa ' + g['items'][0]['publicPart'].split()[1])),
+            ('password in vault extensions', lambda g: g['vaults'][2].update(extensions={'example.x/1': {'pw': 'hunter2!'}})),
+            ('free text in graph extensions', lambda g: g.update(extensions={'example.x/1': 'two words'})),
+            ('ozma vault with OS unlock', lambda g: g['vaults'][0]['custody'].update(unlock='os-session')),
             ('duplicate id', lambda g: g['items'][1].update(id='vault.team')),
         ]
         for name, change in cases:

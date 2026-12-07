@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Reference semantics for the vault graph: structure checks and item use."""
+import base64
+import binascii
 import json
+import struct
 import re
 from pathlib import Path
 
@@ -30,6 +33,35 @@ def strings(value):
             yield from strings(item)
 
 
+KEY_TYPES = {'ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384',
+             'ecdsa-sha2-nistp521', 'sk-ssh-ed25519@openssh.com'}
+
+
+def check_public_part(text):
+    """Require an OpenSSH public-key blob whose encoded type matches its name.
+
+    Spelling alone admits any base64, including an `openssh-key-v1` private
+    key, in the key position.
+    """
+    if text.startswith('SHA256:'):
+        return
+    words = text.split(' ')
+    for i, word in enumerate(words[:-1]):
+        if word in KEY_TYPES:
+            name, blob = word, words[i + 1]
+            break
+    else:
+        raise ValueError('publicPart has no public key')
+    try:
+        data = base64.b64decode(blob, validate=True)
+        (size,) = struct.unpack('>I', data[:4])
+        encoded = data[4:4 + size].decode('ascii')
+    except (binascii.Error, struct.error, UnicodeDecodeError):
+        raise ValueError('publicPart is not an OpenSSH public key') from None
+    if encoded != name:
+        raise ValueError('publicPart key type does not match its encoding')
+
+
 def verify(graph):
     Draft202012Validator(json.loads(SCHEMA.read_text())).validate(graph)
     for text in strings(graph):
@@ -50,6 +82,8 @@ def verify(graph):
         if (item['vault'], item['nativeRef']) in native:
             raise ValueError(f'{item["id"]}: native item already described')
         native.add((item['vault'], item['nativeRef']))
+        if 'publicPart' in item:
+            check_public_part(item['publicPart'])
         for mode in item['release']:
             if RELEASE_OPERATION[mode] not in vault['operations']:
                 raise ValueError(f'{item["id"]}: vault {vault["id"]} cannot {RELEASE_OPERATION[mode]}')
@@ -65,7 +99,8 @@ def use_item(graph, request, admitted, unlocked):
     set of vault ids currently unlocked. Checks run in this order: admission,
     lock, revision.
     """
-    if request.get('mode') not in RELEASE_OPERATION or not request.get('purpose'):
+    if (not isinstance(request.get('item'), str) or request.get('mode') not in RELEASE_OPERATION
+            or not request.get('purpose')):
         raise ValueError('malformed vault use request')
     items = {i['id']: i for i in graph['items']}
     item = items.get(request['item'])
