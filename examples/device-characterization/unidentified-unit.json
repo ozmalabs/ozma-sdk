@@ -1,0 +1,7 @@
+{
+  "schema": "org.ozma.device-characterization/1", "id": "hall.characterization", "revision": "1",
+  "subject": {"scope":"unit", "class":"projector", "unit":"hall/projector-A"},
+  "claims": [{"property":"projection.on-screen-contrast", "value":12,
+    "conditions":{"screen":"hall-matte","setup":"installation/4","preset":"cinema","ambientScreenLux":90},
+    "evidence":{"kind":"example.lab/optical-simulation","source":"synthetic model revision 2","method":"simulated sequential white/black at centre seat"}}]
+}
