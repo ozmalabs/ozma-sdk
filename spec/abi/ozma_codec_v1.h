@@ -111,6 +111,8 @@ extern ozma_s32 ozma_plain_read(struct ozma_plain *p, ozma_u32 off,
 extern ozma_s32 ozma_deliver(struct ozma_plain *p, ozma_u32 off, ozma_u32 len,
 			     ozma_u32 stream, ozma_u64 stream_off,
 			     ozma_u8 mode, ozma_u8 fin) __ksym;
+/* Ends a stream locally after a peer reset or lost octets (for example on
+ * OZMA_EV_GIVE_UP). Does not trigger a reset encode call. */
 extern ozma_s32 ozma_stream_reset(ozma_u32 stream, ozma_u32 code) __ksym;
 extern ozma_s32 ozma_flush_after(ozma_u32 microseconds) __ksym;
 extern ozma_s32 ozma_flow_param(ozma_u16 flow, ozma_u32 key,
