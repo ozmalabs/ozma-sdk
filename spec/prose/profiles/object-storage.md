@@ -71,6 +71,17 @@ report the wait, or report no qualifying offer for its deadline. Neither
 a five-minute estimate nor permission to search constitutes a startup guarantee
 or authority to wake the server.
 
+A caller may also request **start now, upgrade when ready**. In one playback
+session, accept 720p initially and prepare the preferred 4K offer in parallel
+if activation is authorized. Continue playing 720p during startup. At handoff,
+recheck that the target is playable and authorized, maps to the same edition
+and current presentation position (including any seek during startup), and
+preserves required tracks. Switch at a decodable boundary within the caller's
+interruption allowance; a seamless-only request has zero allowance. If the
+upgrade fails, the timelines cannot be aligned, or the pause would exceed the
+allowance, keep the working offer and report the upgrade as unavailable or
+deferred. Ending the session cancels its pending handoff.
+
 The [shared-library example](../../../conformance/golden/shared-media-library.json)
 shows a parent, shared child, metadata-cache permission, edition identity and
 two time-stamped delivery offers. The identifiers and methods illustrate one
