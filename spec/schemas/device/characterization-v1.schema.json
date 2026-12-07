@@ -167,6 +167,18 @@
       },
       "allOf": [
         {
+          "if": {"properties": {"property": {"const": "projection.on-screen-contrast"}}},
+          "then": {"properties": {
+            "value": {"type": "number", "minimum": 1},
+            "conditions": {"required": ["screen", "setup", "preset", "ambientScreenLux"], "properties": {
+              "screen": {"$ref": "#/$defs/text"},
+              "setup": {"$ref": "#/$defs/text"},
+              "ambientScreenLux": {"type": "number", "minimum": 0}
+            }},
+            "evidence": {"required": ["method"]}
+          }}
+        },
+        {
           "if": {"properties": {"property": {"const": "audio.spl-db"}}},
           "then": {"properties": {
             "value": {"type": "number"},
