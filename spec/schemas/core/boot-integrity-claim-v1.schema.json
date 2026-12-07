@@ -2,94 +2,538 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ozma.dev/schemas/core/boot-integrity-claim-v1.schema.json",
   "title": "Boot integrity and operating-mode evidence claim (draft)",
-  "description": "A claim envelope and evidence references; schema validity is not attestation or policy appraisal.",
+  "description": "Evidence envelope and references. Schema validity is not attestation or policy appraisal; tools/boot_integrity.py checks cross-field rules.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "subject", "observation", "mode", "active_generation", "appraisal"],
+  "required": [
+    "schema",
+    "subject",
+    "observation",
+    "claim",
+    "generations",
+    "transitions",
+    "limitations"
+  ],
   "properties": {
-    "schema": {"const": "org.ozma.boot-integrity-claim/1"},
-    "subject": {"$ref": "#/$defs/scoped_ref"},
+    "schema": {
+      "const": "org.ozma.boot-integrity-claim/1"
+    },
+    "subject": {
+      "$ref": "#/$defs/ref"
+    },
     "observation": {
-      "type": "object", "additionalProperties": false,
-      "required": ["incarnation", "boot_id", "observed_at", "valid_until"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incarnation",
+        "bootId",
+        "observedAt",
+        "validUntil",
+        "revocation"
+      ],
       "properties": {
-        "incarnation": {"$ref": "#/$defs/id"},
-        "boot_id": {"$ref": "#/$defs/id"},
-        "observed_at": {"type": "string", "format": "date-time"},
-        "valid_until": {"type": "string", "format": "date-time"}
+        "incarnation": {
+          "$ref": "#/$defs/text"
+        },
+        "bootId": {
+          "$ref": "#/$defs/text"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "validUntil": {
+          "$ref": "#/$defs/time"
+        },
+        "revocation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "checkedAt",
+            "source"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "current",
+                "revoked",
+                "unknown"
+              ]
+            },
+            "checkedAt": {
+              "$ref": "#/$defs/time"
+            },
+            "source": {
+              "$ref": "#/$defs/ref"
+            }
+          }
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "profileRevision",
+        "status"
+      ],
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "profileRevision": {
+          "$ref": "#/$defs/text"
+        },
+        "status": {
+          "enum": [
+            "appraised",
+            "self_reported",
+            "pending",
+            "rejected",
+            "unavailable"
+          ],
+          "description": "The single status of this mode claim. appraisal is present exactly when an appraiser produced a result (appraised, pending or rejected)."
+        },
+        "effectiveControls": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/version"
+          },
+          "description": "Control revisions in force for the claimed mode. Required for flexible."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "flexible"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "effectiveControls"
+            ],
+            "properties": {
+              "effectiveControls": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "appraisal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verifier",
+        "policy",
+        "appraisedAt",
+        "evidence",
+        "limitations"
+      ],
+      "properties": {
+        "verifier": {
+          "$ref": "#/$defs/ref"
+        },
+        "policy": {
+          "$ref": "#/$defs/version"
+        },
+        "appraisedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "measurementSet": {
+          "$ref": "#/$defs/text"
+        },
+        "evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ref"
+          },
+          "minItems": 1
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      }
+    },
+    "generations": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 9,
+      "items": {
+        "$ref": "#/$defs/generation"
+      }
+    },
+    "transitions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/transition"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      },
+      "description": "Coverage gaps, including unsupported boot-chain or data providers."
+    },
+    "extensions": {
+      "$ref": "#/$defs/extensions"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "claim": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "appraised",
+                  "pending",
+                  "rejected"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "appraisal"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "appraisal"
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "time": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix milliseconds."
+    },
+    "ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mesh",
+        "id"
+      ],
+      "properties": {
+        "mesh": {
+          "$ref": "#/$defs/text"
+        },
+        "id": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "revision"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/ref"
+        },
+        "revision": {
+          "$ref": "#/$defs/text"
+        }
       }
     },
     "mode": {
-      "type": "object", "additionalProperties": false,
-      "required": ["value", "profile_revision", "claim_status"],
-      "properties": {
-        "value": {"enum": ["protected", "flexible", "development", "unknown"]},
-        "profile_revision": {"$ref": "#/$defs/id"},
-        "claim_status": {"enum": ["appraised", "self_reported", "pending", "rejected", "unavailable"]},
-        "effective_control_revisions": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}}
+      "anyOf": [
+        {
+          "enum": [
+            "protected",
+            "flexible",
+            "development",
+            "unknown"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9._-]*$",
+          "description": "Namespaced mode from a versioned profile. Never satisfies a core mode."
+        }
+      ]
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+:[0-9a-f]+$",
+      "description": "algorithm:hex. Consumers reject algorithms they do not support."
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9._-]*$"
       }
-    },
-    "active_generation": {"$ref": "#/$defs/generation"},
-    "standby_generations": {
-      "type": "array", "maxItems": 8,
-      "items": {"$ref": "#/$defs/generation_role"},
-      "uniqueItems": true
-    },
-    "appraisal": {
-      "type": "object", "additionalProperties": false,
-      "required": ["status", "provider", "policy_revision", "appraised_at", "evidence_refs", "limitations"],
-      "properties": {
-        "status": {"enum": ["appraised", "pending", "rejected", "unavailable"]},
-        "provider": {"$ref": "#/$defs/scoped_ref"},
-        "policy_revision": {"$ref": "#/$defs/scoped_ref"},
-        "appraised_at": {"type": "string", "format": "date-time"},
-        "evidence_refs": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}},
-        "limitations": {"type": "array", "items": {"type": "string", "minLength": 1}}
-      }
-    },
-    "transition": {"$ref": "#/$defs/transition"}
-  },
-  "$defs": {
-    "id": {"type": "string", "minLength": 1, "maxLength": 256},
-    "digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-    "scoped_ref": {
-      "type": "object", "additionalProperties": false, "required": ["scope", "id"],
-      "properties": {"scope": {"$ref": "#/$defs/id"}, "id": {"$ref": "#/$defs/id"}}
     },
     "generation": {
-      "type": "object", "additionalProperties": false,
-      "required": ["generation_id", "image_digest", "signer", "role"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "digest",
+        "signer",
+        "role"
+      ],
       "properties": {
-        "generation_id": {"$ref": "#/$defs/id"},
-        "image_digest": {"$ref": "#/$defs/digest"},
-        "signer": {"$ref": "#/$defs/scoped_ref"},
-        "role": {"const": "active"},
-        "boot_evidence_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}}
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "signer": {
+          "$ref": "#/$defs/ref"
+        },
+        "role": {
+          "enum": [
+            "active",
+            "trial",
+            "standby",
+            "fallback",
+            "recovery"
+          ]
+        },
+        "artifact": {
+          "enum": [
+            "firmware",
+            "application",
+            "os"
+          ]
+        },
+        "bootEvidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ref"
+          }
+        }
       }
     },
-    "generation_role": {
-      "type": "object", "additionalProperties": false,
-      "required": ["generation_id", "image_digest", "signer", "role"],
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "generation"
+      ],
       "properties": {
-        "generation_id": {"$ref": "#/$defs/id"},
-        "image_digest": {"$ref": "#/$defs/digest"},
-        "signer": {"$ref": "#/$defs/scoped_ref"},
-        "role": {"enum": ["trial", "standby", "fallback", "recovery"]}
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "generation": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "duty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "outcome"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ref"
+        },
+        "kind": {
+          "enum": [
+            "dispose",
+            "crypto-erase",
+            "reseal",
+            "retain"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "pending",
+            "verified",
+            "blocked"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ref"
+          }
+        }
       }
     },
     "transition": {
-      "type": "object", "additionalProperties": false,
-      "required": ["transition_id", "from_mode", "to_mode", "status", "recorded_at", "decision_ref", "receipt_refs"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "from",
+        "to",
+        "base",
+        "status",
+        "recordedAt",
+        "requester",
+        "receipts",
+        "duties"
+      ],
       "properties": {
-        "transition_id": {"$ref": "#/$defs/id"},
-        "from_mode": {"enum": ["protected", "flexible", "development", "unknown"]},
-        "to_mode": {"enum": ["protected", "flexible", "development", "unknown"]},
-        "status": {"enum": ["requested", "authorized", "applied", "verified", "denied", "uncertain"]},
-        "recorded_at": {"type": "string", "format": "date-time"},
-        "decision_ref": {"$ref": "#/$defs/scoped_ref"},
-        "receipt_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}},
-        "data_disposition_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scoped_ref"}}
-      }
+        "id": {
+          "$ref": "#/$defs/text"
+        },
+        "kind": {
+          "enum": [
+            "mode",
+            "activation",
+            "rollback"
+          ]
+        },
+        "from": {
+          "$ref": "#/$defs/state"
+        },
+        "to": {
+          "$ref": "#/$defs/state"
+        },
+        "base": {
+          "$ref": "#/$defs/text"
+        },
+        "status": {
+          "enum": [
+            "requested",
+            "authorized",
+            "applied",
+            "verified",
+            "denied",
+            "uncertain"
+          ]
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "requester": {
+          "$ref": "#/$defs/ref"
+        },
+        "approval": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "principal",
+                "local-presence"
+              ]
+            },
+            "ref": {
+              "$ref": "#/$defs/ref"
+            }
+          }
+        },
+        "decision": {
+          "$ref": "#/$defs/ref"
+        },
+        "policies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/version"
+          }
+        },
+        "receipts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ref"
+          }
+        },
+        "duties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/duty"
+          }
+        },
+        "rollbackReason": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "rollback"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "rollbackReason"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "rollbackReason"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "authorized",
+                  "applied",
+                  "verified"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "approval",
+              "decision",
+              "policies"
+            ],
+            "properties": {
+              "policies": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }
