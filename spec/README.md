@@ -10,6 +10,7 @@ not the entire catalog by default.
 
 | Profile and revision | Dependencies and encoded boundary | Evidence in this snapshot |
 |---|---|---|
+| [Service catalog, draft 1](prose/core/service-catalog.md) | `org.ozma.service-catalog/1` | Synthetic store, thaw and GPU power-on planning cases; no store or power provider qualification |
 | [Extended device characterization](prose/profiles/device-characterization.md) | `org.ozma.device-characterization/1` | Synthetic class, model and connector claims; native document round trip |
 | [Terminal graph, draft 1](prose/profiles/terminal.md) | `org.ozma.terminal-graph/1` | Synthetic multi-presentation, style, resize and clipboard-routing cases; tmux, alacritty and ssh_config round trips; live tmux layout check; no runtime qualification |
 | [Directory fidelity](prose/core/scoped-access.md#directory-fidelity-target-normative) | `org.ozma.directory-ir/1` | Offline Graph collection and AD LDIF reconstruction; synthetic hybrid scope only |
