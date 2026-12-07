@@ -13,7 +13,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools'))
-from terminal_graph import native_observation
+from terminal_graph import native_observation as terminal_observation
+from service_dispatch import TEXT_OBSERVERS
+
+
+def native_observation(dialect, data):
+    observe = TEXT_OBSERVERS.get(dialect)
+    return observe(data) if observe else terminal_observation(dialect, data)
 
 ROUNDTRIP = Path(__file__).resolve().parents[4] / 'conformance/roundtrip'
 FIXTURES = ROUNDTRIP / 'fixtures'

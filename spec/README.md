@@ -10,6 +10,7 @@ not the entire catalog by default.
 
 | Profile and revision | Dependencies and encoded boundary | Evidence in this snapshot |
 |---|---|---|
+| [Service dispatch, draft 1](prose/core/service-dispatch.md) | `org.ozma.service-dispatch/1` | Synthetic systemd socket activation and mesh-admitted GPU dispatch; systemd unit byte round trip; no live service-manager qualification |
 | [Device management, draft 1](prose/core/device-management.md) | `org.ozma.device-management/1` | Intune intent parity mapping; synthetic targeting, approval and capture cases; no live tenant or enforcement qualification |
 | [Software inventory, draft 1](prose/core/software-inventory.md) | `org.ozma.software-inventory/1` | Synthetic Steam, Store, dpkg and winget snapshot; byte round trip; no live source qualification |
 | [Service catalog, draft 1](prose/core/service-catalog.md) | `org.ozma.service-catalog/1` | Synthetic store, thaw and GPU power-on planning cases; no store or power provider qualification |

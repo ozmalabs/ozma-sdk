@@ -1,0 +1,297 @@
+{
+  "schema": "org.ozma.service-dispatch/1",
+  "revision": "3",
+  "units": [
+    {
+      "id": "sshd.socket",
+      "manager": "systemd",
+      "scope": "system",
+      "native": {
+        "profile": "systemd-unit/1",
+        "document": "sshd.socket"
+      },
+      "desired": {
+        "enablement": "enabled",
+        "run": "started"
+      },
+      "observed": {
+        "state": "active",
+        "enablement": "enabled",
+        "at": 1765000000000,
+        "source": {
+          "mesh": "home",
+          "id": "node1"
+        }
+      }
+    },
+    {
+      "id": "llama.service",
+      "manager": "systemd",
+      "scope": "user",
+      "user": "matt",
+      "native": {
+        "profile": "systemd-unit/1",
+        "document": "llama.service"
+      },
+      "desired": {
+        "enablement": "disabled",
+        "run": "unchanged"
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": "ssh",
+      "revision": "1",
+      "contract": {
+        "ref": {
+          "mesh": "home",
+          "id": "ssh"
+        },
+        "revision": "1"
+      },
+      "provider": {
+        "mesh": "home",
+        "id": "node1"
+      },
+      "instanceKey": "per-connection",
+      "resources": [
+        {
+          "id": "host-keys",
+          "kind": "host-keys",
+          "use": "future-required-use",
+          "shareWithin": "mesh",
+          "access": "read"
+        },
+        {
+          "id": "pty",
+          "kind": "pty",
+          "use": "exclusive",
+          "access": "read-write"
+        }
+      ]
+    },
+    {
+      "id": "infer",
+      "revision": "2",
+      "contract": {
+        "ref": {
+          "mesh": "home",
+          "id": "inference"
+        },
+        "revision": "4"
+      },
+      "provider": {
+        "mesh": "home",
+        "id": "gpu1"
+      },
+      "instanceKey": "per-session",
+      "resources": [
+        {
+          "id": "weights",
+          "kind": "model-weights",
+          "use": "shared",
+          "shareWithin": "mesh",
+          "access": "read"
+        },
+        {
+          "id": "ctx",
+          "kind": "gpu-context",
+          "use": "exclusive",
+          "access": "read-write"
+        }
+      ],
+      "limits": {
+        "maxInstances": 2,
+        "idleRetireMs": 600000
+      },
+      "extensions": {
+        "example.future/1": {
+          "note": "carried"
+        }
+      }
+    }
+  ],
+  "dispatchers": [
+    {
+      "id": "host-ssh",
+      "template": {
+        "id": "ssh",
+        "revision": "1"
+      },
+      "owner": "host",
+      "unit": "sshd.socket",
+      "trigger": {
+        "type": "socket",
+        "transport": "stream",
+        "listen": [
+          "22"
+        ],
+        "accept": "per-connection",
+        "handoff": "fds",
+        "peerIdentity": "address"
+      },
+      "exposure": "local",
+      "admission": "host-native",
+      "state": "armed"
+    },
+    {
+      "id": "mesh-infer",
+      "template": {
+        "id": "infer",
+        "revision": "2"
+      },
+      "owner": "ozma",
+      "trigger": {
+        "type": "invocation",
+        "operations": [
+          "generate"
+        ]
+      },
+      "exposure": "mesh",
+      "admission": "ozma",
+      "state": "armed"
+    }
+  ],
+  "instances": [
+    {
+      "id": "ssh-1",
+      "template": {
+        "id": "ssh",
+        "revision": "1"
+      },
+      "dispatcher": "host-ssh",
+      "key": "conn-1",
+      "admitted": [],
+      "bindings": [
+        {
+          "resource": "host-keys",
+          "lease": "keys",
+          "reused": true
+        },
+        {
+          "resource": "pty",
+          "lease": "pty-1",
+          "reused": false
+        }
+      ],
+      "startedAt": 1765000001000,
+      "state": "running"
+    },
+    {
+      "id": "infer-1",
+      "template": {
+        "id": "infer",
+        "revision": "2"
+      },
+      "dispatcher": "mesh-infer",
+      "key": "session-a",
+      "admitted": [
+        {
+          "principal": {
+            "mesh": "home",
+            "id": "alice"
+          },
+          "session": {
+            "mesh": "home",
+            "id": "session-a"
+          },
+          "decision": {
+            "mesh": "home",
+            "id": "d1"
+          }
+        }
+      ],
+      "bindings": [
+        {
+          "resource": "weights",
+          "lease": "weights",
+          "reused": false
+        },
+        {
+          "resource": "ctx",
+          "lease": "ctx-1",
+          "reused": false
+        }
+      ],
+      "startedAt": 1765000002000,
+      "lastUsedAt": 1765000003000,
+      "state": "running"
+    },
+    {
+      "id": "infer-0",
+      "template": {
+        "id": "infer",
+        "revision": "2"
+      },
+      "dispatcher": "mesh-infer",
+      "key": "session-z",
+      "admitted": [
+        {
+          "principal": {
+            "mesh": "home",
+            "id": "bob"
+          },
+          "decision": {
+            "mesh": "home",
+            "id": "d0"
+          }
+        }
+      ],
+      "bindings": [],
+      "startedAt": 1764990000000,
+      "state": "retired",
+      "retiredAt": 1764999000000
+    }
+  ],
+  "leases": [
+    {
+      "id": "keys",
+      "template": {
+        "id": "ssh",
+        "revision": "1"
+      },
+      "resource": "host-keys",
+      "scope": "home",
+      "holders": [
+        "ssh-1"
+      ]
+    },
+    {
+      "id": "pty-1",
+      "template": {
+        "id": "ssh",
+        "revision": "1"
+      },
+      "resource": "pty",
+      "scope": "ssh-1",
+      "holders": [
+        "ssh-1"
+      ]
+    },
+    {
+      "id": "weights",
+      "template": {
+        "id": "infer",
+        "revision": "2"
+      },
+      "resource": "weights",
+      "scope": "home",
+      "holders": [
+        "infer-1"
+      ]
+    },
+    {
+      "id": "ctx-1",
+      "template": {
+        "id": "infer",
+        "revision": "2"
+      },
+      "resource": "ctx",
+      "scope": "infer-1",
+      "holders": [
+        "infer-1"
+      ]
+    }
+  ]
+}

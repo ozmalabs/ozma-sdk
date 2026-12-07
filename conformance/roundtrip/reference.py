@@ -10,7 +10,13 @@ HERE = Path(__file__).resolve().parent
 SDK = HERE.parents[1]
 sys.path.insert(0, str(SDK / 'tools'))
 from contract_ir import IR, lower, raise_json, unique
-from terminal_graph import Unsupported, native_observation, verify as verify_terminal_graph
+from terminal_graph import Unsupported, native_observation as terminal_observation, verify as verify_terminal_graph
+from service_dispatch import TEXT_OBSERVERS
+
+
+def native_observation(dialect, data):
+    observe = TEXT_OBSERVERS.get(dialect)
+    return observe(data) if observe else terminal_observation(dialect, data)
 
 
 # Field types of ozma.v1.ValueType (spec/proto/ozma/v1/data.proto).
