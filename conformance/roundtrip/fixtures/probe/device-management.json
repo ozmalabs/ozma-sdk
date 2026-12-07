@@ -166,7 +166,6 @@
           "source_id": "com.example.mail"
         }
       ],
-      "enrollment": "unmanaged-device",
       "settings": [
         {
           "setting": "dataProtection.blockCopyPaste",
@@ -183,6 +182,19 @@
       "rule": {
         "language": "intune.filter",
         "expression": "(device.deviceOwnership -eq \"Corporate\")",
+        "evaluator": {
+          "mesh": "home",
+          "id": "intune"
+        }
+      }
+    },
+    {
+      "id": "unmanaged-ios",
+      "revision": "1",
+      "platform": "ios",
+      "rule": {
+        "language": "intune.filter",
+        "expression": "(app.deviceManagementType -eq \"Unmanaged\")",
         "evaluator": {
           "mesh": "home",
           "id": "intune"
@@ -254,6 +266,23 @@
           "note": "carried"
         }
       }
+    },
+    {
+      "id": "a-mam",
+      "intent": {
+        "id": "mam",
+        "revision": "1"
+      },
+      "targets": [
+        {
+          "mode": "include",
+          "subject": "all-users",
+          "filter": {
+            "id": "unmanaged-ios",
+            "mode": "include"
+          }
+        }
+      ]
     }
   ],
   "actions": [

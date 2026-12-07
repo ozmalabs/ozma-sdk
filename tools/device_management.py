@@ -29,6 +29,11 @@ def verify(doc):
             raise ValueError(f'assignment {assignment["id"]} names an unknown intent revision')
         if (intent['kind'] == 'app') != ('install' in assignment):
             raise ValueError(f'assignment {assignment["id"]}: install intent is required for app intents only')
+        if 'appSettings' in assignment and intent['kind'] != 'app':
+            raise ValueError(f'assignment {assignment["id"]}: app settings are only allowed for app intents')
+        if intent['kind'] == 'app-protection' and any(t['subject'] == 'all-devices' for t in assignment['targets']):
+            # Intune targets app protection at users; device groups need the directory to detect.
+            raise ValueError(f'assignment {assignment["id"]}: app protection targets users, not devices')
         if 'startAt' in assignment and 'deadlineAt' in assignment and assignment['deadlineAt'] < assignment['startAt']:
             raise ValueError(f'assignment {assignment["id"]} has an inverted window')
         for target in assignment['targets']:

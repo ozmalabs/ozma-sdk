@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+from datetime import datetime
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -50,6 +51,45 @@ def intune_assignment(row, owner):
         if row.get(key) is not None:
             detail[key] = row[key]
     return detail
+
+
+def graph_time(value):
+    """Graph DateTimeOffset -> Unix milliseconds."""
+    if not isinstance(value, str):
+        raise ValueError('expected a timestamp')
+    head, dot, tail = value.partition('.')
+    if dot:
+        digits = len(tail) - len(tail.lstrip('0123456789'))
+        tail = tail[:min(digits, 6)] + tail[digits:]
+    instant = datetime.fromisoformat(head + dot + tail)
+    if instant.tzinfo is None:
+        raise ValueError('timestamp without offset')
+    return int(instant.timestamp() * 1000)
+
+
+def assignment_settings(settings, detail):
+    """Project install-time settings into `detail`; return whether nothing else remains."""
+    if settings is None:
+        return True
+    if not isinstance(settings, dict):
+        return False
+    rest = {k: v for k, v in settings.items() if k != '@odata.type' and v is not None}
+    window = rest.pop('installTimeSettings', None)
+    if window is not None:
+        if not isinstance(window, dict) or set(window) - {'@odata.type', 'useLocalTime', 'startDateTime', 'deadlineDateTime'}:
+            return False
+        try:
+            projected = {key: graph_time(window[name]) for key, name in
+                         (('startAt', 'startDateTime'), ('deadlineAt', 'deadlineDateTime'))
+                         if window.get(name) is not None}
+        except ValueError:
+            return False
+        if 'useLocalTime' in window:
+            if not isinstance(window['useLocalTime'], bool):
+                return False
+            projected['useLocalTime'] = window['useLocalTime']
+        detail.update(projected)
+    return not rest
 
 
 def secret_values(value, at=''):
@@ -155,8 +195,8 @@ def projection(documents):
                         to = detail.pop('to')
                         edge(doc['owner'], 'assignment-' + detail['mode'], to)
                         edges[-1]['assignment'] = detail
-                        if row.get('settings') not in (None, {}):
-                            # Deadlines, restart grace and similar stay in the source row.
+                        if not assignment_settings(row.get('settings'), detail):
+                            # Restart grace, notifications and similar stay in the source row.
                             residuals.append(dict(origin, reason='uninterpreted-assignment-settings',
                                                   attribute='settings'))
                 for pointer in secret_values(row):

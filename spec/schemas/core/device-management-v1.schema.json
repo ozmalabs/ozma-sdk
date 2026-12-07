@@ -136,15 +136,13 @@
           "kind": {"const": "app"},
           "app": {"$ref": "#/$defs/appRef"},
           "context": {"enum": ["system", "user"]},
-          "detection": {"$ref": "#/$defs/native"},
-          "settings": {"$ref": "#/$defs/settings", "description": "Platform app settings, for example licensing or removability."}
+          "detection": {"$ref": "#/$defs/native"}
         }, "required": ["app", "context"]},
         {"properties": {
           "kind": {"const": "app-protection"},
           "apps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/appRef"}},
-          "enrollment": {"enum": ["managed-device", "unmanaged-device", "any"]},
           "settings": {"$ref": "#/$defs/settings"}
-        }, "required": ["apps", "enrollment", "settings"]},
+        }, "required": ["apps", "settings"]},
         {"properties": {
           "kind": {"const": "app-configuration"},
           "apps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/appRef"}},
@@ -225,6 +223,7 @@
         "intent": {"$ref": "#/$defs/version"},
         "install": {"enum": ["required", "available", "available-without-enrollment", "uninstall"],
                     "description": "Required for, and only allowed on, assignments of app intents."},
+        "appSettings": {"$ref": "#/$defs/settings", "description": "Per-assignment platform app settings, for example VPP device licensing, per-app VPN, removability or a managed Google Play track. Only allowed on assignments of app intents."},
         "targets": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/target"}},
         "startAt": {"$ref": "#/$defs/time"},
         "deadlineAt": {"$ref": "#/$defs/time"},

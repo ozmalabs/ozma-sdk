@@ -122,6 +122,38 @@ class DeviceManagement(unittest.TestCase):
         doc['assignments'].append(dict(doc['assignments'][1], id='a3', install='uninstall'))
         verify(doc)
 
+    def test_app_settings_belong_to_assignments(self):
+        # Same app, device licensing for one group and user licensing for another.
+        doc = copy.deepcopy(self.doc)
+        licence = lambda on: [{'setting': 'iosVpp.useDeviceLicensing', 'value': on}]
+        doc['assignments'][1]['appSettings'] = licence(True)
+        doc['assignments'].append(dict(doc['assignments'][1], id='a4', appSettings=licence(False)))
+        verify(doc)
+        doc['assignments'][0]['appSettings'] = licence(True)
+        with self.assertRaises(ValueError):
+            verify(doc)
+        doc = copy.deepcopy(self.doc)
+        next(i for i in doc['intents'] if i['kind'] == 'app')['settings'] = licence(True)
+        with self.assertRaises(ValidationError):
+            verify(doc)
+
+    def test_app_protection_state_comes_from_assignment_filters(self):
+        doc = copy.deepcopy(self.doc)
+        next(i for i in doc['intents'] if i['kind'] == 'app-protection')['enrollment'] = 'unmanaged-device'
+        with self.assertRaises(ValidationError):
+            verify(doc)
+        # One policy, managed and unmanaged assignments with different filters.
+        doc = copy.deepcopy(self.doc)
+        mam = next(a for a in doc['assignments'] if a['intent']['id'] == 'mam')
+        managed = copy.deepcopy(mam)
+        managed.update(id='a-mam-managed')
+        managed['targets'][0]['filter']['mode'] = 'exclude'
+        doc['assignments'].append(managed)
+        verify(doc)
+        mam['targets'][0] = {'mode': 'include', 'subject': 'all-devices'}
+        with self.assertRaises(ValueError):
+            verify(doc)
+
     def test_rule_operands_match_operator(self):
         for rule in ({'setting': 'os.version', 'operator': 'eq'},
                      {'setting': 'disk', 'operator': 'present', 'value': 1}):
@@ -211,6 +243,23 @@ class IntuneImport(unittest.TestCase):
                                           attribute='settings')])
         _, edges, residuals = graph_page('intuneAssignments', [dict(self.rows[1], intent='futureIntent')], owner='e')
         self.assertEqual((edges, residuals[0]['reason']), ([], 'unrecognised-install-intent'))
+
+    def test_install_time_settings_are_projected(self):
+        window = {'@odata.type': '#microsoft.graph.mobileAppInstallTimeSettings', 'useLocalTime': True,
+                  'startDateTime': '2026-01-01T09:00:00Z', 'deadlineDateTime': '2026-01-08T09:00:00.1234567+00:00'}
+        row = dict(self.rows[1], settings={'@odata.type': '#microsoft.graph.win32LobAppAssignmentSettings',
+                                           'installTimeSettings': window, 'notifications': None})
+        (edge,), residuals = graph_page('intuneAssignments', [row], owner='editor')[1:]
+        self.assertEqual(residuals, [])
+        self.assertEqual({k: edge['assignment'][k] for k in ('startAt', 'deadlineAt', 'useLocalTime')},
+                         {'startAt': 1767258000000, 'deadlineAt': 1767862800123, 'useLocalTime': True})
+        for extra in ({'restartSettings': {'gracePeriodInMinutes': 60}},
+                      {'installTimeSettings': dict(window, startDateTime='2026-01-01T09:00:00')},
+                      {'installTimeSettings': dict(window, futureField=1)}):
+            with self.subTest(extra=extra):
+                (edge,), residuals = graph_page('intuneAssignments',
+                                                [dict(row, settings=dict(row['settings'], **extra))], owner='e')[1:]
+                self.assertEqual(residuals[0]['reason'], 'uninterpreted-assignment-settings')
 
     def test_encrypted_setting_is_reported(self):
         rows = [{'id': 'p1', 'omaSettings': [

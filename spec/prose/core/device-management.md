@@ -15,8 +15,8 @@ that any Ozma host enforces these intents.
 
 - **Intent.** A versioned desired state: `configuration` (settings, grouped by
   `family`), `compliance` (rules plus timed noncompliance actions), `app`
-  (an app, its install context and platform settings), `app-protection`
-  (data-protection settings for listed apps on managed or unmanaged devices),
+  (an app, its install context and detection rule), `app-protection`
+  (data-protection settings for listed apps),
   `app-configuration` (settings delivered through the device channel or the
   app), `update` (a ring, a pinned feature or OS version, quality updates with
   optional expedite, or drivers with manual or automatic approval) or `script`
@@ -33,6 +33,14 @@ that any Ozma host enforces these intents.
   one app can be required for one group and uninstalled for another. Optional
   start and deadline, `useLocalTime` (device wall clock rather than UTC),
   restart grace, notification and delivery-priority settings, and extensions.
+  Platform app settings that Intune sets per assignment, such as VPP device
+  licensing, per-app VPN, removability or a managed Google Play track, go in
+  `appSettings` on app assignments only.
+- **App protection targeting.** Intune targets app protection at users. Device
+  management state (managed or unmanaged) is chosen by an assignment filter,
+  so one policy can reach managed and unmanaged devices with separate
+  assignments. App protection assignments cannot target `all-devices`; a
+  device-group target is invalid but needs the directory to detect.
 - **Remote action.** A one-shot request against one device, with requester
   and expiry. Actions that remove data or management (`retire`, `wipe`,
   `fresh-start`, `autopilot-reset`, `delete`, `remove-work-profile`) require an
@@ -90,9 +98,9 @@ extension or a setting identifier.
 | Noncompliance actions: block, notification (with CC), push notification, remove resource access profiles, retire, wipe | `complianceAction` | Expressible; Graph `block` is `mark-noncompliant`. Approval for retire/wipe is new |
 | App assignment intent per group, including available without enrollment | `assignment.install` | Expressible |
 | Install deadline, device local time, restart grace and countdown, notifications, delivery priority | assignment settings | Expressible |
-| Platform app settings (VPP licensing, removability, managed Google Play track) | `app.settings` | Partial; named by setting identifier |
+| Platform app settings per assignment (VPP device licensing, per-app VPN, removability, managed Google Play track) | `assignment.appSettings` | Partial; named by setting identifier |
 | Win32 detection rules | `app.detection` | Partial; native rule |
-| App protection (MAM) policies | `app-protection` | Partial; settings by identifier |
+| App protection (MAM) policies, with management state from assignment filters | `app-protection` + `target.filter` | Partial; settings by identifier |
 | App configuration policies (managed devices, managed apps) | `app-configuration` | Partial; settings by identifier |
 | Windows update rings | `update` `ring` | Partial; platform options use extensions |
 | Feature update profiles, expedited quality updates, driver updates, Apple OS update enforcement | `update` `feature` / `quality` / `driver` / `os-version` | Partial |
@@ -116,7 +124,10 @@ collections are also interpreted:
   set source. A row produces a residual instead of an edge when the owner is
   missing, the target type is unrecognised, a group target has no group, a
   filter is incomplete, or the install intent is unrecognised. Assignment
-  `settings` (deadlines, restart grace) stay in the source row and produce an
+  `installTimeSettings` project to `startAt`, `deadlineAt` and `useLocalTime`.
+  Any other non-null assignment setting (restart grace, notifications, VPP
+  licensing), an unrecognised install-time field, or a timestamp without an
+  offset stays in the source row and produces an
   `uninterpreted-assignment-settings` residual.
 - Any value Graph does not export in clear produces a `non-exportable-secret`
   residual at its JSON pointer: encrypted OMA-URI values, settings-catalog
