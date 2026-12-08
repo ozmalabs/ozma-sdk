@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add draft C1 planning, admission and effective feedback, and a live
+  instance/window/presentation identity companion to Application Graph v1.
 - Add conformance for graph Control, direct-owner incident response, and
   scoped Home Assistant observation; add experimental Network IR flow evidence
   for two fixture-backed providers.
