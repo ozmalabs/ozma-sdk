@@ -1,0 +1,219 @@
+"""Bindings for repository-context/draft-1 and its local HTTP/JSON v1 mapping."""
+from __future__ import annotations
+
+import http.client
+import ipaddress
+import json
+import math
+import re
+from importlib.resources import files
+from typing import Any
+from urllib.parse import urlsplit
+
+CONTEXT_PATH = "/v1/ozma/context"
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024  # Local client admission limit, not a service claim.
+DEFAULT_BUDGET_TOKENS = 1500
+DEFAULT_MAX_ITEMS = 8
+MAX_TASK_CHARS = 4096
+
+
+class ContextContractError(ValueError):
+    """Invalid repository-context request or response."""
+
+
+class ContextTransportError(RuntimeError):
+    """Transport or service failure; an HTTP 200 refusal is instead a result."""
+
+    def __init__(self, code: str, *, status: int | None = None):
+        self.code = code
+        self.status = status
+        super().__init__(f"repository context: {code}" + (f" (HTTP {status})" if status else ""))
+
+
+def load_contract() -> dict[str, Any]:
+    """Load the canonical native service declaration from the installed package."""
+    return json.loads(files("ozma_sdk").joinpath(
+        "contracts", "repository-context-draft-1.json").read_text(encoding="utf-8"))
+
+
+def _object(value: Any, name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ContextContractError(f"{name} must be an object")
+    return value
+
+
+def _int(value: Any, low: int, high: int, name: str) -> int:
+    if type(value) is not int or not low <= value <= high:
+        raise ContextContractError(f"{name} must be an integer in {low}..{high}")
+    return value
+
+
+def validate_task_context_request(value: Any) -> dict[str, Any]:
+    """Validate the task and options, materializing the v1 defaults."""
+    request = _object(value, "taskContext input")
+    if set(request) - {"task", "budget_tokens", "max_items", "allow_stale"}:
+        raise ContextContractError("taskContext input contains unknown fields")
+    task = request.get("task")
+    if not isinstance(task, str) or not task.strip() or len(task) > MAX_TASK_CHARS:
+        raise ContextContractError(f"task must be nonblank text of at most {MAX_TASK_CHARS} characters")
+    try:
+        task.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ContextContractError("task is not valid UTF-8 text") from None
+    allow_stale = request.get("allow_stale", False)
+    if type(allow_stale) is not bool:
+        raise ContextContractError("allow_stale must be a boolean")
+    return {"task": task, "allow_stale": allow_stale,
+            "budget_tokens": _int(request.get("budget_tokens", DEFAULT_BUDGET_TOKENS),
+                                  1, 32000, "budget_tokens"),
+            "max_items": _int(request.get("max_items", DEFAULT_MAX_ITEMS), 1, 100, "max_items")}
+
+
+def _strings(obj: dict[str, Any], *names: str) -> None:
+    if any(not isinstance(obj.get(name), str) for name in names):
+        raise ContextContractError(f"expected string fields: {', '.join(names)}")
+
+
+def validate_task_context_result(value: Any, *, request: Any) -> dict[str, Any]:
+    """Validate the v1 result and its freshness/budget relationship to the input."""
+    query = validate_task_context_request(request)
+    result = _object(value, "taskContext result")
+    _int(result.get("version"), 1, 1, "version")
+    ok = result.get("ok")
+    _strings(result, "task", "freshness", "freshness_note")
+    if type(ok) is not bool or result["task"] != query["task"]:
+        raise ContextContractError("invalid result disposition or task mismatch")
+    freshness = result["freshness"]
+    snapshot = _object(result.get("snapshot"), "snapshot")
+    if freshness not in ("current", "stale", "unknown") or snapshot.get("freshness") != (
+            "fresh" if freshness == "current" else freshness):
+        raise ContextContractError("invalid or inconsistent freshness")
+    errors = snapshot.get("verification_errors")
+    if not isinstance(errors, list) or any(not isinstance(error, str) for error in errors):
+        raise ContextContractError("invalid verification_errors")
+    for key in ("head", "snapshot_head", "current_tree_digest"):
+        if snapshot.get(key) is not None and not isinstance(snapshot[key], str):
+            raise ContextContractError(f"invalid snapshot {key}")
+    if freshness == "current" and (errors or not snapshot.get("current_tree_digest")):
+        raise ContextContractError("current results require a verified worktree observation")
+    if "root_mismatch" in snapshot and type(snapshot["root_mismatch"]) is not bool:
+        raise ContextContractError("invalid snapshot root_mismatch flag")
+    budget = _object(result.get("budget"), "budget")
+    tokens = query["budget_tokens"]
+    char_limit = tokens * 4
+    _int(budget.get("snippet_char_limit"), char_limit, char_limit, "snippet_char_limit")
+    _int(budget.get("estimated_tokens_requested"), tokens, tokens, "estimated_tokens_requested")
+    _strings(budget, "scope")
+    items = result.get("items")
+    if not isinstance(items, list) or len(items) > query["max_items"]:
+        raise ContextContractError("invalid or oversized items")
+    if not ok:
+        _strings(result, "error")
+        if items or freshness == "current" or not result["error"]:
+            raise ContextContractError("invalid withheld result")
+        if "snippet_chars" in budget:
+            _int(budget["snippet_chars"], 0, 0, "snippet_chars")
+        return result
+    if snapshot.get("root_mismatch"):
+        raise ContextContractError("result disclosed context from a mismatched repository")
+    if "error" in result or (freshness != "current" and not query["allow_stale"]):
+        raise ContextContractError("result disclosed degraded context without opt-in or included an error")
+    used = 0
+    for item in items:
+        item = _object(item, "item")
+        _strings(item, "why")
+        node = _object(item.get("node"), "node")
+        if type(node.get("id")) is not int or node["id"] < 0:
+            raise ContextContractError("invalid node id")
+        _strings(node, "type", "label")
+        _object(item.get("attrs"), "attrs")
+        _object(item.get("related"), "related")
+        snippet = _object(item.get("snippet"), "snippet")
+        _strings(snippet, "path", "lines", "text")
+        path = snippet["path"]
+        if path and (path.startswith(("/", "\\")) or ".." in path.split("/")
+                     or re.match(r"^[A-Za-z]:[\\/]", path) or "\0" in path):
+            raise ContextContractError("snippet path must be repository-relative")
+        length = len(snippet["text"])
+        estimate = (length + 3) // 4
+        _int(snippet.get("estimated_tokens"), estimate, estimate, "estimated_tokens")
+        if type(snippet.get("truncated_by_provider")) is not bool:
+            raise ContextContractError("invalid truncated_by_provider flag")
+        used += length
+    _int(budget.get("snippet_chars"), 0, char_limit, "snippet_chars")
+    if budget["snippet_chars"] != used:
+        raise ContextContractError("snippet budget does not match returned text")
+    return result
+
+
+def _unique_members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ContextContractError("duplicate JSON member in response")
+        result[key] = value
+    return result
+
+
+def _non_json(_value: str) -> None:
+    raise ContextContractError("non-JSON constant in response")
+
+
+class RepositoryContextClient:
+    """Independent local client: no Ozagia import, engine session or retries."""
+
+    def __init__(self, origin: str, *, token: str, timeout: float = 5.0):
+        if not isinstance(origin, str) or not origin or any(ord(char) <= 32 for char in origin):
+            raise ContextContractError("origin must be a loopback HTTP origin")
+        try:
+            parsed = urlsplit(origin)
+            address = ipaddress.ip_address(parsed.hostname or "")
+            port = parsed.port
+        except (TypeError, ValueError):
+            raise ContextContractError("origin must be a loopback HTTP origin") from None
+        if (parsed.scheme != "http" or not address.is_loopback or parsed.username is not None
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment or port == 0):
+            raise ContextContractError("origin must be a loopback HTTP origin")
+        if not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token):
+            raise ContextContractError("a nonempty visible-ASCII bearer token is required")
+        if type(timeout) not in (int, float) or not 0 < timeout <= 120 or not math.isfinite(timeout):
+            raise ContextContractError("timeout must be in (0, 120] seconds")
+        self._host = str(address)
+        self._port = port
+        self._token = token
+        self._timeout = timeout
+
+    def task_context(self, task: str, *, budget_tokens: int = DEFAULT_BUDGET_TOKENS,
+                     max_items: int = DEFAULT_MAX_ITEMS, allow_stale: bool = False) -> dict[str, Any]:
+        """Invoke native ``taskContext``; timeout is a socket I/O timeout."""
+        request = validate_task_context_request({"task": task, "budget_tokens": budget_tokens,
+                                                 "max_items": max_items, "allow_stale": allow_stale})
+        body = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        connection = http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
+        try:
+            connection.request("POST", CONTEXT_PATH, body=body, headers={
+                "Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
+                "Accept": "application/json", "Connection": "close",
+            })
+            with connection.getresponse() as response:
+                status = response.status
+                if status != 200:
+                    code = {400: "invalid_request", 401: "denied"}.get(status, "unavailable")
+                    raise ContextTransportError(code, status=status)
+                if response.headers.get_content_type() != "application/json":
+                    raise ContextTransportError("unexpected_content_type", status=status)
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
+        except (OSError, http.client.HTTPException):
+            raise ContextTransportError("transport_failed") from None
+        finally:
+            connection.close()
+        if len(raw) > MAX_RESPONSE_BYTES:
+            raise ContextTransportError("response_too_large", status=200)
+        try:
+            result = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_members,
+                                parse_constant=_non_json)
+            # Reject escaped unpaired surrogates anywhere, including extensions.
+            json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (ValueError, RecursionError):
+            raise ContextContractError("invalid JSON response") from None
+        return validate_task_context_result(result, request=request)

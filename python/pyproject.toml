@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ozma-sdk"
+version = "0.1.0.dev13"
+description = "Ozma SDK Python contract bindings"
+requires-python = ">=3.11"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.package-data]
+ozma_sdk = ["contracts/*.json", "contracts/inference/*.json"]
+
+[tool.setuptools.packages.find]
+include = ["ozma_sdk"]
+namespaces = false
