@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/contracts/mqtt-lighting-v1.schema.json",
+  "title": "Draft MQTT lighting mapping v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "mesh", "mappingId", "revision", "mqttVersion", "codec", "broker", "account", "tenant", "bridgePeer", "bridgePublisherScope", "owner", "target", "commandTtlMs", "reportMaxAgeMs", "bindings"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "mesh": {"$ref": "#/$defs/id"},
+    "mappingId": {"$ref": "#/$defs/id"},
+    "revision": {"$ref": "#/$defs/positive"},
+    "mqttVersion": {"const": "5.0"},
+    "codec": {"const": "utf8-json"},
+    "broker": {"$ref": "#/$defs/id"},
+    "account": {"$ref": "#/$defs/id"},
+    "tenant": {"$ref": "#/$defs/id"},
+    "bridgePeer": {"$ref": "#/$defs/id"},
+    "bridgePublisherScope": {"$ref": "#/$defs/id"},
+    "owner": {"$ref": "#/$defs/id"},
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subject", "incarnation", "interface"],
+      "properties": {
+        "subject": {"$ref": "#/$defs/id"},
+        "incarnation": {"$ref": "#/$defs/id"},
+        "interface": {"const": "power"}
+      }
+    },
+    "commandTtlMs": {"$ref": "#/$defs/positive"},
+    "reportMaxAgeMs": {"$ref": "#/$defs/positive"},
+    "bindings": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "dependentRequired": {"ack-in": ["command-out"], "receipt-out": ["command-out"]},
+      "properties": {
+        "request-in": {"$ref": "#/$defs/binding"},
+        "report-in": {"$ref": "#/$defs/reportBinding"},
+        "ack-in": {"$ref": "#/$defs/binding"},
+        "command-out": {"$ref": "#/$defs/binding"},
+        "state-out": {"$ref": "#/$defs/binding"},
+        "receipt-out": {"$ref": "#/$defs/binding"}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "uint": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "positive": {"$ref": "#/$defs/uint", "minimum": 1},
+    "bindingFields": {
+      "type": "object",
+      "required": ["topic", "endpointScope", "maxPayloadBytes", "maxMessagesPerSecond"],
+      "properties": {
+        "topic": {"type": "string", "minLength": 1, "maxLength": 255, "not": {"pattern": "[+#\u0000]"}},
+        "endpointScope": {"$ref": "#/$defs/id"},
+        "maxPayloadBytes": {"$ref": "#/$defs/positive"},
+        "maxMessagesPerSecond": {"$ref": "#/$defs/positive"}
+      }
+    },
+    "binding": {"$ref": "#/$defs/bindingFields", "unevaluatedProperties": false},
+    "reportBinding": {
+      "$ref": "#/$defs/bindingFields",
+      "required": ["epoch"],
+      "properties": {"epoch": {"$ref": "#/$defs/id"}},
+      "unevaluatedProperties": false
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId", "sequence", "issuedAtMs", "expiresAtMs", "operation", "on"],
+      "properties": {
+        "requestId": {"$ref": "#/$defs/id"},
+        "sequence": {"$ref": "#/$defs/uint"},
+        "issuedAtMs": {"$ref": "#/$defs/uint"},
+        "expiresAtMs": {"$ref": "#/$defs/uint"},
+        "operation": {"const": "set-power"},
+        "on": {"type": "boolean"}
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "sequence", "observedAtMs", "on"],
+      "properties": {
+        "epoch": {"$ref": "#/$defs/id"},
+        "sequence": {"$ref": "#/$defs/uint"},
+        "observedAtMs": {"$ref": "#/$defs/uint"},
+        "requestId": {"$ref": "#/$defs/id"},
+        "on": {"type": "boolean"}
+      }
+    },
+    "ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId"],
+      "properties": {"requestId": {"$ref": "#/$defs/id"}}
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on"],
+      "properties": {"on": {"type": "boolean"}}
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId", "stage"],
+      "properties": {
+        "requestId": {"$ref": "#/$defs/id"},
+        "stage": {"enum": ["broker-accepted", "device-acknowledged"]}
+      }
+    }
+  }
+}
