@@ -33,7 +33,9 @@ class ConditionalShapes(unittest.TestCase):
         path = SCHEMAS.parents[1] / 'conformance/golden/device-behaviour-trace-partial-v1.json'
         trace = json.loads(path.read_text())
         self.assertTrue(check.is_valid(trace))
-        self.assertFalse(check.is_valid(trace | {'device': {'frames': []}}))
+        errors = [(error.validator, list(error.path), error.message)
+                  for error in check.iter_errors(trace | {'device': {'frames': []}})]
+        self.assertIn(('required', ['device'], "'bindings' is a required property"), errors)
 
     def test_asset_sandbox(self):
         for shape, kind in [('FontAssetRef', 'font'), ('AssetRef', 'image')]:

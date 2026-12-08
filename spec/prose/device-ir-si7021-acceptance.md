@@ -4,7 +4,7 @@
 
 - IR contract: [`schemas/device/ir-v1.schema.json`](../schemas/device/ir-v1.schema.json)
 - Official source: [Silicon Labs Si7021-A20 datasheet, Rev. 1.3](https://www.silabs.com/documents/public/data-sheets/Si7021-A20.pdf)
-- Output: [`examples/device/si7021.device.json`](../examples/device/si7021.device.json)
+- Output: [`examples/device/si7021.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/si7021.device.json)
 
 The device definition was generated from the schema and the datasheet content
 for the I²C protocol, electronic ID, measurement conversions, current profiles,

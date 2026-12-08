@@ -6,7 +6,7 @@ profiles.
 
 ## Operator-selected IIO ADC channel
 
-[`examples/device/adc-input.device.json`](../examples/device/adc-input.device.json)
+[`examples/device/adc-input.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/adc-input.device.json)
 reads an operator-selected Linux IIO channel four times and emits the bounded
 average as a raw analog value. It intentionally leaves physical scaling and
 converter-specific metadata unknown until a concrete ADC, board, and channel
@@ -18,7 +18,7 @@ cargo test -p ozma-device-ir --test adc_input
 
 ## Classic CAN telemetry
 
-[`examples/device/can-telemetry.device.json`](../examples/device/can-telemetry.device.json)
+[`examples/device/can-telemetry.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/can-telemetry.device.json)
 receives an 8-byte classic CAN frame at identifier `0x180`, decodes bytes 0–1 as
 an unsigned little-endian RPM count and byte 2 as signed Celsius, then emits
 typed outputs. The application profile is an explicitly inferred example; it

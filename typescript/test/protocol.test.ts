@@ -20,7 +20,7 @@ import {
   TransportMode,
   TurnRelaySchema,
   WireFormat,
-} from "../src/index.js";
+} from "@ozma/sdk";
 
 test("Hello round-trips through protobuf and proto JSON", () => {
   const hello = create(HelloSchema, {

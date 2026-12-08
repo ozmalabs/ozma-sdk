@@ -38,20 +38,25 @@ class SoftwareInventory(unittest.TestCase):
         self.check.validate(minimal)
 
     def test_unknown_values_are_refused_not_coerced(self):
-        for path, value in [(('records', 0, 'scope'), 'machine'),
-                            (('records', 0, 'update_state'), 'up_to_date'),
-                            (('records', 0, 'source'), 'Microsoft Store'),
-                            (('records', 0, 'identifiers', 'steam_appid'), 70)]:
+        for path, value, keyword in [(('records', 0, 'scope'), 'machine', 'enum'),
+                                     (('records', 0, 'update_state'), 'up_to_date', 'enum'),
+                                     (('records', 0, 'source'), 'Microsoft Store', 'pattern'),
+                                     (('records', 0, 'identifiers', 'steam_appid'), 70, 'type')]:
             doc = copy.deepcopy(self.doc)
             target = doc
             for key in path[:-1]:
                 target = target[key]
             target[path[-1]] = value
             with self.subTest(path=path):
-                self.assertFalse(self.check.is_valid(doc))
+                self.assertEqual([(e.validator, tuple(e.path)) for e in self.check.iter_errors(doc)],
+                                 [(keyword, path)])
         doc = copy.deepcopy(self.doc)
         doc['records'][0]['future_field'] = 1
-        self.assertFalse(self.check.is_valid(doc))
+        self.assertEqual([(e.validator, list(e.path)) for e in self.check.iter_errors(doc)],
+                         [('additionalProperties', ['records', 0])])
+        doc = self.doc | {'future_field': 1}
+        self.assertEqual([(e.validator, list(e.path)) for e in self.check.iter_errors(doc)],
+                         [('additionalProperties', [])])
 
     def test_external_only_sources_cannot_mutate(self):
         doc = copy.deepcopy(self.doc)

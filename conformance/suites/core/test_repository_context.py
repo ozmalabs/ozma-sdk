@@ -1,6 +1,9 @@
 import copy
+import hashlib
+import http.server
 import json
 import os
+import ssl
 import select
 import socketserver
 import subprocess
@@ -25,11 +28,35 @@ from ozma_sdk.repository_context import (
 SPEC = Path(__file__).resolve().parents[3] / "spec"
 
 
+def _tls_fixture(directory):
+    cert, key = Path(directory) / "cert.pem", Path(directory) / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=sdk-context-test", "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True, timeout=10)
+    pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+    return cert, key, pin
+
+
+def _read_ready(stream, timeout=20):
+    deadline = time.monotonic() + timeout
+    data = bytearray()
+    while b"\n" not in data and len(data) < 4096:
+        if not select.select([stream], [], [], max(0, deadline - time.monotonic()))[0]:
+            raise AssertionError("provider readiness timeout")
+        chunk = os.read(stream.fileno(), 4096)
+        if not chunk:
+            raise AssertionError("provider exited before readiness")
+        data.extend(chunk)
+    return json.loads(data.partition(b"\n")[0])
+
+
+
 def _example():
     return {
         "version": 1, "ok": True, "task": "retry", "freshness": "current",
         "freshness_note": "Point-in-time observation",
-        "snapshot": {"freshness": "fresh", "verification_errors": [], "current_tree_digest": "observation"},
+        "snapshot": {"freshness": "fresh", "verification_errors": [], "current_tree_digest": "observation",
+                     "root": "checkout-A", "snapshot_root": "checkout-A"},
         "budget": {"snippet_char_limit": 8, "estimated_tokens_requested": 2,
                    "snippet_chars": 5, "scope": "snippet text only"},
         "items": [{"node": {"id": 1, "type": "Symbol", "label": "retry"},
@@ -65,6 +92,19 @@ class RepositoryContextContractTests(unittest.TestCase):
         for task in ("\ud800", "x" * 4097):
             with self.assertRaises(ContextContractError):
                 validate_task_context_request({"task": task})
+        request_schema = Draft202012Validator(operation["input"])
+        for whitespace in ("\u0085", "\u00a0", "\u2003", "\ufeff"):
+            with self.subTest(whitespace=whitespace):
+                if whitespace == "\ufeff":
+                    # ECMA \s includes the BOM; Unicode White_Space does not.
+                    request_schema.validate({"task": whitespace})
+                    validate_task_context_request({"task": whitespace})
+                else:
+                    errors = list(request_schema.iter_errors({"task": whitespace}))
+                    self.assertEqual([(error.validator, list(error.path)) for error in errors],
+                                     [("pattern", ["task"])])
+                    with self.assertRaisesRegex(ContextContractError, "nonblank"):
+                        validate_task_context_request({"task": whitespace})
 
     def test_result_correlation_and_disclosure_policy(self):
         query = {"task": "retry", "budget_tokens": 2, "max_items": 1}
@@ -87,10 +127,22 @@ class RepositoryContextContractTests(unittest.TestCase):
             with self.assertRaises(ContextContractError):
                 validate_task_context_result(bad, request=query)
         result.update(freshness="stale")
+        self.assertFalse(shape.is_valid(result))
         result["snapshot"]["freshness"] = "stale"
+        shape.validate(result)
         with self.assertRaises(ContextContractError):
             validate_task_context_result(result, request=query)
         self.assertEqual(validate_task_context_result(result, request={**query, "allow_stale": True}), result)
+        for snapshot in ({"root": "checkout-B", "snapshot_root": "checkout-B"},
+                         {"snapshot_root": "checkout-B"}, {"snapshot_root": None}):
+            bad = copy.deepcopy(result)
+            bad["snapshot"].update(snapshot)
+            with self.assertRaisesRegex(ContextContractError, "mismatched repository"):
+                validate_task_context_result(bad, request={**query, "allow_stale": True},
+                                             repository_id="checkout-A")
+        bad = copy.deepcopy(result)
+        del bad["snapshot"]["snapshot_root"]
+        self.assertFalse(shape.is_valid(bad))
         result["snapshot"]["root_mismatch"] = True
         with self.assertRaises(ContextContractError):
             validate_task_context_result(result, request={**query, "allow_stale": True})
@@ -100,24 +152,19 @@ class RepositoryContextContractTests(unittest.TestCase):
         self.assertEqual(validate_task_context_result(result, request=query), result)
 
     def test_binding_keeps_bearer_on_configured_numeric_loopback(self):
-        for target in ("https://127.0.0.1", "http://localhost:8765", "http://0.0.0.0:9",
-                       "http://127.0.0.1@192.0.2.1", "http://127.0.0.1/foo", " http://127.0.0.1", None):
+        for target in ("http://127.0.0.1", "https://localhost:8765", "https://0.0.0.0:9",
+                       "https://x@127.0.0.1", "https://127.0.0.1/foo", " https://127.0.0.1", None):
             with self.subTest(target=target), self.assertRaises(ContextContractError):
-                RepositoryContextClient(target, token="local-token")
-
-    def test_ipv6_default_port_is_passed_separately(self):
-        client = RepositoryContextClient("http://[::1]", token="local-token")
-        with patch("ozma_sdk.repository_context.http.client.HTTPConnection") as connection:
-            connection.return_value.connect.side_effect = OSError
-            with self.assertRaises(ContextTransportError):
-                client.task_context("retry")
-        connection.assert_called_once_with("::1", 80, timeout=5.0)
+                RepositoryContextClient(target, token="local-token", certificate_sha256="0" * 64,
+                                        repository_id="checkout-A")
 
     def test_snippet_locators_agree_with_schema(self):
         query = {"task": "retry", "budget_tokens": 2}
         shape = Draft202012Validator(load_contract()["operations"]["taskContext"]["output"])
         for path in ("C:outside.py", r"src\..\..\outside.py", r"src\file.py",
-                     "a/../outside.py", "/outside.py", "src/\0bad.py", "c:/outside.py"):
+                     "a/../outside.py", "/outside.py", "src/\0bad.py", "c:/outside.py",
+                     "a/.git/config", ".GIT/config", "~/.ssh/id_rsa", "a/./b", "a//b", "a/",
+                     "src/\nbad.py", "src/\x1b[0m.py"):
             with self.subTest(path=path):
                 result = _example()
                 result["items"][0]["snippet"]["path"] = path
@@ -129,6 +176,69 @@ class RepositoryContextContractTests(unittest.TestCase):
             result["items"][0]["snippet"]["path"] = path
             shape.validate(result)
             validate_task_context_result(result, request=query)
+
+    @classmethod
+    def setUpClass(cls):
+        directory = cls.enterClassContext(tempfile.TemporaryDirectory())
+        cert, key, cls.pin = _tls_fixture(directory)
+        cls.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        cls.tls.load_cert_chain(cert, key)
+
+    def test_wrong_provider_never_receives_grant(self):
+        received = []
+
+        class Handler(socketserver.BaseRequestHandler):
+            def handle(self):
+                try:
+                    received.append(self.request.recv(4096))
+                except ConnectionError:
+                    received.append(b"")
+
+        with socketserver.TCPServer(("127.0.0.1", 0), Handler) as server:
+            server.socket = self.tls.wrap_socket(server.socket, server_side=True)
+            thread = threading.Thread(target=server.handle_request, daemon=True)
+            thread.start()
+            client = RepositoryContextClient(f"https://127.0.0.1:{server.server_address[1]}",
+                                             token="secret", certificate_sha256="0" * 64,
+                                             repository_id="checkout-A")
+            with self.assertRaises(ContextTransportError) as error:
+                client.task_context("retry")
+            thread.join(timeout=2)
+            self.assertEqual(error.exception.code, "provider_identity_mismatch")
+            self.assertEqual(received, [b""])
+
+    def test_http_status_and_response_charset(self):
+        for status, content_type, code in (
+            (302, "application/json", "unexpected_status"), (403, "application/json", "denied"),
+            (404, "application/json", "not_found"), (503, "application/json", "unavailable"),
+            (200, "application/json; charset=latin-1", "unexpected_content_type"),
+            (200, "application/json; charset*=utf-8''utf-8", "unexpected_content_type"),
+            (200, "application/json; charset=utf-8; charset=latin-1", "unexpected_content_type"),
+        ):
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_POST(self):
+                    self.rfile.read(int(self.headers["Content-Length"]))
+                    self.send_response(status)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Location", "http://127.0.0.1:1/")
+                    self.end_headers()
+
+                def log_message(self, *_):
+                    pass
+
+            with self.subTest(status=status), socketserver.TCPServer(("127.0.0.1", 0), Handler) as server:
+                server.socket = self.tls.wrap_socket(server.socket, server_side=True)
+                thread = threading.Thread(target=server.handle_request, daemon=True)
+                thread.start()
+                client = RepositoryContextClient(f"https://127.0.0.1:{server.server_address[1]}",
+                                                 token="local-token", certificate_sha256=self.pin,
+                                                 repository_id="checkout-A")
+                try:
+                    with self.assertRaises(ContextTransportError) as error:
+                        client.task_context("retry")
+                    self.assertEqual((error.exception.code, error.exception.status), (code, status))
+                finally:
+                    thread.join(timeout=2)
 
     def test_deadline_interrupts_trickling_headers_and_body(self):
         for phase in ("headers", "body"):
@@ -152,11 +262,13 @@ class RepositoryContextContractTests(unittest.TestCase):
                                 break
 
                 with socketserver.TCPServer(("127.0.0.1", 0), Handler) as server:
+                    server.socket = self.tls.wrap_socket(server.socket, server_side=True)
                     thread = threading.Thread(target=server.handle_request, daemon=True)
                     thread.start()
                     try:
-                        client = RepositoryContextClient(f"http://127.0.0.1:{server.server_address[1]}",
-                                                         token="local-token", timeout=0.3)
+                        client = RepositoryContextClient(f"https://127.0.0.1:{server.server_address[1]}",
+                                                         token="local-token", timeout=0.3,
+                                                         certificate_sha256=self.pin, repository_id="checkout-A")
                         start = time.monotonic()
                         with self.assertRaises(ContextTransportError) as error:
                             client.task_context("retry")
@@ -165,6 +277,15 @@ class RepositoryContextContractTests(unittest.TestCase):
                     finally:
                         stop.set()
                         thread.join(timeout=2)
+
+    def test_ipv6_default_port_is_passed_separately(self):
+        client = RepositoryContextClient("https://[::1]", token="local-token",
+                                         certificate_sha256=self.pin, repository_id="checkout-A")
+        with patch("ozma_sdk.repository_context.http.client.HTTPConnection") as connection:
+            connection.return_value.connect.side_effect = OSError
+            with self.assertRaises(ContextTransportError):
+                client.task_context("retry")
+        connection.assert_called_once_with("::1", 443, timeout=5.0)
 
 
 @unittest.skipUnless(os.environ.get("OZAGIA_PYTHON"), "set OZAGIA_PYTHON to a separate Ozagia interpreter")
@@ -175,8 +296,10 @@ class OzagiaProviderTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("OZAGIA_", "PYTHON"))}
         token = "sdk-conformance-loopback-token"
         env["OZAGIA_ENGINE_TOKEN"] = token
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile() as stderr:
+            cert, key, pin = _tls_fixture(directory)
+            root = Path(directory) / "repository"
+            root.mkdir()
             source = root / "retry.py"
             source.write_text("def sdk_retry_marker():\n    return 'COMMITTED'\n", encoding="utf-8")
             def run(*args):
@@ -191,24 +314,37 @@ class OzagiaProviderTests(unittest.TestCase):
             run(executable, "-m", "ozagia.cli", "index", "--root", str(root))
             snapshot = root / ".ozagia" / "graph.json"
             graph_before = snapshot.read_bytes()
+            # Enable TLS on the actual provider listener without introducing a
+            # second bare-HTTP port or a test-side response transformation.
+            serve = """
+import json, ssl, sys
+from ozagia.engine_http import create_server
+root, cert, key = sys.argv[1:]
+with create_server(root, host="127.0.0.1", port=0) as server:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    print(json.dumps({"port": server.port}), flush=True)
+    server.serve_forever()
+"""
             with subprocess.Popen(
-                [executable, "-m", "ozagia.cli", "engine", "serve", "--root", str(root),
-                 "--port", "0", "--ready-json"], cwd=root, env=env, text=True,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                [executable, "-c", serve, str(root), str(cert), str(key)],
+                cwd=root, env=env, stdout=subprocess.PIPE, stderr=stderr,
             ) as server:
                 try:
-                    self.assertTrue(select.select([server.stdout], [], [], 20)[0], "provider readiness timeout")
-                    line = server.stdout.readline()
-                    if not line:
-                        self.fail(f"provider did not start: {server.communicate(timeout=5)[1]}")
-                    ready = json.loads(line)
-                    self.assertEqual(ready["event"], "ready")
-                    origin = f"http://127.0.0.1:{ready['port']}"
-                    wrong = RepositoryContextClient(origin, token="wrong-token")
+                    try:
+                        ready = _read_ready(server.stdout)
+                    except (AssertionError, ValueError) as error:
+                        stderr.seek(0)
+                        self.fail(f"{error}: {stderr.read(4096).decode(errors='replace')}")
+                    origin = f"https://127.0.0.1:{ready['port']}"
+                    wrong = RepositoryContextClient(origin, token="wrong-token",
+                                                    certificate_sha256=pin, repository_id=str(root.resolve()))
                     with self.assertRaises(ContextTransportError) as error:
                         wrong.task_context("sdk_retry_marker")
                     self.assertEqual((error.exception.code, error.exception.status), ("denied", 401))
-                    client = RepositoryContextClient(origin, token=token)
+                    client = RepositoryContextClient(origin, token=token, certificate_sha256=pin,
+                                                     repository_id=str(root.resolve()))
                     current = client.task_context("sdk_retry_marker", budget_tokens=120, max_items=1)
                     self.assertTrue(current["ok"], current)
                     self.assertEqual(current["freshness"], "current")

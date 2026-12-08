@@ -33,7 +33,7 @@ class ContractIR(unittest.TestCase):
                     expected = ({'fail': 'unknown-pass', 'payload': None} if not recognized else
                                 {'return': 'unknown' if full == mixed else 'complete' if full else 'partial'})
                     self.assertEqual(evaluate_decision(decision, facts), expected)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'missing decision facts: recognized'):
             evaluate_decision(decision, {})
         matched = evaluate_decision(decision, {'recognized': False})
         self.assertEqual(matched, {'fail': 'unknown-pass', 'payload': None})
@@ -77,5 +77,5 @@ class ContractIR(unittest.TestCase):
     def test_invalid_term_not_silently_exported(self):
         ir = lower('42', 'json')
         ir['root']['args'][0]['op'] = 'json:string'
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'invalid constructor or token placement'):
             raise_json(ir)

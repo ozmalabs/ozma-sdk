@@ -1,12 +1,15 @@
-"""Bindings for repository-context/draft-1 and its local HTTP/JSON v1 mapping."""
+"""Bindings for repository-context/draft-1 and its authenticated loopback mapping."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import http.client
 import ipaddress
 import json
 import math
 import re
 import socket
+import ssl
 import threading
 import time
 from importlib.resources import files
@@ -18,6 +21,10 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024  # Local client admission limit, not a serv
 DEFAULT_BUDGET_TOKENS = 1500
 DEFAULT_MAX_ITEMS = 8
 MAX_TASK_CHARS = 4096
+# Unicode White_Space, explicitly shared with the JSON Schema pattern.
+TASK_WHITESPACE = "\x09-\x0d\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+UNSAFE_PATH = re.compile(r"^[/~]|[:\\\x00-\x1f\x7f-\x9f]|(?:^|/)(?:\.{1,2}|[.]git)(?:/|\Z)|//|/\Z",
+                         re.IGNORECASE | re.ASCII)
 
 
 class ContextContractError(ValueError):
@@ -57,7 +64,8 @@ def validate_task_context_request(value: Any) -> dict[str, Any]:
     if set(request) - {"task", "budget_tokens", "max_items", "allow_stale"}:
         raise ContextContractError("taskContext input contains unknown fields")
     task = request.get("task")
-    if not isinstance(task, str) or not task.strip() or len(task) > MAX_TASK_CHARS:
+    if (not isinstance(task, str) or len(task) > MAX_TASK_CHARS
+            or not re.search(f"[^{TASK_WHITESPACE}]", task)):
         raise ContextContractError(f"task must be nonblank text of at most {MAX_TASK_CHARS} characters")
     try:
         task.encode("utf-8")
@@ -77,7 +85,7 @@ def _strings(obj: dict[str, Any], *names: str) -> None:
         raise ContextContractError(f"expected string fields: {', '.join(names)}")
 
 
-def validate_task_context_result(value: Any, *, request: Any) -> dict[str, Any]:
+def validate_task_context_result(value: Any, *, request: Any, repository_id: str | None = None) -> dict[str, Any]:
     """Validate the v1 result and its freshness/budget relationship to the input."""
     query = validate_task_context_request(request)
     result = _object(value, "taskContext result")
@@ -117,7 +125,9 @@ def validate_task_context_result(value: Any, *, request: Any) -> dict[str, Any]:
         if "snippet_chars" in budget:
             _int(budget["snippet_chars"], 0, 0, "snippet_chars")
         return result
-    if snapshot.get("root_mismatch"):
+    if (snapshot.get("root_mismatch") or not isinstance(snapshot.get("root"), str)
+            or not snapshot["root"] or snapshot.get("snapshot_root") != snapshot["root"]
+            or (repository_id is not None and snapshot["root"] != repository_id)):
         raise ContextContractError("result disclosed context from a mismatched repository")
     if "error" in result or (freshness != "current" and not query["allow_stale"]):
         raise ContextContractError("result disclosed degraded context without opt-in or included an error")
@@ -134,8 +144,7 @@ def validate_task_context_result(value: Any, *, request: Any) -> dict[str, Any]:
         snippet = _object(item.get("snippet"), "snippet")
         _strings(snippet, "path", "lines", "text")
         path = snippet["path"]
-        if path and (path.startswith("/") or "\\" in path or ".." in path.split("/")
-                     or re.match(r"^[A-Za-z]:", path) or "\0" in path):
+        if UNSAFE_PATH.search(path):
             raise ContextContractError("snippet path must be repository-relative")
         length = len(snippet["text"])
         estimate = (length + 3) // 4
@@ -165,27 +174,34 @@ def _non_json(_value: str) -> None:
 class RepositoryContextClient:
     """Independent local client: no Ozagia import, engine session or retries."""
 
-    def __init__(self, origin: str, *, token: str, timeout: float = 5.0):
+    def __init__(self, origin: str, *, token: str, certificate_sha256: str,
+                 repository_id: str, timeout: float = 5.0):
         if not isinstance(origin, str) or not origin or any(ord(char) <= 32 for char in origin):
-            raise ContextContractError("origin must be a loopback HTTP origin")
+            raise ContextContractError("origin must be a numeric loopback HTTPS origin")
         try:
             parsed = urlsplit(origin)
             address = ipaddress.ip_address(parsed.hostname or "")
             port = parsed.port
         except (TypeError, ValueError):
-            raise ContextContractError("origin must be a loopback HTTP origin") from None
-        if (parsed.scheme != "http" or not address.is_loopback or parsed.username is not None
+            raise ContextContractError("origin must be a numeric loopback HTTPS origin") from None
+        if (parsed.scheme != "https" or not address.is_loopback or parsed.username is not None
                 or parsed.path not in ("", "/") or parsed.query or parsed.fragment or port == 0):
-            raise ContextContractError("origin must be a loopback HTTP origin")
+            raise ContextContractError("origin must be a numeric loopback HTTPS origin")
         if not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token):
             raise ContextContractError("a nonempty visible-ASCII bearer token is required")
+        if not isinstance(certificate_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", certificate_sha256):
+            raise ContextContractError("a SHA-256 TLS certificate pin is required")
+        if not isinstance(repository_id, str) or not repository_id:
+            raise ContextContractError("a repository identity is required")
         if type(timeout) not in (int, float) or not 0 < timeout <= 120 or not math.isfinite(timeout):
             raise ContextContractError("timeout must be in (0, 120] seconds")
         self._host = str(address)
-        # Always pass a port so HTTPConnection does not parse the last colon
-        # of a bare IPv6 address as an embedded port.
-        self._port = port if port is not None else http.client.HTTP_PORT
+        # Passing an explicit port keeps HTTPConnection from parsing a bare
+        # IPv6 address as a host with an embedded port.
+        self._port = port if port is not None else http.client.HTTPS_PORT
         self._token = token
+        self._certificate_sha256 = bytes.fromhex(certificate_sha256)
+        self._repository_id = repository_id
         self._timeout = timeout
 
     def task_context(self, task: str, *, budget_tokens: int = DEFAULT_BUDGET_TOKENS,
@@ -202,21 +218,35 @@ class RepositoryContextClient:
             # Connection: close reply). A socket timeout alone does not bound
             # a sequence of successful short reads inside http.client.
             connection.connect()
-            stream = connection.sock
+            assert connection.sock is not None
+            # The out-of-band pin authenticates the leaf certificate before
+            # sending any HTTP bytes; neither a system CA nor DNS is trusted.
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            stream = context.wrap_socket(connection.sock, do_handshake_on_connect=False)
+            connection.sock = stream
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ContextTransportError("deadline_exceeded")
-            assert stream is not None
 
             def interrupt() -> None:
                 try:
-                    stream.shutdown(socket.SHUT_RDWR)
+                    socket.socket.shutdown(stream, socket.SHUT_RDWR)
                 except OSError:
                     pass
 
             watchdog = threading.Timer(remaining, interrupt)
             watchdog.daemon = True
             watchdog.start()
+            stream.do_handshake()
+            certificate = stream.getpeercert(binary_form=True)
+            if not certificate or not hmac.compare_digest(hashlib.sha256(certificate).digest(),
+                                                          self._certificate_sha256):
+                raise ContextTransportError("provider_identity_mismatch")
+            if time.monotonic() >= deadline:
+                raise ContextTransportError("deadline_exceeded")
             connection.request("POST", CONTEXT_PATH, body=body, headers={
                 "Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
                 "Accept": "application/json", "Connection": "close",
@@ -226,9 +256,16 @@ class RepositoryContextClient:
                     raise ContextTransportError("deadline_exceeded")
                 status = response.status
                 if status != 200:
-                    code = {400: "invalid_request", 401: "denied"}.get(status, "unavailable")
+                    code = {400: "invalid_request", 401: "denied", 403: "denied", 404: "not_found"}.get(status)
+                    if code is None:
+                        code = "unavailable" if 500 <= status < 600 else "unexpected_status"
                     raise ContextTransportError(code, status=status)
-                if response.headers.get_content_type() != "application/json":
+                content_types = response.headers.get_all("Content-Type", [])
+                charsets = [value for name, value in (response.headers.get_params() or [])
+                            if name.lower() == "charset"]
+                if (len(content_types) != 1 or response.headers.get_content_type() != "application/json"
+                        or len(charsets) > 1 or any(not isinstance(value, str) or value.lower() != "utf-8"
+                                                   for value in charsets)):
                     raise ContextTransportError("unexpected_content_type", status=status)
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
         except TimeoutError:
@@ -252,7 +289,7 @@ class RepositoryContextClient:
             json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
         except (ValueError, RecursionError):
             raise ContextContractError("invalid JSON response") from None
-        result = validate_task_context_result(result, request=request)
+        result = validate_task_context_result(result, request=request, repository_id=self._repository_id)
         if time.monotonic() >= deadline:
             raise ContextTransportError("deadline_exceeded")
         return result

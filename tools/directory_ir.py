@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError
 
 SCHEMA = Path(__file__).resolve().parents[1] / 'spec/schemas/core/directory-ir-v1.schema.json'
 ID = 'org.ozma.directory-ir/1'
@@ -273,8 +274,14 @@ def projection(documents):
     return nodes, edges, residuals
 
 
+def verify_shape(ir):
+    try:
+        Draft202012Validator(json.loads(SCHEMA.read_text())).validate(ir)
+    except ValidationError as error:
+        raise ValueError(f'invalid directory capture: {error.message}') from error
+
 def verify(ir):
-    Draft202012Validator(json.loads(SCHEMA.read_text())).validate(ir)
+    verify_shape(ir)
     names = [doc['name'] for doc in ir['documents']]
     if len(names) != len(set(names)):
         raise ValueError('duplicate source document name')
@@ -299,7 +306,7 @@ def ingest(manifest, directory):
         docs.append(dict(meta, bytes=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest()))
     ir = dict(schema=ID, documents=docs, nodes=[], edges=[], residuals=[])
     ir.update({key: manifest[key] for key in ('snapshot', 'inventory', 'gaps') if key in manifest})
-    Draft202012Validator(json.loads(SCHEMA.read_text())).validate(ir)
+    verify_shape(ir)
     ir['nodes'], ir['edges'], ir['residuals'] = projection(docs)
     verify(ir)
     return ir

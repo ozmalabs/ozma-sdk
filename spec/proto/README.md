@@ -43,7 +43,10 @@ using the event binding's `PointerButton` values.
 after removing `ERROR_CODE_`, except `UNAUTHENTICATED` and
 `PERMISSION_DENIED`, which use the established API spellings `unauthorized`
 and `forbidden`. `UNSPECIFIED` has no required string. Portable-app denial
-codes are a separate contract and must be mapped explicitly.
+codes are a separate contract: gateways map core `unauthorized` (gRPC-style
+`UNAUTHENTICATED`) to portable-app `unauthenticated`, and core `forbidden`
+(`PERMISSION_DENIED`) to portable-app `unauthorized`. Do not forward the core
+string as a portable-app denial reason.
 
 ## Layout
 

@@ -301,6 +301,8 @@ export type Participant = Message<"ozma.v1.Participant"> & {
   connected: boolean;
 
   /**
+   * Unix seconds.
+   *
    * @generated from field: uint64 last_seen = 4;
    */
   lastSeen: bigint;
@@ -340,11 +342,15 @@ export type ConsentRequest = Message<"ozma.v1.ConsentRequest"> & {
   requested?: PermissionSet | undefined;
 
   /**
+   * Unix seconds.
+   *
    * @generated from field: uint64 created_at = 5;
    */
   createdAt: bigint;
 
   /**
+   * Unix seconds.
+   *
    * @generated from field: uint64 expires_at = 6;
    */
   expiresAt: bigint;
@@ -374,11 +380,15 @@ export type Session = Message<"ozma.v1.Session"> & {
   nodeId: string;
 
   /**
+   * Unix microseconds.
+   *
    * @generated from field: uint64 created_at_micros = 3;
    */
   createdAtMicros: bigint;
 
   /**
+   * Unix microseconds when present.
+   *
    * @generated from field: optional uint64 expires_at_micros = 4;
    */
   expiresAtMicros?: bigint | undefined;

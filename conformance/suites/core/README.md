@@ -1,6 +1,13 @@
 # Draft core semantic fixtures
 
-Run from the SDK root: `python3 -m unittest discover -s conformance/suites/core -v`.
+From the SDK root, use a Python 3.11+ virtual environment and install the
+pinned conformance dependencies and the Python SDK:
+
+```sh
+python -m pip install --require-hashes --only-binary=:all: -r conformance/requirements-ci.txt
+python -m pip install --no-build-isolation --no-deps ./python
+python -m unittest discover -s conformance/suites/core -v
+```
 Python 3 and its standard library are sufficient. The JSON vectors pin their
 inputs and expected results. The test evaluator is a small fixture oracle,
 not a production resolver or a normative implementation algorithm. Outcomes

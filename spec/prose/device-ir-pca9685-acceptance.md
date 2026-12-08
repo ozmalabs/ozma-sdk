@@ -3,8 +3,8 @@
 This fixture adds a control-only NXP PCA9685 LED/PWM-controller definition:
 
 - Datasheet: [PCA9685 Rev. 4 (16 April 2015)](https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf)
-- Definition: [`examples/device/pca9685.device.json`](../examples/device/pca9685.device.json)
-- Test: [`ozma-device-ir/tests/pca9685.rs`](../ozma-device-ir/tests/pca9685.rs)
+- Definition: [`examples/device/pca9685.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/pca9685.device.json)
+- Test: [`ozma-device-ir/tests/pca9685.rs`](https://github.com/ozmalabs/ozma/blob/main/ozma-device-ir/tests/pca9685.rs)
 
 The definition targets the default `0x40` I²C address (A0..A5 low). Its init
 program writes MODE1 sleep, the datasheet's PRE_SCALE `0x1E`/200 Hz example,

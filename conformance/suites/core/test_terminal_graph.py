@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
 from terminal_graph import (Unsupported, alacritty_replacement, filter_program_output, indication,
                             credential_plan, request_resize, resolve_size, resolve_style, route_clipboard, ssh_replacement,
-                            substitution, tmux_layout_panes, tmux_replacement, verify)
+                            substitution, tmux_checksum, tmux_layout_leaves, tmux_layout_panes,
+                            tmux_replacement, verify)
 
 FIXTURES = ROOT / 'conformance/roundtrip/fixtures'
 RED, WHITE = '#b00000', '#ffffff'
@@ -147,6 +148,8 @@ class TerminalGraph(unittest.TestCase):
                 tmux_replacement(text)
         with self.assertRaisesRegex(Unsupported, 'line 1:'):
             ssh_replacement('Host a\u2028HostName evil.example'.encode())
+        self.assertEqual(ssh_replacement(b'Host a\r\nHostName x.example\v\r\n'),
+                         {'a': {'hostname': 'x.example\v'}})
         cases = ((tmux_replacement, 'tmux.conf', 'future-required-hook'),
                  (alacritty_replacement, 'alacritty.toml', 'future-required-shader'),
                  (ssh_replacement, 'ssh_config', 'Future-Required-Option'))
@@ -155,6 +158,11 @@ class TerminalGraph(unittest.TestCase):
                 parse((FIXTURES / 'reject' / name).read_bytes())
         with self.assertRaises(Unsupported):
             ssh_replacement(b'Host *\n  User root\n')
+
+    def test_tmux_layout_depth_is_bounded(self):
+        body = '1x1,0,0{' * 128 + '1x1,0,0,1' + '}' * 128
+        with self.assertRaisesRegex(ValueError, 'nesting exceeds supported depth'):
+            tmux_layout_leaves(f'{tmux_checksum(body)},{body}')
 
     @unittest.skipUnless(shutil.which('tmux'), 'tmux not installed')
     def test_live_tmux_layout_adopts(self):
@@ -219,7 +227,7 @@ class Clipboard(unittest.TestCase):
 
     def test_links_must_resolve(self):
         self.graph['sessions'][0]['clipboard'] = {'mode': 'linked', 'links': [{'clipboard': 'nowhere', 'direction': 'write'}]}
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'links no clipboard'):
             verify(self.graph)
         self.graph['sessions'][0]['clipboard'] = {'mode': 'follow-active', 'links': [{'clipboard': 'cb.web', 'direction': 'write'}]}
         with self.assertRaises(ValidationError):
@@ -243,8 +251,13 @@ class Credentials(unittest.TestCase):
     def test_refuses_without_host_trust_or_credential(self):
         self.assertEqual(credential_plan(self.graph, 't.ssh', {'c.ozma-cert'})['reason'], 'host trust unavailable')
         self.assertEqual(credential_plan(self.graph, 't.ssh', {'c.prod-hosts'})['reason'], 'no usable credential')
-        del next(t for t in self.graph['transports'] if t['id'] == 't.ssh')['auth']['hostTrust']
-        self.assertEqual(credential_plan(self.graph, 't.ssh', {'c.ozma-cert'})['reason'], 'host trust unavailable')
+        transport = next(t for t in self.graph['transports'] if t['id'] == 't.ssh')
+        del transport['auth']['hostTrust']
+        for provider in ('openssh', 'mosh'):
+            transport['provider'] = provider
+            with self.subTest(provider=provider):
+                plan = credential_plan(self.graph, 't.ssh', {'c.ozma-cert'})
+                self.assertEqual((plan['status'], plan['reason']), ('refused', 'host trust unavailable'))
 
     def test_graph_holds_references_not_material(self):
         bad = copy.deepcopy(self.graph)
@@ -254,20 +267,20 @@ class Credentials(unittest.TestCase):
 
     def test_credential_rules(self):
         cases = [
-            ('ozma session from a vault', 0, {'kind': 'ozma-session', 'source': {'type': 'vault', 'vault': 'v', 'item': 'i'}}),
-            ('sign-only password', 1, {'kind': 'password'}),
-            ('public private key', 1, {'release': 'public'}),
-            ('agent outside the graph', 1, {'source': {'type': 'agent', 'location': 'nowhere'}}),
+            ('Ozma sessions are issued by Ozma', 0, {'kind': 'ozma-session', 'source': {'type': 'vault', 'vault': 'v', 'item': 'i'}}),
+            ('a password cannot be used sign-only', 1, {'kind': 'password'}),
+            ('only host trust is public material', 1, {'release': 'public'}),
+            ('agent location is not in the graph', 1, {'source': {'type': 'agent', 'location': 'nowhere'}}),
         ]
         for name, index, change in cases:
             with self.subTest(name):
                 bad = copy.deepcopy(self.graph)
                 bad['credentials'][index].update(change)
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, name):
                     verify(bad)
         bad = copy.deepcopy(self.graph)
         bad['transports'][0]['auth']['credentials'].append('c.prod-hosts')
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'is not a client credential'):
             verify(bad)
         agent = copy.deepcopy(self.graph)
         agent['credentials'][1]['source'] = {'type': 'agent', 'location': 'v.laptop'}

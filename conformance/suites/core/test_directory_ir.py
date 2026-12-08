@@ -60,8 +60,32 @@ class DirectoryFidelity(unittest.TestCase):
 
     def test_tampered_projection_rejected(self):
         self.ir['edges'][-1]['trust']['direction'] = 3
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'projection differs'):
             verify(self.ir)
+
+    def test_bad_capture_is_rejected_before_projection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = next(source for source in self.manifest['documents'] if source['kind'] == 'graph')
+            (root / source['file']).write_text('{"value":null}')
+            with self.assertRaisesRegex(ValueError, "invalid directory capture: .*snapshot"):
+                ingest({'documents': [source]}, root)
+
+    def test_rejects_ambiguous_ldif_and_invalid_graph_operands(self):
+        with self.assertRaisesRegex(ValueError, 'exactly one DN'):
+            project('ldif', 'entries', b'dn: cn=a\ndn: cn=b\n')
+        with self.assertRaisesRegex(ValueError, 'one direction and one attribute'):
+            project('ldif', 'entries', b'dn: cn=a\nobjectClass: trustedDomain\ntrustPartner: b\n'
+                    b'trustDirection: 1\ntrustDirection: 2\ntrustAttributes: 0\n', owner='a')
+        with self.assertRaisesRegex(ValueError, 'JSON collection page'):
+            project('graph', 'members', b'{"value":null}', owner='team')
+        with self.assertRaisesRegex(ValueError, 'identity or relationship operand'):
+            project('graph', 'roleAssignments', b'{"value":[{"id":"r","principalId":false}]}')
+
+    def test_ldif_does_not_split_lone_carriage_return(self):
+        nodes, _, _ = project('ldif', 'entries', b'dn: cn=a\nphoto: first\rsecond\n')
+        self.assertEqual(nodes[0]['attributes']['photo'],
+                         [base64.b64encode(b'first\rsecond').decode('ascii')])
 
     def test_direct_and_inherited_keep_different_configuration(self):
         # Pinned test policy only: one tenant-wide reader role, one direct group.
@@ -103,7 +127,7 @@ class DirectoryFidelity(unittest.TestCase):
     def test_delta_and_idless_rows(self):
         for page in [{'value':[{'id':'alice','@removed':{}}]}, {'value':[], '@odata.deltaLink':'next'},
                      {'value':[{'id':'team','members@delta':[]}]}]:
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, 'delta'):
                 project('graph', 'members', json.dumps(page).encode(), owner='team')
         nodes, edges, residuals = project('graph', 'config', b'{"value":[{"name":"anonymous"}]}')
         self.assertEqual((nodes, edges), ([], []))

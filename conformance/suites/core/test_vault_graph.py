@@ -54,9 +54,9 @@ class VaultGraph(unittest.TestCase):
         self.assertEqual(self.use('item.prod-hosts', 'secret', admitted=public_only), {'status': 'denied'})
         self.assertEqual(self.use('item.prod-hosts', 'public', admitted=public_only, purpose='backup'),
                          {'status': 'denied'})
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'malformed vault use request'):
             self.use('item.prod-hosts', 'bogus')
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'malformed vault use request'):
             use_item(self.graph, {'mode': 'public', 'purpose': PURPOSE}, self.all, self.open)
 
     def test_admission_and_unlock_are_separate(self):
@@ -150,7 +150,7 @@ class VaultGraph(unittest.TestCase):
         for request in [dict(item='item.prod-hosts', mode='public', purpose=['x']),
                         dict(item='item.prod-hosts', mode='public', purpose=''),
                         dict(item='item.prod-hosts', mode='public', purpose=PURPOSE, revision=['4'])]:
-            with self.subTest(request), self.assertRaises(ValueError):
+            with self.subTest(request), self.assertRaisesRegex(ValueError, 'malformed vault use request'):
                 use_item(self.graph, request, self.all, self.open)
 
     def test_ephemeral_ozma_store(self):
@@ -170,7 +170,7 @@ class VaultGraph(unittest.TestCase):
         schema = json.loads(SCHEMA.read_text())
         item = copy.deepcopy(self.graph['items'][0])
         validator = Draft202012Validator({'$defs': schema['$defs'], '$ref': '#/$defs/item'})
-        errors = list(validator.iter_errors(item | {'release': ['invalid-release']}))
+        errors = list(validator.iter_errors(item | {'release': ['future-required-release']}))
         self.assertTrue(any(e.validator == 'enum' and list(e.path) == ['release', 0]
                             and list(e.schema_path) == ['properties', 'release', 'items', 'enum']
                             for e in errors), errors)
@@ -242,7 +242,7 @@ class KeyAdvisories(unittest.TestCase):
     def test_rsa_size_ignores_trailing_bytes(self):
         rsa = blob(b'ssh-rsa', b'\x01\x00\x01', b'\x00' + b'\xff' * 256) + ''
         padded = base64.b64encode(base64.b64decode(rsa) + struct.pack('>I', 128) + bytes(128)).decode()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'key type does not match its encoding'):
             self.codes('ssh-rsa ' + padded)
         top_bit_low = blob(b'ssh-rsa', b'\x01\x00\x01', b'\x7f' + b'\xff' * 383)
         self.assertIn('below-cnsa-1', self.codes('ssh-rsa ' + top_bit_low))

@@ -25,6 +25,7 @@ message DiagnosticCheck {
 // A complete diagnostic run.
 message DiagnosticReport {
   bool ok = 1;
+  // Unix seconds.
   uint64 generated_at = 2;
   repeated DiagnosticCheck checks = 3;
 }

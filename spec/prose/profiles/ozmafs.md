@@ -60,7 +60,12 @@ number values are significant. The JSON binding must reject duplicate member
 names, invalid Unicode and values outside the supported JCS input model at
 the decoding boundary, before accepting a request. Reject integer-valued
 numbers outside ±9007199254740991 using the input value before binary64
-rounding. Use strings for larger integers or precision beyond binary64.
+rounding. Also reject decimal inputs whose exact mathematical value differs
+from that of the RFC 8785 canonical number spelling, for example
+`0.10000000000000001` canonicalized as `0.1`. Compare decimal values before
+binary64 conversion; equivalent spellings such as `1`, `1.0`, and `1e0`
+remain equivalent. Use strings for larger integers or precision beyond the
+canonical number representation.
 `readRevision` returns the canonical JSON value; original JSON wire spelling
 is not part of this representation. For non-JSON
 bindings, accept only values that have the same JCS interpretation. Compare
@@ -174,6 +179,13 @@ buffer retains local edits and enters its conflict or collaboration flow.
 Authorization is reevaluated on delivery and resume. If access is revoked,
 notify only the affected handle of its termination without disclosing the
 newly protected state.
+
+The item-level `storage-open/draft-1` binding carries head advances only;
+it is not an entry or collaboration stream. Do not advertise entry-change
+coverage on this binding. An affected entry observation that cannot be
+represented must terminate with `gap`, so callers cannot treat an invalid
+position as caught up. Use a binding that carries distinct rename, unlink
+and replacement events when those are required.
 
 An idle open is cheap logical state: it need not retain a file descriptor,
 pin cached bytes, allocate a watcher per handle, or hold a writer lock. A

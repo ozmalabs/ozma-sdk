@@ -19,6 +19,7 @@ RESULT_SCHEMA = "ozagia.ozma.inference.result.v1"
 GRAPH_VIEW_SCHEMA = "ozagia.outcomes.graph_view.v1"
 MAX_REQUEST_BYTES = 1_048_576
 MAX_RESULT_BYTES = 1_048_576
+MAX_SAFE_INTEGER = 9_007_199_254_740_991
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -57,9 +58,10 @@ def _text(value: Any, name: str, *, limit: int = 4096) -> str:
 
 
 def _integer(value: Any, name: str, *, minimum: int = 0) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
-        raise ContractError(f"{name} must be an integer >= {minimum}")
-    return value
+    if (type(value) not in (int, float) or not minimum <= value <= MAX_SAFE_INTEGER
+            or int(value) != value):
+        raise ContractError(f"{name} must be an integer in {minimum}..{MAX_SAFE_INTEGER}")
+    return int(value)
 
 
 def view_digest(payload: Mapping[str, Any]) -> str:
@@ -122,6 +124,10 @@ def validate_request(request: Any, *, now_ms: int | None = None) -> dict[str, An
         raise ContractError("graph-only v1 forbids model spend")
     _text(obj["task"], "task", limit=32_768)
     normalized = dict(obj)
+    normalized.update(created_at_ms=created, deadline_ms=deadline,
+                      freshness={"snapshot_at_ms": snapshot_at, "max_age_ms": max_age},
+                      limits={"max_output_bytes": output_limit,
+                              "max_model_calls": 0, "max_cost_microusd": 0})
     if len(_canonical(normalized)) > MAX_REQUEST_BYTES:
         raise ContractError("request exceeds v1 size limit")
     return normalized
@@ -178,6 +184,7 @@ def validate_result(result: Any, *, request: Mapping[str, Any]) -> dict[str, Any
     if elapsed > checked_request["deadline_ms"] - checked_request["created_at_ms"]:
         raise ContractError("result elapsed_ms exceeds request deadline")
     normalized = dict(obj)
+    normalized["usage"] = {"model_calls": 0, "cost_microusd": 0, "elapsed_ms": elapsed}
     if len(_canonical(normalized)) > MAX_RESULT_BYTES:
         raise ContractError("result exceeds v1 size limit")
     return normalized

@@ -1617,6 +1617,8 @@
     },
     "can_filter": {
       "type": "object",
+      "if": {"properties": {"extended": {"const": false}}},
+      "then": {"properties": {"id": {"maximum": 2047}, "mask": {"maximum": 2047}}},
       "required": [
         "id",
         "mask",

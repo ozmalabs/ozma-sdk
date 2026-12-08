@@ -166,6 +166,13 @@ class ServiceDispatch(unittest.TestCase):
                 unit_observation(unit + extra)
         self.assertEqual(unit_observation(b'[Unit]\nAfter=a b\nAfter=\nAfter=c\n')['Unit']['After'], ['c'])
 
+    def test_systemd_line_delimiters_and_whitespace(self):
+        for delimiter in (b'\r', b'\0'):
+            with self.subTest(delimiter=delimiter), self.assertRaisesRegex(Unsupported, 'line 2: CR or NUL'):
+                unit_observation(b'[Service]\nExecStart=/bin/true' + delimiter + b'User=root\n')
+        self.assertEqual(unit_observation(b'[Service]\nUser=example\v\n'),
+                         {'Service': {'User': 'example\v'}})
+
     def test_host_native_shared_lease_requires_its_mesh(self):
         self.rejects(lambda doc: doc.pop('hostMesh'), reason='outside its mesh scope')
         self.rejects(lambda doc: doc.update(hostMesh='other'), reason='outside its mesh scope')

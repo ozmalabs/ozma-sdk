@@ -198,7 +198,7 @@ migrated SHT31 into the embedded catalog; `1123546` added UART operations;
 ### 3a. Declarative addressable RGB transport — implementation in progress
 
 The WS2812B-Mini-V6 output is expressed by the embedded
-[`ws2812.device.json`](../examples/device/ws2812.device.json) artifact. Two
+[`ws2812.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/ws2812.device.json) artifact. Two
 bounded generic IR primitives support this definition: grouped byte-to-symbol
 encoding with an explicit channel permutation, bit order, codewords and suffix;
 and a dynamic SPI write step. The compiler validator checks exact channel
@@ -325,7 +325,7 @@ controls. The CLI also accepts typed control inputs through
 `--control-params JSON`. Commit `65e848a` for the runner and `75e58e0` for the
 guarded daemon control route and parameter plumbing.
 
-**SHT31 migration:** [`examples/device/sht31.device.json`](../examples/device/sht31.device.json)
+**SHT31 migration:** [`examples/device/sht31.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/sht31.device.json)
 expresses the SHT31 single-shot command, bounded conversion wait, CRC checks,
 fixed-point conversion, and outputs without device-specific runtime code.
 `ozma-device-ir/tests/sht31_migration.rs` checks CRC failures and conversion
@@ -337,7 +337,7 @@ address override is checked against the node I²C allowlist. Commits `3729e47`
 and `d08215a` introduced the IR migration; this checkpoint removes the legacy
 driver implementation.
 
-**INA219 migration:** [`examples/device/ina219.device.json`](../examples/device/ina219.device.json)
+**INA219 migration:** [`examples/device/ina219.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/ina219.device.json)
 expresses the big-endian register transcript, signed shunt decoding, bus and
 power scaling, and calibration/configuration writes. The generic node adapter
 runs its typed `configure` control once before the first sample, persists the
@@ -348,7 +348,7 @@ compatibility contract without an INA219 register driver in Rust. Transcript
 tests cover positive/negative current, voltage/power scaling, invalid and
 failed setup; node tests cover the compatibility adapter.
 
-**INA226 migration:** [`examples/device/ina226.device.json`](../examples/device/ina226.device.json)
+**INA226 migration:** [`examples/device/ina226.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/ina226.device.json)
 is derived from TI datasheet Rev. C and packaged in the embedded catalog. It
 uses the generic startup-control path for a typed shunt calibration, a bounded
 conversion wait, and the common sensor provider for current, voltage, power,
@@ -358,7 +358,7 @@ vectors reproduce TI's calibration/current/bus/power example, and provider
 tests cover the `0x77` address override and exact allowlist enforcement. See
 [`docs/device-ir-ina226-acceptance.md`](device-ir-ina226-acceptance.md).
 
-**PCA9685 LED control:** [`examples/device/pca9685.device.json`](../examples/device/pca9685.device.json)
+**PCA9685 LED control:** [`examples/device/pca9685.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/pca9685.device.json)
 is a datasheet-derived, control-only LED artifact. It configures the PWM
 prescaler and exposes an LED control through bounded I²C transactions. The
 production compiler and interpreter transcript test cover initialization and
@@ -366,21 +366,21 @@ control lifecycle. This proof does not use an established, independently
 authored simulator model; see [`docs/device-ir-pca9685-acceptance.md`](device-ir-pca9685-acceptance.md).
 Commit `b69b0b2`.
 
-**ADC and CAN examples:** [`examples/device/adc-input.device.json`](../examples/device/adc-input.device.json)
+**ADC and CAN examples:** [`examples/device/adc-input.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/adc-input.device.json)
 demonstrates bounded, averaged raw IIO input while marking hardware-specific
-scaling and metadata unknown. [`examples/device/can-telemetry.device.json`](../examples/device/can-telemetry.device.json)
+scaling and metadata unknown. [`examples/device/can-telemetry.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/can-telemetry.device.json)
 demonstrates bounded classic-CAN receive and signal decoding for an explicitly
 inferred application profile. See [`docs/device-ir-adc-can-examples.md`](device-ir-adc-can-examples.md).
 Both compiler/interpreter transcript tests pass. Commit `27a1a19`.
 
-**BME280 embedded provider:** [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
+**BME280 embedded provider:** [`examples/device/bme280.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/bme280.device.json)
 is compiled into the node catalog and runs through the generic I²C sensor
 provider without a BME280-specific Rust driver. The same definition remains
 usable through the external artifact path. Its Renode calibration limit and
 vector coverage are documented above. The built-in selector and 0x76/0x77
 address override are covered by the node provider tests.
 
-**SCD40 declarative sensor:** [`examples/device/scd40.device.json`](../examples/device/scd40.device.json)
+**SCD40 declarative sensor:** [`examples/device/scd40.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/scd40.device.json)
 adds the previously missing SCD40 definition; the legacy expansion sensor
 list had its address but no sampling implementation. The artifact follows
 Sensirion SCD4x Data Sheet Version 1.7 (April 2025), uses the shared IR I²C
@@ -394,7 +394,7 @@ the exact `--i2c-allow 1:0x62` requirement are covered in
 [`docs/device-ir-scd40-acceptance.md`](device-ir-scd40-acceptance.md). This is
 transcript/provider-mock evidence only; no live SCD40 hardware was validated.
 
-**LIS3DH declarative accelerometer:** [`examples/device/lis3dh.device.json`](../examples/device/lis3dh.device.json)
+**LIS3DH declarative accelerometer:** [`examples/device/lis3dh.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/lis3dh.device.json)
 enables the address-map entry that the legacy Python reader never sampled.
 The artifact verifies the identity register, configures 100 Hz XYZ high-
 resolution ±2 g output with block-data-update, then uses the generic I²C
@@ -407,7 +407,7 @@ test checks the exact `--i2c-allow 1:0x18` entry. See
 adds a missing sensor definition rather than migrating implemented Python
 behavior; no live hardware validation is claimed.
 
-**ADXL345 declarative accelerometer:** [`examples/device/adxl345.device.json`](../examples/device/adxl345.device.json)
+**ADXL345 declarative accelerometer:** [`examples/device/adxl345.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/adxl345.device.json)
 enables the legacy address-map entry at `0x53`; the Python expansion sensor
 reader never implemented an ADXL345 sampling path. The Analog Devices Rev. G
 profile verifies `DEVID=0xE5`, configures 100 Hz and full-resolution ±2 g, and

@@ -4,8 +4,8 @@ This fixture adds the Bosch BME280 as an unsupported device using only the Ozma
 Device IR v1 model and Bosch's official data sheet:
 
 - Source: [BME280 Data sheet, BST-BME280-DS001-24, revision 1.24 (February 2024)](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf)
-- Generated definition: [`examples/device/bme280.device.json`](../examples/device/bme280.device.json)
-- Acceptance test: [`ozma-device-ir/tests/bme280.rs`](../ozma-device-ir/tests/bme280.rs)
+- Generated definition: [`examples/device/bme280.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/bme280.device.json)
+- Acceptance test: [`ozma-device-ir/tests/bme280.rs`](https://github.com/ozmalabs/ozma/blob/main/ozma-device-ir/tests/bme280.rs)
 
 The definition uses I²C address `0x76` (SDO low), validates chip ID `0x60`,
 loads the two calibration blocks at `0x88..0xA1` and `0xE1..0xE7`, and reads the

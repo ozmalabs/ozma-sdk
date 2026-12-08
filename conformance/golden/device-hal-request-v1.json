@@ -128,6 +128,7 @@
         "operation": {
           "kind": "can_send",
           "identifier": 291,
+          "extended": false,
           "data": [
             1,
             2,

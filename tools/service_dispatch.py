@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Reference semantics for service dispatch and a bounded systemd unit reader."""
 import json
+import re
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -135,7 +136,9 @@ def unit_observation(data):
     """Map a systemd unit file onto {section: {key: value}}, or refuse."""
     sections, current, unsupported = {}, None, []
     for number, line in enumerate(data.decode('utf-8').split('\n'), 1):
-        text = line.strip()
+        if '\r' in line or '\0' in line:
+            raise Unsupported(f'line {number}: CR or NUL line delimiter')
+        text = line.strip(' \t')
         if not text or text[0] in '#;':
             continue
         if line.endswith('\\'):
@@ -147,12 +150,12 @@ def unit_observation(data):
             sections.setdefault(current, {})
         else:
             key, eq, value = text.partition('=')
-            key, value = key.strip(), value.strip()
+            key, value = key.strip(' \t'), value.strip(' \t')
             if not eq or current not in UNIT_KEYS or key not in UNIT_KEYS[current] or '%' in value:
                 unsupported.append(f'line {number}: {text}')
             elif key in LIST_KEYS:
                 # An empty assignment resets the list, as in systemd.
-                sections[current][key] = sections[current].get(key, []) + value.split() if value else []
+                sections[current][key] = sections[current].get(key, []) + re.split(r'[ \t]+', value) if value else []
             elif key in sections[current]:
                 unsupported.append(f'line {number}: repeated scalar {key}')
             else:

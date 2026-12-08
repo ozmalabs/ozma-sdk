@@ -114,5 +114,6 @@ Nodes use this to locate the Controller for OTA updates and configuration.
 All discovery traffic is on the isolated LAN with no internet routing.
 mDNS advertisements are unauthenticated discovery hints. LAN membership does
 not establish physical access, peer identity, or authority to send commands
-or install firmware. A future `trust` TXT
-field is reserved for pre-shared key fingerprints.
+or install firmware. The `trust` TXT field is reserved and does not establish
+peer trust or a transport security profile. Required transport profiles come
+from authenticated peer policy.

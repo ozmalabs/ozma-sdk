@@ -15,6 +15,13 @@ an FD-capable binding. Transmit payload lengths must be 0–8 or a legal FD DLC
 length (12, 16, 20, 24, 32, 48, or 64); receive `length` is a maximum and can
 range from 1 to 64.
 
+For HAL requests, `can_send.extended` is required: `false` selects the
+11-bit format and `true` selects the 29-bit format even for IDs below
+`0x800`. For HAL receive and Device IR receive filters, `extended: false`
+limits both the identifier and mask to `0x7FF`; `true` allows `0x1FFFFFFF`.
+The Device IR send format follows its CAN binding and requires semantic
+validation against that binding.
+
 The IR compiler validates the declared timing and frame bounds. It does not
 configure Linux network interfaces. Before running an artifact, the operator
 must configure an FD-capable SocketCAN interface with matching nominal and data

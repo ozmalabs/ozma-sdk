@@ -36,3 +36,14 @@ class HostHardwareConformance(unittest.TestCase):
         for case in group["cases"]:
             with self.subTest(case=case["id"]):
                 self.assertEqual(case["expected"], hottest_group(group, case["at"], case["missing"]))
+
+    def test_group_uses_latest_reading_for_each_member(self):
+        reading = {"subject": "sensor", "status": "observed", "unit": "Cel"}
+        group = {"members": ["sensor"], "max_age": 100, "readings": [
+            reading | {"value": 90, "at": 50}, reading | {"value": 95, "at": 10},
+            reading | {"value": 40, "at": 20},
+        ]}
+        expected = {"coverage": "complete", "value": 90, "contributors": ["sensor"]}
+        self.assertEqual(hottest_group(group, 50, "require-all"), expected)
+        group["readings"].reverse()
+        self.assertEqual(hottest_group(group, 50, "require-all"), expected)

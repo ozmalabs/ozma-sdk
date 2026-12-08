@@ -3,10 +3,9 @@
   "$id": "https://ozma.io/schemas/display/source-v1.schema.json",
   "title": "Ozma display source documents and capture reports",
   "description": "SourceDocument retains the complete import payload; SourceCaptureReport must be lossless.",
-  "oneOf": [
-    {"$ref": "#/$defs/SourceDocument"},
-    {"$ref": "#/$defs/SourceCaptureReport"}
-  ],
+  "if": {"required": ["format", "source_hash"]},
+  "then": {"$ref": "#/$defs/SourceDocument"},
+  "else": {"$ref": "#/$defs/SourceCaptureReport"},
   "$defs": {
     "AssetRef": {
       "type": "object",
@@ -22,7 +21,10 @@
         "executable": {"type": "boolean"},
         "sandbox": {"type": "string", "enum": ["iframe", "wasm", "none"]}
       },
-      "if": {"required": ["executable"], "properties": {"executable": {"const": true}}},
+      "if": {"anyOf": [
+        {"required": ["executable"], "properties": {"executable": {"const": true}}},
+        {"required": ["kind"], "properties": {"kind": {"const": "script"}}}
+      ]},
       "then": {"required": ["sandbox"], "properties": {"sandbox": {"enum": ["iframe", "wasm"]}}}
     },
     "SourceDocument": {

@@ -13,7 +13,7 @@ V1.3](https://www.world-semi.com/downloads/datasheets/en/ws2812b-mini-v6-1.0.pdf
 
 ## Declarative profile
 
-[`examples/device/ws2812.device.json`](../examples/device/ws2812.device.json)
+[`examples/device/ws2812.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/ws2812.device.json)
 sets SPI mode 0 at 6.4 MHz. Each SPI byte lasts 1.25 µs. Its generic IR
 `bytes_encode_symbols` expression maps zero to `0xC0` (0.3125 µs high,
 0.9375 µs low) and one to `0xF0` (0.625 µs high, 0.625 µs low), then appends

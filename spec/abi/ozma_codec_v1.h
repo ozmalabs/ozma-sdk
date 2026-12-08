@@ -93,8 +93,13 @@ struct ozma_flush_ctx {
 };
 
 /* This context ABI uses 64-bit BPF pointers, including in userspace. */
-#ifdef __cplusplus
+#if defined(__cplusplus) && __cplusplus >= 201103L
 #define OZMA_ABI_ASSERT static_assert
+#elif defined(__cplusplus)
+#define OZMA_ABI_JOIN_(a, b) a##b
+#define OZMA_ABI_JOIN(a, b) OZMA_ABI_JOIN_(a, b)
+#define OZMA_ABI_ASSERT(condition, message) \
+    typedef char OZMA_ABI_JOIN(ozma_abi_assert_, __LINE__)[(condition) ? 1 : -1]
 #else
 #define OZMA_ABI_ASSERT _Static_assert
 #endif
@@ -105,6 +110,8 @@ OZMA_ABI_ASSERT(sizeof(struct ozma_decode_ctx) == 24, "Ozma decode context size"
 OZMA_ABI_ASSERT(__builtin_offsetof(struct ozma_decode_ctx, seq) == 8, "Ozma decode offset");
 OZMA_ABI_ASSERT(sizeof(struct ozma_flush_ctx) == 16, "Ozma flush context size");
 #undef OZMA_ABI_ASSERT
+#undef OZMA_ABI_JOIN
+#undef OZMA_ABI_JOIN_
 
 /*
  * Operations, exposed as BTF external functions (Linux kfuncs). dst and src

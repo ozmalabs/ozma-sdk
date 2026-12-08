@@ -90,13 +90,52 @@ class OzmaFsContracts(unittest.TestCase):
                    "target": "sha1:" + "b" * 40}
         resolve.validate(request["ref"])
         advance.validate(request)
-        for invalid in ("../../config", "a..b", "x.lock", "folder/.hidden", "x\n", "x@{0}", "x/"):
+        for invalid in ("../../config", "a..b", "x.lock", "folder/.hidden", "x\n", "x@{0}", "x/",
+                        "x//y", "x.", "/x", "x~", "x^", "x:", "x?", "x*"):
             ref = "refs/heads/" + invalid
             with self.subTest(ref=ref):
                 with self.assertRaises(ValidationError):
                     resolve.validate(ref)
                 with self.assertRaises(ValidationError):
                     advance.validate(request | {"ref": ref})
+
+    def test_storage_reads_require_canonical_base64(self):
+        for name, operation, field, envelope in (
+            ("git-graph", "readObject", "bodyBase64", {"kind": "blob"}),
+            ("storage-open", "read", "valueBase64", {"revision": "r1", "mediaType": "text/plain"}),
+        ):
+            validator = Draft202012Validator(load_contract(name)["operations"][operation]["output"])
+            for good in ("", "AA==", "AAE=", "AAEC"):
+                validator.validate(envelope | {field: good})
+            for bad in ("AB==", "AAF=", "AAE=\n"):
+                with self.subTest(contract=name, value=bad):
+                    errors = list(validator.iter_errors(envelope | {field: bad}))
+                    self.assertEqual([(error.validator, list(error.path)) for error in errors],
+                                     [("pattern", [field])])
+
+    def test_merge_bases_does_not_attach_bases_to_unknown_result(self):
+        operation = load_contract("git-graph")["operations"]["mergeBases"]
+        validator = Draft202012Validator(operation["output"])
+        validator.validate({"status": "unknown"})
+        validator.validate({"status": "complete", "bases": []})
+        base = "sha1:" + "a" * 40
+        validator.validate({"status": "complete", "bases": [base]})
+        with self.assertRaises(ValidationError) as invalid:
+            validator.validate({"status": "unknown", "bases": [base]})
+        self.assertEqual(invalid.exception.validator, "oneOf")
+
+    def test_observation_wire_results_and_terminal_dispositions(self):
+        operation = load_contract("storage-open")["operations"]["observe"]
+        output = Draft202012Validator(operation["output"])
+        output.validate({"position": "p1", "revision": None})
+        output.validate({"position": "p2", "revision": "r2"})
+        for code in ("gap", "denied", "closed"):
+            with self.subTest(code=code):
+                failure = Draft202012Validator(operation["failures"][code])
+                failure.validate(None)
+                with self.assertRaises(ValidationError) as invalid:
+                    failure.validate({"position": "p2", "revision": "r2"})
+                self.assertEqual(invalid.exception.validator, "type")
 
     @unittest.skipUnless(shutil.which("git"), "requires native Git")
     def test_git_merge_preserves_ordered_parents_and_pinned_objects(self):

@@ -3,6 +3,7 @@ import copy
 import json
 import unittest
 from importlib.resources import files
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 from ozma_sdk import inference_contract as contract
@@ -32,6 +33,15 @@ def result_for(request, status="complete", answer="work-1 is queued.", evidence_
 class InferenceContract(unittest.TestCase):
     def setUp(self):
         self.request = copy.deepcopy(VECTORS["request"])
+
+    def test_packaged_contracts_match_authoritative_sources(self):
+        canonical = Path(__file__).resolve().parents[3] / "spec/contracts"
+        package = ASSETS.parent
+        for path in ("repository-context-draft-1.json", "inference/request.schema.json",
+                     "inference/result.schema.json", "inference/conformance-vectors.json"):
+            with self.subTest(path=path):
+                self.assertEqual(package.joinpath(*path.split("/")).read_bytes(),
+                                 (canonical / path).read_bytes())
 
     def test_schemas_and_pinned_digests(self):
         self.assertEqual(VECTORS["fixture_schema"], "ozagia.ozma.inference.conformance.v1")
@@ -133,6 +143,42 @@ class InferenceContract(unittest.TestCase):
         self.request["freshness"]["snapshot_at_ms"] = 0
         with self.assertRaisesRegex(contract.ContractError, "stale when the request was created"):
             contract.validate_request(self.request)
+
+    def test_integer_wire_model_and_digest(self):
+        equivalent = self.request | {"created_at_ms": float(self.request["created_at_ms"])}
+        schema = Draft202012Validator(SCHEMAS["request"])
+        schema.validate(equivalent)
+        self.assertEqual(contract.request_digest(equivalent), contract.request_digest(self.request))
+        for field in ("created_at_ms", "deadline_ms"):
+            bad = self.request | {field: 1 << 53}
+            with self.subTest(field=field):
+                errors = [(e.validator, list(e.path)) for e in schema.iter_errors(bad)]
+                self.assertEqual(errors, [("maximum", [field])])
+                with self.assertRaisesRegex(contract.ContractError, field):
+                    contract.validate_request(bad)
+
+    def test_request_semantic_rejections(self):
+        for path, value, message in (
+            (("view", "digest"), "0" * 64, "view digest does not match"),
+            (("limits", "max_output_bytes"), 262145, "max_output_bytes exceeds"),
+            (("limits", "max_cost_microusd"), 1, "forbids model spend"),
+            (("task",), "retry\0", "task cannot contain NUL"),
+            (("request_id",), "id\n", "request_id has invalid syntax"),
+            (("freshness", "snapshot_at_ms"), self.request["created_at_ms"] + 1,
+             "stale when the request was created"),
+        ):
+            request = copy.deepcopy(self.request)
+            target = request if len(path) == 1 else request[path[0]]
+            target[path[-1]] = value
+            with self.subTest(path=path), self.assertRaisesRegex(contract.ContractError, message):
+                contract.validate_request(request)
+        with self.assertRaisesRegex(contract.ContractError, "stored request digest"):
+            contract.replay_disposition("not-a-digest", self.request)
+
+    def test_denied_and_unavailable_dispositions_reject_an_answer(self):
+        for status in ("denied", "unavailable"):
+            with self.subTest(status=status), self.assertRaisesRegex(contract.ContractError, "cannot carry an answer"):
+                contract.validate_result(result_for(self.request, status=status), request=self.request)
 
     def test_invalid_unicode_raises_contract_error(self):
         invalid = "\ud800"

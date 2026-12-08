@@ -352,9 +352,14 @@
       "if": {"required": ["fd"], "properties": {"fd": {"const": true}}},
       "then": {"properties": {"data": {"anyOf": [{"maxItems":8},{"minItems":12,"maxItems":12},{"minItems":16,"maxItems":16},{"minItems":20,"maxItems":20},{"minItems":24,"maxItems":24},{"minItems":32,"maxItems":32},{"minItems":48,"maxItems":48},{"minItems":64,"maxItems":64}]}}},
       "else": {"properties": {"data": {"maxItems":8}, "brs": {"const": false}}},
+      "allOf": [{
+        "if": {"properties": {"extended": {"const": false}}},
+        "then": {"properties": {"identifier": {"maximum": 2047}}}
+      }],
       "required": [
         "kind",
         "identifier",
+        "extended",
         "data",
         "fd",
         "brs"
@@ -368,6 +373,7 @@
           "minimum": 0,
           "maximum": 536870911
         },
+        "extended": {"type": "boolean"},
         "data": {
           "$ref": "#/$defs/bytes",
           "maxItems": 64
@@ -553,6 +559,8 @@
     "can_receive": {
       "type": "object",
       "additionalProperties": false,
+      "if": {"properties": {"extended": {"const": false}}},
+      "then": {"properties": {"id": {"maximum": 2047}, "mask": {"maximum": 2047}}},
       "required": [
         "kind",
         "id",

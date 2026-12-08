@@ -3,7 +3,7 @@
 Make the scene graph the native Ozma display model. A full-display video
 surface is the baseline representation. Richer sources can preserve placement,
 media, and drawing semantics and let the client render selected subtrees.
-The [node and Hermes roadmap](node-hermes-parity.md) still governs delivery of
+The [node and Hermes roadmap](https://github.com/ozmalabs/ozma/blob/main/docs/node-hermes-parity.md) still governs delivery of
 the real capture path, native desktop client, consent, and virtual monitor.
 
 ## Presentation contract
@@ -126,7 +126,7 @@ each implement their own protocol role.
   JSON inside a protobuf envelope and are sent on first use or when they change.
   Data and scene updates use protobuf field IDs after the definition is cached.
   The migration phases and compatibility rules are in the
-  [protobuf-core plan](protobuf-core-plan.md). `ozma-display-protocol` provides
+  [protobuf-core plan](https://github.com/ozmalabs/ozma/blob/main/docs/protobuf-core-plan.md). `ozma-display-protocol` provides
   the stable tag + protobuf codec for the reliable Display channel, domain
   conversions, and the `DisplaySession` state machine;
   `ozma-display-definition` owns canonical JSON, BLAKE3 hashes, RFC 6902
@@ -207,7 +207,7 @@ each implement their own protocol role.
   asks the Default Media Receiver to load the HTTPS URL and revokes the
   development grant on Stop. Local playback verifies the overlay and AAC
   rendition. Physical receiver playback, audio sync, and controller integration
-  remain open. [Cast fixture instructions](../ozma-client/examples/cast-output/README.md)
+  remain open. [Cast fixture instructions](https://github.com/ozmalabs/ozma/blob/main/ozma-client/examples/cast-output/README.md)
 - **Adaptive execution.** The selector ranks eligible representations by
   transfer and processing cost. Client-side presentation is tested for moving
   and removing overlays. A presentation model also keeps video active while an

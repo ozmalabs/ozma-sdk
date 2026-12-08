@@ -43,8 +43,17 @@ class MappingBootstrap(unittest.TestCase):
             (1, 'responder', '4f5a4d420102000102', 'outside offer'),
             (2, 'initiator', '4f5a4d420103000100', 'confirm index'),
             (3, 'initiator', '4f5a4d4201050000', 'direction or type'),
+            (0, 'initiator', '4f5a4d4201050000', 'direction or type'),
+            (1, 'responder', '4f5a4d42010200010100', 'data before ready'),
+            (3, 'responder', '4f5a4d420104000100', 'ready index'),
         ]:
             exchange = self.exchange.copy()
             exchange[index] = (direction, bytes.fromhex(value))
             with self.subTest(index=index, value=value), self.assertRaisesRegex(ValueError, reason):
                 transcript(exchange)
+
+    def test_terminal_records_end_exchange(self):
+        reject = ('responder', bytes.fromhex('4f5a4d4201050000'))
+        for exchange in (self.exchange, self.exchange[:1] + [reject]):
+            with self.assertRaisesRegex(ValueError, 'record after terminal'):
+                transcript(exchange + [reject])
