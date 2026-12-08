@@ -18,6 +18,15 @@
   and preallocation are pinned. CI compiles a codec that calls every operation.
   No reference codec, carrier-octet vectors or host qualification yet.
 
+- BPF frame mapping follow-up: a Distribution section separates descriptor
+  admission (signed allow-list of keys) from descriptor octets (any store,
+  checked against the key before parsing); no descriptor transfer in
+  revision 1. Local object size limit; `org.ozma.*` edge contracts must be
+  registered; the edge contract fixes the idle timeout and keepalive;
+  `OZMA_P_REASSEMBLY_FREE` is receive-only with a separate send-queue bound;
+  `ozma_flow_param` flow argument and errors defined; error-code sign
+  conventions stated.
+
 ## 0.1.0-dev.12
 
 - Fix schema acceptance of valid CMSIS-SVD imports, non-executable widget
