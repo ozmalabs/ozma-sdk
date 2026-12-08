@@ -48,7 +48,8 @@ typedef int ozma_s32;
 #define OZMA_P_TAG_BYTES      7  /* AEAD tag size */
 #define OZMA_P_LARGEST_ACKED  8  /* per send flow; UINT64_MAX before any ack,
                                     while the seal lead limit counts from 0 */
-#define OZMA_P_REASSEMBLY_FREE 9 /* free receive reassembly octets */
+#define OZMA_P_REASSEMBLY_FREE 9 /* this side's free receive reassembly octets;
+                                    the send queue is bounded separately */
 
 /* Reset code for host-originated resets after a failed invocation. Codecs
  * pass it to ozma_stream_reset only to relay a peer reset that carried it. */

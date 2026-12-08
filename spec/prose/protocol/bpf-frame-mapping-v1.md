@@ -12,6 +12,25 @@ flow encoding; each descriptor declares its own.
 A descriptor is not a grant, and a digest does not justify fetching or loading
 an untrusted program.
 
+## Distribution
+
+The bootstrap exchanges only descriptor keys, so each peer must already hold
+the full descriptor octets before it offers or selects one. Admission and
+octets are separate:
+
+- **Admission** is a local record of admitted keys, for example an allow-list
+  signed by an authority the host trusts (a mesh controller's policy, or an
+  SDK snapshot's admitted set). Only admitted keys are offered or accepted.
+- **Octets** may come from any store: the host image, a pinned SDK snapshot,
+  a signed descriptor bundle, or a mesh content store. The host computes the
+  SHA-256 of the octets and uses them only if it equals an admitted key. It
+  does not parse or validate octets before that check.
+
+Revision 1 does not transfer descriptors in the bootstrap or over the
+attachment. A peer that offers a key the other side has admitted but does
+not hold simply fails to match; the other side may fetch the octets from its
+own stores for a later attachment, never during this one.
+
 ## Frames
 
 A frame is a clear header followed by a sealed body:
@@ -58,8 +77,10 @@ of the attachment and carries nothing after READY; closing the attachment
 closes that channel, an octet received on it after READY closes the
 attachment, and when the channel closes each side discards the attachment's
 keys and drops later datagrams for its selector. A host also closes an
-attachment that has received no authenticated frame for its local idle
-timeout. There is no key update in revision 1: an attachment that reaches a
+attachment that has received no authenticated frame for its idle timeout. The
+edge contract fixes that timeout and the keepalive interval its codecs send
+at, so both sides agree; a host's timeout is never shorter than the edge
+contract's. There is no key update in revision 1: an attachment that reaches a
 sequence, stream-number or forgery limit closes, and the edge contract decides
 whether to bootstrap a new one.
 
@@ -97,13 +118,13 @@ value or trailing octets.
 | 2 | Retention limit in frames per send flow, 0 to the replay window; `0` on an ordered stream |
 | 2 | Initial retransmission timeout in milliseconds, 1–60000; `0` when the retention limit is 0 |
 | 1 | Maximum retransmissions per frame, 0–15; `0` when the retention limit is 0 |
-| 4 | Reassembly bytes per attachment, at least the maximum frame size. The same bound applies to the host's send queue on the attachment. |
+| 4 | Reassembly bytes per attachment, at least the maximum frame size. The host's ordered-stream send queue has a separate bound of the same size. |
 | 4 | Map memory bytes, at least what the object's maps declare; checked at program validation |
 | 4 | Maximum instruction slots per program, 1–1048576 |
-| 1 + L | Edge contract identifier: length L (1–255), then L octets of UTF-8 |
+| 1 + L | Edge contract identifier: length L (1–255), then L octets of UTF-8. An `org.ozma.*` identifier must be listed in the SDK [schema registry](../../registry.json); other identifiers are owner-scoped. A host offers only descriptors whose edge contract and revision it implements. |
 | 4 | Edge contract revision |
 | 1 + T | Header template: length T (1–64), then T octets of template items |
-| 4 + E | BPF object: length E, then E octets of ELF |
+| 4 + E | BPF object: length E, then E octets of ELF. A host rejects a descriptor whose E exceeds its local object size limit, before reading the object. |
 
 Initiator and responder roles are those of the bootstrap exchange. A
 descriptor with a nonzero retention limit must have direction `03`, so the
@@ -185,7 +206,9 @@ engine cannot verify is not offered by that host.
 
 [`ozma_codec_v1.h`](../../abi/ozma_codec_v1.h) is normative for the context
 structures, operation signatures, handle types, return codes and parameter
-keys. This section defines their behaviour.
+keys. This section defines their behaviour. Names such as `EBUSY` below mean
+the header's positive `OZMA_*` codes (`OZMA_EBUSY`). Only the three map
+helpers return Linux's negative errno values; the two sets never mix.
 
 The host owns keys, sequence numbers, replay windows, reassembly, the
 retention buffer and timers. The codec never sees keys. `dst` and `src` point
@@ -198,7 +221,7 @@ to program stack or map value memory of at least `len` octets.
 | `ozma_body_new` / `ozma_body_drop` | Starts an empty body plaintext bound to one send flow, or discards it. `ozma_body_new` returns NULL for a flow this side does not send on, and the codec must check it. |
 | `ozma_body_write` / `ozma_body_append` | Appends codec octets, or outbound payload octets, to the body. |
 | `ozma_seal` | Always consumes the body. On success it assigns the flow's next sequence number, renders the header, encrypts and returns a sealed handle. `ENOSPC` if the frame would exceed the maximum frame size. `EBUSY` if the new number would lead the flow's oldest retained frame by the replay window or more, or, while the flow has a retained frame, lead the flow's largest acknowledged number (0 before any acknowledgement) by half the sequence item's range or more. A flow with no retained frame is not limited by acknowledgements, so a flow the peer never acknowledges does not stall. A failed seal returns NULL, assigns no number and discards the body; to retry, the codec builds a new body. |
-| `ozma_emit` | The only way to send octets to the carrier. Always consumes a sealed handle from this invocation. A successful emit reserves carrier space, so the frame is sent when the invocation succeeds. `EBUSY` when the carrier cannot accept the frame: on a datagram carrier an unretained frame is then discarded and a retained frame is sent by the host when the carrier becomes writable. On an ordered-stream carrier the frame is not discarded: the host queues it in order and sends it when the carrier becomes writable. That queue holds at most the reassembly bound; an emit beyond it returns `ENOSPC` and discards the frame, and since an ordered stream cannot skip a sequence number, the host closes the attachment after the invocation. After any `EBUSY` the host offers no new payload to `encode` on the attachment until the carrier becomes writable, then runs `flush` with `OZMA_EV_WRITABLE`; consumers see the pause as backpressure. |
+| `ozma_emit` | The only way to send octets to the carrier. Always consumes a sealed handle from this invocation. A successful emit reserves carrier space, so the frame is sent when the invocation succeeds. `EBUSY` when the carrier cannot accept the frame: on a datagram carrier an unretained frame is then discarded and a retained frame is sent by the host when the carrier becomes writable. On an ordered-stream carrier the frame is not discarded: the host queues it in order and sends it when the carrier becomes writable. That queue has its own bound, equal to the reassembly bytes; an emit beyond it returns `ENOSPC` and discards the frame, and since an ordered stream cannot skip a sequence number, the host closes the attachment after the invocation. After any `EBUSY` the host offers no new payload to `encode` on the attachment until the carrier becomes writable, then runs `flush` with `OZMA_EV_WRITABLE`; consumers see the pause as backpressure. |
 | `ozma_retain` / `ozma_sealed_drop` | `ozma_retain` keeps a copy of a sealed frame in the host retention buffer without consuming the handle, and must come before `ozma_emit`. `ENOSPC` above the retention limit. `ozma_sealed_drop` consumes a handle without sending and releases any retained copy; the sequence number stays used. |
 | `ozma_retained_drop` | Releases the retained frame with that flow and sequence number without an acknowledgement, so it is not retransmitted. Does not advance the largest acknowledged number. Unknown numbers are ignored. |
 | `ozma_ack` | Records that the peer acknowledged a sequence number on a send flow and releases a retained frame with that number. A number above the last one assigned on that flow is ignored; any other number advances the flow's largest acknowledged number if larger. `OZMA_P_LARGEST_ACKED` reports `UINT64_MAX` until the first acknowledgement; the `ozma_seal` lead limit counts from 0 until then. |
@@ -206,7 +229,7 @@ to program stack or map value memory of at least `len` octets.
 | `ozma_deliver` | Passes authenticated octets to the edge consumer, to the stream, offset, mode and end-of-stream flag in a `struct ozma_deliver_to` on program memory. `OZMA_MODE_STREAM` places them at `stream_off` in an ordered stream, which the host reassembles within the reassembly bound. Beyond it, `ENOSPC`: the host resets that stream with `OZMA_RESET_FLOW_CONTROL` after the invocation, and the call does not fail the invocation (see Flow control). `OZMA_MODE_MESSAGE` hands over one whole message, at most once and in no particular order; `stream_off` must be 0. A message comes from one frame body, so it is at most one body long. `EPERM` for a duplicate frame or a reset stream; the octets are ignored. |
 | `ozma_stream_reset` | Ends a stream with a code, because the peer abandoned it or the codec lost its octets. The host tells the local sending and receiving consumers, frees the stream's reassembly state, and stops offering its payload to `encode`. Later `ozma_deliver` calls for that stream return `EPERM`. The host does not call `encode` with `reset` for a codec reset; the codec tells the peer itself if needed. The codec passes `OZMA_RESET_CODEC_FAILURE` only to relay a peer reset that carried it. |
 | `ozma_flush_after` | Asks the host to run `flush` with `OZMA_EV_TIMER` after a delay in microseconds (finer than the descriptor's millisecond retransmission timeout, for acknowledgement delays). One timer per attachment; a new call replaces it, and a delay of 0 cancels it. `EPERM` without a `flush` program. |
-| `ozma_flow_param` | Reads one negotiated parameter by key code. |
+| `ozma_flow_param` | Reads one negotiated parameter by key code. `OZMA_P_LARGEST_ACKED` is per send flow; every other key is attachment-wide and ignores the flow argument. The flow must still be below the flow count, else `EINVAL`; `EINVAL` also for an unknown key. |
 
 **Encode.** The host calls `encode` for each outbound payload with its stream,
 mode and offset. The codec may build, seal and emit any number of frames.
@@ -283,8 +306,8 @@ handle dropped at return, or an unretained frame discarded after an
 closes the attachment before a flow's run of consecutive unsent numbers
 reaches half the sequence item's range.
 
-**Flow control.** The receiver's reassembly bound is shared by all streams on
-the attachment. `OZMA_P_REASSEMBLY_FREE` reports the receiving side's free
+**Flow control.** The receiver's reassembly bound is shared by all inbound streams on
+the attachment. `OZMA_P_REASSEMBLY_FREE` reports this side's free receive
 reassembly octets, so a codec can advertise credit to its peer in its own
 framing (as QUIC `MAX_DATA` does) and a sending codec can hold back stream
 octets beyond the credit it was given. An `ozma_deliver` that would exceed the
@@ -502,6 +525,12 @@ cover:
   descriptor without `flush` resuming after the carrier becomes writable;
 - closing: an octet on the bootstrap channel after READY closing a datagram
   attachment, and the idle timeout closing it;
+- distribution: octets whose SHA-256 is not an admitted key never parsed or
+  offered, an admitted key without local octets not offered, and no
+  descriptor fetched during an attachment;
+- limits: an object over the local size limit rejected before it is read,
+  an unregistered `org.ozma.*` edge contract rejected, and `ozma_flow_param`
+  with an out-of-range flow or unknown key returning `EINVAL`;
 - engines: identical map helper results in kernel and userspace engines, and
   a `struct_ops` registration of `ozma_seal` (release and acquire in one
   kfunc) accepted by the Linux verifier.
