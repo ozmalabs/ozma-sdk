@@ -48,6 +48,17 @@ ID as metadata without the target supporting history traversal. Decline a
 candidate when a required property is lost or unproven. Apply an optional loss
 only under the caller's stated fallback policy and record the effective grant.
 
+Approval binds to the immutable translation report ID and digest, intent and
+policy revisions, exact source and target binding IDs and generations, and
+the evidence IDs and validity intervals relied on by that report. It also
+binds any admitted optional loss. At application, verify the current authority,
+binding generations and evidence, including expiry or invalidation, against
+that approval. Enforce those preconditions at the effect boundary or under a
+reservation or fence that keeps them valid through application. If the provider
+cannot do so, decline the application. A changed input, expired evidence or
+weaker effective guarantee requires a new report and approval; the resolver
+cannot carry approval over to a replacement binding.
+
 A feature can originate at one layer, be composed across layers, and disappear
 at an access boundary. Record the providing layer(s), dependency edges,
 consistency boundary and the interface that exposes it. Examples:
@@ -55,9 +66,11 @@ consistency boundary and the interface that exposes it. Examples:
 - A Git commit, an S3 object version and a ZFS snapshot can each fulfill an
   immutable-read intent if the selection and retention requirements are met.
   An S3 version ID alone cannot fulfill Git ancestry or merge semantics. A
-  complete Git bundle stored in S3 plus a Git reader can supply those semantics
-  as a composed binding; LFS payloads and submodule repositories remain separate
-  dependencies.
+  complete Git bundle stored in S3 plus a Git reader can supply read-only
+  ancestry and merge-base queries as a composed binding. Merge execution,
+  guarded ref updates and recoverable publication are separately declared
+  capabilities with their own authority and preconditions. LFS payloads and
+  submodule repositories remain separate dependencies.
 - An LVM snapshot beneath XFS can supply a point-in-time block image;
   application-consistent recovery may also need a filesystem freeze and an
   application checkpoint. An XFS reflink can be exposed for a local operation
@@ -111,7 +124,9 @@ commits, or POSIX semantics from a resource label.
    explicitly known or unknown failure-domain evidence. Compare observations
    against native tools or APIs. Run the same immutable-read intent against Git,
    S3 and a filesystem snapshot. Include a rejected Git-history substitution
-   and a composed binding that retains history. Compare effective behavior,
+   and a composed binding that retains read-only history without admitting
+   writes. Change a binding generation or expire evidence after approval and
+   verify that the old approval cannot apply. Compare effective behavior,
    residual metadata, semantic loss and unavailable facts separately.
 3. Publish scoped discovery/observation operations. Qualify admission and
    mutating operations separately for each provider and API surface.

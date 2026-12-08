@@ -26,6 +26,24 @@ used by those operations, including Git, Ceph, S3, ZFS, Btrfs, LVM and XFS.
 - [Item catalog](../../contracts/item-catalog-draft-1.json): snapshot listing
   and an exact media-type filter, with pinned hits and explicit coverage.
 
+### Item commit retry equality
+
+Within the caller and collection receipt scope, compare `item`,
+`expectedRevision`, `mediaType` and `encoding` exactly, with no string or
+media-type normalization. For `base64`, decode strictly as padded RFC 4648
+Base64 before comparing exact byte sequences; require zero pad bits and
+reject malformed input before recording a receipt. For `json`, compare canonical UTF-8 bytes as defined by
+[RFC 8785](https://www.rfc-editor.org/rfc/rfc8785). JSON object member order
+and whitespace are immaterial; array order, string code points and canonical
+number values are significant. The JSON binding must reject duplicate member
+names, invalid Unicode and values outside the supported JCS input model at
+the decoding boundary, before accepting a request. Use JSON strings for
+numbers requiring precision beyond JCS's binary64 model. For non-JSON
+bindings, accept only values that have the same JCS interpretation. Compare
+the normalized content or a digest of its unambiguous encoding; do not hash
+the raw wire envelope. Identical content under another encoding is a different
+request. Authorize before reading or returning any receipt.
+
 ## Git is a native graph
 
 A commit has an ordered parent list and a root tree. Tree edges carry native
