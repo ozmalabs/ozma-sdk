@@ -66,6 +66,14 @@ cannot do so, decline the application. A changed input, expired evidence or
 weaker effective guarantee requires a new report and approval; the resolver
 cannot carry approval over to a replacement binding.
 
+Provider substitution and live relationship continuity are separate claims.
+For live migration, report preservation of required open modes, pinned
+revisions, observation positions, outstanding mutation receipts, and session
+state. Name the fence and cutover boundary. Preserve logical open IDs across
+approved changes to their backing attachments; the new binding still requires
+its own admission. Matching API surfaces and a successful copy do not supply
+continuity evidence.
+
 A feature can originate at one layer, be composed across layers, and disappear
 at an access boundary. Record the providing layer(s), dependency edges,
 consistency boundary and the interface that exposes it. Examples:

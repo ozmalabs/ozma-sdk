@@ -166,6 +166,37 @@ decline opens that require it. A provider may use a shared native event source
 internally to observe externally mutable files, with its real gap and freshness
 semantics; that is not an extra API the editor must assemble.
 
+### Preserve the open relationship across provider changes
+
+The broker's open handle names a logical relationship. Its provider-specific
+attachment has a separate binding ID and generation. An admitted migration
+may replace that attachment while preserving the handle, caller, item, pinned
+revision or session, expiry, and promised observation and publication behavior.
+This is a separately qualified capability. In-band recovery may be part of
+the agreed contract; applications must not have to recreate their open or
+collaboration session to complete the migration.
+
+Capture a consistent cutover point with the state needed by existing opens:
+pinned bytes and revision mappings, authoritative head and write/receipt
+watermark, observation position, and collaboration state or a verified link to
+its continuing authority. Preserve pending edits as required by the session
+contract. Verify the destination and recheck grants and the approved
+[Storage IR translation](storage-ir.md#translation-loss-and-cross-layer-features)
+against the exact binding and dependency generations. Fence the old write
+authority at the effect boundary before enabling the replacement. Switch the
+logical attachment with a guarded generation change and reject late effects
+from the old generation. Before cutover the source can continue only while it
+still holds authority. After cutover, reversal requires a new handoff of the
+current state. See [infrastructure migration](infrastructure.md#workload-and-storage-migration).
+
+Resume observation from the logical checkpoint with the promised ordering,
+deduplication and gap behavior. If required state cannot be preserved, decline
+continuity rather than retargeting a pin, forcing a reopen, or weakening a live
+session. Derived previews and index observations retain source-revision
+provenance. Reuse them only while validation, authorization and advertised
+coverage remain valid; rebuilding them does not change the logical item or
+renew a grant.
+
 ### Admission modes and coordination
 
 | Open mode | Contract |
