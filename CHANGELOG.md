@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add draft C1 planning, admission and effective feedback, and a live
+  instance/window/presentation identity companion to Application Graph v1.
+- Add conformance for graph Control, direct-owner incident response, and
+  scoped Home Assistant observation; add experimental Network IR flow evidence
+  for two fixture-backed providers.
+- Add a versioned OpenAPI projection of reviewed controller HTTP operations,
+  a world-frame spatial sampling draft, and a bidirectional MQTT lighting draft
+  with an optional Mosquitto loopback check.
 - Add the Python SDK for graph-only inference and repository context.
 - **Breaking (draft):** repository context now requires pinned loopback HTTPS
   and a repository identity. The client validates the certificate before

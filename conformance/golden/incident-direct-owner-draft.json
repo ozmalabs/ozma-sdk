@@ -1,0 +1,87 @@
+{
+  "profile": "incident-direct-owner/draft-1",
+  "evidence": "synthetic",
+  "policy": {
+    "subject": "home/server#boot-7",
+    "owner": "sam",
+    "recurrence": "new-incident",
+    "fresh_for": 10,
+    "observers": {
+      "remote-a": {"vantage": "outside-a", "path": "vpn-a", "dependencies": ["home-router"]},
+      "remote-b": {"vantage": "outside-b", "path": "vpn-b", "dependencies": ["home-router"]},
+      "local": {"vantage": "home-lan", "path": "lan", "dependencies": ["switch"]}
+    }
+  },
+  "cases": [
+    {
+      "id": "direct-owner-retry-restart-acknowledge-resolve-recur",
+      "steps": [
+        {"action": "observe", "source": "remote-a", "subject": "home/server#boot-7", "signal": "9", "at": 10, "result": "unreachable"},
+        {"action": "deliver", "incident": 1, "result": "delivery-failed"},
+        {"action": "restart"},
+        {"action": "observe", "source": "remote-a", "subject": "home/server#boot-7", "signal": "9", "at": 10, "result": "unreachable"},
+        {"action": "deliver", "incident": 1, "result": "delivered"},
+        {"action": "restart"},
+        {"action": "deliver", "incident": 1, "result": "delivered"},
+        {"action": "dismiss", "incident": 1},
+        {"action": "acknowledge", "incident": 1, "actor": "bystander", "at": 12, "reason": "taking responsibility"},
+        {"action": "acknowledge", "incident": 1, "actor": "sam", "at": 13, "reason": "taking responsibility"},
+        {"action": "acknowledge", "incident": 1, "actor": "sam", "at": 13, "reason": "taking responsibility"},
+        {"action": "observe", "source": "remote-a", "subject": "home/server#boot-7", "signal": "10", "at": 15, "result": "reachable"},
+        {"action": "resolve", "incident": 1, "actor": "sam", "at": 16, "reason": "reachability restored"},
+        {"action": "restart"},
+        {"action": "observe", "source": "remote-a", "subject": "home/server#boot-7", "signal": "9", "at": 10, "result": "unreachable"},
+        {"action": "observe", "source": "remote-a", "subject": "home/server#boot-7", "signal": "11", "at": 14, "result": "unreachable"},
+        {"action": "observe", "source": "remote-a", "subject": "home/server#boot-7", "signal": "12", "at": 17, "result": "unreachable"},
+        {"action": "acknowledge", "incident": 2, "actor": "sam", "at": 18, "reason": "taking responsibility"},
+        {"action": "restart"},
+        {"action": "deliver", "incident": 2, "result": "delivered"}
+      ],
+      "expected": {
+        "outcomes": ["recorded", "delivery-failed", "restarted", "duplicate", "delivered", "restarted", "already-delivered", "dismissed", "denied", "acknowledged", "unchanged", "recorded", "resolved", "restarted", "duplicate", "late", "recorded", "acknowledged", "restarted", "no-longer-paging"],
+        "incidents": [
+          {"id": 1, "owner": "sam", "status": "resolved", "timeline": [
+            {"observation": {"source": "remote-a", "subject": "home/server#boot-7", "signal": "9", "at": 10, "result": "unreachable", "vantage": "outside-a", "path": "vpn-a", "dependencies": ["home-router"]}, "coverage": {"missing": ["local", "remote-b"], "reachable": [], "independent_failure_pair": false, "assessment": "reachability-only"}},
+            {"status": "acknowledged", "actor": "sam", "at": 13, "reason": "taking responsibility"},
+            {"observation": {"source": "remote-a", "subject": "home/server#boot-7", "signal": "10", "at": 15, "result": "reachable", "vantage": "outside-a", "path": "vpn-a", "dependencies": ["home-router"]}, "coverage": {"missing": ["local", "remote-b"], "reachable": ["remote-a"], "independent_failure_pair": false, "assessment": "reachability-only"}},
+            {"status": "resolved", "actor": "sam", "at": 16, "reason": "reachability restored"}
+          ]},
+          {"id": 2, "recurrence_of": 1, "owner": "sam", "status": "acknowledged", "timeline": [
+            {"observation": {"source": "remote-a", "subject": "home/server#boot-7", "signal": "12", "at": 17, "result": "unreachable", "vantage": "outside-a", "path": "vpn-a", "dependencies": ["home-router"]}, "coverage": {"missing": ["local", "remote-b"], "reachable": [], "independent_failure_pair": false, "assessment": "reachability-only"}},
+            {"status": "acknowledged", "actor": "sam", "at": 18, "reason": "taking responsibility"}
+          ]}
+        ],
+        "outbox": {
+          "1": {"recipient": "sam", "notice": "observer-reports-unreachable", "attempts": ["delivery-failed", "delivered"]},
+          "2": {"recipient": "sam", "notice": "observer-reports-unreachable", "attempts": []}
+        }
+      }
+    },
+    {
+      "id": "external-coverage-correlated-and-missing-observations",
+      "steps": [
+        {"action": "observe", "source": "unknown", "subject": "home/server#boot-7", "signal": "1", "at": 1, "result": "unreachable"},
+        {"action": "observe", "source": "remote-a", "subject": "home/server#boot-6", "signal": "1", "at": 2, "result": "unreachable"},
+        {"action": "observe", "source": "local", "subject": "home/server#boot-7", "signal": "1", "at": 3, "result": "reachable"},
+        {"action": "observe", "source": "remote-a", "subject": "home/server#boot-7", "signal": "1", "at": 4, "result": "unreachable"},
+        {"action": "observe", "source": "remote-b", "subject": "home/server#boot-7", "signal": "1", "at": 5, "result": "unreachable"},
+        {"action": "observe", "source": "local", "subject": "home/server#boot-7", "signal": "2", "at": 6, "result": "observer-unavailable"},
+        {"action": "observe", "source": "local", "subject": "home/server#boot-7", "signal": "3", "at": 7, "result": "unreachable"},
+        {"action": "check-coverage", "at": 17}
+      ],
+      "expected": {
+        "outcomes": ["out-of-scope", "out-of-scope", "recorded", "recorded", "recorded", "recorded", "recorded", {"missing": ["local", "remote-a", "remote-b"], "reachable": [], "independent_failure_pair": false, "assessment": "unknown"}],
+        "incidents": [
+          {"id": 1, "owner": "sam", "status": "triggered", "timeline": [
+            {"observation": {"source": "remote-a", "subject": "home/server#boot-7", "signal": "1", "at": 4, "result": "unreachable", "vantage": "outside-a", "path": "vpn-a", "dependencies": ["home-router"]}, "coverage": {"missing": ["remote-b"], "reachable": ["local"], "independent_failure_pair": false, "assessment": "reachability-only"}},
+            {"observation": {"source": "remote-b", "subject": "home/server#boot-7", "signal": "1", "at": 5, "result": "unreachable", "vantage": "outside-b", "path": "vpn-b", "dependencies": ["home-router"]}, "coverage": {"missing": [], "reachable": ["local"], "independent_failure_pair": false, "assessment": "reachability-only"}},
+            {"observation": {"source": "local", "subject": "home/server#boot-7", "signal": "2", "at": 6, "result": "observer-unavailable", "vantage": "home-lan", "path": "lan", "dependencies": ["switch"]}, "coverage": {"missing": ["local"], "reachable": [], "independent_failure_pair": false, "assessment": "reachability-only"}},
+            {"observation": {"source": "local", "subject": "home/server#boot-7", "signal": "3", "at": 7, "result": "unreachable", "vantage": "home-lan", "path": "lan", "dependencies": ["switch"]}, "coverage": {"missing": [], "reachable": [], "independent_failure_pair": true, "assessment": "reachability-only"}},
+            {"at": 17, "coverage": {"missing": ["local", "remote-a", "remote-b"], "reachable": [], "independent_failure_pair": false, "assessment": "unknown"}}
+          ]}
+        ],
+        "outbox": {"1": {"recipient": "sam", "notice": "observer-reports-unreachable", "attempts": []}}
+      }
+    }
+  ]
+}

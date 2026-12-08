@@ -48,6 +48,50 @@ imported artifact. Record dependencies such as Home Assistant, a hub, or WAN
 access, and how behavior changes if any are unavailable. Do not silently
 substitute a route that loses audience, scope, required semantics or evidence.
 
+## Scoped entity observation, draft 1
+
+The [record schema](../../contracts/home-assistant-observation-draft-1.schema.json)
+describes a projection for one authorized subscription per configured instance
+in a consumer session. Scope is provided separately: bind it to the intended
+instance and the exact entity IDs and fields the recipient may observe.
+State text and timestamps can themselves be sensitive. Do not send them
+without the applicable grant, and omit attributes, context, credentials, and
+unselected entities from every record. Provider selection or a provider token
+alone does not establish recipient authority.
+
+| Record | Meaning |
+|---|---|
+| `snapshot` | Starts a connection generation with observed provider `version` and a complete replacement of observations for that subscription's scope. A selected ID absent from this snapshot is missing from the observation. |
+| `state_changed` | Updates one selected `entity_id` within the current live generation. The nested state's ID must match. A `null` state removes the observation; it does not diagnose deletion, access denial or rename. |
+| `disconnected` | Makes this generation's observations stale. Late changes cannot make them fresh; require a replacement snapshot with a greater generation. There is no replay of missed events. |
+
+`generation` is a positive, increasing local sequence per instance within the
+consumer session, not a provider revision or a durable reconnect cursor. Bind
+it at the input connection boundary. If the consumer session resets, discard
+its earlier stream state and accept a new baseline. State rows carry the
+source `last_changed` and `last_updated` timestamps. These are not connection
+generation or replay order. A present `unavailable` or `unknown` state is an
+observed provider value; missing and stale are separate observation statuses.
+
+An optional `registry_id` is an opaque, authorized provider registry reference,
+unique within its configured instance and registry lifetime; it is neither a
+mutable `entity_id` nor a made-up identity based on names or state. A rename
+can be correlated when authorized observations give the same trusted registry
+identity with different IDs. A matching name or ID across instances, absence
+alone, and an entity ID reused by a different registry entry do not establish
+continuity. The draft snapshot comparison requires unique entity and registry
+IDs in each snapshot. Rename evidence is limited to the observed scope; it
+does not extend a subscription or grant to a new entity ID.
+
+The [synthetic vectors](../../../conformance/golden/home-assistant-observation-draft.json)
+separate the runtime-compatible observer record names from synthetic registry
+evidence. Map `snapshot`, `state_changed`, and `disconnected` directly from
+the existing observer; the receiving stream assigns the connection generation,
+and leaves `registry_id` absent. Treat EOF as loss of the stream if it did not
+deliver a disconnect. The observer does not distinguish provider rename from a
+missing observation. No stream vectors qualify registry retrieval, a mesh
+ingestion endpoint, or any provider write.
+
 ## Acceptance
 
 Qualify exact upstream versions, installation modes, provider/device or

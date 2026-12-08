@@ -1,0 +1,98 @@
+{
+  "cases": [
+    {
+      "id": "linux-replay",
+      "record": {
+        "schema": "org.ozma.network-flow-evidence/1",
+        "scope": "fixture:n3:linux",
+        "evaluated_at": "2026-01-01T00:00:00Z",
+        "inventory": {"status": "complete", "observed_at": "2026-01-01T00:00:00Z", "max_age_seconds": 60},
+        "replay": "network-flow-fixture-experimental-1",
+        "results": [
+          {
+            "operation": "display-flow",
+            "status": "exact",
+            "selector": {"source": "viewer", "destination": "display", "profile": "ipv4", "transport": "udp", "destination_port": 443},
+            "finding": {"verdict": "permitted", "coverage": "complete", "basis": "synthetic-inference", "enforcement_point": "fixture:forward", "policy_decision": "rule:0"},
+            "residuals": []
+          },
+          {
+            "operation": "management-isolation",
+            "status": "exact",
+            "selector": {"source": "viewer", "destination": "management", "profile": "ipv4"},
+            "finding": {"verdict": "denied", "coverage": "complete", "basis": "synthetic-inference", "enforcement_point": "fixture:forward", "policy_decision": "default"},
+            "residuals": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "routeros-replay",
+      "record": {
+        "schema": "org.ozma.network-flow-evidence/1",
+        "scope": "fixture:n3:routeros",
+        "evaluated_at": "2026-01-01T00:00:00Z",
+        "inventory": {"status": "complete", "observed_at": "2026-01-01T00:00:00Z", "max_age_seconds": 60},
+        "replay": "network-flow-fixture-experimental-1",
+        "results": [
+          {
+            "operation": "display-flow",
+            "status": "exact",
+            "selector": {"source": "viewer", "destination": "display", "profile": "ipv4", "transport": "udp", "destination_port": 443},
+            "finding": {"verdict": "permitted", "coverage": "complete", "basis": "synthetic-inference", "enforcement_point": "fixture:forward", "policy_decision": "rule:0"},
+            "residuals": []
+          },
+          {
+            "operation": "management-isolation",
+            "status": "exact",
+            "selector": {"source": "viewer", "destination": "management", "profile": "ipv4"},
+            "finding": {"verdict": "denied", "coverage": "complete", "basis": "synthetic-inference", "enforcement_point": "fixture:forward", "policy_decision": "default"},
+            "residuals": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "linux-stale-replay",
+      "record": {
+        "schema": "org.ozma.network-flow-evidence/1",
+        "scope": "fixture:n3:linux",
+        "evaluated_at": "2026-01-01T00:01:01Z",
+        "inventory": {"status": "complete", "observed_at": "2026-01-01T00:00:00Z", "max_age_seconds": 60},
+        "replay": "network-flow-fixture-experimental-1",
+        "results": [
+          {
+            "operation": "display-flow",
+            "status": "indeterminate",
+            "selector": {"source": "viewer", "destination": "display", "profile": "ipv4", "transport": "udp", "destination_port": 443},
+            "finding": {"verdict": "indeterminate", "coverage": "partial", "basis": "synthetic-inference", "enforcement_point": null, "policy_decision": null},
+            "residuals": [
+              {"requirement": "display-flow", "reason": "Provider inventory is incomplete, stale, or failed to refresh.", "recourse": "Provide complete, fresh scoped flow evidence."}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "routeros-inventory-only",
+      "record": {
+        "schema": "org.ozma.network-flow-evidence/1",
+        "scope": "fixture:routeros",
+        "evaluated_at": "2026-01-01T00:00:00Z",
+        "inventory": {"status": "complete", "observed_at": "2026-01-01T00:00:00Z", "max_age_seconds": 60},
+        "replay": null,
+        "results": [
+          {
+            "operation": "display-flow",
+            "status": "indeterminate",
+            "selector": null,
+            "finding": {"verdict": "indeterminate", "coverage": "unknown", "basis": null, "enforcement_point": null, "policy_decision": null},
+            "residuals": [
+              {"requirement": "display-flow", "reason": "No explicit end-to-end flow evidence is available for this scope.", "recourse": "Provide complete, fresh scoped flow evidence."}
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.io/schemas/display/spatial-presentation-v1.schema.json",
+  "title": "Ozma Spatial Presentation Sampling — draft 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "effect", "geometry_revision", "emitters"],
+  "properties": {
+    "schema": {"const": "org.ozma.spatial-presentation/1"},
+    "effect": {"$ref": "#/$defs/effect"},
+    "geometry_revision": {"$ref": "#/$defs/id"},
+    "emitters": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {"$ref": "#/$defs/emitter"}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "coordinate": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+    "point": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "items": {"$ref": "#/$defs/coordinate"}
+    },
+    "direction": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "items": {"type": "number", "minimum": -1, "maximum": 1}
+    },
+    "rgb": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "items": {"type": "number", "minimum": 0, "maximum": 1}
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "id", "revision"],
+      "properties": {
+        "scope": {"$ref": "#/$defs/id"},
+        "id": {"$ref": "#/$defs/id"},
+        "revision": {"$ref": "#/$defs/id"}
+      }
+    },
+    "stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offset_mm", "rgb_linear"],
+      "properties": {
+        "offset_mm": {"$ref": "#/$defs/coordinate"},
+        "rgb_linear": {"$ref": "#/$defs/rgb"}
+      }
+    },
+    "effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "origin_mm", "axis", "stops", "response"],
+      "properties": {
+        "frame": {"$ref": "#/$defs/frame"},
+        "origin_mm": {"$ref": "#/$defs/point"},
+        "axis": {"$ref": "#/$defs/direction"},
+        "stops": {
+          "type": "array", "minItems": 2, "maxItems": 256,
+          "items": {"$ref": "#/$defs/stop"}
+        },
+        "response": {
+          "oneOf": [
+            {"type": "object", "required": ["kind"], "additionalProperties": false,
+             "properties": {"kind": {"const": "point"}}},
+            {"type": "object", "required": ["kind", "aim_mm"], "additionalProperties": false,
+             "properties": {"kind": {"const": "cosine_cone"}, "aim_mm": {"$ref": "#/$defs/point"}}}
+          ]
+        }
+      }
+    },
+    "geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "position_mm"],
+      "properties": {
+        "frame": {"$ref": "#/$defs/frame"},
+        "position_mm": {"$ref": "#/$defs/point"},
+        "normal": {"$ref": "#/$defs/direction"},
+        "beam_half_angle_deg": {"type": "number", "minimum": 1, "maximum": 90}
+      }
+    },
+    "emitter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_id", "emitter_id", "geometry"],
+      "properties": {
+        "target_id": {"$ref": "#/$defs/id"},
+        "emitter_id": {"$ref": "#/$defs/id"},
+        "geometry": {"oneOf": [{"$ref": "#/$defs/geometry"}, {"type": "null"}]}
+      }
+    }
+  }
+}

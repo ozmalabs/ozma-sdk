@@ -1,0 +1,69 @@
+{
+  "schema": "org.ozma.spatial-presentation-vectors/1",
+  "effect": {
+    "frame": {"scope": "studio-a", "id": "desk", "revision": "frame-7"},
+    "origin_mm": [10, 0, 10],
+    "axis": [0.3, 0, 0.4],
+    "stops": [
+      {"offset_mm": -10, "rgb_linear": [0, 0, 1]},
+      {"offset_mm": 0, "rgb_linear": [0.25, 0.5, 0.75]},
+      {"offset_mm": 10, "rgb_linear": [1, 1, 0]}
+    ],
+    "response": {"kind": "point"}
+  },
+  "cases": [
+    {
+      "name": "one field across heterogeneous virtual targets",
+      "geometry_revision": "placement-1",
+      "samples": [
+        {"target_id": "line", "emitter_id": "0", "position_mm": [0, 0, 10], "rgb_linear": [0.1, 0.2, 0.9]},
+        {"target_id": "line", "emitter_id": "1", "position_mm": [10, 0, 10], "rgb_linear": [0.25, 0.5, 0.75]},
+        {"target_id": "line", "emitter_id": "2", "position_mm": [20, 0, 10], "rgb_linear": [0.7, 0.8, 0.3]},
+        {"target_id": "keyboard", "emitter_id": "0", "position_mm": [10, 0, 10], "rgb_linear": [0.25, 0.5, 0.75]},
+        {"target_id": "keyboard", "emitter_id": "backspace", "position_mm": [12.5, 2, 10], "rgb_linear": [0.3625, 0.575, 0.6375]},
+        {"target_id": "keyboard", "emitter_id": "enter", "position_mm": [7.5, 6.5, 10], "rgb_linear": [0.2125, 0.425, 0.7875]},
+        {"target_id": "rectangle", "emitter_id": "top-left", "position_mm": [-10, 10, 10], "rgb_linear": [0, 0, 1]},
+        {"target_id": "rectangle", "emitter_id": "top-right", "position_mm": [30, 10, 10], "rgb_linear": [1, 1, 0]},
+        {"target_id": "rectangle", "emitter_id": "bottom-left", "position_mm": [-10, -10, 10], "rgb_linear": [0, 0, 1]},
+        {"target_id": "rectangle", "emitter_id": "bottom-right", "position_mm": [30, -10, 10], "rgb_linear": [1, 1, 0]},
+        {"target_id": "spatial", "emitter_id": "midair", "position_mm": [15, -2, 12.5], "rgb_linear": [0.625, 0.75, 0.375]},
+        {"target_id": "spatial", "emitter_id": "top", "position_mm": [10, -2, 22.5], "rgb_linear": [1, 1, 0]},
+        {"target_id": "spatial", "emitter_id": "bottom", "position_mm": [10, -2, -2.5], "rgb_linear": [0, 0, 1]}
+      ]
+    },
+    {
+      "name": "same field and emitter after placement move",
+      "geometry_revision": "placement-2",
+      "samples": [
+        {"target_id": "spatial", "emitter_id": "midair", "position_mm": [15, -2, 7.5], "rgb_linear": [0.325, 0.55, 0.675]}
+      ]
+    },
+    {
+      "name": "scoped frame and unavailable geometry",
+      "geometry_revision": "placement-3",
+      "samples": [
+        {"target_id": "line", "emitter_id": "missing", "position_mm": null, "reason": "geometry_unavailable"},
+        {"target_id": "line", "emitter_id": "outside-scope", "position_mm": [10, 0, 10], "frame": {"scope": "studio-b", "id": "desk", "revision": "frame-7"}, "reason": "frame_mismatch"},
+        {"target_id": "line", "emitter_id": "other-frame", "position_mm": [10, 0, 10], "frame": {"scope": "studio-a", "id": "wall", "revision": "frame-7"}, "reason": "frame_mismatch"},
+        {"target_id": "line", "emitter_id": "stale-frame", "position_mm": [10, 0, 10], "frame": {"scope": "studio-a", "id": "desk", "revision": "frame-6"}, "reason": "frame_mismatch"}
+      ]
+    },
+    {
+      "name": "known cone response and unknown beam facts",
+      "geometry_revision": "placement-4",
+      "response": {"kind": "cosine_cone", "aim_mm": [10, 0, 10]},
+      "samples": [
+        {"target_id": "spatial", "emitter_id": "on-axis", "position_mm": [10, 0, 20], "normal": [0, 0, -1], "beam_half_angle_deg": 60, "rgb_linear": [0.85, 0.9, 0.15]},
+        {"target_id": "spatial", "emitter_id": "off-axis", "position_mm": [10, 0, 20], "normal": [0, 1, -1], "beam_half_angle_deg": 90, "rgb_linear": [0.6010407640085654, 0.6363961030678928, 0.1060660171779821]},
+        {"target_id": "spatial", "emitter_id": "narrow", "position_mm": [10, 0, 20], "normal": [0, 1, -1], "beam_half_angle_deg": 30, "rgb_linear": [0, 0, 0]},
+        {"target_id": "spatial", "emitter_id": "on-edge", "position_mm": [10, 0, 20], "normal": [0, 1, 0], "beam_half_angle_deg": 90, "rgb_linear": [0, 0, 0]},
+        {"target_id": "spatial", "emitter_id": "back-facing", "position_mm": [10, 0, 20], "normal": [0, 0, 1], "beam_half_angle_deg": 90, "rgb_linear": [0, 0, 0]},
+        {"target_id": "spatial", "emitter_id": "coincident", "position_mm": [10, 0, 10], "normal": [0, 0, 1], "beam_half_angle_deg": 1, "rgb_linear": [0.25, 0.5, 0.75]},
+        {"target_id": "spatial", "emitter_id": "no-normal", "position_mm": [10, 0, 10], "beam_half_angle_deg": 60, "reason": "beam_unavailable"},
+        {"target_id": "spatial", "emitter_id": "no-angle", "position_mm": [10, 0, 20], "normal": [0, 0, -1], "reason": "beam_unavailable"},
+        {"target_id": "spatial", "emitter_id": "wrong-frame-and-beam", "position_mm": [10, 0, 20], "frame": {"scope": "studio-b", "id": "desk", "revision": "frame-7"}, "reason": "frame_mismatch"}
+      ]
+    },
+    {"name": "empty emitter set", "geometry_revision": "placement-5", "samples": []}
+  ]
+}

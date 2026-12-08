@@ -1,0 +1,175 @@
+{
+  "vectorVersion": 1,
+  "mapping": {
+    "schemaVersion": 1, "mesh": "home", "mappingId": "hall-mqtt", "revision": 7,
+    "mqttVersion": "5.0", "codec": "utf8-json", "broker": "b1", "account": "a1", "tenant": "t1",
+    "bridgePeer": "peer-b", "bridgePublisherScope": "publisher-b", "owner": "owner-l", "commandTtlMs": 4000, "reportMaxAgeMs": 500,
+    "target": {"subject": "hall", "incarnation": "boot-2", "interface": "power"},
+    "bindings": {
+      "request-in": {"topic": "lab/request", "endpointScope": "switch", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20},
+      "report-in": {"topic": "lab/report", "endpointScope": "observer", "epoch": "e1", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20},
+      "ack-in": {"topic": "lab/ack", "endpointScope": "actuator", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20},
+      "command-out": {"topic": "lab/command", "endpointScope": "actuator", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20},
+      "state-out": {"topic": "lab/state", "endpointScope": "subscriber", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20},
+      "receipt-out": {"topic": "lab/receipt", "endpointScope": "diagnostics", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20}
+    }
+  },
+  "defaults": {
+    "mqtt": {"mesh": "home", "mappingId": "hall-mqtt", "broker": "b1", "account": "a1", "tenant": "t1", "revision": 7, "retain": false, "retainQualified": true, "sampleQualified": true},
+    "lower": {"admittedBy": "owner-l", "writer": "peer-b", "operation": "set-power", "origin": "mesh-local", "route": "hall-mqtt", "revision": 7, "actuatorQualified": true, "deadlineMs": 4000, "occurrence": "occ-1", "on": true, "target": {"subject": "hall", "incarnation": "boot-2", "interface": "power"}},
+    "local-report": {"origin": "mesh-local", "qualified": true, "target": {"subject": "hall", "incarnation": "boot-2", "interface": "power"}}
+  },
+  "activation": [
+    {"name": "full mapping", "expected": "active"},
+    {"name": "unknown schema", "mapping": {"schemaVersion": 2}, "expected": "invalid-mapping"},
+    {"name": "unsupported MQTT version", "mapping": {"mqttVersion": "3.1.1"}, "expected": "invalid-mapping"},
+    {"name": "wildcard", "mapping": {"bindings": {"state-out": {"topic": "lab/+", "endpointScope": "subscriber", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20}}}, "expected": "invalid-mapping"},
+    {"name": "own source cannot be bound", "mapping": {"bindings": {"request-in": {"topic": "lab/request", "endpointScope": "publisher-b", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20}}}, "expected": "self-ingress"},
+    {"name": "overlapping topics", "mapping": {"bindings": {
+      "request-in": {"topic": "lab/state", "endpointScope": "switch", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20},
+      "state-out": {"topic": "lab/state", "endpointScope": "subscriber", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20}
+    }}, "expected": "topic-collision"},
+    {"name": "reduced mapping", "mapping": {"bindings": {
+      "report-in": {"topic": "lab/report", "endpointScope": "observer", "epoch": "e1", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20},
+      "state-out": {"topic": "lab/state", "endpointScope": "subscriber", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20}
+    }}, "expected": "active"},
+    {"name": "orphan acknowledgement", "mapping": {"bindings": {"ack-in": {"topic": "lab/ack", "endpointScope": "actuator", "maxPayloadBytes": 256, "maxMessagesPerSecond": 20}}}, "expected": "invalid-mapping"}
+  ],
+  "scenarios": [
+    {
+      "name": "direct light report projects only state, reduced mapping cannot control",
+      "disable": ["request-in", "command-out", "ack-in", "receipt-out"],
+      "ingress": {"report-in": "observer"}, "audiences": {"state-out": "subscriber"},
+      "steps": [
+        {"event": "local-report", "atMs": 110, "observedAtMs": 100, "on": true, "internalPrincipal": "private-switch", "occurrence": "direct-press", "expected": "local-observation"},
+        {"event": "mqtt", "atMs": 120, "topic": "lab/state", "source": "publisher-b", "payload": {"on": true}, "expected": "unmapped"},
+        {"event": "mqtt", "atMs": 121, "topic": "lab/report", "source": "publisher-b", "payload": {"on": true}, "expected": "unauthorized-source"},
+        {"event": "local-report", "atMs": 122, "observedAtMs": 121, "origin": "mqtt", "on": false, "expected": "unqualified-projection"},
+        {"event": "mqtt", "atMs": 130, "topic": "lab/request", "source": "switch", "payload": {"on": false}, "expected": "unmapped"},
+        {"event": "lower", "atMs": 135, "expected": "unmapped"}
+      ],
+      "outputs": [["publish", "lab/state", false, {"on": true}]]
+    },
+    {
+      "name": "ingress exact authority and bounded replay across reconnect",
+      "ingress": {"request-in": "switch"},
+      "steps": [
+        {"event": "mqtt", "atMs": 100, "topic": "lab/request", "source": "stranger", "payload": {}, "expected": "unauthorized-source"},
+        {"event": "mqtt", "atMs": 101, "topic": "lab/request", "source": "switch", "tenant": "other", "payload": {}, "expected": "wrong-context"},
+        {"event": "mqtt", "atMs": 102, "topic": "lab/request", "source": "switch", "revision": 6, "payload": {}, "expected": "wrong-context"},
+        {"event": "mqtt", "atMs": 103, "topic": "lab/request", "source": "switch", "payload": {"requestId": "r1", "sequence": 2, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "toggle", "on": true}, "expected": "invalid-payload"},
+        {"event": "mqtt", "atMs": 104, "topic": "lab/request", "source": "switch", "payload": {"requestId": "r1", "sequence": 2, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": true, "subject": "other"}, "expected": "invalid-payload"},
+        {"event": "mqtt", "atMs": 105, "topic": "lab/request", "source": "switch", "retain": true, "payload": {"requestId": "r1", "sequence": 2, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": true}, "expected": "retained"},
+        {"event": "mqtt", "atMs": 106, "topic": "lab/request", "source": "switch", "retainQualified": false, "payload": {"requestId": "r1", "sequence": 2, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": true}, "expected": "unqualified-retain"},
+        {"event": "mqtt", "atMs": 108, "topic": "lab/request", "source": "switch", "payload": {"requestId": "r1", "sequence": 2, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": true}, "expected": "owner-denied"},
+        {"event": "mqtt", "atMs": 110, "topic": "lab/request", "source": "switch", "ownerAllows": true, "payload": {"requestId": "r2", "sequence": 3, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": true}, "expected": "admitted"},
+        {"event": "lower", "atMs": 111, "origin": "mqtt", "expected": "nonlocal-origin"},
+        {"event": "gap", "atMs": 120, "expected": "coverage-gap"},
+        {"event": "reconnect", "atMs": 125, "expected": "coverage-resumed"},
+        {"event": "mqtt", "atMs": 130, "topic": "lab/request", "source": "switch", "ownerAllows": true, "payload": {"requestId": "r2", "sequence": 3, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": true}, "expected": "duplicate"},
+        {"event": "mqtt", "atMs": 140, "topic": "lab/request", "source": "switch", "ownerAllows": true, "payload": {"requestId": "r2", "sequence": 4, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": false}, "expected": "id-conflict"},
+        {"event": "mqtt", "atMs": 150, "topic": "lab/request", "source": "switch", "ownerAllows": true, "payload": {"requestId": "r3", "sequence": 1, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": false}, "expected": "reordered"},
+        {"event": "mqtt", "atMs": 1000, "topic": "lab/request", "source": "switch", "ownerAllows": true, "payload": {"requestId": "r4", "sequence": 5, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": false}, "expected": "outside-window"}
+      ],
+      "outputs": [
+        ["proposal", "home", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "switch", "mqtt", {"requestId": "r1", "sequence": 2, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": true}],
+        ["proposal", "home", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "switch", "mqtt", {"requestId": "r2", "sequence": 3, "issuedAtMs": 100, "expiresAtMs": 1000, "operation": "set-power", "on": true}],
+        ["admitted", "r2", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "set-power", true]
+      ]
+    },
+    {
+      "name": "retained and replayed state cannot overwrite current or heal a gap",
+      "ingress": {"report-in": "observer"}, "audiences": {"state-out": "subscriber"},
+      "steps": [
+        {"event": "mqtt", "atMs": 100, "topic": "lab/report", "source": "observer", "retain": true, "payload": {"epoch": "e1", "sequence": 9, "observedAtMs": 90, "on": false}, "expected": "last-known"},
+        {"event": "view", "atMs": 100, "expected": "stale"},
+        {"event": "mqtt", "atMs": 110, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e1", "sequence": 3, "observedAtMs": 105, "on": true}, "expected": "current"},
+        {"event": "mqtt", "atMs": 120, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e1", "sequence": 2, "observedAtMs": 115, "on": false}, "expected": "nonadvancing-report"},
+        {"event": "mqtt", "atMs": 125, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e1", "sequence": 3, "observedAtMs": 105, "on": true}, "expected": "nonadvancing-report"},
+        {"event": "mqtt", "atMs": 126, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e1", "sequence": 3, "observedAtMs": 105, "on": false}, "expected": "nonadvancing-report"},
+        {"event": "mqtt", "atMs": 127, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e1", "sequence": 4, "observedAtMs": 97, "on": false}, "expected": "nonadvancing-report"},
+        {"event": "view", "atMs": 128, "expected": "on"},
+        {"event": "gap", "atMs": 130, "expected": "coverage-gap"},
+        {"event": "reconnect", "atMs": 135, "expected": "coverage-resumed"},
+        {"event": "mqtt", "atMs": 140, "topic": "lab/report", "source": "observer", "retain": true, "payload": {"epoch": "e1", "sequence": 9, "observedAtMs": 90, "on": false}, "expected": "last-known"},
+        {"event": "mqtt", "atMs": 142, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e1", "sequence": 8, "observedAtMs": 134, "on": true}, "expected": "last-known"},
+        {"event": "mqtt", "atMs": 145, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e2", "sequence": 1, "observedAtMs": 141, "on": false}, "expected": "wrong-epoch"},
+        {"event": "view", "atMs": 150, "expected": "stale"},
+        {"event": "mqtt", "atMs": 151, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e1", "sequence": 4, "observedAtMs": 150, "on": false}, "expected": "current"},
+        {"event": "view", "atMs": 152, "expected": "off"},
+        {"event": "view", "atMs": 650, "expected": "stale"}
+      ],
+      "outputs": [
+        ["last-known", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "observer", {"epoch": "e1", "sequence": 9, "observedAtMs": 90, "on": false}],
+        ["observation", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "observer", {"epoch": "e1", "sequence": 3, "observedAtMs": 105, "on": true}],
+        ["last-known", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "observer", {"epoch": "e1", "sequence": 9, "observedAtMs": 90, "on": false}],
+        ["last-known", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "observer", {"epoch": "e1", "sequence": 8, "observedAtMs": 134, "on": true}],
+        ["observation", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "observer", {"epoch": "e1", "sequence": 4, "observedAtMs": 150, "on": false}]
+      ]
+    },
+    {
+      "name": "one assigned writer, independently disclosed stages, causal effect",
+      "ingress": {"ack-in": "actuator", "report-in": "observer"},
+      "audiences": {"command-out": "actuator", "receipt-out": "diagnostics"},
+      "steps": [
+        {"event": "lower", "atMs": 100, "writer": "other-peer", "expected": "unauthorized-lowering"},
+        {"event": "lower", "atMs": 101, "target": {"subject": "hall", "incarnation": "boot-1", "interface": "power"}, "expected": "unauthorized-lowering"},
+        {"event": "lower", "atMs": 102, "actuatorQualified": false, "expected": "unauthorized-lowering"},
+        {"event": "lower", "atMs": 110, "expected": "dispatched"},
+        {"event": "puback", "atMs": 111, "requestId": "out-1", "expected": "broker-accepted"},
+        {"event": "effect", "atMs": 112, "requestId": "out-1", "expected": "unverified"},
+        {"event": "deliver", "atMs": 113, "requestId": "out-1", "expected": "applied-by-double"},
+        {"event": "deliver", "atMs": 114, "requestId": "out-1", "expected": "replayed-delivery"},
+        {"event": "mqtt", "atMs": 115, "topic": "lab/ack", "source": "observer", "payload": {"requestId": "out-1"}, "expected": "unauthorized-source"},
+        {"event": "mqtt", "atMs": 116, "topic": "lab/ack", "source": "actuator", "payload": {"requestId": "out-99"}, "expected": "unmatched-stage"},
+        {"event": "mqtt", "atMs": 117, "topic": "lab/ack", "source": "actuator", "payload": {"requestId": "out-1"}, "expected": "device-acknowledged"},
+        {"event": "mqtt", "atMs": 118, "topic": "lab/ack", "source": "actuator", "payload": {"requestId": "out-1"}, "expected": "duplicate-stage"},
+        {"event": "view", "atMs": 119, "expected": "stale"},
+        {"event": "effect", "atMs": 119, "requestId": "out-1", "expected": "unverified"},
+        {"event": "mqtt", "atMs": 120, "topic": "lab/report", "source": "observer", "payload": {"epoch": "e1", "sequence": 1, "observedAtMs": 119, "on": true, "requestId": "out-1"}, "expected": "current"},
+        {"event": "effect", "atMs": 121, "requestId": "out-1", "expected": "unverified"},
+        {"event": "mqtt", "atMs": 130, "topic": "lab/report", "source": "observer", "causeQualified": true, "payload": {"epoch": "e1", "sequence": 2, "observedAtMs": 129, "on": true, "requestId": "out-1"}, "expected": "current"},
+        {"event": "effect", "atMs": 131, "requestId": "out-1", "expected": "verified"},
+        {"event": "lower", "atMs": 132, "expected": "duplicate-occurrence"},
+        {"event": "mqtt", "atMs": 133, "topic": "lab/receipt", "source": "publisher-b", "payload": {"requestId": "out-1", "stage": "device-acknowledged"}, "expected": "unmapped"}
+      ],
+      "outputs": [
+        ["publish", "lab/command", false, {"requestId": "out-1", "sequence": 1, "on": true, "operation": "set-power", "issuedAtMs": 110, "expiresAtMs": 4000}],
+        ["message-expiry-seconds", "out-1", 3],
+        ["broker-accepted", "out-1"],
+        ["publish", "lab/receipt", false, {"requestId": "out-1", "stage": "broker-accepted"}],
+        ["simulated-device-write", "out-1", true],
+        ["device-acknowledged", "out-1"],
+        ["publish", "lab/receipt", false, {"requestId": "out-1", "stage": "device-acknowledged"}],
+        ["observation", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "observer", {"epoch": "e1", "sequence": 1, "observedAtMs": 119, "on": true, "requestId": "out-1"}],
+        ["observation", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "observer", {"epoch": "e1", "sequence": 2, "observedAtMs": 129, "on": true, "requestId": "out-1"}],
+        ["effect-verified", "out-1"]
+      ]
+    },
+    {
+      "name": "coverage gap, uncertain delivery, late state and independent receipt aperture",
+      "ingress": {"ack-in": "actuator", "report-in": "observer"},
+      "audiences": {"command-out": "actuator", "state-out": "subscriber"},
+      "steps": [
+        {"event": "lower", "atMs": 100, "deadlineMs": 900, "expected": "outside-window"},
+        {"event": "lower", "atMs": 110, "deadlineMs": 1110, "expected": "dispatched"},
+        {"event": "puback", "atMs": 111, "requestId": "out-1", "expected": "broker-accepted"},
+        {"event": "gap", "atMs": 120, "expected": "coverage-gap"},
+        {"event": "deliver", "atMs": 121, "requestId": "out-1", "retain": true, "expected": "rejected-delivery"},
+        {"event": "reconnect", "atMs": 125, "expected": "coverage-resumed"},
+        {"event": "effect", "atMs": 1110, "requestId": "out-1", "expected": "uncertain"},
+        {"event": "deliver", "atMs": 1110, "requestId": "out-1", "expected": "rejected-delivery"},
+        {"event": "mqtt", "atMs": 1120, "topic": "lab/ack", "source": "actuator", "payload": {"requestId": "out-1"}, "expected": "unmatched-stage"},
+        {"event": "mqtt", "atMs": 1150, "topic": "lab/report", "source": "observer", "causeQualified": true, "payload": {"epoch": "e1", "sequence": 1, "observedAtMs": 1100, "on": true, "requestId": "out-1"}, "expected": "current"},
+        {"event": "effect", "atMs": 1151, "requestId": "out-1", "expected": "uncertain"},
+        {"event": "lower", "atMs": 1200, "expected": "duplicate-occurrence"}
+      ],
+      "outputs": [
+        ["publish", "lab/command", false, {"requestId": "out-1", "sequence": 1, "on": true, "operation": "set-power", "issuedAtMs": 110, "expiresAtMs": 1110}],
+        ["message-expiry-seconds", "out-1", 1],
+        ["broker-accepted", "out-1"],
+        ["observation", {"subject": "hall", "incarnation": "boot-2", "interface": "power"}, "observer", {"epoch": "e1", "sequence": 1, "observedAtMs": 1100, "on": true, "requestId": "out-1"}]
+      ]
+    }
+  ]
+}

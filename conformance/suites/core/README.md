@@ -8,8 +8,8 @@ python -m pip install --require-hashes --only-binary=:all: -r conformance/requir
 python -m pip install --no-build-isolation --no-deps ./python
 python -m unittest discover -s conformance/suites/core -v
 ```
-Python 3 and its standard library are sufficient. The JSON vectors pin their
-inputs and expected results. The test evaluator is a small fixture oracle,
+The JSON vectors pin their inputs and expected results. Each evaluator is a
+small fixture oracle,
 not a production resolver or a normative implementation algorithm. Outcomes
 described by provider doubles are not evidence of physical performance.
 
@@ -31,3 +31,18 @@ candidate pipelines directly. The Python suite and
 admissible set under permission and aperture bounds, then exercise two
 qualifying ranking policies. Neither exercises pipeline discovery,
 negotiation, or providers.
+
+Run the graph Control, direct-owner incident and scoped Home Assistant draft
+fixtures together from the SDK root with:
+
+```sh
+python -m unittest discover -s conformance/suites/core -p 'test_*_draft.py' -v
+```
+
+The independent vectors are [Control](../../golden/control-draft.json),
+[incident response](../../golden/incident-direct-owner-draft.json), and
+[Home Assistant observation](../../golden/home-assistant-observation-draft.json).
+The inputs and expected outcomes can be consumed without the Python oracles;
+the Home Assistant record shape also has a standalone schema. These tests use
+fictional observations, policies, and providers. Live evidence and rollout
+gates are tracked separately by the runtime plans.

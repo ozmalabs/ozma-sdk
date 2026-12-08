@@ -4,6 +4,8 @@
   "id_domain": "org.ozma",
   "schemas": [
     {"id":"org.ozma.device-ir/1","owner":"device","status":"draft","document":"schemas/device/ir-v1.schema.json","description":"Device IR"},
+    {"id":"org.ozma.spatial-presentation/1","owner":"display","status":"draft","document":"schemas/display/spatial-presentation-v1.schema.json","description":"World-frame effect sampling over scoped emitter placements."},
+    {"id":"org.ozma.network-flow-evidence/1","owner":"core","status":"draft","document":"schemas/core/network-flow-evidence-draft.schema.json","description":"Experimental scoped Network IR flow findings and evidence coverage."},
     {"id":"org.ozma.partial-device-import/1","owner":"device","status":"draft","document":"schemas/device/partial-import-v1.schema.json","description":"Partial device import"},
     {"id":"org.ozma.display-font/1","owner":"display","status":"draft","document":"schemas/display/font-v1.schema.json","description":"Display font documents"},
     {"id":"org.ozma.display-report/1","owner":"display","status":"draft","document":"schemas/display/report-v1.schema.json","description":"Display translation reports"},
@@ -24,6 +26,8 @@
     {"id":"org.ozma.scoped-access/1","owner":"core","status":"draft","document":"schemas/core/scoped-access-v1.schema.json","description":"Session principal, role binding, control revision, object reference, decision and enforcement evidence."},
     {"id":"org.ozma.contract-ir/1","owner":"core","status":"draft","document":"schemas/core/contract-ir-v1.schema.json","description":"Ordered contract terms shared by native and imported declarations."},
     {"id":"org.ozma.service-contract/1","owner":"core","status":"draft","document":"schemas/core/service-contract-v1.schema.json","description":"Native service behavior and interaction contract."},
+    {"id":"org.ozma.session-plan/1","owner":"core","status":"draft","document":"schemas/core/session-plan-draft-1.schema.json","description":"Experimental C1 session plan, target-local admission selection, and correlated effective feedback."},
+    {"id":"org.ozma.application-identity/1","owner":"display","status":"draft","document":"schemas/display/application-identity-draft-1.schema.json","description":"Application Graph v1 companion for running instances, logical windows, and presentation bindings."},
     {"id":"org.ozma.boot-integrity-claim/1","owner":"security","status":"draft","document":"schemas/core/boot-integrity-claim-v1.schema.json","description":"Evidence envelope for appraised operating mode, active/standby generations and governed transitions; not an attestation format."},
     {"id":"org.ozma.adoption-path/1","owner":"device","status":"draft","document":"schemas/device/adoption-path-v1.schema.json","description":"Provider requirements and evidence for resource commissioning."},
     {
@@ -194,6 +198,10 @@
     }
   ],
   "documents": [
+    {"id":"https://ozma.dev/contracts/home-assistant-observation-draft-1.schema.json","owner":"core","status":"draft","path":"contracts/home-assistant-observation-draft-1.schema.json","description":"Scoped Home Assistant entity observation projection with connection generations and optional registry identity."},
+    {"id":"https://ozma.dev/contracts/mqtt-lighting-v1.schema.json","owner":"core","status":"draft","path":"contracts/mqtt-lighting-v1.schema.json","description":"Scoped MQTT mapping for one lighting power interface."},
+    {"id":"https://ozma.dev/specs/core/session-plan.md","owner":"core","status":"draft","path":"prose/core/session-plan.md","description":"C1 planning, authority revalidation, effect evidence, and runtime mappings."},
+    {"id":"https://ozma.dev/specs/profiles/application-identity.md","owner":"display","status":"draft","path":"prose/profiles/application-identity.md","description":"C3 instance and binding identity, lifecycle, legacy placement, and v1 graph projection."},
     {"id":"repository-context/draft-1","owner":"core","status":"draft","path":"contracts/repository-context-draft-1.json","description":"Repository-scoped context service and authenticated local binding."},
     {"id":"https://ozagia.local/contracts/ozma-inference-v1/request.schema.json","owner":"core","status":"draft","path":"contracts/inference/request.schema.json","description":"Legacy inference schema URL alias."},
     {"id":"https://ozagia.local/contracts/ozma-inference-v1/result.schema.json","owner":"core","status":"draft","path":"contracts/inference/result.schema.json","description":"Legacy inference schema URL alias."},

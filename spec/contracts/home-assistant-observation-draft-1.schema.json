@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/contracts/home-assistant-observation-draft-1.schema.json",
+  "title": "Home Assistant scoped observation, draft 1",
+  "type": "object",
+  "required": ["kind", "instance", "generation"],
+  "properties": {
+    "kind": {"enum": ["snapshot", "state_changed", "disconnected"]},
+    "instance": {"$ref": "#/$defs/id"},
+    "generation": {"type": "integer", "minimum": 1}
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {"const": "snapshot"},
+        "version": {"$ref": "#/$defs/id"},
+        "states": {"type": "array", "items": {"$ref": "#/$defs/state"}}
+      },
+      "required": ["version", "states"]
+    },
+    {
+      "properties": {
+        "kind": {"const": "state_changed"},
+        "entity_id": {"$ref": "#/$defs/entity_id"},
+        "state": {"oneOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}
+      },
+      "required": ["entity_id", "state"]
+    },
+    {"properties": {"kind": {"const": "disconnected"}}}
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "id": {"type": "string", "minLength": 1},
+    "entity_id": {"type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"},
+    "state": {
+      "type": "object",
+      "required": ["entity_id", "state", "last_changed", "last_updated"],
+      "properties": {
+        "entity_id": {"$ref": "#/$defs/entity_id"},
+        "registry_id": {"$ref": "#/$defs/id"},
+        "state": {"type": "string"},
+        "last_changed": {"type": "string", "format": "date-time"},
+        "last_updated": {"type": "string", "format": "date-time"}
+      },
+      "additionalProperties": false
+    }
+  }
+}
