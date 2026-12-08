@@ -10,6 +10,7 @@ import time
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 from ozma_sdk.repository_context import (
@@ -103,6 +104,14 @@ class RepositoryContextContractTests(unittest.TestCase):
                        "http://127.0.0.1@192.0.2.1", "http://127.0.0.1/foo", " http://127.0.0.1", None):
             with self.subTest(target=target), self.assertRaises(ContextContractError):
                 RepositoryContextClient(target, token="local-token")
+
+    def test_ipv6_default_port_is_passed_separately(self):
+        client = RepositoryContextClient("http://[::1]", token="local-token")
+        with patch("ozma_sdk.repository_context.http.client.HTTPConnection") as connection:
+            connection.return_value.connect.side_effect = OSError
+            with self.assertRaises(ContextTransportError):
+                client.task_context("retry")
+        connection.assert_called_once_with("::1", 80, timeout=5.0)
 
     def test_snippet_locators_agree_with_schema(self):
         query = {"task": "retry", "budget_tokens": 2}

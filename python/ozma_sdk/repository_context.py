@@ -182,7 +182,9 @@ class RepositoryContextClient:
         if type(timeout) not in (int, float) or not 0 < timeout <= 120 or not math.isfinite(timeout):
             raise ContextContractError("timeout must be in (0, 120] seconds")
         self._host = str(address)
-        self._port = port
+        # Always pass a port so HTTPConnection does not parse the last colon
+        # of a bare IPv6 address as an embedded port.
+        self._port = port if port is not None else http.client.HTTP_PORT
         self._token = token
         self._timeout = timeout
 
