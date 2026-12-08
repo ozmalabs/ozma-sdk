@@ -1,0 +1,35 @@
+{
+  "app": {
+    "app_id": "counter",
+    "name": "Counter",
+    "widgets_ir": {"nodes":[{"id":"count", "value":0}]}
+  },
+  "bindings": [
+    {
+      "window": {"instance":{"app_id":"counter", "host":{"scope":"fixture:desk", "resource_id":"host:a"}, "instance_id":"one"}, "window_id":"main"},
+      "binding_id": "initial",
+      "receiver": {"scope":"fixture:desk", "resource_id":"receiver:a"},
+      "display_id": "left"
+    },
+    {
+      "window": {"instance":{"app_id":"counter", "host":{"scope":"fixture:desk", "resource_id":"host:a"}, "instance_id":"two"}, "window_id":"main"},
+      "binding_id": "initial",
+      "receiver": {"scope":"fixture:desk", "resource_id":"receiver:a"},
+      "display_id": "left"
+    },
+    {
+      "window": {"instance":{"app_id":"counter", "host":{"scope":"fixture:desk", "resource_id":"host:a"}, "instance_id":"one"}, "window_id":"main"},
+      "binding_id": "replacement",
+      "receiver": {"scope":"fixture:lab", "resource_id":"receiver:b"},
+      "display_id": "right"
+    }
+  ],
+  "legacy_graph": {
+    "schema": "org.ozma.application-graph/1",
+    "revision": 14,
+    "nodes": [
+      {"id":"app:counter", "kind":"application", "name":"Counter"},
+      {"id":"window:counter:main", "parent_id":"app:counter", "kind":"window", "name":"Counter", "application_id":"counter", "window_id":"main", "display_id":"saved:desk"}
+    ]
+  }
+}

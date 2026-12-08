@@ -1,0 +1,57 @@
+{
+  "now": "2026-12-08T04:00:30Z",
+  "admitted_at": "2026-12-08T04:00:25Z",
+  "admission": {
+    "plan": {
+      "version": "ozma-core-plan-experimental-1",
+      "request_id": "request:preview-1",
+      "plan_id": "plan:preview-1",
+      "scope": "fixture:desk",
+      "observation": {
+        "source": "fixture:graph",
+        "scope": "fixture:desk",
+        "status": "complete",
+        "observed_at": "2026-12-08T04:00:00Z",
+        "max_age_seconds": 60,
+        "revision": "snapshot:desk-42"
+      },
+      "valid_from": "2026-12-08T04:00:05Z",
+      "expires_at": "2026-12-08T04:01:05Z",
+      "requirements": [{"id":"picture", "capability":"video.view"}],
+      "required_grants": ["view"],
+      "alternatives": [
+        {"id":"direct", "target":{"scope":"fixture:desk", "resource_id":"desktop:01"}, "route_id":"capture:01"},
+        {"id":"fallback", "target":{"scope":"fixture:desk", "resource_id":"desktop:02"}, "route_id":"capture:02", "interaction":null}
+      ]
+    },
+    "alternative_id": "direct"
+  },
+  "capabilities": [
+    {
+      "target": {"scope":"fixture:desk", "resource_id":"desktop:01"},
+      "capability": "video.view",
+      "finding": {"status":"executable", "provider_id":"decoder:01"},
+      "evidence": {"source":"fixture:capability", "scope":"fixture:desk", "status":"complete", "observed_at":"2026-12-08T04:00:17Z", "max_age_seconds":60}
+    },
+    {
+      "target": {"scope":"fixture:desk", "resource_id":"desktop:02"},
+      "capability": "video.view",
+      "finding": {"status":"executable", "provider_id":"decoder:02"},
+      "evidence": {"source":"fixture:capability", "scope":"fixture:desk", "status":"complete", "observed_at":"2026-12-08T04:00:17Z", "max_age_seconds":60, "revision":null}
+    }
+  ],
+  "feedback": {
+    "request_id": "request:preview-1",
+    "plan_id": "plan:preview-1",
+    "alternative_id": "direct",
+    "session_id": "session:01",
+    "session_state": "streaming",
+    "outcomes": [{
+      "requirement": "picture",
+      "outcome": {
+        "status": "verified",
+        "evidence": {"source":"fixture:render", "scope":"fixture:desk", "status":"complete", "observed_at":"2026-12-08T04:00:25Z", "max_age_seconds":30, "revision":null}
+      }
+    }]
+  }
+}

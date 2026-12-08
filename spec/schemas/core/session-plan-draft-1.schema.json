@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.io/schemas/core/session-plan-draft-1.schema.json",
+  "title": "Ozma C1 session plan (draft 1)",
+  "$ref": "#/$defs/plan",
+  "$defs": {
+    "id": { "type": "string", "pattern": "\\S" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "resource": {
+      "type": "object",
+      "required": ["scope", "resource_id"],
+      "properties": {
+        "scope": { "$ref": "#/$defs/id" },
+        "resource_id": { "$ref": "#/$defs/id" }
+      },
+      "additionalProperties": false
+    },
+    "connector": {
+      "type": "object",
+      "required": ["resource", "connector_id"],
+      "properties": {
+        "resource": { "$ref": "#/$defs/resource" },
+        "connector_id": { "$ref": "#/$defs/id" }
+      },
+      "additionalProperties": false
+    },
+    "directional_port": {
+      "type": "object",
+      "required": ["connector", "port_id", "direction"],
+      "properties": {
+        "connector": { "$ref": "#/$defs/connector" },
+        "port_id": { "$ref": "#/$defs/id" },
+        "direction": { "enum": ["source", "sink"] }
+      },
+      "additionalProperties": false
+    },
+    "interaction": {
+      "type": "object",
+      "required": ["resource", "endpoint_id"],
+      "properties": {
+        "resource": { "$ref": "#/$defs/resource" },
+        "endpoint_id": { "$ref": "#/$defs/id" }
+      },
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["source", "scope", "status", "observed_at", "max_age_seconds"],
+      "properties": {
+        "source": { "type": "string" },
+        "scope": { "type": "string" },
+        "status": { "enum": ["complete", "partial", "unavailable"] },
+        "observed_at": { "$ref": "#/$defs/timestamp" },
+        "max_age_seconds": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "revision": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "model_observation": {
+      "type": "object",
+      "required": ["resource", "candidates", "evidence"],
+      "properties": {
+        "resource": { "$ref": "#/$defs/resource" },
+        "candidates": { "type": "array", "items": { "type": "string" } },
+        "evidence": { "$ref": "#/$defs/evidence" }
+      },
+      "additionalProperties": false
+    },
+    "capability_observation": {
+      "type": "object",
+      "required": ["target", "capability", "finding", "evidence"],
+      "properties": {
+        "target": { "$ref": "#/$defs/resource" },
+        "capability": { "$ref": "#/$defs/id" },
+        "finding": {
+          "type": "object",
+          "required": ["status", "provider_id"],
+          "properties": {
+            "status": { "enum": ["executable", "unsupported"] },
+            "provider_id": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "evidence": { "$ref": "#/$defs/evidence" }
+      },
+      "additionalProperties": false
+    },
+    "residual": {
+      "type": "object",
+      "required": ["requirement", "reason", "recourse"],
+      "properties": {
+        "requirement": { "$ref": "#/$defs/id" },
+        "reason": { "$ref": "#/$defs/id" },
+        "recourse": { "$ref": "#/$defs/id" }
+      },
+      "additionalProperties": false
+    },
+    "requirement": {
+      "type": "object",
+      "required": ["id", "capability"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "capability": { "$ref": "#/$defs/id" }
+      },
+      "additionalProperties": false
+    },
+    "alternative": {
+      "type": "object",
+      "required": ["id", "target", "route_id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/resource" },
+        "route_id": { "$ref": "#/$defs/id" },
+        "interaction": { "oneOf": [{ "$ref": "#/$defs/interaction" }, { "type": "null" }] }
+      },
+      "additionalProperties": false
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "enum": ["view", "control", "audio", "mic", "clipboard_read", "clipboard_write",
+                 "file_transfer", "usb", "power", "commands", "display_attach", "admin"]
+      }
+    },
+    "plan": {
+      "type": "object",
+      "required": ["version", "request_id", "plan_id", "scope", "observation", "valid_from",
+                   "expires_at", "requirements", "required_grants", "alternatives"],
+      "properties": {
+        "version": { "const": "ozma-core-plan-experimental-1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "plan_id": { "$ref": "#/$defs/id" },
+        "scope": { "$ref": "#/$defs/id" },
+        "observation": {
+          "$ref": "#/$defs/evidence",
+          "required": ["revision"],
+          "properties": { "revision": { "$ref": "#/$defs/id" } }
+        },
+        "valid_from": { "$ref": "#/$defs/timestamp" },
+        "expires_at": { "$ref": "#/$defs/timestamp" },
+        "requirements": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/requirement" } },
+        "required_grants": { "$ref": "#/$defs/permissions", "contains": { "const": "view" } },
+        "alternatives": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/alternative" } }
+      },
+      "additionalProperties": false
+    },
+    "admission": {
+      "type": "object",
+      "required": ["plan", "alternative_id"],
+      "properties": {
+        "plan": { "$ref": "#/$defs/plan" },
+        "alternative_id": { "$ref": "#/$defs/id" },
+        "expected_input_owner": { "oneOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] }
+      },
+      "if": { "required": ["expected_input_owner"], "properties": { "expected_input_owner": { "type": "string" } } },
+      "then": { "properties": { "plan": { "properties": { "required_grants": { "contains": { "const": "control" } } } } } },
+      "additionalProperties": false
+    },
+    "outcome": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["acknowledged", "verified"] },
+        "evidence": { "$ref": "#/$defs/evidence" }
+      },
+      "additionalProperties": false,
+      "if": { "properties": { "status": { "const": "verified" } } },
+      "then": { "required": ["evidence"] },
+      "else": { "not": { "required": ["evidence"] } }
+    },
+    "effective_outcome": {
+      "type": "object",
+      "required": ["requirement", "outcome"],
+      "properties": {
+        "requirement": { "$ref": "#/$defs/id" },
+        "outcome": { "$ref": "#/$defs/outcome" }
+      },
+      "additionalProperties": false
+    },
+    "policy_receipt": {
+      "description": "Existing Aperture Receipt envelope. Its dimension values and semantics are owned by Aperture and preserved as supplied.",
+      "type": "object",
+      "required": ["requested", "effective", "limiting", "residual", "policy_version", "input_hash"],
+      "properties": {
+        "requested": { "type": "object" },
+        "effective": { "type": "object" },
+        "limiting": { "type": "array", "items": { "type": "object" } },
+        "residual": { "type": "array", "items": { "type": "object" } },
+        "recourse": { "enum": [null, "relax", "propose", "escalate"] },
+        "policy_version": { "type": "string" },
+        "input_hash": { "type": "string" }
+      }
+    },
+    "feedback": {
+      "type": "object",
+      "required": ["request_id", "plan_id", "alternative_id", "session_id", "session_state", "outcomes"],
+      "properties": {
+        "request_id": { "$ref": "#/$defs/id" },
+        "plan_id": { "$ref": "#/$defs/id" },
+        "alternative_id": { "$ref": "#/$defs/id" },
+        "session_id": { "$ref": "#/$defs/id" },
+        "session_state": {
+          "enum": ["created", "offered", "pending_consent", "preparing", "ready", "streaming",
+                   "degraded", "draining", "ended", "rejected", "timed_out", "failed"]
+        },
+        "policy_receipt": { "oneOf": [{ "$ref": "#/$defs/policy_receipt" }, { "type": "null" }] },
+        "outcomes": { "type": "array", "items": { "$ref": "#/$defs/effective_outcome" } }
+      },
+      "additionalProperties": false
+    }
+  }
+}
