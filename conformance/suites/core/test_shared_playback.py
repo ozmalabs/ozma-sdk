@@ -5,12 +5,10 @@ from pathlib import Path
 import unittest
 
 
-def can_switch(preference, offer, *, authorized, seek_generation, prepared_generation, pause_ms):
-    return (offer['representation'] == preference['upgradeWhenReady']
-            and offer['edition'] == preference['edition'] and offer['state'] == 'ready'
-            and authorized and prepared_generation == seek_generation
-            and 0 <= pause_ms <= preference['maxInterruptionMs'])
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from profile_reference import can_switch
 
 class SharedPlayback(unittest.TestCase):
     def test_upgrade_after_seek_and_wake(self):

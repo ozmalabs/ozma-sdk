@@ -6,58 +6,11 @@ import unittest
 from test_reference import load
 
 
-def verified_keys(claims):
-    return {
-        (claim["scope"], claim["value"])
-        for claim in claims
-        if claim["verified"] and claim["scope"] == "example:wwn"
-    }
+import sys
+from pathlib import Path
 
-
-def correlate(identities, claims):
-    keys = verified_keys(claims)
-    matches = {
-        identity["id"]
-        for identity in identities
-        if keys & verified_keys(identity["claims"])
-    }
-    if len(keys) > 1 or len(matches) > 1:
-        return {"status": "conflicting", "resource": None}
-    if not matches:
-        return {"status": "unresolved", "resource": None}
-    return {"status": "matched", "resource": next(iter(matches))}
-
-
-def bay_occupants(history, bay, at):
-    return sorted(
-        record["resource"]
-        for record in history
-        if record["bay"] == bay
-        and record["from"] <= at
-        and (record["until"] is None or at < record["until"])
-    )
-
-
-def hottest_group(group, at, missing):
-    # Each fixture member contributes at most one normalized Celsius reading.
-    members = set(group["members"])
-    readings = {
-        entry["subject"]: entry["value"]
-        for entry in group["readings"]
-        if entry["subject"] in members
-        and entry["status"] == "observed"
-        and entry["unit"] == "Cel"
-        and entry["value"] is not None
-        and 0 <= at - entry["at"] <= group["max_age"]
-    }
-    coverage = "unavailable"
-    if readings:
-        coverage = "complete" if readings.keys() == members else "partial"
-    value = None
-    if readings and (coverage == "complete" or missing == "allow-subset"):
-        value = max(readings.values())
-    return {"coverage": coverage, "value": value, "contributors": sorted(readings)}
-
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from profile_reference import correlate, bay_occupants, hottest_group
 
 class HostHardwareConformance(unittest.TestCase):
     def setUp(self):
