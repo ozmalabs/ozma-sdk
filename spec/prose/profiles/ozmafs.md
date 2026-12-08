@@ -16,6 +16,18 @@ the URL names a public page or an authenticated shared document.
 
 ## First SDK contracts
 
+[`org.ozma.storage-reference/1`](../../schemas/core/storage-reference-v1.schema.json)
+is the common logical reference. Its tuple identifies an authority,
+collection and item, then selects a moving head, immutable revision or live
+source incarnation. Authority here is the logical identity namespace, not a
+grant or provider generation. Map backend IDs explicitly: an item catalog
+result inherits the collection and authority from its selected service; a
+Git projection maps its repository/commit/native subject; a preview adds its
+source selector and derivation provenance. Do not infer a mapping from a path,
+URL, digest or display name. A service must describe the exact reference
+schema revision when using it in a contract. Native IDs and binding/evidence
+claims remain separate records.
+
 - [Item store](../../contracts/item-store-draft-1.json): resolve a current item,
   read a pinned revision, publish a bounded inline record or byte value, and
   recover a commit receipt. Collections scope identities, authorization and
@@ -29,6 +41,11 @@ the URL names a public page or an authenticated shared document.
   the graph without exposing a mounted tree or any mutation.
 - [Item catalog](../../contracts/item-catalog-draft-1.json): snapshot listing
   and an exact media-type filter, with pinned hits and explicit coverage.
+- [Storage open](../../contracts/storage-open-draft-1.json): pinned or
+  following read, initial revision and observation position, resume/gap,
+  bounded inline byte reads and close. The observation position is part of
+  open; an editor does not register a second watch. This slice uses discrete
+  observations, with transport streaming, write and session modes separate.
 
 ### Item commit retry equality
 
@@ -264,5 +281,21 @@ or the item store under a separate grant.
    Databases and graph engines can remain independent consumers of a qualified
    volume or supply records and indexes under their own operation contracts.
 
-The draft contracts specify payloads and outcomes. They do not include a
-transport binding, production provider, or hardware durability claim.
+The draft contracts specify payloads and outcomes. The shared reference and
+open payloads are callable drafts; operational evidence and provider graph
+schemas, transport implementations and durability qualification remain pending.
+
+## Lifecycle authorities
+
+| Transition | Owner and observable result |
+|---|---|
+| Open, close, expiry or revocation | The logical broker owns the relationship and its access status; each effect boundary reports enforcement for the handle generation. A revoked grant never resumes by replaying an old receipt. |
+| Unlink or retire a revision | The authoritative store records the entry/head transition or retirement. Neither result attests erasure; independent references and retention holds may survive. |
+| Cache eviction or projection/index invalidation | The derivative provider records unusable, removed, blocked or unknown within its scope. Preserve source provenance and report coverage separately from source availability. |
+| Restore or erase | The recovery or lifecycle authority names the consistency point and authorized copies involved. Restoring bytes does not restore old grants or resurrect retired entries implicitly; report authorization and disclosure independently. Verified erasure covers only the demonstrated scope. |
+
+Expose transition status with the relevant logical reference, owning binding
+and generation, and observations where the caller can see them. Distinguish
+authority withdrawal, renderer withdrawal, and physical erasure. A provider
+that cannot establish an effect reports unknown rather than borrowing evidence
+from another lifecycle boundary.

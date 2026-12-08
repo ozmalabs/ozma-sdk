@@ -7,10 +7,13 @@ import tempfile
 import unittest
 
 from jsonschema import Draft202012Validator, ValidationError
+from referencing import Registry, Resource
 
 
 SPEC = Path(__file__).resolve().parents[3] / "spec"
 CONTRACT_SCHEMA = json.loads((SPEC / "schemas/core/service-contract-v1.schema.json").read_text())
+REFERENCE_SCHEMA = json.loads((SPEC / "schemas/core/storage-reference-v1.schema.json").read_text())
+REGISTRY = Registry().with_resource(REFERENCE_SCHEMA["$id"], Resource.from_contents(REFERENCE_SCHEMA))
 
 
 def load_contract(name):
@@ -19,9 +22,32 @@ def load_contract(name):
 
 class OzmaFsContracts(unittest.TestCase):
     def test_contracts_use_the_native_service_schema(self):
-        for name in ("git-graph", "item-store", "item-catalog"):
+        for name in ("git-graph", "item-store", "item-catalog", "storage-open"):
             with self.subTest(name=name):
                 Draft202012Validator(CONTRACT_SCHEMA).validate(load_contract(name))
+
+    def test_open_modes_bind_the_initial_revision_and_position(self):
+        operation = load_contract("storage-open")["operations"]["open"]
+        target = {
+            "schema": "org.ozma.storage-reference/1", "authority": "mesh", "collection": "project",
+            "item": "notes", "selection": {"kind": "head"},
+        }
+        pinned = target | {"selection": {"kind": "revision", "revision": "r1"}}
+        validator = Draft202012Validator(operation["input"], registry=REGISTRY)
+        request = {"requestId": "open-1", "target": target, "mode": "follow"}
+        validator.validate(request)
+        validator.validate(request | {"target": pinned, "mode": "pinned"})
+        for invalid in (request | {"mode": "pinned"}, request | {"target": pinned}):
+            with self.assertRaises(ValidationError):
+                validator.validate(invalid)
+        validator = Draft202012Validator(operation["output"], registry=REGISTRY)
+        result = {"handle": "h1", "initial": pinned, "position": "p1", "expiresAt": "2030-01-01T00:00:00Z"}
+        validator.validate(result)
+        with self.assertRaises(ValidationError):
+            validator.validate(result | {"initial": target})
+        del result["position"]
+        with self.assertRaises(ValidationError):
+            validator.validate(result)
 
     def test_inline_item_and_create_precondition(self):
         validator = Draft202012Validator(load_contract("item-store")["operations"]["commit"]["input"])

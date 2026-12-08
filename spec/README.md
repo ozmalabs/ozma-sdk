@@ -20,7 +20,7 @@ not the entire catalog by default.
 | [Vaults, draft 1](prose/core/vaults.md) | `org.ozma.vault-graph/1` | Synthetic custody, release-mode and lock cases; byte round trip; no provider qualification |
 | [Scoped access, draft 1](prose/core/scoped-access.md) | `org.ozma.scoped-access/1` | Synthetic pinned-read and revocation cases; no live provider qualification |
 | [Object storage and indexed search, draft 1](prose/profiles/object-storage.md) | Scoped references, provenance and disclosure apertures across storage views | [Snapshot/album negative-query fixture](../conformance/suites/core/test_storage_query.py); no live provider qualification |
-| [OzmaFS, draft 1](prose/profiles/ozmafs.md) | Item, catalog and native Git graph service contracts | Contract validation and native Git graph vectors; no provider qualification |
+| [OzmaFS, draft 1](prose/profiles/ozmafs.md) | `org.ozma.storage-reference/1`; item, catalog, open and native Git graph service contracts | Contract validation and native Git graph vectors; no provider qualification |
 | [Storage IR, draft model](prose/profiles/storage-ir.md) | Provider-preserving infrastructure graph for storage topology, capabilities and evidence | Mapping and qualification plan; schema and adapters pending |
 | [Storage graph, draft model](prose/profiles/storage-graph.md) | Shared data graph for filesystem, database, object and native graph projections | Provider capability and qualification plan; schema and adapters pending |
 | [HTTP resources, draft model](prose/profiles/http-resources.md) | HTTP/S items, URL opens, variants, authorization, change coverage and search | Binding and qualification plan; provider pending |
