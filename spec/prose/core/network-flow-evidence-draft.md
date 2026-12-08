@@ -8,7 +8,7 @@ belong to the test harness. The draft is for review and local conformance only.
 
 ## Normalize from the runtime fixtures
 
-Runtime source: Ozma commit `e1d331bd4`,
+Runtime source: [Ozma integration commit `782bebecb`](https://github.com/ozmalabs/ozma/commit/782bebecb),
 `controller/network_ir/fixtures/n3-flow-vector.json`, loaded by
 `ReadOnlyNetworkInventory.from_fixture_directory`. Use the internal replay
 snapshot and vector alongside the explain result; the public inventory response

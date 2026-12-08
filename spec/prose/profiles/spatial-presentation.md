@@ -110,7 +110,7 @@ schema checks with `python3 conformance/suites/core/test_spatial_presentation.py
 
 ### Runtime mapping (informative)
 
-Inspected Ozma `de5b3581e`. `ozma-node/src/display_driver_ir.rs` already has
+Inspected Ozma `3969e988a`. `ozma-node/src/display_driver_ir.rs` already has
 `WorldObject3d`, `WorldLedEmitter3d`, `WorldFrameEdge` and `WorldDeviceEdge`.
 Its rigid XYZ transforms and emitter geometry can supply resolved inputs;
 `try_resolve_frame_origin_mm` returns only an origin and a missing parent can
@@ -128,7 +128,7 @@ The optional [runtime witness](../../../conformance/suites/spatial/runtime_geome
 uses the real node resolver with nested rotated frames. It emits the original
 and moved `midair` positions, which the SDK oracle substitutes into the two
 matching vectors before comparing the samples. In a disposable Ozma checkout
-at `de5b3581e`, with `SDK` set to the absolute path of this SDK checkout:
+at `3969e988a`, with `SDK` set to the absolute path of this SDK checkout:
 
 ```sh
 git submodule update --init sdk
