@@ -25,7 +25,7 @@ not the entire catalog by default.
 | [Storage graph, draft model](prose/profiles/storage-graph.md) | Shared data graph for filesystem, database, object and native graph projections | Provider capability and qualification plan; schema and adapters pending |
 | [HTTP resources, draft model](prose/profiles/http-resources.md) | HTTP/S items, URL opens, variants, authorization, change coverage and search | Binding and qualification plan; provider pending |
 | [Document IR, draft model](prose/profiles/document-ir.md) | Native document models, semantic projections, anchors and fidelity | Structured-text qualification plan; schema and codecs pending |
-| [Image IR, draft model](prose/profiles/image-ir.md) | Native visual structure, regions, previews and icons | Visual binding qualification plan; schema and providers pending |
+| [Media IR, draft model](prose/profiles/media-ir.md) | Native media, live captures, metadata, spatial/temporal anchors, previews and icons | Media binding qualification plan; schema and providers pending |
 | [Native service contracts and Contract IR](prose/core/service-contract.md) | `org.ozma.service-contract/1`, `org.ozma.contract-ir/1` | JSON reconstruction and synthetic cross-binding coverage outcomes; no general dialect equivalence claim |
 | [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1` | TypeScript planning with scoped evidence; no hardware qualification |
 | [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |

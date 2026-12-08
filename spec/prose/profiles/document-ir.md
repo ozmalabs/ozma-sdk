@@ -28,7 +28,7 @@ and calculation semantics, presentation slide/master relationships, and
 fixed-layout pages belong to separate profiles, rather than being flattened
 into paragraphs.
 
-Figures and rendered page previews can reference [Image IR](image-ir.md)
+Figures, embedded media and rendered page previews can reference [Media IR](media-ir.md)
 items. Keep the figure's role and anchor in the source document distinct from
 the visual asset and the preview generated from it.
 
