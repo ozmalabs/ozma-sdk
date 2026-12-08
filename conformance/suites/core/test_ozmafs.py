@@ -80,6 +80,22 @@ class OzmaFsContracts(unittest.TestCase):
                                  operations["lookupReceipt"]["failures"][outcome])
                 Draft202012Validator(operations["lookupReceipt"]["failures"][outcome]).validate(None)
 
+    def test_git_ref_payload_rejects_invalid_names(self):
+        operations = load_contract("git-graph")["operations"]
+        resolve = Draft202012Validator(operations["resolveRef"]["input"])
+        advance = Draft202012Validator(operations["advanceBranch"]["input"])
+        request = {"requestId": "advance-1", "ref": "refs/heads/main", "expected": "sha1:" + "a" * 40,
+                   "target": "sha1:" + "b" * 40}
+        resolve.validate(request["ref"])
+        advance.validate(request)
+        for invalid in ("../../config", "a..b", "x.lock", "folder/.hidden", "x\n", "x@{0}", "x/"):
+            ref = "refs/heads/" + invalid
+            with self.subTest(ref=ref):
+                with self.assertRaises(ValidationError):
+                    resolve.validate(ref)
+                with self.assertRaises(ValidationError):
+                    advance.validate(request | {"ref": ref})
+
     @unittest.skipUnless(shutil.which("git"), "requires native Git")
     def test_git_merge_preserves_ordered_parents_and_pinned_objects(self):
         operations = load_contract("git-graph")["operations"]

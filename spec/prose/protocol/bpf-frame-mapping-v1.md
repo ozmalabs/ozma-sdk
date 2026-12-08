@@ -126,6 +126,7 @@ value or trailing octets.
 | 1 + L | Edge contract identifier: length L (1–255), then L octets of UTF-8. An `org.ozma.*` identifier must be listed in the SDK [schema registry](../../registry.json); other identifiers are owner-scoped. A host checks this before offering or accepting a descriptor, not when parsing, and offers only descriptors whose edge contract and revision it implements. |
 | 4 | Edge contract revision: a revision within the identifier's version (the `/1` in `org.ozma.example-edge/1`). The edge contract defines which revisions interoperate. |
 | 1 + T | Header template: length T (1–64), then T octets of template items |
+| 4 + E | BPF object: length E, then E octets of ELF. A host rejects a descriptor whose E exceeds its local object size limit when parsing. |
 
 Before admission, reserve checked byte budgets per attachment, peer and host.
 Retention accounting includes the worst case of flow count × retained frames
@@ -133,7 +134,6 @@ per send flow × maximum frame size and per-frame bookkeeping. Account for
 queues, replay state and map memory separately. Reject an overflowing or
 over-budget descriptor before activation; the descriptor's frame counts alone
 are not a memory limit. Release reserved capacity on attachment teardown.
-| 4 + E | BPF object: length E, then E octets of ELF. A host rejects a descriptor whose E exceeds its local object size limit when parsing. |
 
 Initiator and responder roles are those of the bootstrap exchange. A
 descriptor with a nonzero retention limit must have direction `03`, so the

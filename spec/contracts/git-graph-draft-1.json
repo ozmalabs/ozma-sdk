@@ -6,7 +6,7 @@
     "resolveRef": {
       "description": {"purpose": "Resolve a fully qualified Git ref to its direct target.", "usage": "Invoke on the selected authorized repository. Supply refs/...; resolve HEAD symrefs inside the provider before exposing a qualified ref. The object ID is algorithm-qualified."},
       "pattern": "read", "effects": [],
-      "input": {"type":"string","pattern":"^refs/.+$"},
+      "input": {"type":"string","pattern":"^refs/(?![./])(?!.*(?:\\.\\.|@\\{|//|/\\.|\\.lock(?:/|$)|[/.]$))[^\\x00-\\x20\\x7f~^:?*\\[\\\\]+(?![\\s\\S])"},
       "output": {"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},
       "failures": {"denied":{"type":"null"},"invalid_ref":{"type":"null"},"not_found":{"type":"null"},"unavailable":{"type":"null"}},
       "assumes": [], "guarantees": ["Validate a literal fully qualified ref using git check-ref-format semantics before resolution. Do not interpret revision expressions, normalize invalid syntax or use unchecked input as a path. Do not peel annotated tags or follow later ref movements. Return the same not_found result for hidden and absent refs; denied applies only to an operation-level denial independent of the ref's existence."]
@@ -46,7 +46,7 @@
     "advanceBranch": {
       "description": {"purpose": "Compare and swap an existing branch in a repository owned by this provider.", "recovery": "Call lookupBranchReceipt or retry the same requestId after a lost reply. If the original disposition cannot be recovered, stop and reconcile; the current branch tip alone does not resolve the receipt."},
       "pattern": "call", "effects": ["advance-branch"], "repeatSafe": true,
-      "input": {"type":"object","required":["requestId","ref","expected","target"],"additionalProperties":false,"properties":{"requestId":{"type":"string","minLength":1},"ref":{"type":"string","pattern":"^refs/heads/.+$"},"expected":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},"target":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"}}},
+      "input": {"type":"object","required":["requestId","ref","expected","target"],"additionalProperties":false,"properties":{"requestId":{"type":"string","minLength":1},"ref":{"type":"string","pattern":"^refs/heads/(?![./])(?!.*(?:\\.\\.|@\\{|//|/\\.|\\.lock(?:/|$)|[/.]$))[^\\x00-\\x20\\x7f~^:?*\\[\\\\]+(?![\\s\\S])"},"expected":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},"target":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"}}},
       "output": {"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},
       "failures": {"denied":{"type":"null"},"invalid_ref":{"type":"null"},"conflict":{"type":"null"},"stale_ref":{"type":"null"},"invalid_target":{"type":"null"},"non_fast_forward":{"type":"null"},"unavailable":{"type":"null"},"outcome_uncertain":{"type":"null"}},
       "assumes": ["The provider owns updates to the admitted branch and can reconcile the ref mutation with its receipt."],
