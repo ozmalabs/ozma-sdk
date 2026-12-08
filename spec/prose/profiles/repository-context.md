@@ -11,7 +11,10 @@ Indexers, ranking, internal node keys, and snapshots on disk are provider
 details. A snippet may come from dirty or untracked content, or be an outline
 or synthetic summary. Treat its relative path and line marker as evidence
 within the selected repository and reported observation, not a pinned Git blob
-or a portable OzmaFS item reference. `snapshot.head` is observed Git HEAD;
+or a portable OzmaFS item reference. A nonempty snippet path is a POSIX-style
+repository-relative locator: `/` separates components, no component may be
+`..`, and backslashes, NUL, and leading ASCII drive prefixes are excluded.
+An empty path means no compatible locator is available. `snapshot.head` is observed Git HEAD;
 `snapshot.snapshot_head` is the HEAD recorded at indexing. When available,
 `snapshot.current_tree_digest` identifies the provider's worktree observation.
 The digest is not an authorization, storage handle, or cross-provider revision
@@ -24,7 +27,11 @@ origin, with `Content-Type: application/json` and `Authorization: Bearer <grant>
 No repository selector or session identifier is sent. The caller chooses a
 timeout and handles retry explicitly. The SDK client accepts numeric loopback
 addresses, does not follow redirects or use proxies, and applies an 8 MiB
-response admission cap. The provider may limit request size and concurrency.
+response admission cap. Its timeout is one monotonic deadline from connection
+through the HTTP response, not a renewed allowance for each read. An expired
+request raises `ContextTransportError` with code `deadline_exceeded`; the
+deadline does not promise cancellation of work already started by the provider.
+The provider may limit request size and concurrency.
 This binding does not specify discovery, remote security, or mesh authorization.
 
 A task must contain a non-whitespace character and at most 4096 Unicode code

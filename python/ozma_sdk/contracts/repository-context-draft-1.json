@@ -65,7 +65,8 @@
                 "snippet": {
                   "type": "object", "required": ["path", "lines", "text", "estimated_tokens", "truncated_by_provider"],
                   "properties": {
-                    "path": {"type": "string"}, "lines": {"type": "string"}, "text": {"type": "string"},
+                     "path": {"type": "string", "description": "Empty if unavailable; otherwise a POSIX-style repository-relative locator, without backslashes, NUL, an ASCII drive prefix, or a parent component.", "not": {"pattern": "^/|^[A-Za-z]:|[\\\\\\u0000]|(?:^|/)\\.\\.(?:/|(?![\\s\\S]))"}},
+                     "lines": {"type": "string"}, "text": {"type": "string"},
                     "estimated_tokens": {"type": "integer", "minimum": 0}, "truncated_by_provider": {"type": "boolean"}
                   }
                 }
