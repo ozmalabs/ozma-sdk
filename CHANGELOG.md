@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add the Python SDK for graph-only inference and repository context.
+- **Breaking (draft):** repository context now requires pinned loopback HTTPS
+  and a repository identity. The client validates the certificate before
+  sending a grant and checks the checkout identity in successful responses.
+- **Breaking (draft):** HAL CAN sends require the `extended` frame-format flag;
+  standard identifiers and filters are limited to 11 bits. Display scripts
+  require a sandbox even when `executable` is absent.
+- **Breaking (draft):** Git Graph reports `invalid_ref` for malformed ref
+  names and `not_found` for hidden or absent refs and objects. It adds
+  `lookupBranchReceipt` and requires `unknown` for incomplete merge-base results.
+- Mark the legacy OTA and UDP HID protocols historical. Specify OTA release
+  authority and rollback protection, and disallow classical fallback when a
+  session or link requires hybrid QUIC.
+
 - The TypeScript package declares `@bufbuild/protobuf` as a peer dependency
   so consumers and generated bindings share a compatible runtime. The next
   package snapshot is `0.1.0-dev.13`; no release tag is created here.

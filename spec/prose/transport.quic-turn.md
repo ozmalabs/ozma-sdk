@@ -78,10 +78,13 @@ events.
 R7 **Compatibility.** Wire protocol unchanged; control remains transport-
 neutral. Older JSON offers and direct paths can be used only when their
 endpoint policy is known and satisfies the required security profile. An
-endpoint must bind its profile through authenticated configuration or
-authenticated discovery; if none is available, a client requiring hybrid
-uses only the hybrid handshake and fails closed. Neither direct routing nor
-absence of a profile advertisement authorizes classical fallback. TURN is additive.
+endpoint binds its required profile through authenticated configuration.
+For this draft, configure the exact profile in the authenticated peer policy
+bound to the expected peer certificate identity and session or link; no
+discovery or wire advertisement establishes it. If a client requires hybrid
+without an advertised profile, it can still attempt the hybrid-only handshake
+with the expected authenticated peer. A classical-only handshake fails closed.
+TURN is additive.
 The SDK publishes the candidate/relay schema and conformance vectors.
 
 R8 **QUIC mesh tunnels are a WireGuard alternative.** The mesh overlay must be
@@ -125,6 +128,11 @@ Order: loopback → direct QUIC (host/srflx) → QUIC over TURN → UDP/RTP → 
 interleaved → HLS. The director measures each candidate once, then keeps the
 winner for a stability window. A failed candidate is demoted for the session;
 a lost path triggers re-selection without changing session state semantics.
+When the session requires hybrid, filter this order to authenticated QUIC
+candidates that enforce the required group before probing or re-selection.
+This applies to loopback and relayed paths as well. Failure or loss of the
+last eligible path leaves the session unavailable; UDP/RTP, TCP interleaved,
+and HLS are ineligible under this policy.
 
 ### 4.4 Kernel QUIC
 
@@ -154,7 +162,9 @@ a lost path triggers re-selection without changing session state semantics.
 - MTU: inner MTU 1280 or lower; MSS clamping and PMTUD; QUIC DATAGRAM payload
   limits are enforced by the backend trait.
 - Selection: `OZMA_MESH_TRANSPORT=auto|wg|quic` (default `auto`: WG when both
-  peers support it, QUIC tunnel otherwise). Never run both to the same peer;
+  peers support it, QUIC tunnel otherwise). For a link requiring hybrid,
+  `auto` selects only hybrid QUIC and explicit `wg` is a policy conflict.
+  Failure leaves the link unavailable. Never run both to the same peer;
   a switch drains the old transport before removing routes.
 - Controller/Connect: advertise `mesh.transports=wg,quic`; the Connect relay
   tunnel and `ozma-client` connect tunnel gain a QUIC backend so clients do

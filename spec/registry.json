@@ -3,6 +3,13 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.device-ir/1","owner":"device","status":"draft","document":"schemas/device/ir-v1.schema.json","description":"Device IR"},
+    {"id":"org.ozma.partial-device-import/1","owner":"device","status":"draft","document":"schemas/device/partial-import-v1.schema.json","description":"Partial device import"},
+    {"id":"org.ozma.display-font/1","owner":"display","status":"draft","document":"schemas/display/font-v1.schema.json","description":"Display font documents"},
+    {"id":"org.ozma.display-report/1","owner":"display","status":"draft","document":"schemas/display/report-v1.schema.json","description":"Display translation reports"},
+    {"id":"org.ozma.display-source/1","owner":"display","status":"draft","document":"schemas/display/source-v1.schema.json","description":"Display source documents"},
+    {"id":"ozagia.ozma.inference.request.v1","owner":"core","status":"draft","document":"contracts/inference/request.schema.json","description":"Graph-only inference request."},
+    {"id":"ozagia.ozma.inference.result.v1","owner":"core","status":"draft","document":"contracts/inference/result.schema.json","description":"Graph-only inference result."},
     {"id":"org.ozma.storage-reference/1","owner":"core","status":"draft","document":"schemas/core/storage-reference-v1.schema.json","description":"Scoped logical storage identity selecting a head, immutable revision or live source incarnation."},
     {"id":"org.ozma.mapping-bootstrap/1","owner":"core","status":"draft","description":"Rendezvous selector for the mapping bootstrap exchange that selects one mapping descriptor per attachment (spec/prose/protocol/mapping-bootstrap-v1.md)."},
     {"id":"org.ozma.bpf-frame-mapping/1","owner":"core","status":"draft","description":"Mapping descriptor profile whose frame codec is a BPF program under codec ABI v1 (spec/prose/protocol/bpf-frame-mapping-v1.md)."},
@@ -187,6 +194,9 @@
     }
   ],
   "documents": [
+    {"id":"repository-context/draft-1","owner":"core","status":"draft","path":"contracts/repository-context-draft-1.json","description":"Repository-scoped context service and authenticated local binding."},
+    {"id":"https://ozagia.local/contracts/ozma-inference-v1/request.schema.json","owner":"core","status":"draft","path":"contracts/inference/request.schema.json","description":"Legacy inference schema URL alias."},
+    {"id":"https://ozagia.local/contracts/ozma-inference-v1/result.schema.json","owner":"core","status":"draft","path":"contracts/inference/result.schema.json","description":"Legacy inference schema URL alias."},
     {
       "owner": "protocol",
       "status": "draft",

@@ -3,12 +3,13 @@
   "$id": "https://ozma.io/schemas/display/font-v1.schema.json",
   "title": "Ozma font assets, intents, device profiles, and translation reports v1",
   "description": "Fonts are assets matched by shape and intent, not family name. Translation is an export decision and must be reported.",
-  "oneOf": [
-    {"$ref": "#/$defs/FontAssetRef"},
+  "if": {"required": ["id", "path", "mime", "sha256", "kind"]},
+  "then": {"$ref": "#/$defs/FontAssetRef"},
+  "else": {"oneOf": [
     {"$ref": "#/$defs/FontIntent"},
     {"$ref": "#/$defs/TargetFontProfile"},
     {"$ref": "#/$defs/FontTranslationReport"}
-  ],
+  ]},
   "$defs": {
     "FontAssetRef": {
       "type": "object",
@@ -30,7 +31,10 @@
         "embedding_allowed": {"type": "boolean"},
         "private": {"type": "boolean"}
       },
-      "if": {"required": ["executable"], "properties": {"executable": {"const": true}}},
+      "if": {"anyOf": [
+        {"required": ["executable"], "properties": {"executable": {"const": true}}},
+        {"required": ["kind"], "properties": {"kind": {"const": "script"}}}
+      ]},
       "then": {"required": ["sandbox"], "properties": {"sandbox": {"enum": ["iframe", "wasm"]}}}
     },
     "FontIntent": {

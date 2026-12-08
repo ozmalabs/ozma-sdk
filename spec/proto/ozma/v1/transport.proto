@@ -104,6 +104,7 @@ message TransportCandidate {
   TransportMode mode = 2;
   string endpoint = 3;
   uint32 priority = 4;
+  // Absolute Unix milliseconds.
   uint64 expires_at = 5;
   optional string certificate_fingerprint = 6;
   optional TurnRelay relay = 7;
@@ -134,6 +135,7 @@ message SessionOffer {
   string session_id = 1;
   string token = 2;
   repeated TransportDescriptor transports = 3;
+  // Absolute Unix milliseconds.
   uint64 expires_at = 4;
   repeated TransportCandidate candidates = 5;
 }

@@ -172,7 +172,10 @@
       },
       "allOf": [
         {
-          "if": {"required": ["executable"], "properties": {"executable": {"const": true}}},
+          "if": {"anyOf": [
+            {"required": ["executable"], "properties": {"executable": {"const": true}}},
+            {"required": ["kind"], "properties": {"kind": {"const": "script"}}}
+          ]},
           "then": {"properties": {"sandbox": {"enum": ["iframe", "wasm"]}}, "required": ["sandbox"]}
         }
       ]
@@ -199,7 +202,10 @@
       },
       "allOf": [
         {
-          "if": {"required": ["executable"], "properties": {"executable": {"const": true}}},
+          "if": {"anyOf": [
+            {"required": ["executable"], "properties": {"executable": {"const": true}}},
+            {"required": ["kind"], "properties": {"kind": {"const": "script"}}}
+          ]},
           "then": {"properties": {"sandbox": {"enum": ["iframe", "wasm"]}}, "required": ["sandbox"]}
         }
       ]

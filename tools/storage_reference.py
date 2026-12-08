@@ -7,8 +7,9 @@ class Refused(ValueError):
 
 
 class Collection:
-    def __init__(self, authorize):
+    def __init__(self, authorize, authority_epoch):
         self.authorize = authorize
+        self.authority_epoch = authority_epoch
         self.heads = {}
         self.values = {}
         self.receipts = {}
@@ -19,11 +20,12 @@ class Collection:
         if not self.authorize(caller, operation, item):
             raise Refused('denied')
 
-    def commit(self, caller, request_id, item, expected, value, *, media_type='text/plain', quota=False):
+    def commit(self, caller, request_id, item, expected, value, *, media_type='text/plain',
+               encoding='base64', quota=False):
         """Use canonical representation bytes after validation and decoding."""
         self.check(caller, 'commit', item)
         key = caller, request_id
-        content = item, expected, media_type, value
+        content = item, expected, media_type, encoding, value
         if key in self.receipts:
             original, outcome = self.receipts[key]
             if content != original:
@@ -66,9 +68,9 @@ class Collection:
         revision = pinned if pinned is not None else self.heads[item]
         return revision, self.values[item, revision][1]
 
-    def page(self, caller, media_type, authority_epoch, *, cursor=None):
+    def page(self, caller, media_type, *, cursor=None):
         self.check(caller, 'search', None)
-        context = caller, media_type, authority_epoch
+        context = caller, media_type, self.authority_epoch(caller)
         if cursor is None:
             rows = tuple((item, revision) for item, revision in sorted(self.heads.items())
                          if self.authorize(caller, 'read', item)

@@ -57,11 +57,13 @@ def transcript(records):
         if kind == READY:
             if value != selected:
                 raise ValueError('ready index differs from selection')
-            return selected, remaining
+            outcome = selected, remaining
+            break
         if remaining:
             raise ValueError('data before ready')
         if kind == REJECT:
-            return None, b''
+            outcome = None, b''
+            break
         if kind == OFFER:
             keys = value
         elif kind == SELECT:
@@ -70,3 +72,6 @@ def transcript(records):
             selected = value
         elif value != selected:
             raise ValueError('confirm index differs from selection')
+    if next(entries, None) is not None:
+        raise ValueError('bootstrap record after terminal record')
+    return outcome

@@ -2,9 +2,9 @@
 
 This Ozma SDK contract describes a transport-independent request for an answer
 derived from a supplied, scoped graph view. The [Python validator](../python/ozma_sdk/inference_contract.py)
-uses only the standard library. The [request schema](../python/ozma_sdk/contracts/inference/request.schema.json),
-[result schema](../python/ozma_sdk/contracts/inference/result.schema.json), and
-[conformance vectors](../python/ozma_sdk/contracts/inference/conformance-vectors.json)
+uses only the standard library. The [request schema](../spec/contracts/inference/request.schema.json),
+[result schema](../spec/contracts/inference/result.schema.json), and
+[conformance vectors](../spec/contracts/inference/conformance-vectors.json)
 are also included as package data under `ozma_sdk/contracts/inference/`.
 
 ## Request and authority
@@ -96,3 +96,7 @@ digests, and evidence membership. `ContractError` signals a validation failure.
 The SDK validates decoded objects and applies the envelope cap after canonical
 serialization. A transport must bound its input bytes and reject ambiguous JSON
 (such as duplicate object keys) before passing decoded data to the validator.
+
+Numeric envelope fields use the JSON Schema integer model, bounded by
+9007199254740991. The Python binding normalizes integral numeric spellings
+(such as `1000.0`) to integers before computing the request digest.

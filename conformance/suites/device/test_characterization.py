@@ -16,6 +16,12 @@ SCHEMA = ROOT / 'spec/schemas/device/characterization-v1.schema.json'
 class Characterization(unittest.TestCase):
     check = Draft202012Validator(json.loads(SCHEMA.read_text()))
 
+    def assert_schema_error(self, value, keyword, path, message=None):
+        errors = list(self.check.iter_errors(value))
+        self.assertTrue(any(error.validator == keyword and list(error.path) == path
+                            and (message is None or message in error.message)
+                            for error in errors), errors)
+
     def test_examples(self):
         for path in EXAMPLES.glob('*.json'):
             with self.subTest(path=path):
@@ -31,9 +37,9 @@ class Characterization(unittest.TestCase):
                                   input=data, capture_output=True, check=True).stdout
         self.assertEqual(invoke('export', invoke('import', source)), source)
         del doc['subject']['unit']
-        self.assertFalse(self.check.is_valid(doc))
+        self.assert_schema_error(doc, 'required', ['subject'], "'unit'")
         doc['subject']['scope'] = 'model'
-        self.assertFalse(self.check.is_valid(doc))
+        self.assert_schema_error(doc, 'required', ['subject'], "'manufacturer'")
 
     def test_geometry(self):
         doc = json.loads((EXAMPLES / 'generic-crt.json').read_text())
@@ -42,14 +48,14 @@ class Characterization(unittest.TestCase):
                       dict(formation='fixed-matrix', columns=1920)]:
             with self.subTest(value=value):
                 doc['claims'][0]['value'] = value
-                self.assertFalse(self.check.is_valid(doc))
+                self.assert_schema_error(doc, 'oneOf', ['claims', 0, 'value'])
 
     def test_transducer_claim_requires_operating_point(self):
         for filename, condition in [('speaker.json', 'distanceM'), ('actuator.json', 'opposingLoadN')]:
             with self.subTest(filename=filename):
                 doc = json.loads((EXAMPLES / filename).read_text())
                 del doc['claims'][0]['conditions'][condition]
-                self.assertFalse(self.check.is_valid(doc))
+                self.assert_schema_error(doc, 'required', ['claims', 0, 'conditions'], condition)
 
     def test_projected_screen_response(self):
         doc = json.loads((EXAMPLES / 'projector.json').read_text())
@@ -89,7 +95,7 @@ class Characterization(unittest.TestCase):
         claims[:] = [claims[1] | {'evidence': claims[1]['evidence'] | {'kind':'example.lab/simulation'}}]
         self.assertEqual(presentation_style(bright, verified), 'baseline')
         del claims[0]['conditions']['ambientScreenLux']
-        self.assertFalse(self.check.is_valid(doc))
+        self.assert_schema_error(doc, 'required', ['claims', 0, 'conditions'], 'ambientScreenLux')
 
     def test_conditional_lanes(self):
         doc = json.loads((EXAMPLES / 'motherboard.json').read_text())
@@ -98,7 +104,7 @@ class Characterization(unittest.TestCase):
         self.assertEqual(widths, {False: 16, True: 8})
         claim = doc['claims'][0]
         claim['conditions']['slotOccupancy']['M2_1'] = 'false'
-        self.assertFalse(self.check.is_valid(doc))
+        self.assert_schema_error(doc, 'type', ['claims', 0, 'conditions', 'slotOccupancy', 'M2_1'])
         del claim['conditions']['slotOccupancy']
         claim['value'] = -1
-        self.assertFalse(self.check.is_valid(doc))
+        self.assert_schema_error(doc, 'minimum', ['claims', 0, 'value'])

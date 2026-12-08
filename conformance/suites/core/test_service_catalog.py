@@ -19,6 +19,9 @@ def seconds(step):
 
 def time_to_ready(offer):
     """Longest path through the step graph; None for a cycle or a missing step."""
+    class InvalidStepGraph(ValueError):
+        pass
+
     steps = {s['id']: s for s in offer['steps']}
     done, active = {}, set()
 
@@ -26,7 +29,7 @@ def time_to_ready(offer):
         if sid in done:
             return done[sid]
         if sid in active or sid not in steps:
-            raise ValueError(sid)
+            raise InvalidStepGraph(sid)
         active.add(sid)
         done[sid] = seconds(steps[sid]) + max((finish(a) for a in steps[sid]['after']), default=0)
         active.discard(sid)
@@ -34,7 +37,7 @@ def time_to_ready(offer):
 
     try:
         return max((finish(sid) for sid in steps), default=0)
-    except ValueError:
+    except InvalidStepGraph:
         return None
 
 

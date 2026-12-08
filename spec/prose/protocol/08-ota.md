@@ -11,11 +11,38 @@ provisioned update trust anchor before writing any firmware partition or
 changing boot state. Authenticated metadata binds the payload digest, target
 hardware and a monotonic update revision; an unsigned discovery response,
 its hash or its `required` flag grants no authority. Verify the downloaded
-payload against the authenticated digest. Reject unknown signers, mismatched
-targets and lower revisions. Equal revisions are a no-op only for the same
-verified artifact; conflicting artifacts fail. Persist the accepted revision
-across restart. A separately authorized, verified recovery slot is not a
-network downgrade path. See [boot integrity](../profiles/boot-integrity.md).
+payload against the authenticated digest.
+
+Firmware release authority belongs to the device vendor or explicitly
+enrolled fleet firmware authority. Provision its offline root keys, target
+scope and signature threshold via the trusted factory image or an authorized
+local enrollment procedure. The controller distributes updates and has no
+signing authority by virtue of controller or mesh membership. Root metadata
+delegates release keys by target and carries a monotonically increasing trust
+epoch. Require each new trust epoch to be exactly one higher than the active
+epoch, with signatures satisfying both the current and new root thresholds. Persist the highest accepted
+trust epoch and key policy before using it. Revoke compromised release keys
+by removing them in newer root metadata; invalidate any pending trial signed
+only by revoked keys. If the trusted root threshold itself is compromised,
+require trusted local recovery and re-enrollment. Reject an unknown, revoked,
+or out-of-scope signer and any target mismatch.
+
+Persist the committed revision and artifact identity in rollback-protected
+storage, separate from mutable partitions, and retain them across restart,
+factory reset and reflash. Before scheduling a trial boot, durably record the
+pending revision and digest. Reject lower offers against the maximum of the
+committed and highest staged revisions, including an unresolved trial, and
+reject a different digest for the same revision. A repeated offer of the pending
+artifact resumes or reports the trial; it is not a committed success. Advance
+the committed floor only after the health check, atomically with the boot
+commit (or using an equivalent crash-recoverable transaction). On recorded
+trial failure, boot the last committed artifact and clear the pending trial;
+retain the highest staged revision and digest to reject intervening lower
+network offers while permitting a retry of the exact failed artifact. An equal
+committed revision is a no-op only for the same verified artifact. A separately
+authorized, verified recovery slot does not reset the trust epoch or revision
+floor and does not authorize a network downgrade. See
+[boot integrity](../profiles/boot-integrity.md).
 
 Authenticate the controller and authorize each command before dispatch.
 Unauthenticated `/cmd/` is not an admitted endpoint; network membership alone

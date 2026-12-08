@@ -21,7 +21,7 @@ not the entire catalog by default.
 | [Scoped access, draft 1](prose/core/scoped-access.md) | `org.ozma.scoped-access/1` | Synthetic pinned-read and revocation cases; no live provider qualification |
 | [Object storage and indexed search, draft 1](prose/profiles/object-storage.md) | Scoped references, provenance and disclosure apertures across storage views | [Snapshot/album negative-query fixture](../conformance/suites/core/test_storage_query.py); no live provider qualification |
 | [OzmaFS, draft 1](prose/profiles/ozmafs.md) | `org.ozma.storage-reference/1`; item, catalog, open and native Git graph service contracts | Contract validation and native Git graph vectors; no provider qualification |
-| [Repository context, draft 1](prose/profiles/repository-context.md) | `repository-context/draft-1` native read-only `taskContext`; local HTTP/JSON v1 | SDK descriptor and validator vectors; black-box test for Ozagia's local provider |
+| [Repository context, draft 1](prose/profiles/repository-context.md) | `repository-context/draft-1` native read-only `taskContext`; pinned loopback HTTPS/JSON v1 | SDK validator vectors and TLS integration with Ozagia; provider disclosure policy is unqualified |
 | [Graph-only inference, v1](../docs/graph-only-inference.md) | Transport-independent scoped graph request/result; v1 Ozagia wire identifiers preserved | Shared SDK conformance vectors; no live dispatch or workflow authority |
 | [Storage IR, draft model](prose/profiles/storage-ir.md) | Provider-preserving infrastructure graph for storage topology, capabilities and evidence | Mapping and qualification plan; schema and adapters pending |
 | [Storage graph, draft model](prose/profiles/storage-graph.md) | Shared data graph for filesystem, database, object and native graph projections | Provider capability and qualification plan; schema and adapters pending |
@@ -72,7 +72,7 @@ their status and applicability are independent. The AGPL runtime
 | `schemas/device/device-hal-request-v1.schema.json` | Typed, bounded request/result contract between firmware modules and target HALs | firmware runtimes and HALs |
 | `schemas/display/` | Widget IR, physical scene, remote UI IR, display definition, application graph, font, source, report, vibe, asset pack | `ozma-display-ir`, renderer, controller |
 | `prose/profiles/object-storage.md` | Objects, storage views, revisions, references, disclosure-scoped indexed search and native storage adapters | storage/index providers and SDK consumers |
-| `registry.json` | Authoritative list of `org.ozma.*` schema ids with owner and status | drift CI, validators |
+| `registry.json` | Authoritative list of schema identifiers and document aliases with owner and status | drift CI, validators |
 | `prose/` | IR, display-platform and authoring specifications | humans |
 | `prose/protocol/` | Wire protocol prose (HID, discovery, video, audio, OTA) | humans |
 | `prose/transport.quic-turn.md` | QUIC/TURN candidate and relay transport specification | humans, implementers |
@@ -91,6 +91,9 @@ document without a nonempty root `$id` fails loading. Different identifiers
 for one file are lookup aliases; they do not change the value accepted in a
 payload's `schema` or `schema_id` field. For example, `org.ozma.widget-ir/1`
 and `https://ozma.io/schemas/display/ir-v1.schema.json` resolve to one file.
+Existing schema IDs retain their original namespaces and resolve offline.
+The inference contracts' original Ozagia wire identifiers and legacy schema
+URLs remain lookup aliases for the SDK's canonical schema files.
 Some `$id` values are already contract IDs.
 
 Match the entire identifier exactly. Do not rewrite domains or versions,

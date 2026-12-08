@@ -77,12 +77,14 @@ class DeviceManagement(unittest.TestCase):
             verify(doc)
 
     def test_references_resolve(self):
-        for mutate in (lambda d: d['assignments'][0]['intent'].update(revision='99'),
-                       lambda d: d['assignments'][0]['targets'][0]['filter'].update(id='missing'),
-                       lambda d: d['assignments'][1].update(deadlineAt=1)):
+        for reason, mutate in (
+            ('unknown intent revision', lambda d: d['assignments'][0]['intent'].update(revision='99')),
+            ('unknown filter', lambda d: d['assignments'][0]['targets'][0]['filter'].update(id='missing')),
+            ('inverted window', lambda d: d['assignments'][1].update(deadlineAt=1)),
+        ):
             doc = copy.deepcopy(self.doc)
             mutate(doc)
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, reason):
                 verify(doc)
 
     def test_exclusion_target_cannot_carry_filter(self):
@@ -111,11 +113,11 @@ class DeviceManagement(unittest.TestCase):
     def test_install_intent_belongs_to_app_assignments(self):
         doc = copy.deepcopy(self.doc)
         del doc['assignments'][1]['install']
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'install intent is required for app intents only'):
             verify(doc)
         doc = copy.deepcopy(self.doc)
         doc['assignments'][0]['install'] = 'required'
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'install intent is required for app intents only'):
             verify(doc)
         # One app, different intent per group: two assignments of the same revision.
         doc = copy.deepcopy(self.doc)
@@ -130,7 +132,7 @@ class DeviceManagement(unittest.TestCase):
         doc['assignments'].append(dict(doc['assignments'][1], id='a4', appSettings=licence(False)))
         verify(doc)
         doc['assignments'][0]['appSettings'] = licence(True)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'app settings are only allowed for app intents'):
             verify(doc)
         doc = copy.deepcopy(self.doc)
         next(i for i in doc['intents'] if i['kind'] == 'app')['settings'] = licence(True)
@@ -151,7 +153,7 @@ class DeviceManagement(unittest.TestCase):
         doc['assignments'].append(managed)
         verify(doc)
         mam['targets'][0] = {'mode': 'include', 'subject': 'all-devices'}
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'app protection targets users'):
             verify(doc)
 
     def test_rule_operands_match_operator(self):
@@ -171,12 +173,14 @@ class DeviceManagement(unittest.TestCase):
                 verify(doc)
 
     def test_status_and_filter_references(self):
-        for mutate in (lambda d: d['status'][0]['intent'].update(id='missing'),
-                       lambda d: d['status'][0].update(assignment='a2'),
-                       lambda d: d['filters'][0].update(platform='macos')):
+        for reason, mutate in (
+            ('unknown intent revision', lambda d: d['status'][0]['intent'].update(id='missing')),
+            ('assignment of a different intent', lambda d: d['status'][0].update(assignment='a2')),
+            ('filter platform does not match', lambda d: d['filters'][0].update(platform='macos')),
+        ):
             doc = copy.deepcopy(self.doc)
             mutate(doc)
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, reason):
                 verify(doc)
 
     def test_native_remote_action_needs_name_and_approval(self):

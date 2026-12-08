@@ -49,7 +49,10 @@ class ScopedAccess(unittest.TestCase):
         record = self.records[3]
         target = record['target']
         self.check.validate(record | {'target': {'object': target['object'], 'current': True}})
-        self.assertFalse(self.check.is_valid(record | {'target': target | {'current': True}}))
+        errors = self.check.iter_errors(record | {'target': target | {'current': True}})
+        nested = [error for outer in errors for error in outer.context]
+        self.assertIn(('additionalProperties', ['target'], "Additional properties are not allowed ('current' was unexpected)"),
+                      [(error.validator, list(error.absolute_path), error.message) for error in nested])
 
     def test_enforce_at_release(self):
         principal, binding, control, request, decision, denied, observed = self.records

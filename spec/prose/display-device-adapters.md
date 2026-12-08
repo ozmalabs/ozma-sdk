@@ -63,7 +63,7 @@ The definition document is JSON, but it is carried as bytes inside the
 
 ## Python `DisplayClient`
 
-[`controller/display_client.py`](../controller/display_client.py) is a small,
+[`controller/display_client.py`](https://github.com/ozmalabs/ozma/blob/main/controller/display_client.py) is a small,
 reusable async client built on the `websockets` package and
 `controller/display_protocol.py`. It handles registration, framing, callbacks,
 latest field values, and reconnection.

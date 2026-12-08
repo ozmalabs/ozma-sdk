@@ -15,7 +15,7 @@
       "description": {"purpose": "Read one native Git object by its algorithm-qualified object ID.", "result": "kind is the Git object type; bodyBase64 is the RFC 4648 encoding of the exact Git object body without the type/length header. Parse commit parents in on-disk order and use native tree name bytes and modes."},
       "pattern": "read", "effects": [],
       "input": {"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},
-      "output": {"type":"object","required":["kind","bodyBase64"],"additionalProperties":false,"properties":{"kind":{"enum":["commit","tree","blob","tag"]},"bodyBase64":{"type":"string","pattern":"^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"}}},
+      "output": {"type":"object","required":["kind","bodyBase64"],"additionalProperties":false,"properties":{"kind":{"enum":["commit","tree","blob","tag"]},"bodyBase64":{"type":"string","pattern":"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?(?![\\s\\S])"}}},
       "failures": {"denied":{"type":"null"},"not_found":{"type":"null"},"unavailable":{"type":"null"},"integrity_error":{"type":"null"},"too_large":{"type":"null"}},
       "assumes": [], "guarantees": ["Check operation authority independently of the requested object's existence. Return the same not_found result for hidden and absent objects. Reveal object-specific integrity, availability or size information only after authorizing disclosure. Verify the Git object hash and authorize disclosure of the full body including object names, parent IDs and other referenced IDs. Never redact bytes in a native object response."]
     },
@@ -33,7 +33,7 @@
       "input": {"type":"object","required":["left","right"],"additionalProperties":false,"properties":{"left":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},"right":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"}}},
       "output": {"oneOf":[{"type":"object","required":["status","bases"],"additionalProperties":false,"properties":{"status":{"const":"complete"},"bases":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"}}}},{"const":{"status":"unknown"}}]},
       "failures": {"denied":{"type":"null"},"invalid_target":{"type":"null"},"unavailable":{"type":"null"}},
-      "assumes": [], "guarantees": ["Return the same invalid_target for absent and undisclosable endpoint commits. Return only authorized bases. Do not choose an arbitrary single base or claim unrelated histories when a coverage gap could change the result."]
+      "assumes": [], "guarantees": ["Return the same invalid_target for absent and undisclosable endpoint commits. Return complete only when the full set can be proven and every best base can be disclosed. If any best base is hidden or coverage cannot establish the full set, return unknown with no bases and no explanation of the protected gap."]
     },
     "lookupBranchReceipt": {
       "description": {"purpose":"Recover a guarded branch update by its original request ID."},

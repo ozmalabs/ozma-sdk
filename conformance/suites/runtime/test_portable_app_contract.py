@@ -85,11 +85,13 @@ class PortableAppSchemaConformance(unittest.TestCase):
     def test_loader_rejects_duplicate_keys_and_nonfinite_numbers(self):
         from tempfile import NamedTemporaryFile
 
-        for source in ('{"a":1,"a":2}', '{"value":NaN}', '{"value":1e999}'):
+        for source, reason in (('{"a":1,"a":2}', 'duplicate JSON key'),
+                               ('{"value":NaN}', 'non-finite JSON number'),
+                               ('{"value":1e999}', 'finite floating-point range')):
             with self.subTest(source=source), NamedTemporaryFile(mode="w", encoding="utf-8") as f:
                 f.write(source)
                 f.flush()
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, reason):
                     PORTABLE["load"](f.name)
 
 if __name__ == "__main__":

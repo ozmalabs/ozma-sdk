@@ -64,23 +64,26 @@ def bay_occupants(history, bay, at):
 
 
 def hottest_group(group, at, missing):
-    # Each fixture member contributes at most one normalized Celsius reading.
+    # Use the latest admitted observation per member; take the hotter value
+    # when two observations have the same timestamp.
     members = set(group["members"])
-    readings = {
-        entry["subject"]: entry["value"]
-        for entry in group["readings"]
-        if entry["subject"] in members
-        and entry["status"] == "observed"
-        and entry["unit"] == "Cel"
-        and entry["value"] is not None
-        and 0 <= at - entry["at"] <= group["max_age"]
-    }
+    readings = {}
+    for entry in group["readings"]:
+        subject = entry["subject"]
+        if (subject in members
+                and entry["status"] == "observed"
+                and entry["unit"] == "Cel"
+                and entry["value"] is not None
+                and 0 <= at - entry["at"] <= group["max_age"]):
+            reading = entry["at"], entry["value"]
+            if subject not in readings or reading > readings[subject]:
+                readings[subject] = reading
     coverage = "unavailable"
     if readings:
         coverage = "complete" if readings.keys() == members else "partial"
     value = None
     if readings and (coverage == "complete" or missing == "allow-subset"):
-        value = max(readings.values())
+        value = max(value for _, value in readings.values())
     return {"coverage": coverage, "value": value, "contributors": sorted(readings)}
 
 

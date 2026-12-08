@@ -128,7 +128,9 @@ value or trailing octets.
 | 1 + T | Header template: length T (1–64), then T octets of template items |
 | 4 + E | BPF object: length E, then E octets of ELF. A host rejects a descriptor whose E exceeds its local object size limit when parsing. |
 
-Before admission, reserve checked byte budgets per attachment, peer and host.
+Before accepting a live attachment, reserve checked byte budgets per
+attachment, peer and host. Descriptor-key admission alone does not reserve
+those runtime budgets.
 Retention accounting includes the worst case of flow count × retained frames
 per send flow × maximum frame size and per-frame bookkeeping. Account for
 queues, replay state and map memory separately. Reject an overflowing or
@@ -462,8 +464,8 @@ mapping. A host runs it in one of three ways:
   programs as the operations of a `struct_ops` type (kernel 6.9 or later for
   module-defined types) and exposes the ABI operations as kfuncs; its loader
   maps the `ozma/*` sections onto that type;
-- a userspace BPF interpreter or JIT implementing the same ABI, the default
-  on other hosts;
+- a userspace BPF interpreter or JIT implementing the same 64-bit pointer ABI,
+  the default on other supported 64-bit hosts;
 - a native codec, where performance requires it.
 
 All three must produce identical carrier octets for identical inputs. A native

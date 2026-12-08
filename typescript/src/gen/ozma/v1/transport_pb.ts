@@ -162,6 +162,8 @@ export type TransportCandidate = Message<"ozma.v1.TransportCandidate"> & {
   priority: number;
 
   /**
+   * Absolute Unix milliseconds.
+   *
    * @generated from field: uint64 expires_at = 5;
    */
   expiresAt: bigint;
@@ -286,6 +288,8 @@ export type SessionOffer = Message<"ozma.v1.SessionOffer"> & {
   transports: TransportDescriptor[];
 
   /**
+   * Absolute Unix milliseconds.
+   *
    * @generated from field: uint64 expires_at = 4;
    */
   expiresAt: bigint;

@@ -3,10 +3,9 @@
   "$id": "https://ozma.io/schemas/display/asset-pack-v1.schema.json",
   "title": "Ozma asset pack entry and sync policy v1",
   "description": "Searchable manifest metadata for widget, theme, description, and private import packs.",
-  "anyOf": [
-    {"$ref": "#/$defs/AssetPackEntry"},
-    {"$ref": "#/$defs/AssetSyncPolicy"}
-  ],
+  "if": {"anyOf": [{"required": ["assets"]}, {"required": ["id", "type", "name", "version", "schema", "license"]}]},
+  "then": {"$ref": "#/$defs/AssetPackEntry"},
+  "else": {"$ref": "#/$defs/AssetSyncPolicy"},
   "$defs": {
     "AssetRef": {
       "type": "object",
@@ -22,7 +21,10 @@
         "executable": {"type": "boolean"},
         "sandbox": {"type": "string", "enum": ["iframe", "wasm", "none"]}
       },
-      "if": {"required": ["executable"], "properties": {"executable": {"const": true}}},
+      "if": {"anyOf": [
+        {"required": ["executable"], "properties": {"executable": {"const": true}}},
+        {"required": ["kind"], "properties": {"kind": {"const": "script"}}}
+      ]},
       "then": {"required": ["sandbox"], "properties": {"sandbox": {"enum": ["iframe", "wasm"]}}}
     },
     "Provenance": {

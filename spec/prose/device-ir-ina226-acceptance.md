@@ -1,6 +1,6 @@
 # INA226 Device IR acceptance
 
-The embedded [`ina226.device.json`](../examples/device/ina226.device.json)
+The embedded [`ina226.device.json`](https://github.com/ozmalabs/ozma/blob/main/examples/device/ina226.device.json)
 artifact is derived from Texas Instruments' [INA226 datasheet, Rev. C
 (SBOS547C)](https://www.ti.com/lit/ds/symlink/ina226.pdf), revised August
 2026. The node runs it through the same generic `DeviceIrSensor` runtime used

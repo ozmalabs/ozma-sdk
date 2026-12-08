@@ -62,6 +62,8 @@ export type DiagnosticReport = Message<"ozma.v1.DiagnosticReport"> & {
   ok: boolean;
 
   /**
+   * Unix seconds.
+   *
    * @generated from field: uint64 generated_at = 2;
    */
   generatedAt: bigint;

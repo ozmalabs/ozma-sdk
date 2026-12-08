@@ -34,6 +34,14 @@ class Snapshot(unittest.TestCase):
         with self.assertRaises(KeyError):
             index['https://ozma.dev/schemas/display/ir-v1.schema.json']
 
+        self.assertEqual(index['repository-context/draft-1'],
+                         spec / 'contracts/repository-context-draft-1.json')
+        for kind in ('request', 'result'):
+            target = spec / f'contracts/inference/{kind}.schema.json'
+            self.assertEqual(index[f'ozagia.ozma.inference.{kind}.v1'], target)
+            self.assertEqual(index[f'https://ozma.dev/contracts/inference/{kind}.schema.json'], target)
+            self.assertEqual(index[f'https://ozagia.local/contracts/ozma-inference-v1/{kind}.schema.json'], target)
+
     def test_ambiguous_alias_fails_loading(self):
         with TemporaryDirectory() as directory:
             spec = Path(directory)

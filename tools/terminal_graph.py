@@ -643,10 +643,9 @@ def credential_plan(graph, transport_id, usable):
             for ref in auth['credentials'] if ref in usable]
     withheld = [ref for ref in auth['credentials'] if ref not in usable]
     trust = auth.get('hostTrust')
-    if transport['provider'] == 'openssh' and trust is None:
-        return {'status': 'refused', 'reason': 'host trust unavailable', 'withheld': withheld}
-    if trust is not None and trust not in usable:
-        return {'status': 'refused', 'reason': 'host trust unavailable', 'withheld': withheld + [trust]}
+    if trust is None or trust not in usable:
+        return {'status': 'refused', 'reason': 'host trust unavailable',
+                'withheld': withheld + ([trust] if trust is not None else [])}
     if not plan:
         return {'status': 'refused', 'reason': 'no usable credential', 'withheld': withheld}
     result = {'status': 'planned', 'try': plan, 'withheld': withheld}
@@ -781,11 +780,11 @@ def ssh_replacement(conf):
     """
     hosts, current, unsupported = {}, None, []
     for number, line in enumerate(conf.decode('utf-8').split('\n'), 1):
-        text = line.strip()
+        text = line.strip(' \t\r')
         if not text or text.startswith('#'):
             continue
         key, _, value = re.sub(r'[ \t]*=[ \t]*|[ \t]+', ' ', text, count=1).partition(' ')
-        key, value = key.lower(), value.strip()
+        key, value = key.lower(), value.strip(' \t')
         plain = value and not set(value) & set('#"\'%$\\ \t')
         if key == 'host' and plain and not set(value) & set('*?!,'):
             current = hosts.setdefault(value, {})
