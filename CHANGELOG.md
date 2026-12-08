@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The TypeScript package declares `@bufbuild/protobuf` as a peer dependency
+  so consumers and generated bindings share a compatible runtime. The next
+  package snapshot is `0.1.0-dev.13`; no release tag is created here.
+- Add offline OzmaFS regression cases for replay, cursor scope, and pinned
+  versus following reads. These do not qualify an OzmaOS storage provider.
+
 - **Breaking (draft):** the mapping bootstrap rendezvous selector is now
   `org.ozma.mapping-bootstrap/1`, replacing `ozma.mapping-bootstrap/1` from
   0.1.0-dev.12. Peers advertising the old selector do not match.

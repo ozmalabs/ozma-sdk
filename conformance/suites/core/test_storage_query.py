@@ -3,19 +3,11 @@
 import unittest
 
 
-def search(snapshot, can_query_membership, lookup, *, enumeration_complete):
-    if not can_query_membership:
-        return {'status': 'denied'}
-    hits = []
-    complete = enumeration_complete
-    for revision in snapshot:
-        member = lookup(revision)
-        if member is None:
-            complete = False
-        elif member is False:
-            hits.append(revision)
-    return {'hits': hits, 'complete': complete}
+from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+from storage_reference import exclude_members as search
 
 class StorageQuery(unittest.TestCase):
     def test_unavailable_partial_and_complete(self):

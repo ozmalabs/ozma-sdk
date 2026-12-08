@@ -7,7 +7,7 @@ Generated code is committed, so consumers do not need `buf` or
 ## Install
 
 ```bash
-npm install @ozma/sdk
+npm install @ozma/sdk @bufbuild/protobuf@^2.17.0
 ```
 
 ## Use
