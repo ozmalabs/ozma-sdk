@@ -119,6 +119,43 @@ principal, grant, expiry, view and requested behavior. The provider reports
 what it admitted, or rejects an incompatible combination without silently
 changing existing handles.
 
+### Open handles are live graph relationships
+
+Opening a resource creates an authorized relationship from the app instance
+to the item, via a handle bound to a revision, followed head or session.
+The opening operation establishes this relationship and its observation
+boundary together. For the native editor, a document open includes change
+delivery through that relationship; the editor does not register a separate
+filesystem watch or poll a path. Return the initial revision or session
+state and a resume position from the same logical boundary. A concurrent
+publication must appear in that initial state or in the subsequent stream;
+if neither can be guaranteed, report a gap and require resynchronization.
+
+Deliver authorized, scoped changes appropriate to the open: head advances,
+session updates, and changes to the selected entry or to the handle itself.
+A pinned read continues to return its pinned bytes even when the handle
+reports a newer head. Rename, unlink, and replacement at the same path are
+distinct: an open item does not silently become a different item. A clean
+editor buffer may reload on a head change under its follow policy; a dirty
+buffer retains local edits and enters its conflict or collaboration flow.
+Authorization is reevaluated on delivery and resume. If access is revoked,
+notify only the affected handle of its termination without disclosing the
+newly protected state.
+
+An idle open is cheap logical state: it need not retain a file descriptor,
+pin cached bytes, allocate a watcher per handle, or hold a writer lock. A
+provider can multiplex change delivery over one connection and fan out from
+its authoritative commit or session feed. Bound queues and use an explicit
+gap on overflow; coalescing may report a new head only where the contract
+allows it and must never discard required edit operations silently. Release,
+lease expiry or app teardown removes the live relationship. If a provider
+cannot demonstrate integrated change coverage, advertise the limitation and
+decline opens that require it. A provider may use a shared native event source
+internally to observe externally mutable files, with its real gap and freshness
+semantics; that is not an extra API the editor must assemble.
+
+### Admission modes and coordination
+
 | Open mode | Contract |
 |---|---|
 | Pinned read | Read one exact revision. May coexist with later publications when the provider can still serve the pinned bytes. |
@@ -175,6 +212,7 @@ or the item store under a separate grant.
    intent notification, prefetch status and cancellation, readahead and scoped
    cache removal. Qualify offline and in-flight behavior per binding.
 6. **Concurrent opens:** explicit compatibility and contention outcomes,
+   open-bound change delivery with an initial state and resume position,
    scoped peer/session discovery and coordination, and publication semantics.
    Qualify peer negotiation and arbitrated collaboration independently.
 7. **Adjacent services:** bounded log read/tail/export with gaps and separate

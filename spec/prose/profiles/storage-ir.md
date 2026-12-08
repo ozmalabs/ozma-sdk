@@ -93,6 +93,9 @@ arbitrated, or composed across layers. A translation may preserve concurrent
 pinned readers and optimistic commits while losing live collaboration. A
 collaboration service can supply the missing semantics only when the combined
 binding preserves the required edit, authority, checkpoint and failure behavior.
+Record whether an open includes an initial-state-to-change-stream boundary,
+which events it covers and how gaps are reported. A polling adapter cannot
+claim complete observation merely because it can eventually read a newer head.
 
 ## Initial provider mappings
 
