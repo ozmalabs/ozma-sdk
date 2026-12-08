@@ -62,7 +62,11 @@ The Ozma runtime at [`de5b3581e`](https://github.com/ozmalabs/ozma/tree/de5b3581
 uses `controller/app_identity.py` for the three structured references,
 `controller/ozma_apps.py::OzmaAppRegistry` for instance snapshots and
 bindings, and `controller/native_ui_sets.py::compile_application_graph`
-for projection into existing Remote Display IR frames. When the compiler
+for projection into existing Remote Display IR frames. The binding and
+placement routes are under `/api/v1/apps/{app_id}/remote-display-ir`; an
+instance lookup combines the path `app_id` with `host_scope`,
+`host_resource_id` and `instance_id`. `binding_id` selects a view within
+that instance. When the compiler
 has a runtime selector it emits experimental `instance`, `window` and
 `presentation_binding` fields on graph nodes under the v1 marker. These
 fields are outside strict v1. `project_controller_graph` extracts those

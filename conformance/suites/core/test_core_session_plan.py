@@ -184,16 +184,17 @@ class RuntimePlanMapping(unittest.TestCase):
         from controller.setup_sessions import ALTERNATIVE, SetupPlan
 
         target = {'scope': 'controller-native', 'resource_id': 'node:desk'}
-        observation = {'scope': target['scope'], 'source': 'fixture:node', 'revision': 'runtime:1',
-                       'status': 'complete', 'observed_at': '2026-12-08T04:00:00+00:00', 'max_age_seconds': 60}
+        observation = {'scope': target['scope'], 'source': 'node-native-session', 'revision': 'runtime:1',
+                       'status': 'complete', 'observed_at': '2026-12-08T04:00:00+00:00', 'max_age_seconds': 120}
         binding = {'observation': observation, 'target': target, 'route_id': 'native-quic:x11', 'capture_id': 'x11',
                    'interaction': {'resource': target, 'endpoint_id': 'native-input'}, 'browser': False}
         for control in [False, True]:
             choices = {'control': control, 'quality': {'max_fps': 24, 'max_bitrate_kbps': 2000}, 'ttl_seconds': 90}
             candidate = SetupPlan.from_binding('principal', 'client', target['resource_id'], 'http://node', binding, choices)
             alternative, = candidate.plan['alternatives']
+            providers = {'picture': binding['capture_id'], 'input': binding['interaction']['endpoint_id']}
             capabilities = [{'target': target, 'capability': req['capability'], 'evidence': observation,
-                             'finding': {'status': 'executable', 'provider_id': 'fixture:provider'}}
+                             'finding': {'status': 'executable', 'provider_id': providers[req['capability']]}}
                             for req in candidate.plan['requirements']]
             self.assertEqual(candidate.spec['input']['keyboard'], control)
             self.assertEqual(candidate.spec['privacy']['consent'], 'always')

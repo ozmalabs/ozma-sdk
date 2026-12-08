@@ -20,8 +20,8 @@ FORMATS = FormatChecker()
 
 def validate_record(record, component='plan'):
     """Validate the structure of a plan or one of its named JSON records."""
-    Draft202012Validator({'$defs': SCHEMA['$defs'], '$ref': f'#/$defs/{component}'},
-                         format_checker=FORMATS).validate(record)
+    validator = Draft202012Validator(SCHEMA, format_checker=FORMATS)
+    validator.evolve(schema={'$ref': f'#/$defs/{component}'}).validate(record)
 
 
 def timestamp(value):
