@@ -88,8 +88,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ozmalabs/ozagia
-          # Reviewed provider revision on Ozagia main.
-          ref: 78ae394a1559b2d506523c4334085a810934ed2e
+          # Reviewed authenticated HTTPS provider on Ozagia main (PR #4).
+          ref: 7ac65c3876258a43b3820b8303ed1bf5bf234fcf
           path: provider
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5

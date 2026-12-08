@@ -75,7 +75,11 @@ Checks do not lock the worktree. HTTP 400 reports `invalid_request`, 401 and
 unexpected. These are distinct from an HTTP 200 withheld observation.
 
 The SDK provides a stdlib-only Python client and validators. Cross-repository
-conformance starts a real Ozagia process and uses the installed SDK in a
-separate environment with a TLS-enabled fixture. It checks the HTTPS exchange
-and repository correlation on controlled inputs. It does not qualify the
-provider's file or secret filtering policy.
+conformance runs the installed `ozagia engine serve` CLI with TLS and a bearer
+grant, and calls it from a separately installed SDK. On a controlled checkout,
+it checks the certificate pin, repository identity, error responses, and that
+serving leaves the checkout and index unchanged. It also checks that snippets
+require explicit file approval for the exact source bytes. With `allow_stale`,
+the provider can return an approved snippet from a stale checkout and still
+withholds the file if its bytes no longer match the approval. These smoke checks
+do not qualify the provider's full disclosure or secret filtering policy.
