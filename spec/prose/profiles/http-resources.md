@@ -57,6 +57,8 @@ or other linked records when the provider exposes them under a declared
 contract. Keep workspace identities and permissions scoped to their native
 authority. A rendered/exported document is one representation of an item;
 it does not necessarily preserve editable structure, history or collaboration.
+[Document IR](document-ir.md) describes the native document structure and
+what a projection or export preserves.
 
 | Provider | Example graph mapping and boundary |
 |---|---|

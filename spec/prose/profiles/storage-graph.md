@@ -32,6 +32,9 @@ live relationships have independent lifetimes. Providers can implement opens
 with different native machinery; the contract defines what an observer can
 rely on, including coverage and gaps.
 
+[Document IR](document-ir.md) specializes this model for established document
+formats, provider-native structures and revision-scoped anchors.
+
 ## Provider model
 
 A provider declares the subset it can serve: resolve, project/read, traverse,
