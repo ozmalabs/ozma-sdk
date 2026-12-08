@@ -24,7 +24,8 @@ octets are separate:
 - **Octets** may come from any store: the host image, a pinned SDK snapshot,
   a signed descriptor bundle, or a mesh content store. The host computes the
   SHA-256 of the octets and uses them only if it equals an admitted key. It
-  does not parse or validate octets before that check.
+  does not parse or validate octets before that check, and it refuses to read
+  or hash a descriptor larger than its local descriptor size limit.
 
 Revision 1 does not transfer descriptors in the bootstrap or over the
 attachment. A peer that offers a key the other side has admitted but does
@@ -80,7 +81,8 @@ keys and drops later datagrams for its selector. A host also closes an
 attachment that has received no authenticated frame for its idle timeout. The
 edge contract fixes that timeout and the keepalive interval its codecs send
 at, so both sides agree; a host's timeout is never shorter than the edge
-contract's. There is no key update in revision 1: an attachment that reaches a
+contract's. A codec sends keepalives from `flush` timers, so a descriptor for
+an edge contract with a keepalive must contain an `ozma/flush` program. There is no key update in revision 1: an attachment that reaches a
 sequence, stream-number or forgery limit closes, and the edge contract decides
 whether to bootstrap a new one.
 
@@ -121,10 +123,10 @@ value or trailing octets.
 | 4 | Reassembly bytes per attachment, at least the maximum frame size. The host's ordered-stream send queue has a separate bound of the same size. |
 | 4 | Map memory bytes, at least what the object's maps declare; checked at program validation |
 | 4 | Maximum instruction slots per program, 1–1048576 |
-| 1 + L | Edge contract identifier: length L (1–255), then L octets of UTF-8. An `org.ozma.*` identifier must be listed in the SDK [schema registry](../../registry.json); other identifiers are owner-scoped. A host offers only descriptors whose edge contract and revision it implements. |
-| 4 | Edge contract revision |
+| 1 + L | Edge contract identifier: length L (1–255), then L octets of UTF-8. An `org.ozma.*` identifier must be listed in the SDK [schema registry](../../registry.json); other identifiers are owner-scoped. A host checks this before offering or accepting a descriptor, not when parsing, and offers only descriptors whose edge contract and revision it implements. |
+| 4 | Edge contract revision: a revision within the identifier's version (the `/1` in `org.ozma.example-edge/1`). The edge contract defines which revisions interoperate. |
 | 1 + T | Header template: length T (1–64), then T octets of template items |
-| 4 + E | BPF object: length E, then E octets of ELF. A host rejects a descriptor whose E exceeds its local object size limit, before reading the object. |
+| 4 + E | BPF object: length E, then E octets of ELF. A host rejects a descriptor whose E exceeds its local object size limit when parsing. |
 
 Initiator and responder roles are those of the bootstrap exchange. A
 descriptor with a nonzero retention limit must have direction `03`, so the
@@ -165,7 +167,8 @@ and a body length, and a 4-octet placeholder object `7f454c46`:
 Its key is
 `ad911d65a833f0ac5a074684d6b0644d73b97d976d69d1e42e6d5d35f925d864`. The
 object is not valid BPF, so a host rejects this descriptor at program
-validation.
+validation. Its edge contract is a placeholder that is not registered, so a
+host would also never offer it.
 
 ## BPF object
 
@@ -229,7 +232,7 @@ to program stack or map value memory of at least `len` octets.
 | `ozma_deliver` | Passes authenticated octets to the edge consumer, to the stream, offset, mode and end-of-stream flag in a `struct ozma_deliver_to` on program memory. `OZMA_MODE_STREAM` places them at `stream_off` in an ordered stream, which the host reassembles within the reassembly bound. Beyond it, `ENOSPC`: the host resets that stream with `OZMA_RESET_FLOW_CONTROL` after the invocation, and the call does not fail the invocation (see Flow control). `OZMA_MODE_MESSAGE` hands over one whole message, at most once and in no particular order; `stream_off` must be 0. A message comes from one frame body, so it is at most one body long. `EPERM` for a duplicate frame or a reset stream; the octets are ignored. |
 | `ozma_stream_reset` | Ends a stream with a code, because the peer abandoned it or the codec lost its octets. The host tells the local sending and receiving consumers, frees the stream's reassembly state, and stops offering its payload to `encode`. Later `ozma_deliver` calls for that stream return `EPERM`. The host does not call `encode` with `reset` for a codec reset; the codec tells the peer itself if needed. The codec passes `OZMA_RESET_CODEC_FAILURE` only to relay a peer reset that carried it. |
 | `ozma_flush_after` | Asks the host to run `flush` with `OZMA_EV_TIMER` after a delay in microseconds (finer than the descriptor's millisecond retransmission timeout, for acknowledgement delays). One timer per attachment; a new call replaces it, and a delay of 0 cancels it. `EPERM` without a `flush` program. |
-| `ozma_flow_param` | Reads one negotiated parameter by key code. `OZMA_P_LARGEST_ACKED` is per send flow; every other key is attachment-wide and ignores the flow argument. The flow must still be below the flow count, else `EINVAL`; `EINVAL` also for an unknown key. |
+| `ozma_flow_param` | Reads one negotiated parameter by key code. `OZMA_P_LARGEST_ACKED` is per send flow; every other key is attachment-wide and ignores the flow argument. The flow must still be below the flow count, else `EINVAL`; `EINVAL` also for an unknown key. `EPERM` for `OZMA_P_LARGEST_ACKED` on a flow this side does not send on. |
 
 **Encode.** The host calls `encode` for each outbound payload with its stream,
 mode and offset. The codec may build, seal and emit any number of frames.
@@ -528,9 +531,13 @@ cover:
 - distribution: octets whose SHA-256 is not an admitted key never parsed or
   offered, an admitted key without local octets not offered, and no
   descriptor fetched during an attachment;
-- limits: an object over the local size limit rejected before it is read,
-  an unregistered `org.ozma.*` edge contract rejected, and `ozma_flow_param`
-  with an out-of-range flow or unknown key returning `EINVAL`;
+- limits: a descriptor over the local descriptor size limit never read or
+  hashed, an object over the local object size limit rejected when parsing,
+  a descriptor with an unregistered `org.ozma.*` edge contract never offered
+  or accepted, a keepalive edge contract without `flush` rejected,
+  `ozma_flow_param` with an out-of-range flow or unknown key returning
+  `EINVAL`, and `OZMA_P_LARGEST_ACKED` on a receive-only flow returning
+  `EPERM`;
 - engines: identical map helper results in kernel and userspace engines, and
   a `struct_ops` registration of `ozma_seal` (release and acquire in one
   kfunc) accepted by the Linux verifier.
