@@ -64,11 +64,20 @@ transcripts and metadata can disclose protected content too.
 | Original or alternate representation | Bytes, tracks or native structure for a named revision or live source. Declare which fidelity, timing, track and editability requirements it preserves. |
 | Preview | A derived view of a named revision or a bounded capture interval, with a recorded recipe and generator revision: thumbnail, document page, poster frame, short clip or waveform. |
 | Icon | A symbolic asset for an item, type, app, action or state. It may come from an author, provider or theme and be reused across unrelated items. It does not assert what the contents look like. |
+| Texture | An image used as a render input, such as a background fill, mask, or material map. Its content can be premade, generated, or updated over time. |
 
 An item can have all three. A document preview can be its first page; the icon
 can be a generic document symbol. A client can permit icon fallback when a
 preview is unavailable, but the result identifies which role was delivered.
 Previews and icons can themselves be image items or bounded representations.
+
+A texture is a use of an image, not a separate storage type. A premade texture
+can bind to a content-addressed pack asset or another admitted media revision.
+A generated texture records its recipe, inputs, generator revision and seed
+where relevant, and binds to a verified output revision or live incarnation.
+Record whether it can be reproduced; a recipe is not proof of byte identity.
+Generating a texture requires its own admitted operation, and a pack reference
+does not authorize arbitrary generator execution.
 
 Resolve by role, subject/revision, size, density, purpose and required
 fidelity. Icon selection may also use theme, contrast, direction and state.
@@ -77,6 +86,35 @@ freedesktop [Icon Theme](https://specifications.freedesktop.org/icon-theme-spec/
 and [Icon Naming](https://specifications.freedesktop.org/icon-naming-spec/latest/)
 specifications. Keep accessible names and alternative text separate from
 pixels. [Display IR](../display-overlays.md) governs presentation and placement.
+
+## Display and Widget IR bindings
+
+[Widget IR](../display-platform/authoring.md#widget-ir) describes an authored
+node's presentation intent. A widget can request a media role and target
+(for example artwork, a themed icon, a pinned poster frame, or an admitted
+live capture) plus the relevant size, timing and fidelity requirements. For a
+texture, the widget or renderer binding specifies how it is sampled or used
+(for example repeat, stretch, mask channel or color interpretation); Media IR
+carries the source image, representation and generation provenance. The
+resolved Display IR scene binds the node to a presentation of that exact
+subject, including the selected revision or stream incarnation, actual role,
+and any admitted fallback. A widget's reference is neither an access grant nor
+an instruction to activate an unapproved capture or network source.
+
+Keep the source timeline and geometry distinct from display placement. To
+overlay an annotation, retain the source region/time anchor and the mapping
+through orientation, crop, scaling and presentation time; omit or mark the
+overlay unresolved if the mapping is unavailable. Deliver live media via the
+existing negotiated capture/transport path and the scene's media binding,
+without embedding frame data or provider credentials in Widget IR. A pinned
+binding keeps its selected revision. A live or following binding declares
+which updates can replace its presentation and what happens on expiry, loss,
+or a new stream incarnation.
+
+Pack-local art remains a content-addressed asset. External media enters through
+an explicit scoped runtime binding rather than changing portable pack URL
+rules. The authoring and scene binding shape and provider qualification are
+planned; this profile does not extend the current widget or display schemas.
 
 Discovery advertises existing or generatable variants without triggering
 generation. Authorized preview jobs use the existing materialization and
@@ -92,7 +130,8 @@ or authorize fetching external references.
 Define graph records and resolve operations for media, previews and icons,
 track/time and region anchors, native metadata and derivative provenance.
 Qualify a raster thumbnail with orientation and metadata, an SVG/theme icon,
-a document page preview, and a poster frame from an existing capture path.
+a document page preview, a poster frame from an existing capture path, and
+the same widget texture role supplied by premade and generated images.
 Test motion/still pairing, timed mapping through a discontinuity, pinned
 previews after source changes, denied metadata/thumbnail disclosure and
 explicit icon fallback. Measure source recovery and rendered fidelity
