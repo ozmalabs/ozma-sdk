@@ -1,0 +1,21 @@
+name: Controller HTTP snapshot
+
+on: [pull_request, push]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Compare with pinned controller export
+        run: python scripts/project-controller-openapi.py --check
+      - name: Validate OpenAPI 3.1
+        run: |
+          python -m pip install openapi-spec-validator==0.7.2
+          python -m openapi_spec_validator spec/openapi/controller-v1.json
