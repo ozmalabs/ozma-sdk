@@ -1,7 +1,8 @@
 # Media IR: assets, live streams, previews and icons (draft model)
 
-Media is first-class in the [storage graph](storage-graph.md): stills, artwork,
-image sequences, audio, video, and live captures. A still can be a complete
+Media is first-class in the [storage graph](storage-graph.md): stills, layered
+artwork, 3D models and scenes, image sequences, audio, video, and live captures.
+A still can be a complete
 asset, one frame of a video, or one component of a motion photo or burst.
 Represent those relationships explicitly. Use the [object storage profile](object-storage.md)
 for stored revisions and delivery offers, and [Document IR](document-ir.md)
@@ -16,6 +17,36 @@ groups, paths, masks and references; a raster projection can expose dimensions,
 channels, orientation and color profile. A flat raster cannot recover lost
 vector structure or editable layers. Retain authorized native source and
 residuals when the projection cannot preserve a construct.
+
+### Layers, meshes and scenes
+
+A layered composition can expose ordered layers and groups, transforms,
+opacity, blend modes, masks, and references to media or generated effects.
+Map native editable models such as OpenRaster or PSD; retain format-specific
+constructs when present. Some layers are raster images, others can be text,
+vectors, adjustment operations or video tracks. A flattened composite can
+preserve an appearance under a declared renderer without preserving layer
+editing, blend behavior or animation. A layer's position and identity are
+distinct: reordering it need not change what a document reference points to.
+
+A 3D profile can expose meshes, topology, scene nodes and instances, geometry
+transforms, materials, texture references, cameras, and animation when the
+source has them. Record coordinate system, handedness, up axis, units and
+bounds as applicable, with explicitly unknown fields. Map native formats by
+their actual semantics: STL supplies triangulated surface geometry and facet
+normals, but baseline STL does not specify units, materials, textures or a
+scene hierarchy. A unit supplied by an importer or operator is a sourced
+interpretation. A richer graph can map glTF scenes, materials and animation
+without projecting those features back into STL. Do not imply a mesh is
+watertight, printable or dimensionally correct from its format alone.
+
+Preserve source-part or geometry anchors with a named revision and coordinate
+space. A decimation, topology repair, layer flattening or format conversion
+may invalidate anchors or alter geometry; report the change and retain
+native source where authorized. Use Storage IR's translation reporting to
+distinguish exact source recovery, geometry fidelity, editable structure,
+material fidelity and rendered appearance. A turntable preview or depth map
+is derived from the source and cannot substitute for an editable mesh.
 
 Represent tracks, timed samples or segments, frames, alternate takes, captions,
 chapters, audio channels and auxiliary images (for example depth maps) where
@@ -115,6 +146,10 @@ Pack-local art remains a content-addressed asset. External media enters through
 an explicit scoped runtime binding rather than changing portable pack URL
 rules. The authoring and scene binding shape and provider qualification are
 planned; this profile does not extend the current widget or display schemas.
+Widgets may request a flattened composite, a rendered 3D preview or an
+interactive model with distinct renderer requirements. Report any allowed
+fallback explicitly. A renderer without model support can display a poster
+without claiming camera controls or exposing the native mesh to the widget.
 
 Discovery advertises existing or generatable variants without triggering
 generation. Authorized preview jobs use the existing materialization and
@@ -132,6 +167,11 @@ track/time and region anchors, native metadata and derivative provenance.
 Qualify a raster thumbnail with orientation and metadata, an SVG/theme icon,
 a document page preview, a poster frame from an existing capture path, and
 the same widget texture role supplied by premade and generated images.
+Add a layered asset with a masked group and flattened preview, and an STL mesh
+with an explicit unit assumption and a rendered preview. Compare with a richer
+glTF source so conversion tests catch dropped scene, texture and material
+semantics. Verify that a preview fallback never fulfils a required editable
+layer or model operation.
 Test motion/still pairing, timed mapping through a discontinuity, pinned
 previews after source changes, denied metadata/thumbnail disclosure and
 explicit icon fallback. Measure source recovery and rendered fidelity

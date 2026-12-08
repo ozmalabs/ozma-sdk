@@ -34,8 +34,8 @@ rely on, including coverage and gaps.
 
 [Document IR](document-ir.md) specializes this model for established document
 formats, provider-native structures and revision-scoped anchors.
-[Media IR](media-ir.md) covers stills, timed media and live captures, native
-metadata, region and time anchors, previews and symbolic icons.
+[Media IR](media-ir.md) covers stills, layered and 3D assets, timed media and
+live captures, native metadata, anchors, previews and symbolic icons.
 
 ## Provider model
 

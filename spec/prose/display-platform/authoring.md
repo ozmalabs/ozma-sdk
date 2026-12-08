@@ -46,6 +46,9 @@ can request a live capture with a separately identified poster fallback.
 For a texture, specify how to use or sample the image separately from its
 source. Both a pack-bundled image and an admitted generated rendition can
 fulfill the same texture role.
+For layered artwork or a 3D model, declare whether the widget needs editable
+layers or an interactive scene, or can render a flattened image or poster.
+The resolved scene identifies which representation it actually presents.
 Declare role, source selection, pin/follow policy and fallback in the binding;
 geometry, styling and the accessible name stay in the widget. Existing pack
 assets still use pack-relative paths and digests. External assets require a
