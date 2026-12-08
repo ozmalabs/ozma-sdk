@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'conformance/**'
+      - 'python/**'
+      - 'docs/graph-only-inference.md'
       - 'spec/schemas/core/boot-integrity-claim-v1.schema.json'
       - 'spec/prose/profiles/boot-integrity.md'
       - 'spec/schemas/**'
@@ -36,6 +38,8 @@ on:
   pull_request:
     paths:
       - 'conformance/**'
+      - 'python/**'
+      - 'docs/graph-only-inference.md'
       - 'spec/schemas/core/boot-integrity-claim-v1.schema.json'
       - 'spec/prose/profiles/boot-integrity.md'
       - 'spec/schemas/**'
@@ -70,6 +74,38 @@ permissions:
   contents: read
 
 jobs:
+  ozagia-repository-context:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ozmalabs/ozagia
+          # Pin the companion provider so this checks the migration, not an
+          # older main with a separate validator and the same HTTP route.
+          ref: 1bcb4056fe5ed7f167c2366bd10b7f10146c2c56
+          path: provider
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install SDK and provider into separate environments
+        run: |
+          python -m venv "$RUNNER_TEMP/sdk-consumer"
+          python -m venv "$RUNNER_TEMP/ozagia-provider"
+          "$RUNNER_TEMP/sdk-consumer/bin/python" -m pip install ./python 'jsonschema>=4.22,<5'
+          "$RUNNER_TEMP/ozagia-provider/bin/python" -m pip install ./provider
+      - name: Invoke Ozagia from the SDK-only environment
+        run: |
+          export OZAGIA_PYTHON="$RUNNER_TEMP/ozagia-provider/bin/python"
+          "$RUNNER_TEMP/sdk-consumer/bin/python" -m unittest discover -s conformance/suites/core -p test_repository_context.py -v
+      - name: Check Ozagia's compatibility import against this SDK
+        run: |
+          "$RUNNER_TEMP/ozagia-provider/bin/python" -m pip install ./python pytest
+          "$RUNNER_TEMP/ozagia-provider/bin/python" -m pytest -q provider/tests/test_ozma_inference_contract.py
+
   semantic-vectors:
     runs-on: ubuntu-latest
     steps:
@@ -81,8 +117,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y tmux
-      - run: python3 -m pip install 'jsonschema==4.23.0' 'rfc3339-validator==0.1.4'
+      - run: python3 -m pip install ./python 'jsonschema==4.23.0' 'rfc3339-validator==0.1.4'
       - run: python3 -m unittest discover -s conformance/suites/core -v
+      - run: python3 -m unittest discover -s conformance/suites/python -v
       - run: python3 -m unittest discover -s conformance/suites/device -v
       - run: node --test conformance/suites/core/*-consumer.mjs
       - name: Compile codec ABI header for BPF
