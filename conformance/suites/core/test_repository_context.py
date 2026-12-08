@@ -2,11 +2,15 @@ import copy
 import json
 import os
 import select
+import socketserver
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 from ozma_sdk.repository_context import (
@@ -100,6 +104,67 @@ class RepositoryContextContractTests(unittest.TestCase):
                        "http://127.0.0.1@192.0.2.1", "http://127.0.0.1/foo", " http://127.0.0.1", None):
             with self.subTest(target=target), self.assertRaises(ContextContractError):
                 RepositoryContextClient(target, token="local-token")
+
+    def test_ipv6_default_port_is_passed_separately(self):
+        client = RepositoryContextClient("http://[::1]", token="local-token")
+        with patch("ozma_sdk.repository_context.http.client.HTTPConnection") as connection:
+            connection.return_value.connect.side_effect = OSError
+            with self.assertRaises(ContextTransportError):
+                client.task_context("retry")
+        connection.assert_called_once_with("::1", 80, timeout=5.0)
+
+    def test_snippet_locators_agree_with_schema(self):
+        query = {"task": "retry", "budget_tokens": 2}
+        shape = Draft202012Validator(load_contract()["operations"]["taskContext"]["output"])
+        for path in ("C:outside.py", r"src\..\..\outside.py", r"src\file.py",
+                     "a/../outside.py", "/outside.py", "src/\0bad.py", "c:/outside.py"):
+            with self.subTest(path=path):
+                result = _example()
+                result["items"][0]["snippet"]["path"] = path
+                self.assertFalse(shape.is_valid(result))
+                with self.assertRaises(ContextContractError):
+                    validate_task_context_result(result, request=query)
+        for path in ("", "src/file.py", "src/é.py"):
+            result = _example()
+            result["items"][0]["snippet"]["path"] = path
+            shape.validate(result)
+            validate_task_context_result(result, request=query)
+
+    def test_deadline_interrupts_trickling_headers_and_body(self):
+        for phase in ("headers", "body"):
+            with self.subTest(phase=phase):
+                stop = threading.Event()
+
+                class Handler(socketserver.StreamRequestHandler):
+                    def handle(self, phase=phase, stop=stop):
+                        while self.rfile.readline() not in (b"", b"\r\n"):
+                            pass
+                        self.request.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\n")
+                        if phase == "body":
+                            self.request.sendall(b"Content-Type: application/json\r\n"
+                                                 b"Content-Length: 1024\r\n\r\n")
+                        for _ in range(80):
+                            try:
+                                self.request.sendall(b" ")
+                            except OSError:
+                                break
+                            if stop.wait(0.03):
+                                break
+
+                with socketserver.TCPServer(("127.0.0.1", 0), Handler) as server:
+                    thread = threading.Thread(target=server.handle_request, daemon=True)
+                    thread.start()
+                    try:
+                        client = RepositoryContextClient(f"http://127.0.0.1:{server.server_address[1]}",
+                                                         token="local-token", timeout=0.3)
+                        start = time.monotonic()
+                        with self.assertRaises(ContextTransportError) as error:
+                            client.task_context("retry")
+                        self.assertEqual(error.exception.code, "deadline_exceeded")
+                        self.assertLess(time.monotonic() - start, 1.5)
+                    finally:
+                        stop.set()
+                        thread.join(timeout=2)
 
 
 @unittest.skipUnless(os.environ.get("OZAGIA_PYTHON"), "set OZAGIA_PYTHON to a separate Ozagia interpreter")

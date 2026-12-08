@@ -85,7 +85,7 @@ jobs:
           repository: ozmalabs/ozagia
           # Pin the companion provider so this checks the migration, not an
           # older main with a separate validator and the same HTTP route.
-          ref: 1bcb4056fe5ed7f167c2366bd10b7f10146c2c56
+          ref: 95e539fe2d5ec48860c269c721a4242577fee791
           path: provider
           persist-credentials: false
       - uses: actions/setup-python@v5

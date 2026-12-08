@@ -6,6 +6,9 @@ import ipaddress
 import json
 import math
 import re
+import socket
+import threading
+import time
 from importlib.resources import files
 from typing import Any
 from urllib.parse import urlsplit
@@ -131,8 +134,8 @@ def validate_task_context_result(value: Any, *, request: Any) -> dict[str, Any]:
         snippet = _object(item.get("snippet"), "snippet")
         _strings(snippet, "path", "lines", "text")
         path = snippet["path"]
-        if path and (path.startswith(("/", "\\")) or ".." in path.split("/")
-                     or re.match(r"^[A-Za-z]:[\\/]", path) or "\0" in path):
+        if path and (path.startswith("/") or "\\" in path or ".." in path.split("/")
+                     or re.match(r"^[A-Za-z]:", path) or "\0" in path):
             raise ContextContractError("snippet path must be repository-relative")
         length = len(snippet["text"])
         estimate = (length + 3) // 4
@@ -179,23 +182,48 @@ class RepositoryContextClient:
         if type(timeout) not in (int, float) or not 0 < timeout <= 120 or not math.isfinite(timeout):
             raise ContextContractError("timeout must be in (0, 120] seconds")
         self._host = str(address)
-        self._port = port
+        # Always pass a port so HTTPConnection does not parse the last colon
+        # of a bare IPv6 address as an embedded port.
+        self._port = port if port is not None else http.client.HTTP_PORT
         self._token = token
         self._timeout = timeout
 
     def task_context(self, task: str, *, budget_tokens: int = DEFAULT_BUDGET_TOKENS,
                      max_items: int = DEFAULT_MAX_ITEMS, allow_stale: bool = False) -> dict[str, Any]:
-        """Invoke native ``taskContext``; timeout is a socket I/O timeout."""
+        """Invoke native ``taskContext`` with one deadline for the HTTP exchange."""
         request = validate_task_context_request({"task": task, "budget_tokens": budget_tokens,
                                                  "max_items": max_items, "allow_stale": allow_stale})
         body = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        deadline = time.monotonic() + self._timeout
         connection = http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
+        watchdog = None
         try:
+            # Capture the socket before getresponse can detach it (e.g. for a
+            # Connection: close reply). A socket timeout alone does not bound
+            # a sequence of successful short reads inside http.client.
+            connection.connect()
+            stream = connection.sock
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ContextTransportError("deadline_exceeded")
+            assert stream is not None
+
+            def interrupt() -> None:
+                try:
+                    stream.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+            watchdog = threading.Timer(remaining, interrupt)
+            watchdog.daemon = True
+            watchdog.start()
             connection.request("POST", CONTEXT_PATH, body=body, headers={
                 "Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
                 "Accept": "application/json", "Connection": "close",
             })
             with connection.getresponse() as response:
+                if time.monotonic() >= deadline:
+                    raise ContextTransportError("deadline_exceeded")
                 status = response.status
                 if status != 200:
                     code = {400: "invalid_request", 401: "denied"}.get(status, "unavailable")
@@ -203,10 +231,18 @@ class RepositoryContextClient:
                 if response.headers.get_content_type() != "application/json":
                     raise ContextTransportError("unexpected_content_type", status=status)
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
+        except TimeoutError:
+            raise ContextTransportError("deadline_exceeded") from None
         except (OSError, http.client.HTTPException):
+            if time.monotonic() >= deadline:
+                raise ContextTransportError("deadline_exceeded") from None
             raise ContextTransportError("transport_failed") from None
         finally:
+            if watchdog is not None:
+                watchdog.cancel()
             connection.close()
+        if time.monotonic() >= deadline:
+            raise ContextTransportError("deadline_exceeded")
         if len(raw) > MAX_RESPONSE_BYTES:
             raise ContextTransportError("response_too_large", status=200)
         try:
@@ -216,4 +252,7 @@ class RepositoryContextClient:
             json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
         except (ValueError, RecursionError):
             raise ContextContractError("invalid JSON response") from None
-        return validate_task_context_result(result, request=request)
+        result = validate_task_context_result(result, request=request)
+        if time.monotonic() >= deadline:
+            raise ContextTransportError("deadline_exceeded")
+        return result
