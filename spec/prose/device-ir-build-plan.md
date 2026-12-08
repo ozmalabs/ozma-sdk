@@ -296,7 +296,7 @@ host timing configuration. Checkpoints `ec5ea24`, `c5500a9`, and `73dcc77`.
 DTS source and emits topology, compatible strings, register ranges, phandle
 references, GPIO, interrupt, supply, and retained-property data. It always
 marks the report non-executable and records unresolved semantics. See
-[`docs/device-tree-import.md`](device-tree-import.md); focused importer and CLI
+[`docs/device-tree-import.md`](https://github.com/ozmalabs/ozma/blob/main/docs/device-tree-import.md); focused importer and CLI
 tests pass. Commit `67f7b62`.
 
 **DDSL partial import:** `ozma-device-import-ddsl` accepts the actual bounded
