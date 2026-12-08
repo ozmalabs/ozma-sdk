@@ -112,6 +112,9 @@ Reference sources are pinned to Ozma runtime
 
 See the [original C1 contract and runtime fixture](https://github.com/ozmalabs/ozma/blob/3969e988afc4b21a97ff15249486edd9006317f7/docs/core-plan-contract-c1.md)
 for the C0 loopback mapping and its unproven graph/presentation joins.
+The follow-up [Ozma integration](https://github.com/ozmalabs/ozma/pull/161)
+adds input acknowledgement for successful submission to the authorized target
+sink, with verification residuals for picture and target-application effects.
 Run the [SDK vectors](../../../conformance/golden/session-plan-draft-1.json)
 against the [offline reference checks](../../../tools/session_plan.py):
 
