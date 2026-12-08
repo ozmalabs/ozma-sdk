@@ -23,6 +23,7 @@ not the entire catalog by default.
 | [OzmaFS, draft 1](prose/profiles/ozmafs.md) | Item, catalog and native Git graph service contracts | Contract validation and native Git graph vectors; no provider qualification |
 | [Storage IR, draft model](prose/profiles/storage-ir.md) | Provider-preserving infrastructure graph for storage topology, capabilities and evidence | Mapping and qualification plan; schema and adapters pending |
 | [Storage graph, draft model](prose/profiles/storage-graph.md) | Shared data graph for filesystem, database, object and native graph projections | Provider capability and qualification plan; schema and adapters pending |
+| [HTTP resources, draft model](prose/profiles/http-resources.md) | HTTP/S items, URL opens, variants, authorization, change coverage and search | Binding and qualification plan; provider pending |
 | [Native service contracts and Contract IR](prose/core/service-contract.md) | `org.ozma.service-contract/1`, `org.ozma.contract-ir/1` | JSON reconstruction and synthetic cross-binding coverage outcomes; no general dialect equivalence claim |
 | [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1` | TypeScript planning with scoped evidence; no hardware qualification |
 | [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |

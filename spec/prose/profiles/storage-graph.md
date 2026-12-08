@@ -21,7 +21,8 @@ another. [OzmaFS](ozmafs.md) defines item, catalog, Git and open semantics.
   or a manifest of files. Record scope and retention. A read can span several
   bindings without claiming they share an atomic snapshot.
 - **Views** expose file trees, object keys, relational rows, document
-  collections, native Git history or typed graph traversals. Preserve native
+  collections, [HTTP resources](http-resources.md), native Git history or typed
+  graph traversals. Preserve native
   identities and semantics. A tree view can impose naming and acyclicity rules
   on its own edges without imposing them on the whole graph.
 
@@ -57,6 +58,26 @@ scope. Do not claim cross-provider atomicity, foreign-key enforcement or a
 lossless round trip unless the composed binding actually provides it. Use the
 Storage IR translation report to expose preserved behavior, emulation, loss
 and unknowns when switching backing engines or projections.
+
+## Search and indexing
+
+Search is a general graph operation, independent of how an item is served.
+A provider may supply authoritative data, a query engine/index, or both.
+An application can interface its own index or delegate to an existing search
+service without importing the underlying data into Ozma. Query capabilities
+may include exact fields, text search and relationship predicates; each
+binding declares supported evaluation, result grain, projection, ordering,
+pagination, freshness and coverage. Ranking or approximate candidates do not
+establish completeness or exact predicate matches.
+
+An indexing interface can consume an authorized baseline plus committed changes
+or scoped source observations, including removals and invalidated checkpoints.
+Preserve source item and revision/representation evidence, index watermark,
+and coverage. Require resync when changes may have been missed. Keep snippets,
+counts, facets and ranking evidence within the caller's disclosure aperture;
+authorize predicates and result disclosure separately. An index may point to a
+live URL, a pinned snapshot, or data it cannot itself read. Recheck authority
+and availability when opening. See the [object storage search semantics](object-storage.md#searching-by-aperture).
 
 ## SDK delivery
 

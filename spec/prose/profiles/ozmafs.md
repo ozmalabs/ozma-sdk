@@ -11,6 +11,8 @@ profile governs retained copies and claims of erasure.
 used by those operations, including Git, Ceph, S3, ZFS, Btrfs, LVM and XFS.
 The [storage graph](storage-graph.md) is the shared logical layer for file,
 database, object and native graph projections over arbitrary providers.
+[HTTP resources](http-resources.md) use the same graph and open model, whether
+the URL names a public page or an authenticated shared document.
 
 ## First SDK contracts
 
