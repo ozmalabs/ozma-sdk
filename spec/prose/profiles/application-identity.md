@@ -58,7 +58,7 @@ cutover, media continuity, or input handoff.
 
 ## Mapping the runtime projection
 
-The Ozma runtime at [`de5b3581e`](https://github.com/ozmalabs/ozma/tree/de5b3581ec1153f01202ba5499c4dd646fb386ba)
+The Ozma runtime at [`3969e988a`](https://github.com/ozmalabs/ozma/tree/3969e988afc4b21a97ff15249486edd9006317f7)
 uses `controller/app_identity.py` for the three structured references,
 `controller/ozma_apps.py::OzmaAppRegistry` for instance snapshots and
 bindings, and `controller/native_ui_sets.py::compile_application_graph`
@@ -87,7 +87,7 @@ on the binding stream that owns their base; a new binding can start with
 a keyframe. A snapshot and its companion do not prove the frame rendered
 successfully or that interaction actions are supported.
 
-See the runtime's [C3 integration plan](https://github.com/ozmalabs/ozma/blob/de5b3581ec1153f01202ba5499c4dd646fb386ba/docs/core-build-integration-plan.md)
+See the runtime's [C3 integration plan](https://github.com/ozmalabs/ozma/blob/3969e988afc4b21a97ff15249486edd9006317f7/docs/core-build-integration-plan.md)
 and the SDK [fixture](../../../conformance/golden/application-identity-draft-1.json).
 The standalone run checks two instances, same-window rebind, legacy v1,
 and malformed or stale joins. The optional cross-consumer run exercises

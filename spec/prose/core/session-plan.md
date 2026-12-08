@@ -101,7 +101,7 @@ and the effect observation's lifetime.
 ## Runtime mappings and evidence
 
 Reference sources are pinned to Ozma runtime
-[`de5b3581e`](https://github.com/ozmalabs/ozma/tree/de5b3581ec1153f01202ba5499c4dd646fb386ba).
+[`3969e988a`](https://github.com/ozmalabs/ozma/tree/3969e988afc4b21a97ff15249486edd9006317f7).
 
 | Consumer | Existing entry point and mapping |
 |---|---|
@@ -110,7 +110,7 @@ Reference sources are pinned to Ozma runtime
 | Node feedback and observers | `setup.feedback` inside the existing session response is the C1 feedback object. `setup.residuals` and input ownership/handoff status are separate. This runtime's `setup_feedback` emits no effect outcomes. A trusted decoder/render probe or target workload can supply effects separately if correlated to the accepted session. A sink acknowledgement alone does not prove changed target state. |
 | Graph and provider consumers | `controller/routing/core_plan_refs.py::directional_port_ref` requires an observed `PortRef` and explicit connector and scope. C5a supplies per-target, per-capability findings independently of model applicability. C3 projects live windows/bindings separately from interaction authority. |
 
-See the [original C1 contract and runtime fixture](https://github.com/ozmalabs/ozma/blob/de5b3581ec1153f01202ba5499c4dd646fb386ba/docs/core-plan-contract-c1.md)
+See the [original C1 contract and runtime fixture](https://github.com/ozmalabs/ozma/blob/3969e988afc4b21a97ff15249486edd9006317f7/docs/core-plan-contract-c1.md)
 for the C0 loopback mapping and its unproven graph/presentation joins.
 Run the [SDK vectors](../../../conformance/golden/session-plan-draft-1.json)
 against the [offline reference checks](../../../tools/session_plan.py):
