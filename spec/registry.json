@@ -4,6 +4,7 @@
   "id_domain": "org.ozma",
   "schemas": [
     {"id":"org.ozma.device-ir/1","owner":"device","status":"draft","document":"schemas/device/ir-v1.schema.json","description":"Device IR"},
+    {"id":"org.ozma.spatial-presentation/1","owner":"display","status":"draft","document":"schemas/display/spatial-presentation-v1.schema.json","description":"World-frame effect sampling over scoped emitter placements."},
     {"id":"org.ozma.partial-device-import/1","owner":"device","status":"draft","document":"schemas/device/partial-import-v1.schema.json","description":"Partial device import"},
     {"id":"org.ozma.display-font/1","owner":"display","status":"draft","document":"schemas/display/font-v1.schema.json","description":"Display font documents"},
     {"id":"org.ozma.display-report/1","owner":"display","status":"draft","document":"schemas/display/report-v1.schema.json","description":"Display translation reports"},

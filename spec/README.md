@@ -32,12 +32,14 @@ not the entire catalog by default.
 | [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1` | TypeScript planning with scoped evidence; no hardware qualification |
 | [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |
 | [Reference core, draft 1](prose/core/reference.md) | No new wire encoding | [Core fixtures](../conformance/suites/core/README.md), exercised subsets only |
+| [Controller HTTP API v1, draft snapshot](openapi/README.md) | Generated OpenAPI 3.1 projection of reviewed public operations | Verified against the pinned controller export; no blanket compatibility claim for controller HTTP routes |
 | [Control, draft 1](prose/core/control.md) and [security and data lifecycle](prose/core/security-and-data-lifecycle.md) | Graph authority, admission and enforcement evidence; no new wire encoding | Draft semantics |
 | [Boot integrity and operating-mode evidence, draft 1](prose/profiles/boot-integrity.md) | Control and trust-provider evidence; `org.ozma.boot-integrity-claim/1`; no mandatory attestation format | [Envelope vectors](../conformance/golden/boot-integrity-claim-v1.json); no boot provider or platform qualification |
 | [Attention, draft 1](prose/core/attention.md) | Core, Control and temporal intent | Draft semantics; no delivery provider qualification |
 | [Temporal intent, draft 1](prose/core/temporal-intent.md) | Core lifecycle; no scheduler ABI | Draft semantics; no scheduling qualification |
 | [Infrastructure self-description, draft 1](prose/profiles/infrastructure.md) | Core; composes with transport and network | Synthetic cutover case; no mesh or provider qualification |
 | [Local lighting, draft 1](prose/profiles/local-lighting.md) | Core; synthetic provider interface | [Lighting vectors](../conformance/golden/core-lighting-draft.json), Python and Node consumers of one named policy |
+| [Spatial presentation, draft 1](prose/profiles/spatial-presentation.md) | `org.ozma.spatial-presentation/1`; effect sampling from resolved world-frame placements | [Synthetic vectors](../conformance/golden/spatial-presentation-v1.json) and a runtime geometry witness; no physical calibration claim |
 | [Home Assistant mesh coverage, draft 1](prose/profiles/home-assistant.md) | Core, infrastructure, Control, temporal intent and attention; no new wire encoding | Explicit coverage target; no full runtime qualification |
 | [Incident response, draft 1](prose/profiles/incident-response.md) | Attention, temporal intent and Control | Draft semantics; parity target |
 | [Communication, draft 1](prose/profiles/communication.md) | Core, attention, Control and transport | Draft semantics; no live bridge qualification |
@@ -57,15 +59,18 @@ retain their status; see the [schema registry](registry.json).
 See [existing IR boundaries](prose/ir-boundaries.md) for mappings between the
 graph model and Device, HAL, Widget, Application Graph, and display encodings.
 
-This repository is the canonical source for its specification artifacts;
-their status and applicability are independent. The AGPL runtime
-([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes it through the
-`sdk/` submodule and must not keep its own editable copy.
+This repository is the canonical source for its authored specification
+artifacts; their status and applicability are independent. The AGPL runtime
+([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes them through the
+`sdk/` submodule and must not keep its own editable copy. For a generated
+snapshot, the SDK publishes the versioned client artifact and records the
+source from which it can be reproduced.
 
 | Path | What it is | Consumed by |
 |---|---|---|
 | `proto/ozma/v1/*.proto` | Protobuf session protocol (`ozma.v1`, 14 files) | `ozma-protocol-proto` (Rust), `controller/proto_gen` (Python) |
 | `proto/baseline.bin` | Last released `FileDescriptorSet` for `buf breaking` | runtime CI |
+| `openapi/controller-v1.json` | Reviewed controller HTTP operations projected from a pinned runtime export | Client generators |
 | `schemas/device/` | Device IR and partial-import JSON Schemas | `ozma-device-ir`, importers, controller |
 | `prose/device-firmware-provenance.md` | Optional firmware methods, builds, security provenance, and version transitions in Device IR | device database, update planning |
 | `schemas/device/firmware-manifest-v1.schema.json` | Target-bound Core + HAL + feature-module composition manifest | firmware builders and runtimes |
