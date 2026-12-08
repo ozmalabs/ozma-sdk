@@ -180,3 +180,23 @@ using the SDK's conformance dependencies. Their event metadata represents
 assertions supplied by test doubles; broker capability, subscriber identity,
 publisher isolation, MQTT behavior and physical effects require independent
 qualification. The vectors provide synthetic mapping evidence only.
+
+## Optional loopback transport check
+
+With Mosquitto and Paho MQTT available locally, run the
+[standalone fixture](../../../conformance/suites/runtime/mqtt_loopback.py)
+from the SDK root:
+
+```sh
+python3 conformance/suites/runtime/mqtt_loopback.py -v
+```
+
+Use `MOSQUITTO=/path/to/mosquitto` to select a local executable. The fixture
+starts and stops its own broker with a disposable configuration and data
+directory, listens only on `127.0.0.1`, and uses no credentials. It does not
+run in default offline CI. The run with Mosquitto 2.0.18 and Paho MQTT 1.6.1
+checked MQTT 5 Retain Handling `2`, Retain As Published on and off, QoS 1
+PUBACK without a subscriber, and zero session expiry versus a persistent
+session's queued replay. This is evidence for that loopback transport setup;
+it does not qualify an Ozma lighting adapter, broker ACLs, other broker
+versions or physical effects.
