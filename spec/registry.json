@@ -197,6 +197,7 @@
   ],
   "documents": [
     {"id":"https://ozma.dev/contracts/home-assistant-observation-draft-1.schema.json","owner":"core","status":"draft","path":"contracts/home-assistant-observation-draft-1.schema.json","description":"Scoped Home Assistant entity observation projection with connection generations and optional registry identity."},
+    {"id":"https://ozma.dev/contracts/mqtt-lighting-v1.schema.json","owner":"core","status":"draft","path":"contracts/mqtt-lighting-v1.schema.json","description":"Scoped MQTT mapping for one lighting power interface."},
     {"id":"repository-context/draft-1","owner":"core","status":"draft","path":"contracts/repository-context-draft-1.json","description":"Repository-scoped context service and authenticated local binding."},
     {"id":"https://ozagia.local/contracts/ozma-inference-v1/request.schema.json","owner":"core","status":"draft","path":"contracts/inference/request.schema.json","description":"Legacy inference schema URL alias."},
     {"id":"https://ozagia.local/contracts/ozma-inference-v1/result.schema.json","owner":"core","status":"draft","path":"contracts/inference/result.schema.json","description":"Legacy inference schema URL alias."},
