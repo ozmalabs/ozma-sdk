@@ -1,6 +1,14 @@
 name: Controller HTTP snapshot
 
-on: [pull_request, push]
+on:
+  pull_request:
+    paths:
+      - 'spec/openapi/**'
+      - 'scripts/project-controller-openapi.py'
+      - '.github/workflows/controller-openapi.yml'
+  push:
+    branches: [main]
+    tags: ['v*']
 
 permissions:
   contents: read
