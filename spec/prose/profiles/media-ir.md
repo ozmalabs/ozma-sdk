@@ -142,6 +142,18 @@ binding keeps its selected revision. A live or following binding declares
 which updates can replace its presentation and what happens on expiry, loss,
 or a new stream incarnation.
 
+An active presentation is bound to the current media access lease and
+presentation generation. On expiry or enforcement of revocation, the delivery
+provider stops handing out data for that generation and the renderer withdraws
+its protected frames, textures and overlays, including a paused frame or a
+cached preview. Reject late buffers from that generation. Reauthorize any
+fallback independently before presenting it; otherwise clear the affected
+presentation. Advertise the applicable enforcement deadline and whether it
+also holds during disconnection. A provider that cannot enforce a required
+deadline at the delivery and render surfaces must decline that binding.
+Report authority withdrawal and observed renderer withdrawal separately;
+withdrawing a presentation does not attest erasure of prior copies.
+
 Pack-local art remains a content-addressed asset. External media enters through
 an explicit scoped runtime binding rather than changing portable pack URL
 rules. The authoring and scene binding shape and provider qualification are
@@ -153,8 +165,12 @@ without claiming camera controls or exposing the native mesh to the widget.
 
 Discovery advertises existing or generatable variants without triggering
 generation. Authorized preview jobs use the existing materialization and
-cache lifecycle. Key a derivative by the exact revision, recipe, generator
-revision and authorization scope. Recheck derivative access at delivery,
+cache lifecycle. Key a derivative by the scoped source item and exact revision
+or live stream incarnation, the source selector (track and frame, interval,
+region or whole source, including the applicable timebase/coordinate space),
+recipe, generator revision and authorization scope. Include each source for a
+composed derivative. A selector that cannot identify exact source data does
+not support a reusable pinned derivative. Recheck derivative access at delivery,
 including offline reuse. A source update never retargets a pinned preview.
 A public icon may be reusable even if its association with a private item is
 protected. Opening or previewing an asset does not execute its active content
@@ -176,3 +192,7 @@ Test motion/still pairing, timed mapping through a discontinuity, pinned
 previews after source changes, denied metadata/thumbnail disclosure and
 explicit icon fallback. Measure source recovery and rendered fidelity
 separately. Schema, adapters and analysis providers remain planned.
+Verify distinct posters from two frames of one stream and from the same
+timestamp across restarts. Revoke an actively displayed cached preview and
+live stream; verify render withdrawal, late-buffer rejection and independent
+fallback authorization.

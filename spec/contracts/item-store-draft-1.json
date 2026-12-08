@@ -29,7 +29,8 @@
       "guarantees": [
         "Reject a malformed value before recording a receipt. JSON uses the RFC 8785 input model, including rejection of duplicate object keys and invalid Unicode; binary values use strict padded RFC 4648 Base64.",
         "Authorize before checking the receipt. Scope receipts by caller and collection. For the same request ID, compare item, expectedRevision, mediaType and encoding exactly. Compare value by decoded bytes for base64 or canonical UTF-8 bytes per RFC 8785 for json. Do not normalize string values or compare raw wire bytes.",
-        "Identical replay returns the recorded disposition before the revision check; reuse for different content conflicts. A successful commit atomically publishes the new revision, head and recoverable receipt under the reported crash model. Unknown history never authorizes a fresh mutation."
+        "Identical replay returns the recorded disposition before the revision or quota check; reuse for different content conflicts. A successful commit atomically publishes the new revision, head and recoverable receipt under the reported crash model.",
+        "For a new, authorized, well-formed request, persist stale_revision or quota as terminal rejection receipts under the qualified crash model before returning them. A rejected request never publishes a revision. A subsequent attempt after a recorded rejection needs a new request ID. Denied, invalid_value, too_large, conflict and unavailable do not create or replace receipts; unavailable must not be used if acceptance or a side effect is uncertain. Unknown history returns outcome_uncertain and never authorizes a fresh mutation."
       ]
     },
     "lookupReceipt": {
@@ -37,8 +38,8 @@
       "pattern": "read", "effects": [],
       "input": {"type":"string","minLength":1},
       "output": {"type":"object","required":["revision","crashModel"],"additionalProperties":false,"properties":{"revision":{"type":"string","minLength":1},"crashModel":{"enum":["process_crash","host_restart","power_loss"]}}},
-      "failures": {"denied":{"type":"null"},"not_found":{"type":"null"},"outcome_uncertain":{"type":"null"},"unavailable":{"type":"null"}},
-      "assumes": [], "guarantees": ["Check current authority over the request and its effect. not_found requires evidence that no commit was accepted for this ID; expired or missing history returns outcome_uncertain."]
+      "failures": {"denied":{"type":"null"},"stale_revision":{"type":"null"},"quota":{"type":"null"},"not_found":{"type":"null"},"outcome_uncertain":{"type":"null"},"unavailable":{"type":"null"}},
+      "assumes": [], "guarantees": ["Check current authority over the request and its effect. Return a committed result or the recorded stale_revision or quota rejection as applicable. not_found requires evidence that no request was accepted for this ID; expired or missing history returns outcome_uncertain."]
     }
   }
 }

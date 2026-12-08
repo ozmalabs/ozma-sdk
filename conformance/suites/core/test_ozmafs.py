@@ -42,6 +42,14 @@ class OzmaFsContracts(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validator.validate(result)
 
+    def test_recorded_commit_rejections_are_returnable_by_lookup(self):
+        operations = load_contract("item-store")["operations"]
+        for outcome in ("stale_revision", "quota"):
+            with self.subTest(outcome=outcome):
+                self.assertEqual(operations["commit"]["failures"][outcome],
+                                 operations["lookupReceipt"]["failures"][outcome])
+                Draft202012Validator(operations["lookupReceipt"]["failures"][outcome]).validate(None)
+
     @unittest.skipUnless(shutil.which("git"), "requires native Git")
     def test_git_merge_preserves_ordered_parents_and_pinned_objects(self):
         operations = load_contract("git-graph")["operations"]

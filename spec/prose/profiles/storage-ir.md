@@ -54,7 +54,10 @@ only under the caller's stated fallback policy and record the effective grant.
 
 Approval binds to the immutable translation report ID and digest, intent and
 policy revisions, exact source and target binding IDs and generations, and
-the evidence IDs and validity intervals relied on by that report. It also
+the evidence IDs and validity intervals relied on by that report. Include the
+identity and generation of every dependency relied on by a guarantee, including
+transitive dependencies or an enclosing generation that provably changes
+when any of them is replaced or its qualified behavior changes. It also
 binds any admitted optional loss. At application, verify the current authority,
 binding generations and evidence, including expiry or invalidation, against
 that approval. Enforce those preconditions at the effect boundary or under a
@@ -132,8 +135,9 @@ commits, or POSIX semantics from a resource label.
    against native tools or APIs. Run the same immutable-read intent against Git,
    S3 and a filesystem snapshot. Include a rejected Git-history substitution
    and a composed binding that retains read-only history without admitting
-   writes. Change a binding generation or expire evidence after approval and
-   verify that the old approval cannot apply. Compare effective behavior,
+   writes. Change an outer binding generation, replace a relied-on cache or
+   arbitrator without changing the outer binding, or expire evidence after
+   approval and verify that the old approval cannot apply. Compare effective behavior,
    residual metadata, semantic loss and unavailable facts separately.
 3. Publish scoped discovery/observation operations. Qualify admission and
    mutating operations separately for each provider and API surface.

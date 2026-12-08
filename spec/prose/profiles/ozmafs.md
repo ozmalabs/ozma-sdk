@@ -48,6 +48,14 @@ the normalized content or a digest of its unambiguous encoding; do not hash
 the raw wire envelope. Identical content under another encoding is a different
 request. Authorize before reading or returning any receipt.
 
+Record successful commits and terminal `stale_revision` or `quota`
+rejections. The same request ID replays the original disposition even if the
+head or available quota has changed; `lookupReceipt` returns the same
+disposition. A caller that wants to try again after a confirmed rejection
+uses a new request ID. A pre-acceptance denial or validation failure does not
+create a receipt. If the provider cannot determine whether it recorded an
+outcome, return `outcome_uncertain` rather than starting a fresh write.
+
 ## Git is a native graph
 
 A commit has an ordered parent list and a root tree. Tree edges carry native
