@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/network-flow-evidence-draft.schema.json",
+  "title": "Experimental Network IR flow evidence",
+  "description": "Scoped evidence and results from the synthetic N3 replay. No device capability, observed forwarding, or policy application is represented.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "scope", "evaluated_at", "inventory", "replay", "results"],
+  "properties": {
+    "schema": {"const": "org.ozma.network-flow-evidence/1"},
+    "scope": {"$ref": "#/$defs/text"},
+    "evaluated_at": {"$ref": "#/$defs/timestamp"},
+    "inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "observed_at", "max_age_seconds"],
+      "properties": {
+        "status": {"enum": ["complete", "partial", "unavailable"]},
+        "observed_at": {"$ref": "#/$defs/timestamp"},
+        "max_age_seconds": {"type": "integer", "minimum": 0}
+      }
+    },
+    "replay": {
+      "enum": ["network-flow-fixture-experimental-1", null],
+      "description": "Synthetic input vector revision; null for inventory without a bound vector."
+    },
+    "results": {"type": "array", "minItems": 1, "maxItems": 2, "items": {"$ref": "#/$defs/result"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "operation": {"enum": ["display-flow", "management-isolation"]},
+    "selector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "destination", "profile"],
+      "dependentRequired": {"destination_port": ["transport"]},
+      "properties": {
+        "source": {"$ref": "#/$defs/text"},
+        "destination": {"$ref": "#/$defs/text"},
+        "profile": {"const": "ipv4"},
+        "transport": {"enum": ["tcp", "udp"]},
+        "destination_port": {"type": "integer", "minimum": 1, "maximum": 65535}
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation", "status", "selector", "finding", "residuals"],
+      "properties": {
+        "operation": {"$ref": "#/$defs/operation"},
+        "status": {"enum": ["exact", "indeterminate"]},
+        "selector": {"anyOf": [{"$ref": "#/$defs/selector"}, {"type": "null"}]},
+        "finding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["verdict", "coverage", "basis", "enforcement_point", "policy_decision"],
+          "properties": {
+            "verdict": {"enum": ["permitted", "denied", "indeterminate"]},
+            "coverage": {"enum": ["complete", "partial", "unknown"]},
+            "basis": {"enum": ["synthetic-inference", null]},
+            "enforcement_point": {"enum": ["fixture:forward", null]},
+            "policy_decision": {
+              "anyOf": [{"type": "string", "pattern": "^(default|rule:(0|[1-9][0-9]*))$"}, {"type": "null"}]
+            }
+          }
+        },
+        "residuals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["requirement", "reason", "recourse"],
+            "properties": {
+              "requirement": {"$ref": "#/$defs/operation"},
+              "reason": {"$ref": "#/$defs/text"},
+              "recourse": {"$ref": "#/$defs/text"}
+            }
+          }
+        }
+      },
+      "if": {"properties": {"status": {"const": "exact"}}},
+      "then": {
+        "properties": {
+          "selector": {"$ref": "#/$defs/selector"},
+          "finding": {
+            "properties": {
+              "verdict": {"enum": ["permitted", "denied"]},
+              "coverage": {"const": "complete"},
+              "basis": {"const": "synthetic-inference"},
+              "enforcement_point": {"const": "fixture:forward"},
+              "policy_decision": {"type": "string"}
+            }
+          },
+          "residuals": {"maxItems": 0}
+        }
+      },
+      "else": {
+        "properties": {
+          "finding": {
+            "properties": {
+              "verdict": {"const": "indeterminate"},
+              "coverage": {"enum": ["partial", "unknown"]},
+              "enforcement_point": {"type": "null"},
+              "policy_decision": {"type": "null"}
+            }
+          },
+          "residuals": {"minItems": 1}
+        }
+      }
+    }
+  }
+}
