@@ -21,5 +21,9 @@ fixtures added in `v0.1.0-dev.10` are original MIT material. The profile prose
 summarizes reviewed Ozma routing and IR decisions; no runtime implementation,
 vendor catalog, or third-party standard text is included.
 
-No third-party source has been imported yet. Vendored schemas, generators or
-specifications will be listed here with their upstream licence.
+## Graph-only inference (MIT)
+
+The Python inference validator, wire schemas, and shared vectors were migrated
+from [Ozagia](https://github.com/ozmalabs/ozagia). Their original MIT copyright
+notice (2026 Matthew Parslow) is retained in `python/LICENSE` and distributed
+with the Python package.

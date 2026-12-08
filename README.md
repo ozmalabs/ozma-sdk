@@ -36,7 +36,7 @@ spec/
   openapi/            Published node and controller API snapshots (planned)
 rust/                 Reserved for planned contract crates and client
 typescript/           @ozma/sdk: committed protobuf-es bindings, tests (M3)
-python/               Reserved for planned Python package
+python/               Installable Python contract bindings and local context client
 kotlin/ cpp/          Reserved for planned generated packages
 tools/                Validators, importers, codegen (M4)
 conformance/          Golden vectors and language-agnostic suites
@@ -70,6 +70,12 @@ import { HelloSchema, WireFormat } from "@ozma/sdk";
 
 Codegen is pinned (`buf` 1.47.2, `protoc-gen-es` 2.13.0) and CI regenerates and
 fails on drift. Never hand-edit `typescript/src/gen`.
+
+## Python
+
+Install the [Python bindings](python/README.md) from the `python/` directory
+of a pinned SDK checkout. The package includes the native read-only repository
+context declaration and shared graph-only inference artifacts.
 
 ## Using the SDK from the Ozma repository
 

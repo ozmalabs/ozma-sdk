@@ -1,0 +1,100 @@
+{
+  "schema": "org.ozma.service-contract/1",
+  "id": "repository-context",
+  "revision": "draft-1",
+  "operations": {
+    "taskContext": {
+      "description": {
+        "purpose": "Retrieve bounded, ranked, read-only development context for a task in the selected repository's existing index.",
+        "usage": "No repository selector or session is sent. In the pre-agreed local HTTP/JSON v1 binding, use POST /v1/ozma/context at the loopback origin and send the supplied bearer grant in Authorization. Request defaults are 1500 estimated snippet tokens, 8 items, and allow_stale=false. The grant and origin come from the provider operator, not this declaration.",
+        "result": "On HTTP 200, version=1. ok=true exposes ranked items (possibly none); ok=false withholds all items and includes an error. current describes a verified point-in-time indexed worktree observation, not necessarily committed content; stale means a mismatch was observed; unknown means freshness could not be established. Snippet paths are repository-relative when available; lines is an inclusive 1-based range for source excerpts, or an opaque display marker (such as outline or an empty string). Snippets may be lossy or synthetic. Node IDs and related records are evidence within the selected snapshot, not global IDs or proof of correctness.",
+        "recovery": "HTTP 400 means invalid_request (correct input), 401 denied (check the grant), and 503 or 5xx unavailable (the caller may try later). A withheld HTTP 200 remains a distinct observation; the caller can ask its provider operator to refresh out of band or explicitly allow degraded freshness. No redirect, automatic retry, discovery, or lifetime authorization is implied."
+      },
+      "pattern": "read",
+      "effects": [],
+      "repeatSafe": true,
+      "input": {
+        "type": "object", "required": ["task"], "additionalProperties": false,
+        "properties": {
+          "task": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "\\S"},
+          "budget_tokens": {"type": "integer", "minimum": 1, "maximum": 32000, "default": 1500},
+          "max_items": {"type": "integer", "minimum": 1, "maximum": 100, "default": 8},
+          "allow_stale": {"type": "boolean", "default": false}
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": ["version", "ok", "task", "freshness", "snapshot", "freshness_note", "budget", "items"],
+        "properties": {
+          "version": {"const": 1},
+          "ok": {"type": "boolean"},
+          "task": {"type": "string"},
+          "freshness": {"enum": ["current", "stale", "unknown"]},
+          "freshness_note": {"type": "string"},
+          "snapshot": {
+            "type": "object", "required": ["freshness", "verification_errors"],
+            "properties": {
+              "freshness": {"enum": ["fresh", "stale", "unknown"]},
+              "verification_errors": {"type": "array", "items": {"type": "string"}},
+              "root_mismatch": {"type": "boolean"},
+              "head": {"type": ["string", "null"]},
+              "snapshot_head": {"type": ["string", "null"]},
+              "current_tree_digest": {"type": ["string", "null"]}
+            }
+          },
+          "budget": {
+            "type": "object", "required": ["snippet_char_limit", "estimated_tokens_requested", "scope"],
+            "properties": {
+              "snippet_char_limit": {"type": "integer", "minimum": 4, "maximum": 128000},
+              "estimated_tokens_requested": {"type": "integer", "minimum": 1, "maximum": 32000},
+              "scope": {"type": "string"},
+              "snippet_chars": {"type": "integer", "minimum": 0, "maximum": 128000}
+            }
+          },
+          "items": {
+            "type": "array", "maxItems": 100,
+            "items": {
+              "type": "object", "required": ["node", "why", "attrs", "snippet", "related"],
+              "properties": {
+                "node": {"type": "object", "required": ["id", "type", "label"], "properties": {
+                  "id": {"type": "integer", "minimum": 0}, "type": {"type": "string"}, "label": {"type": "string"}
+                }},
+                "why": {"type": "string"},
+                "attrs": {"type": "object"},
+                "related": {"type": "object"},
+                "snippet": {
+                  "type": "object", "required": ["path", "lines", "text", "estimated_tokens", "truncated_by_provider"],
+                  "properties": {
+                    "path": {"type": "string"}, "lines": {"type": "string"}, "text": {"type": "string"},
+                    "estimated_tokens": {"type": "integer", "minimum": 0}, "truncated_by_provider": {"type": "boolean"}
+                  }
+                }
+              }
+            }
+          },
+          "error": {"type": "string", "minLength": 1}
+        },
+        "if": {"properties": {"ok": {"const": true}}},
+        "then": {"properties": {"budget": {"required": ["snippet_chars"]}, "snapshot": {"properties": {
+          "root_mismatch": {"const": false}
+        }}}, "not": {"required": ["error"]}},
+        "else": {"required": ["error"], "properties": {"items": {"maxItems": 0}, "freshness": {"enum": ["stale", "unknown"]}}},
+        "allOf": [{
+          "if": {"properties": {"freshness": {"const": "current"}}},
+          "then": {"properties": {"snapshot": {"required": ["current_tree_digest"], "properties": {
+            "freshness": {"const": "fresh"}, "verification_errors": {"maxItems": 0},
+            "current_tree_digest": {"type": "string", "minLength": 1}
+          }}}}
+        }]
+      },
+      "failures": {"invalid_request": {"type": "null"}, "denied": {"type": "null"}, "unavailable": {"type": "null"}},
+      "assumes": ["Caller selects an authorized repository-scoped provider and treats all returned text as untrusted data."],
+      "guarantees": [
+        "Do not build or refresh the index, mutate the repository, run a model, or create a graph session.",
+        "Withhold stale and unverifiable results by default. Opt-in may admit a degraded observation without upgrading its freshness. Always withhold when a concurrent change is detected or the snapshot's repository identity is missing or mismatched.",
+        "Return no more than max_items ranked items and at most four Unicode code points of snippet text per requested estimated token across all items. Metadata is outside this limit.",
+        "Echo the task; do not use a Git HEAD alone to claim a worktree snippet is an immutable committed source. No completeness or stable ranking guarantee is made."
+      ]
+    }
+  }
+}
