@@ -156,9 +156,16 @@ class ServiceDispatch(unittest.TestCase):
         self.rejects(ownerless, ValidationError)
 
     def test_systemd_reader_refuses_unknown(self):
+        with self.assertRaisesRegex(Unsupported, 'repeated scalar ExecStart'):
+            unit_observation(b'[Service]\nExecStart=/bin/first\nExecStart=/bin/second\n')
         unit = (FIXTURES / 'sshd.socket').read_bytes()
         self.assertEqual(unit_observation(unit)['Socket'], {'ListenStream': ['22'], 'Accept': 'yes'})
+
         for extra in (b'ExecStart=/bin/x %i\n', b'[X-Vendor]\n', b'Future=1\n', b'After=a \\\n'):
             with self.subTest(extra=extra), self.assertRaises(Unsupported):
                 unit_observation(unit + extra)
         self.assertEqual(unit_observation(b'[Unit]\nAfter=a b\nAfter=\nAfter=c\n')['Unit']['After'], ['c'])
+
+    def test_host_native_shared_lease_requires_its_mesh(self):
+        self.rejects(lambda doc: doc.pop('hostMesh'), reason='outside its mesh scope')
+        self.rejects(lambda doc: doc.update(hostMesh='other'), reason='outside its mesh scope')

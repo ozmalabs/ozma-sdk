@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: MIT
+"""Offline storage semantics model. No durability or provider qualification."""
+
+
+class Refused(ValueError):
+    """A typed reference-model failure."""
+
+
+class Collection:
+    def __init__(self, authorize):
+        self.authorize = authorize
+        self.heads = {}
+        self.values = {}
+        self.receipts = {}
+        self.handles = {}
+        self.cursors = {}
+
+    def check(self, caller, operation, item):
+        if not self.authorize(caller, operation, item):
+            raise Refused('denied')
+
+    def commit(self, caller, request_id, item, expected, value, *, media_type='text/plain', quota=False):
+        """Use canonical representation bytes after validation and decoding."""
+        self.check(caller, 'commit', item)
+        key = caller, request_id
+        content = item, expected, media_type, value
+        if key in self.receipts:
+            original, outcome = self.receipts[key]
+            if content != original:
+                raise Refused('conflict')
+            return outcome
+        if expected != self.heads.get(item):
+            outcome = 'stale_revision', None
+        elif quota:
+            outcome = 'quota', None
+        else:
+            revision = str(len(self.values) + 1)
+            self.values[item, revision] = media_type, value
+            self.heads[item] = revision
+            outcome = 'committed', revision
+        self.receipts[key] = content, outcome
+        return outcome
+
+    def receipt(self, caller, request_id):
+        self.check(caller, 'lookup', None)
+        if (caller, request_id) not in self.receipts:
+            raise Refused('not_found')
+        content, outcome = self.receipts[caller, request_id]
+        self.check(caller, 'lookup', content[0])
+        return outcome
+
+    def open(self, caller, item, *, revision=None):
+        self.check(caller, 'open', item)
+        initial = revision if revision is not None else self.heads.get(item)
+        if (item, initial) not in self.values:
+            raise Refused('unavailable')
+        handle = len(self.handles) + 1
+        self.handles[handle] = caller, item, revision
+        return handle, initial
+
+    def read(self, caller, handle):
+        owner, item, pinned = self.handles.get(handle, (None, None, None))
+        if owner != caller:
+            raise Refused('denied')
+        self.check(caller, 'read', item)
+        revision = pinned if pinned is not None else self.heads[item]
+        return revision, self.values[item, revision][1]
+
+    def page(self, caller, media_type, authority_epoch, *, cursor=None):
+        self.check(caller, 'search', None)
+        context = caller, media_type, authority_epoch
+        if cursor is None:
+            rows = tuple((item, revision) for item, revision in sorted(self.heads.items())
+                         if self.authorize(caller, 'read', item)
+                         and (media_type is None or self.values[item, revision][0] == media_type))
+        else:
+            previous, rows = self.cursors.get(cursor, (None, ()))
+            if previous != context or any(not self.authorize(caller, 'read', item) for item, _ in rows):
+                raise Refused('cursor_invalid')
+        next_cursor = None
+        if len(rows) > 1:
+            next_cursor = len(self.cursors) + 1
+            self.cursors[next_cursor] = context, rows[1:]
+        return rows[:1], next_cursor
+
+
+def exclude_members(snapshot, can_query_membership, lookup, *, enumeration_complete):
+    if not can_query_membership:
+        return {'status': 'denied'}
+    hits, complete = [], enumeration_complete
+    for revision in snapshot:
+        member = lookup(revision)
+        if member is None:
+            complete = False
+        elif member is False:
+            hits.append(revision)
+    return {'hits': hits, 'complete': complete}

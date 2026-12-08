@@ -6,22 +6,16 @@ import unittest
 from pathlib import Path
 
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from profile_reference import admissible_routes
+
 class SignalRoutingConformance(unittest.TestCase):
     def test_two_policies_rank_the_same_admissible_set(self):
         path = Path(__file__).resolve().parents[2] / "golden" / "signal-routing-draft.json"
         vector = json.loads(path.read_text(encoding="utf-8"))
-        eligible = []
-        rejected = {}
-        for candidate in vector["candidates"]:
-            operations = set(candidate["operations"])
-            if not set(vector["required_streams"]) <= set(candidate["streams"]):
-                rejected[candidate["id"]] = "required-stream"
-            elif not operations <= set(vector["granted_operations"]):
-                rejected[candidate["id"]] = "grant"
-            elif not operations <= set(vector["enforced_operations"]):
-                rejected[candidate["id"]] = "aperture"
-            else:
-                eligible.append(candidate)
+        eligible, rejected = admissible_routes(vector)
 
         self.assertEqual(vector["expected"]["eligible"], sorted(row["id"] for row in eligible))
         self.assertEqual(vector["expected"]["rejected"], rejected)

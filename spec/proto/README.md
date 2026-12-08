@@ -27,6 +27,24 @@ Ozma checkouts omits source info and must not be used for this artifact.
 `scripts/test_release_checks.py proto` exercises these failure modes in
 scratch clones.
 
+## Existing timestamp and error conventions
+
+`TransportCandidate.expires_at` and `SessionOffer.expires_at` are absolute
+Unix milliseconds. The current session offer requires a nonzero expiry.
+`Participant.last_seen` and `ConsentRequest.created_at`/`expires_at` use
+Unix seconds, as does `DiagnosticReport.generated_at`. `Session` timestamp
+fields ending in `_micros` use Unix microseconds. `ids.proto` wrappers are
+available for profiles that select them; existing scalar fields retain their
+wire types. In scene messages a numeric `node_id` names a scene node, not the
+string identity of an Ozma runtime node. Interpret numeric pointer buttons
+using the event binding's `PointerButton` values.
+
+`ApiError.code` is an open string. The core mapping is lower snake case
+after removing `ERROR_CODE_`, except `UNAUTHENTICATED` and
+`PERMISSION_DENIED`, which use the established API spellings `unauthorized`
+and `forbidden`. `UNSPECIFIED` has no required string. Portable-app denial
+codes are a separate contract and must be mapped explicitly.
+
 ## Layout
 
 ```text
@@ -59,9 +77,9 @@ All files use `package ozma.v1` and proto3.
   values and nullable scene structure).
 - Use `oneof` for polymorphic content: scene node content, scene operations,
   field values, input events, and the control envelope.
-- JSON is carried as `bytes` only for display definitions, definition patches
-  and structured error details. Steady-state scene, data, action and control
-  traffic is protobuf.
+- JSON is carried as `bytes` for display definitions, definition patches,
+  structured error details, and action parameter schemas and values. The
+  surrounding steady-state envelopes are protobuf.
 - New channel kinds are appended after existing values so channel identifiers
   do not shift.
 - `Hello` and `HelloAck` are always JSON; `HelloAck.wire_format` selects the

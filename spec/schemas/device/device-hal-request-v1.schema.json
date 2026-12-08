@@ -55,7 +55,25 @@
         "operation": {
           "$ref": "#/$defs/operation"
         }
-      }
+      },
+      "allOf": [
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"i2c_write"}}}}},"then":{"properties":{"capability":{"const":"i2c.write"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"i2c_read"}}}}},"then":{"properties":{"capability":{"const":"i2c.read"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"i2c_write_read"}}}}},"then":{"properties":{"capability":{"const":"i2c.transfer"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"spi_transfer"}}}}},"then":{"properties":{"capability":{"const":"spi.transfer"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"uart_write"}}}}},"then":{"properties":{"capability":{"const":"uart.write"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"enum":["uart_read","uart_read_frame"]}}}}},"then":{"properties":{"capability":{"const":"uart.read"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"gpio_write"}}}}},"then":{"properties":{"capability":{"const":"gpio.write"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"gpio_read"}}}}},"then":{"properties":{"capability":{"const":"gpio.read"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"gpio_pulse"}}}}},"then":{"properties":{"capability":{"const":"gpio.pulse"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"adc_read"}}}}},"then":{"properties":{"capability":{"const":"adc.read"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"pwm_write"}}}}},"then":{"properties":{"capability":{"const":"pwm.write"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"can_send"}}}}},"then":{"properties":{"capability":{"const":"can.send"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"can_receive"}}}}},"then":{"properties":{"capability":{"const":"can.receive"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"onewire_read_temperature"}}}}},"then":{"properties":{"capability":{"const":"onewire.temperature.read"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"typec_read"}}}}},"then":{"properties":{"capability":{"const":"typec.read"}}}},
+        {"if":{"properties":{"operation":{"properties":{"kind":{"const":"delay"}}}}},"then":{"properties":{"capability":{"const":"time.delay"}}}}
+      ]
     },
     "operation": {
       "oneOf": [
@@ -331,6 +349,9 @@
     "can_send": {
       "type": "object",
       "additionalProperties": false,
+      "if": {"required": ["fd"], "properties": {"fd": {"const": true}}},
+      "then": {"properties": {"data": {"anyOf": [{"maxItems":8},{"minItems":12,"maxItems":12},{"minItems":16,"maxItems":16},{"minItems":20,"maxItems":20},{"minItems":24,"maxItems":24},{"minItems":32,"maxItems":32},{"minItems":48,"maxItems":48},{"minItems":64,"maxItems":64}]}}},
+      "else": {"properties": {"data": {"maxItems":8}, "brs": {"const": false}}},
       "required": [
         "kind",
         "identifier",

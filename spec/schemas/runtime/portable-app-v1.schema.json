@@ -42,10 +42,10 @@
       "required": ["schema", "request_id", "context", "operation"],
       "properties": {"schema": {"const": "org.ozma.portable-app/1"}, "request_id": {"$ref": "#/$defs/id"}, "context": {"$ref": "#/$defs/context"}, "operation": {"enum": ["settings.get", "settings.put", "settings.lookup", "log.write"]}, "key": {"$ref": "#/$defs/id"}, "value": {"type": ["string", "number", "integer", "boolean", "object", "array", "null"]}, "expected_revision": {"type": "integer", "minimum": 0}, "records": {"type": "array", "maxItems": 100, "items": {"type": "object"}}},
       "oneOf": [
-        {"properties": {"operation": {"const": "settings.get"}}, "required": ["operation", "key"], "not": {"anyOf": [{"required": ["value"]}, {"required": ["expected_revision"]}, {"required": ["value_digest"]}, {"required": ["records"]}]}},
-        {"properties": {"operation": {"const": "settings.put"}}, "required": ["operation", "key", "value", "expected_revision"], "not": {"anyOf": [{"required": ["value_digest"]}, {"required": ["records"]}]}},
+        {"properties": {"operation": {"const": "settings.get"}}, "required": ["operation", "key"], "not": {"anyOf": [{"required": ["value"]}, {"required": ["expected_revision"]}, {"required": ["records"]}]}},
+        {"properties": {"operation": {"const": "settings.put"}}, "required": ["operation", "key", "value", "expected_revision"], "not": {"required": ["records"]}},
         {"properties": {"operation": {"const": "settings.lookup"}}, "required": ["operation"], "not": {"anyOf": [{"required": ["key"]}, {"required": ["value"]}, {"required": ["expected_revision"]}, {"required": ["records"]}]}},
-        {"properties": {"operation": {"const": "log.write"}}, "required": ["operation", "records"], "not": {"anyOf": [{"required": ["key"]}, {"required": ["value"]}, {"required": ["expected_revision"]}, {"required": ["value_digest"]}]}}
+        {"properties": {"operation": {"const": "log.write"}}, "required": ["operation", "records"], "not": {"anyOf": [{"required": ["key"]}, {"required": ["value"]}, {"required": ["expected_revision"]}]}}
       ]
     },
     "result": {

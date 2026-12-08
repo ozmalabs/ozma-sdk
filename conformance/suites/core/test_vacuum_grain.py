@@ -7,6 +7,7 @@ import sys
 SDK = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SDK / 'tools'))
 from contract_ir import evaluate_decision
+from profile_reference import assess_cleaning
 
 
 class VacuumGrain(unittest.TestCase):
@@ -23,26 +24,6 @@ class VacuumGrain(unittest.TestCase):
         decision = json.loads((SDK / 'conformance/golden/cleaning-status-contract.json').read_text())['operations']['coverage']['decision']
         for case in fixture['cases']:
             with self.subTest(case=case['name']):
-                requested = set(case.get('requested', intent['requested']))
-                cleaned, blocked = set(), set()
-                for report in case['reports']:
-                    if report['pass'] == intent['pass']:
-                        cleaned.update(report['cleaned'])
-                        blocked.update(report['blocked'])
-                missing = requested - cleaned
-                conflicts = requested & cleaned & blocked
-                skipped = missing & blocked
-                unobserved = missing - blocked
-                result = {'room': intent['room'], 'coverage': 'unknown'}
-                if conflicts:
-                    result['conflicting'] = sorted(conflicts)
-                elif not missing:
-                    result['coverage'] = 'complete'
-                elif skipped and cleaned & requested:
-                    result.update(coverage='partial', skipped=sorted(skipped))
-                if unobserved:
-                    result['unobserved'] = sorted(unobserved)
+                result, facts = assess_cleaning(intent, case.get('requested', intent['requested']), case['reports'])
                 self.assertEqual(result, case['expected'])
-                facts = dict(recognized=True, full=not conflicts and not missing,
-                             mixed=not conflicts and bool(skipped and cleaned & requested))
                 self.assertEqual(evaluate_decision(decision, facts), {'return': result['coverage']})

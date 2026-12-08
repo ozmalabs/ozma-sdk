@@ -58,8 +58,11 @@ reject malformed input before recording a receipt. For `json`, compare canonical
 and whitespace are immaterial; array order, string code points and canonical
 number values are significant. The JSON binding must reject duplicate member
 names, invalid Unicode and values outside the supported JCS input model at
-the decoding boundary, before accepting a request. Use JSON strings for
-numbers requiring precision beyond JCS's binary64 model. For non-JSON
+the decoding boundary, before accepting a request. Reject integer-valued
+numbers outside ±9007199254740991 using the input value before binary64
+rounding. Use strings for larger integers or precision beyond binary64.
+`readRevision` returns the canonical JSON value; original JSON wire spelling
+is not part of this representation. For non-JSON
 bindings, accept only values that have the same JCS interpretation. Compare
 the normalized content or a digest of its unambiguous encoding; do not hash
 the raw wire envelope. Identical content under another encoding is a different
@@ -105,8 +108,9 @@ object. Pinning an ID does not guarantee retention.
 ## An open file is a lease on data
 
 A directory entry is a durable reference; opening it acquires scoped,
-time-bounded access to an exact revision or representation. Resolve a live
-entry at acquisition, then keep that revision for the life of the handle.
+time-bounded access. A pinned open keeps the resolved revision for the life
+of its handle. A following open starts at the resolved revision and may
+advance only within its admitted item or session.
 For Git this can include the repository, commit and tree entry; the bytes may
 be served by any currently authorized binding that preserves the requested
 representation. A lease does not transfer ownership or promise a local copy.

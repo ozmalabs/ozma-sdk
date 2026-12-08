@@ -21,7 +21,9 @@
         "kind": {"type": "string", "enum": ["original", "image", "font", "script", "theme", "preview", "other"]},
         "executable": {"type": "boolean"},
         "sandbox": {"type": "string", "enum": ["iframe", "wasm", "none"]}
-      }
+      },
+      "if": {"required": ["executable"], "properties": {"executable": {"const": true}}},
+      "then": {"required": ["sandbox"], "properties": {"sandbox": {"enum": ["iframe", "wasm"]}}}
     },
     "Provenance": {
       "type": "object",

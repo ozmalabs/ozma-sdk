@@ -7,8 +7,8 @@ control surface, an RGB controller, or a native OzmaOS surface.
 All of these adapters consume the **same protobuf Display protocol**. They do
 not need the legacy JSON layout/data frames, and they do not need a code
 generation or gRPC build step for the controller to talk to them. The canonical
-design is in [`protobuf-core-plan.md`](protobuf-core-plan.md); the browser
-reference implementation is in [`web/display/`](../web/display/README.md).
+design is in [`protobuf-core-plan.md`](https://github.com/ozmalabs/ozma/blob/main/docs/protobuf-core-plan.md); the browser
+reference implementation is in [`web/display/`](https://github.com/ozmalabs/ozma/tree/main/web/display).
 
 ## The device model
 
@@ -138,7 +138,7 @@ generated `controller/proto_gen` bindings. If the bindings are missing, run
 
 | Device class | Rendering / transport | Practical libraries | Notes |
 |---|---|---|---|
-| Browser or kiosk | WebSocket, Canvas or DOM | Existing [`web/display`](../web/display/README.md) adapter; no npm dependencies | Reference adapter. Renders generic widgets and lists all definition fields. Reuses the same registration/ack and binary frames. |
+| Browser or kiosk | WebSocket, Canvas or DOM | Existing [`web/display`](https://github.com/ozmalabs/ozma/tree/main/web/display) adapter; no npm dependencies | Reference adapter. Renders generic widgets and lists all definition fields. Reuses the same registration/ack and binary frames. |
 | Linux SBC or e-ink | Python over WebSocket; Pillow drawing | `DisplayClient`, `Pillow`, `epd-waveshare`; alternatively Rust `epd-waveshare` | Render only on changed fields and at the panel's refresh rate. Prefer full refreshes for big changes and partial refreshes for numbers. Keep a framebuffer cache to avoid flicker. |
 | ESP32 / MCU | WebSocket or a small TLS TCP link; on-device drawing | `nanopb` or `protobuf-c`; `LVGL`, `Slint`, or `embedded-graphics` | Use the generated `.proto` sources or a tiny TLV decoder for the subset you need. Keep the definition document in flash, field values in RAM. `postcard` is optional for a separate MCU-to-peripheral link, not for the controller wire protocol. |
 | Stream Deck | USB HID; per-key images | `elgato-streamdeck` (Python) or `hidapi` | Render key images from definition actions/fields. Map each key to an action id and send `ActionInvoke`. A definition change means re-rendering the key layout, not the whole protocol. |
@@ -148,7 +148,7 @@ generated `controller/proto_gen` bindings. If the bindings are missing, run
 
 ### Browser and kiosk
 
-The existing [`web/display`](../web/display/README.md) adapter is the reference
+The existing [`web/display`](https://github.com/ozmalabs/ozma/tree/main/web/display) adapter is the reference
 consumer. It demonstrates registration, frame decoding, field binding, action
 invocation, and reconnect backoff in dependency-free JavaScript. A kiosk build
 can serve those files locally; no bundler is required.

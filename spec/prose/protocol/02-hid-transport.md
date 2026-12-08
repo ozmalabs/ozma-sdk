@@ -1,5 +1,10 @@
 # 02 — HID Transport
 
+> **Historical protocol (0.1).** The unsequenced UDP datagrams below cannot
+> prevent reordered key state from sticking. Do not carry this behavior into
+> a current input binding: use authenticated, ordered state or sequence-aware
+> delivery with bounded recovery and release on session loss.
+
 **Protocol-Version:** 0.1
 **Transport:** UDP unicast, Controller → active Node
 **Default port:** 7331 (node side)

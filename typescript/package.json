@@ -1,6 +1,6 @@
 {
   "name": "@ozma/sdk",
-  "version": "0.1.0-dev.12",
+  "version": "0.1.0-dev.13",
   "description": "MIT-licensed TypeScript bindings for the Ozma protocol",
   "license": "MIT",
   "type": "module",
@@ -30,10 +30,11 @@
     "test": "tsx --test test/*.test.ts",
     "prepack": "npm run build"
   },
-  "dependencies": {
+  "peerDependencies": {
     "@bufbuild/protobuf": "^2.17.0"
   },
   "devDependencies": {
+    "@bufbuild/protobuf": "2.17.0",
     "@bufbuild/protoc-gen-es": "2.13.0",
     "@types/node": "^20.19.43",
     "ajv": "8.18.0",

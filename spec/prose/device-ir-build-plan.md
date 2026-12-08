@@ -84,7 +84,7 @@ and unsupported-construct diagnostics remain a required part of checkpoint 2
 before any spec is executable.
 
 **Delivered:** `ozma-device-ir` v1 model and `schemas/device/ir-v1.schema.json`
-cover I²C, SPI, CAN, UART, GPIO, ADC, PWM, and 1-Wire bindings; transaction,
+cover I²C, SPI, CAN, UART, GPIO, ADC, PWM, 1-Wire and Type-C bindings; transaction,
 read, delay, expression, assertion, output, and bounded-repeat operations;
 capability declarations; and provenance. The validator rejects invalid bus
 references and operation/bus combinations, invalid protocol values, missing
@@ -121,9 +121,9 @@ metrics. The node can select the embedded Si7021 with
 exact `--i2c-allow N:0x40` entry, then initializes and samples the IR through
 the normal sensor sampler. A fake-I²C provider test covers the full identity,
 CRC, conversion, and published-output path. The node bus adapter now supports
-bounded classic-CAN frame send and filtered receive through the existing
-operator allowlist; it enforces send permission, classic 8-byte frames, and
-bounded receive deadlines. The same adapter now maps GPIO input/output, IIO
+bounded classic-CAN and CAN-FD frame send and filtered receive through the
+existing operator allowlist, with protocol-specific frame lengths and bounded
+receive deadlines. The same adapter maps GPIO input/output, IIO
 ADC reads, and PWM set operations through Ozma's existing allowlisted APIs.
 ADC sampling is rate-bounded and averages the requested raw samples; PWM is
 bounded by the definition's frequency and duty range. UART read/write uses
@@ -296,7 +296,7 @@ host timing configuration. Checkpoints `ec5ea24`, `c5500a9`, and `73dcc77`.
 DTS source and emits topology, compatible strings, register ranges, phandle
 references, GPIO, interrupt, supply, and retained-property data. It always
 marks the report non-executable and records unresolved semantics. See
-[`docs/device-tree-import.md`](device-tree-import.md); focused importer and CLI
+[`docs/device-tree-import.md`](https://github.com/ozmalabs/ozma/blob/main/docs/device-tree-import.md); focused importer and CLI
 tests pass. Commit `67f7b62`.
 
 **DDSL partial import:** `ozma-device-import-ddsl` accepts the actual bounded

@@ -128,6 +128,13 @@ value or trailing octets.
 | 1 + T | Header template: length T (1–64), then T octets of template items |
 | 4 + E | BPF object: length E, then E octets of ELF. A host rejects a descriptor whose E exceeds its local object size limit when parsing. |
 
+Before admission, reserve checked byte budgets per attachment, peer and host.
+Retention accounting includes the worst case of flow count × retained frames
+per send flow × maximum frame size and per-frame bookkeeping. Account for
+queues, replay state and map memory separately. Reject an overflowing or
+over-budget descriptor before activation; the descriptor's frame counts alone
+are not a memory limit. Release reserved capacity on attachment teardown.
+
 Initiator and responder roles are those of the bootstrap exchange. A
 descriptor with a nonzero retention limit must have direction `03`, so the
 receiver has a send flow for acknowledgements, and its object must contain an
@@ -287,6 +294,8 @@ code `OZMA_RESET_CODEC_FAILURE` after a failed invocation or
 never calls `encode` with payload for it.
 
 **Decode.** The host splits carrier input into frames using the template,
+rejects a flow outside the descriptor's flow count or a length beyond the
+maximum frame size minus the rendered header before allocating or indexing,
 recovers the flow and the full sequence number (for a truncated number, the
 candidate closest to one more than the largest authenticated number on that
 flow, as in [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000) appendix A.3),
@@ -428,10 +437,12 @@ attachment per TLS session. Salt and info are the same for every attachment
 that uses the same descriptor, so the context is what keeps two attachments on
 one session apart.
 
-Under key schedule `01` every frame is also inside the TLS or QUIC session,
-so traffic is encrypted twice. Revision 1 accepts that cost; whether a later
-key schedule lets the outer session alone protect frames is open (see
-Qualification). Carriers with another key agreement need a new key
+Under key schedule `01` every frame uses the inner AEAD. Only data that
+actually traverses a protected TLS or QUIC carrier also has outer encryption;
+a TLS bootstrap does not protect subsequent bare datagrams. An outer-only
+profile would require authenticated outer protection on the actual data
+carrier and cannot apply to bare carriers. Carriers with another key
+agreement need a new key
 schedule code. Sequence numbers start at 0 on each flow and are never
 reused. A host closes the attachment before a flow's sequence number would
 wrap.
@@ -482,9 +493,8 @@ reference program, and vectors of carrier octets for a fixed attachment
 secret, sequence and payload. It also needs at least one registered edge
 contract: `org.ozma.example-edge/1` is a placeholder, and no usable
 descriptor exists until a real edge contract defines what its streams and
-message labels mean. Two design questions stay open: a key schedule for
-non-IP links without TLS, and whether a key schedule may rely on the outer
-TLS or QUIC session alone to avoid encrypting twice. Negative cases must
+message labels mean. A key schedule for non-IP links without TLS bootstrap
+remains open. Negative cases must
 cover:
 
 - handles: `emit` of an unsealed handle, a handle from another attachment or

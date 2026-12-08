@@ -1,5 +1,6 @@
 {
   "schema": "org.ozma.service-dispatch/1",
+  "hostMesh": "home",
   "revision": "3",
   "units": [
     {

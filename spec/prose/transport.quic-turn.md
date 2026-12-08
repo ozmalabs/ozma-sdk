@@ -1,7 +1,7 @@
 # QUIC/TURN first-class transport — specification
 
 Status: approved direction, 2026-12-02 (added as execution step 5).
-Related: `api-ir-assessment.md`, `protocol.proto-completion.md`, `sdk.ozma-sdk.md`.
+Related: [SDK protocol conventions](../proto/README.md).
 
 ## 1. Why
 
@@ -76,7 +76,12 @@ allocation refreshes, fallback reason. Exposed in diagnostics and controller
 events.
 
 R7 **Compatibility.** Wire protocol unchanged; control remains transport-
-neutral; older peers use the JSON offer and direct paths; TURN is additive.
+neutral. Older JSON offers and direct paths can be used only when their
+endpoint policy is known and satisfies the required security profile. An
+endpoint must bind its profile through authenticated configuration or
+authenticated discovery; if none is available, a client requiring hybrid
+uses only the hybrid handshake and fails closed. Neither direct routing nor
+absence of a profile advertisement authorizes classical fallback. TURN is additive.
 The SDK publishes the candidate/relay schema and conformance vectors.
 
 R8 **QUIC mesh tunnels are a WireGuard alternative.** The mesh overlay must be
@@ -89,19 +94,19 @@ WG is unavailable.
 
 ## 4. Design
 
-### 4.1 Wire model (SDK, next proto change)
+### 4.1 Wire model
 
-`transport.proto` additions (numbers reserved for the next schema bump):
+[`transport.proto`](../proto/ozma/v1/transport.proto) defines:
 
 - `TransportCandidate { kind, mode, endpoint, priority, expires_at,
   certificate_fingerprint, relay }`
 - `TurnRelay { server, realm, nonce, username, credential, transport, ttl }`
-- `TransportDescriptor` gains `repeated TransportCandidate candidates` and an
-  optional `TurnRelay relay`.
+- `TransportDescriptor` carries candidates. Relay details are on the candidate
+  (`relay`, field 7), not the descriptor.
 - `SessionOffer` gains candidate list and expiry; credentials are scoped to the
   session and never repeated in events.
 
-`TransportKind` enum: `HOST`, `SERVER_REFLEXIVE`, `RELAY`.
+`TransportCandidateKind` uses the `TRANSPORT_CANDIDATE_KIND_` prefix.
 
 ### 4.2 Crates
 
@@ -166,8 +171,8 @@ two-endpoint tests run without WireGuard. CA mode validates the issuing CA and
 expected node-ID SAN; explicit fingerprint pinning remains available when no
 CA is configured. Listener/connector identity rotation reloads without peer
 re-pinning. See the Ozma repository's
-[`docs/protocols.md`](../../../docs/protocols.md) and
-[`docs/plan-execution-status.md`](../../../docs/plan-execution-status.md) for
+[`docs/protocols.md`](https://github.com/ozmalabs/ozma/blob/main/docs/protocols.md) and
+[`docs/plan-execution-status.md`](https://github.com/ozmalabs/ozma/blob/main/docs/plan-execution-status.md) for
 the verified implementation details.
 
 The Linux `ozma-client connect-account tunnel --tunnel-transport auto|wg|quic`

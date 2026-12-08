@@ -1,35 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Controlled graph-visit measurement for one indexed admission policy."""
-from collections import Counter, defaultdict
 import unittest
 
 
-class IndexedFixture:
-    def __init__(self, unrelated):
-        self.graph = {f'other:{i}': True for i in range(unrelated)}
-        self.graph.update(grant=True, link=True)
-        self.users = defaultdict(set)
-        self.active = {}
-        self.cost = Counter()
+import sys
+from pathlib import Path
 
-    def establish(self, target, required):
-        for dep in self.graph:
-            self.cost['discovery'] += 1
-            if dep in required:
-                self.users[dep].add(target)
-                self.cost['index'] += 1
-        self.active[target] = all(self.graph.get(dep, False) for dep in required)
-
-    def dispatch(self, target):
-        self.cost['dispatch'] += 1
-        return self.active[target]
-
-    def revoke(self, dep):
-        self.graph[dep] = False
-        for target in self.users[dep]:
-            self.cost['invalidate'] += 1
-            self.active[target] = False
-
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from profile_reference import IndexedFixture
 
 class ApertureCost(unittest.TestCase):
     def test_fixed_workload_and_relevant_revocation(self):

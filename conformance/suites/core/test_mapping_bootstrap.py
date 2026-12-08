@@ -1,33 +1,50 @@
 # SPDX-License-Identifier: MIT
-import struct
+from pathlib import Path
+import sys
 import unittest
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+from mapping_bootstrap import record, transcript
+
+
 class MappingBootstrap(unittest.TestCase):
-    def test_confirmation_requires_exact_selected_index(self):
-        def confirms(record, selected, count):
-            header = struct.pack('>4sBBH', b'OZMB', 1, 3, 1)
-            return selected < count and record == header + bytes([selected])
+    exchange = [
+        ('initiator', bytes.fromhex('4f5a4d420101004102' + '11' * 32 + '22' * 32)),
+        ('responder', bytes.fromhex('4f5a4d420102000101')),
+        ('initiator', bytes.fromhex('4f5a4d420103000101')),
+        ('responder', bytes.fromhex('4f5a4d420104000101')),
+    ]
 
-        self.assertTrue(confirms(bytes.fromhex('4f5a4d420103000101'), 1, 2))
-        for record, selected in [('4f5a4d420103000100', 1),  # different selection
-                                 ('4f5a4d420103000102', 2),  # outside offer
-                                 ('4f5a4d42010300020100', 1),  # excess operand
-                                 ('4f5a4d4201030001', 1)]:  # premature EOF
-            with self.subTest(record=record):
-                self.assertFalse(confirms(bytes.fromhex(record), selected, 2))
+    def test_negotiation_and_handoff(self):
+        self.assertEqual(transcript(self.exchange), (1, b''))
+        ready = self.exchange[-1][1]
+        self.assertEqual(transcript(self.exchange[:-1] + [('responder', ready + b'OZMBpayload')]),
+                         (1, b'OZMBpayload'))
+        self.assertEqual(transcript(self.exchange[:1] + [('responder', bytes.fromhex('4f5a4d4201050000'))]),
+                         (None, b''))
 
-    def test_nonfirst_selection_and_record_boundary(self):
-        first, second = bytes([0x11]) * 32, bytes([0x22]) * 32
-        offer = bytes.fromhex('4f5a4d420101004102') + first + second
-        magic, version, kind, length = struct.unpack('>4sBBH', offer[:8])
-        self.assertEqual((magic, version, kind, length), (b'OZMB', 1, 1, 65))
-        count = offer[8]
-        self.assertEqual(length, 1 + count * 32)
-        keys = [offer[i:i+32] for i in range(9, len(offer), 32)]
-        index = next(i for i, key in enumerate(keys) if key == second)
-        for kind, expected in [(2, '4f5a4d420102000101'), (3, '4f5a4d420103000101'),
-                               (4, '4f5a4d420104000101')]:
-            self.assertEqual(struct.pack('>4sBBHB', magic, version, kind, 1, index).hex(), expected)
-        stream = bytes.fromhex(expected) + b'payload'
-        self.assertEqual(stream[8 + int.from_bytes(stream[6:8], 'big'):], b'payload')
+    def test_record_rejection(self):
+        for value, reason in [
+            ('4f5a4d4201010202', 'length exceeds'),
+            ('4f5a4d420101000100', 'offer count'),
+            ('4f5a4d420101000111', 'offer count'),
+            ('4f5a4d420101004102' + '11' * 64, 'duplicate offer'),
+            ('4f5a4d420105000100', 'type or payload'),
+            ('4f5a4d4201030001', 'truncated bootstrap payload'),
+        ]:
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, reason):
+                record(bytes.fromhex(value))
+
+    def test_turns_and_selection(self):
+        for index, direction, value, reason in [
+            (1, 'initiator', '4f5a4d420102000101', 'direction or type'),
+            (1, 'responder', '4f5a4d420104000101', 'direction or type'),
+            (1, 'responder', '4f5a4d420102000102', 'outside offer'),
+            (2, 'initiator', '4f5a4d420103000100', 'confirm index'),
+            (3, 'initiator', '4f5a4d4201050000', 'direction or type'),
+        ]:
+            exchange = self.exchange.copy()
+            exchange[index] = (direction, bytes.fromhex(value))
+            with self.subTest(index=index, value=value), self.assertRaisesRegex(ValueError, reason):
+                transcript(exchange)

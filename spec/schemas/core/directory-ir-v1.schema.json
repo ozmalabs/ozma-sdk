@@ -309,6 +309,7 @@
               "missing-source-id",
               "missing-role-scope",
               "unresolved-external-value",
+              "uninterpreted-attribute-options",
               "unrecognised-assignment-target",
               "non-exportable-secret",
               "missing-assignment-owner",

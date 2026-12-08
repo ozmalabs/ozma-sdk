@@ -163,8 +163,20 @@ class VaultGraph(unittest.TestCase):
     def test_secret_members_are_not_schema_valid(self):
         bad = copy.deepcopy(self.graph)
         bad['items'][2]['value'] = 'hunter2'
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             verify(bad)
+
+    def test_release_required_and_base_enum(self):
+        schema = json.loads(SCHEMA.read_text())
+        item = copy.deepcopy(self.graph['items'][0])
+        validator = Draft202012Validator({'$defs': schema['$defs'], '$ref': '#/$defs/item'})
+        errors = list(validator.iter_errors(item | {'release': ['invalid-release']}))
+        self.assertTrue(any(e.validator == 'enum' and list(e.path) == ['release', 0]
+                            and list(e.schema_path) == ['properties', 'release', 'items', 'enum']
+                            for e in errors), errors)
+        del item['release']
+        errors = list(validator.iter_errors(item))
+        self.assertTrue(any(e.validator == 'required' and list(e.path) == [] for e in errors), errors)
 
     def test_reference_adapter_applies_verify(self):
         import subprocess

@@ -12,7 +12,7 @@ No ports are exposed to the internet.
 | 7332 | UDP | Controller → Node | MJPEG camera frames (→ UVC gadget) |
 | 7340 | UDP | Node ↔ Controller | Opus compressed audio (RTP) |
 | 7380 | TCP | Any → Controller | HTTP REST API + WebSocket |
-| 7381 | TCP | Node → Controller | OTA firmware update (HTTP GET) |
+| 7381 | TCP | Controller → Node | Historical node HTTP status and command service; the node fetched updates from controller port 7380 |
 | 47984 | TCP | Controller → Video Node | Sunshine/HTTPS handshake |
 | 47989 | TCP | Controller → Video Node | Sunshine/HTTP handshake |
 | 48010 | TCP | Controller → Video Node | Sunshine/RTSP session setup |

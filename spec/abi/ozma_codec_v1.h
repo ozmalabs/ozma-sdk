@@ -92,6 +92,20 @@ struct ozma_flush_ctx {
 	ozma_u8 pad[5];
 };
 
+/* This context ABI uses 64-bit BPF pointers, including in userspace. */
+#ifdef __cplusplus
+#define OZMA_ABI_ASSERT static_assert
+#else
+#define OZMA_ABI_ASSERT _Static_assert
+#endif
+OZMA_ABI_ASSERT(sizeof(void *) == 8, "Ozma codec ABI requires 64-bit pointers");
+OZMA_ABI_ASSERT(sizeof(struct ozma_encode_ctx) == 32, "Ozma encode context size");
+OZMA_ABI_ASSERT(__builtin_offsetof(struct ozma_encode_ctx, stream_off) == 8, "Ozma encode offset");
+OZMA_ABI_ASSERT(sizeof(struct ozma_decode_ctx) == 24, "Ozma decode context size");
+OZMA_ABI_ASSERT(__builtin_offsetof(struct ozma_decode_ctx, seq) == 8, "Ozma decode offset");
+OZMA_ABI_ASSERT(sizeof(struct ozma_flush_ctx) == 16, "Ozma flush context size");
+#undef OZMA_ABI_ASSERT
+
 /*
  * Operations, exposed as BTF external functions (Linux kfuncs). dst and src
  * point to program stack or map value memory of at least len octets.
