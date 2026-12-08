@@ -1229,6 +1229,7 @@
             "op": {
               "const": "can_send"
             },
+            "id": {"maximum": 536870911},
             "data": {
               "type": "array"
             },
@@ -1239,6 +1240,9 @@
               "type": "boolean"
             }
           },
+          "if": {"required": ["fd"], "properties": {"fd": {"const": true}}},
+          "then": {"properties": {"data": {"anyOf": [{"maxItems":8},{"minItems":12,"maxItems":12},{"minItems":16,"maxItems":16},{"minItems":20,"maxItems":20},{"minItems":24,"maxItems":24},{"minItems":32,"maxItems":32},{"minItems":48,"maxItems":48},{"minItems":64,"maxItems":64}]}}},
+          "else": {"properties": {"data": {"maxItems":8}, "brs": {"const": false}}},
           "required": [
             "op",
             "bus",
@@ -1261,6 +1265,7 @@
             "op": {
               "const": "can_receive"
             },
+            "length": {"maximum": 64},
             "fd": {
               "type": "boolean"
             }

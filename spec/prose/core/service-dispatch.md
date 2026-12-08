@@ -45,7 +45,8 @@ Drop-ins and generated units are separate documents and are not merged.
   session, a principal or a mesh. There is one shared lease per resource and
   domain value. Every holder must fall inside that domain according to its
   admitted decisions, so a host-native instance, which has none, can share only
-  within the mesh. An empty lease stays warm for reuse. A running instance
+  within the explicitly declared `hostMesh`. An empty lease stays warm for
+  reuse. A running instance
   binds each template resource exactly once. `reused` is the provider's report
   that the binding attached to an existing warm lease. It is informative and is
   not checked.

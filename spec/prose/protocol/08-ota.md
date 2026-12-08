@@ -1,5 +1,26 @@
 # 08 — OTA Firmware Update
 
+> **Historical protocol (0.1).** The HTTP examples below document the legacy
+> design, not an admissible update or command interface. They must not be used
+> to authorize firmware activation or state-changing commands.
+
+## Requirements for an admitted update binding
+
+Verify a signed manifest or equivalent signed image envelope against a
+provisioned update trust anchor before writing any firmware partition or
+changing boot state. Authenticated metadata binds the payload digest, target
+hardware and a monotonic update revision; an unsigned discovery response,
+its hash or its `required` flag grants no authority. Verify the downloaded
+payload against the authenticated digest. Reject unknown signers, mismatched
+targets and lower revisions. Equal revisions are a no-op only for the same
+verified artifact; conflicting artifacts fail. Persist the accepted revision
+across restart. A separately authorized, verified recovery slot is not a
+network downgrade path. See [boot integrity](../profiles/boot-integrity.md).
+
+Authenticate the controller and authorize each command before dispatch.
+Unauthenticated `/cmd/` is not an admitted endpoint; network membership alone
+does not authorize commands or persistent state changes.
+
 **Protocol-Version:** 0.1
 **Transport:** HTTP (TCP)
 **Default port:** 7381 (node side)
@@ -61,8 +82,8 @@ Response:
 }
 ```
 
-If `version` equals the node's current version, the node does nothing.
-If `required: true`, the node must update before activating.
+In the historical flow, `required` was a scheduling hint. It cannot override
+the verified target, signature or monotonic revision checks above.
 
 ---
 

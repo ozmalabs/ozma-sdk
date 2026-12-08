@@ -31,7 +31,7 @@
 
 - Fix schema acceptance of valid CMSIS-SVD imports, non-executable widget
   assets and blocked or unknown firmware transitions without a method.
-- Check protobuf compatibility in SDK CI against all 14 released descriptors.
+- Check protobuf compatibility in SDK CI against every release tag.
 - Require native-state fidelity across IR profiles with a shared round-trip
   suite, including reject-rather-than-drop vectors. Resolve registry schema
   identifiers offline.
@@ -44,8 +44,8 @@
 Qualification covers schema and contract fixtures, round-trip and synthetic
 decision vectors, examples, language tests and generated bindings. Live
 directory tenants, device-management providers, attestation verifiers and
-provider hardware are outside the qualification of this tag. Language
-packages are versioned separately.
+provider hardware are outside the qualification of this tag. The TypeScript
+package follows the SDK release version.
 
 ## 0.1.0-dev.11
 

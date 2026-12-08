@@ -99,18 +99,20 @@ def verify(doc):
                 raise ValueError(f'lease {lease["id"]}: duplicate shared claim in scope {lease["scope"]}')
             shared.add(claim)
             for holder in lease['holders']:
-                if not within(instances[holder], resource['shareWithin'], lease['scope']):
+                if not within(instances[holder], resource['shareWithin'], lease['scope'], doc.get('hostMesh')):
                     raise ValueError(f'lease {lease["id"]}: holder {holder} is outside its '
                                      f'{resource["shareWithin"]} scope {lease["scope"]}')
 
 
-def within(instance, domain, scope):
+def within(instance, domain, scope, host_mesh):
     """Whether an instance's Ozma admission places it in a sharing domain.
 
     Session and principal sharing need Ozma evidence. A host-native instance
     carries no admitted decision, so it can share only within the mesh.
     """
     if domain == 'mesh':
+        if not instance['admitted']:
+            return host_mesh == scope
         return all(a['principal']['mesh'] == scope for a in instance['admitted'])
     field = 'session' if domain == 'session' else 'principal'
     return bool(instance['admitted']) and all(
@@ -132,7 +134,7 @@ LIST_KEYS = {'Documentation', 'Requires', 'After', 'Before', 'Wants', 'ListenStr
 def unit_observation(data):
     """Map a systemd unit file onto {section: {key: value}}, or refuse."""
     sections, current, unsupported = {}, None, []
-    for number, line in enumerate(data.decode('utf-8').splitlines(), 1):
+    for number, line in enumerate(data.decode('utf-8').split('\n'), 1):
         text = line.strip()
         if not text or text[0] in '#;':
             continue
@@ -151,6 +153,8 @@ def unit_observation(data):
             elif key in LIST_KEYS:
                 # An empty assignment resets the list, as in systemd.
                 sections[current][key] = sections[current].get(key, []) + value.split() if value else []
+            elif key in sections[current]:
+                unsupported.append(f'line {number}: repeated scalar {key}')
             else:
                 sections[current][key] = value
     if unsupported:

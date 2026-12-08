@@ -72,6 +72,16 @@ class PortableAppSchemaConformance(unittest.TestCase):
         manifest = next(v["document"] for v in VECTORS if "duplicate capability ID" in v["name"])
         self.assertTrue(self.validate_document(manifest))
 
+    def test_required_logging_and_uncertain_denial(self):
+        manifest = next(v['document'] for v in VECTORS if 'logging' in v['document'] and v['expected'] == 'valid')
+        validator = Draft202012Validator({'$defs': SCHEMA['$defs'], '$ref': '#/$defs/manifest'})
+        invalid = dict(manifest)
+        del invalid['logging']
+        errors = list(validator.iter_errors(invalid))
+        self.assertEqual([(e.validator, list(e.path)) for e in errors], [('required', [])])
+        Draft202012Validator({'$defs': SCHEMA['$defs'], '$ref': '#/$defs/denial'}).validate(
+            {'code': 'outcome_uncertain', 'retryable': False})
+
     def test_loader_rejects_duplicate_keys_and_nonfinite_numbers(self):
         from tempfile import NamedTemporaryFile
 

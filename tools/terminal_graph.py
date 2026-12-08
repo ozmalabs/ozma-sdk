@@ -104,8 +104,10 @@ def tmux_layout_leaves(layout):
             raise ValueError('truncated tmux layout')
         return body[pos]
 
-    def node():
+    def node(depth=0):
         nonlocal pos
+        if depth >= 128:
+            raise ValueError('tmux layout nesting exceeds supported depth')
         match = cell.match(body, pos)
         if not match:
             raise ValueError('malformed tmux layout')
@@ -113,10 +115,10 @@ def tmux_layout_leaves(layout):
         if pos < len(body) and body[pos] in '{[':
             close = '}' if body[pos] == '{' else ']'
             pos += 1
-            node()
+            node(depth + 1)
             while peek() == ',':
                 pos += 1
-                node()
+                node(depth + 1)
             if peek() != close:
                 raise ValueError('malformed tmux layout')
             pos += 1
@@ -641,6 +643,8 @@ def credential_plan(graph, transport_id, usable):
             for ref in auth['credentials'] if ref in usable]
     withheld = [ref for ref in auth['credentials'] if ref not in usable]
     trust = auth.get('hostTrust')
+    if transport['provider'] == 'openssh' and trust is None:
+        return {'status': 'refused', 'reason': 'host trust unavailable', 'withheld': withheld}
     if trust is not None and trust not in usable:
         return {'status': 'refused', 'reason': 'host trust unavailable', 'withheld': withheld + [trust]}
     if not plan:
@@ -655,8 +659,8 @@ def substitution(old, new):
     """Observable differences when one transport replaces another."""
     changes = []
     for key in ('kind', 'roaming', 'localEcho', 'scrollback', 'auth'):
-        if old[key] != new[key]:
-            changes.append({'property': key, 'from': old[key], 'to': new[key]})
+        if old.get(key) != new.get(key):
+            changes.append({'property': key, 'from': old.get(key), 'to': new.get(key)})
     return changes
 
 
@@ -712,18 +716,20 @@ def tmux_replacement(conf):
     declared mapping is reported, never ignored.
     """
     settings, unsupported = {}, []
-    for number, line in enumerate(conf.decode('utf-8').splitlines(), 1):
+    for number, line in enumerate(conf.decode('utf-8').split('\n'), 1):
         words = tmux_words(line)
         if words == []:
             continue
         if words and words[0] in ('set', 'set-option') and len(words) >= 3:
             flags = [w for w in words[1:] if w.startswith('-')]
-            name, *value = [w for w in words[1:] if not w.startswith('-')]
-            if set(flags) <= {'-g'} and name in TMUX_OPTIONS and len(value) == 1:
+            arguments = [w for w in words[1:] if not w.startswith('-')]
+            if set(flags) <= {'-g'} and len(arguments) == 2 and arguments[0] in TMUX_OPTIONS:
+                name, value = arguments
                 key, convert = TMUX_OPTIONS[name]
                 try:
-                    settings[key] = convert(value[0])
-                    continue
+                    if convert is not int or (value.isascii() and value.isdecimal()):
+                        settings[key] = convert(value)
+                        continue
                 except (KeyError, ValueError):
                     pass
         unsupported.append(f'line {number}: {line.strip()}')
@@ -774,11 +780,11 @@ def ssh_replacement(conf):
     across repeated `Host` blocks for the same name.
     """
     hosts, current, unsupported = {}, None, []
-    for number, line in enumerate(conf.decode('utf-8').splitlines(), 1):
+    for number, line in enumerate(conf.decode('utf-8').split('\n'), 1):
         text = line.strip()
         if not text or text.startswith('#'):
             continue
-        key, _, value = re.sub(r'\s*=\s*|\s+', ' ', text, count=1).partition(' ')
+        key, _, value = re.sub(r'[ \t]*=[ \t]*|[ \t]+', ' ', text, count=1).partition(' ')
         key, value = key.lower(), value.strip()
         plain = value and not set(value) & set('#"\'%$\\ \t')
         if key == 'host' and plain and not set(value) & set('*?!,'):

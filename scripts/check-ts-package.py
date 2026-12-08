@@ -69,10 +69,9 @@ def verify(archive):
             or {m.name for m in members} != {'package/' + p for p in expected}):
         raise ValueError('unexpected or missing package files')
     for path in expected:
-        # Sources are compared with the commit, not the working tree, so a
-        # local edit cannot be packed under a committed identity.
+        # Tracked inputs are compared with the commit; dist is built locally.
         wanted = (subprocess.check_output(['git', 'show', f'HEAD:./{path}'])
-                  if path in sources else Path(path).read_bytes())
+                  if not path.startswith('dist/') else Path(path).read_bytes())
         if archive.extractfile('package/' + path).read() != wanted:
             raise ValueError(f'packaged bytes differ: {path}')
     package = json.loads(Path('package.json').read_text())

@@ -20,10 +20,9 @@ continues to work unchanged.
 
 A `FontIntent` describes what a font is for, not just what family was named:
 
-- **Role**: display, heading, body, label, numeric, monospace, icon, or
-  decorative.
-- **Classification**: serif, sans, slab, rounded, condensed, script, bitmap, and
-  similar shape vocabulary.
+- **Role**: body, label, numeric, display, caption, icon, brand, or code.
+- **Classification**: sans, serif, mono, display, script, or icon. For example,
+  condensed is a width trait, and bitmap is an asset format.
 - **Metrics**: target size, weight, width, x-height expectation, and tabular
   number needs.
 - **Coverage**: scripts, glyph ranges, symbols, ligatures, and shaping features.

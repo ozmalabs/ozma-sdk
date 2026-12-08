@@ -29,7 +29,9 @@
         "license": {"type": "string"},
         "embedding_allowed": {"type": "boolean"},
         "private": {"type": "boolean"}
-      }
+      },
+      "if": {"required": ["executable"], "properties": {"executable": {"const": true}}},
+      "then": {"required": ["sandbox"], "properties": {"sandbox": {"enum": ["iframe", "wasm"]}}}
     },
     "FontIntent": {
       "type": "object",

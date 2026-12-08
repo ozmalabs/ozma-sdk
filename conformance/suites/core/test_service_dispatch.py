@@ -156,6 +156,8 @@ class ServiceDispatch(unittest.TestCase):
         self.rejects(ownerless, ValidationError)
 
     def test_systemd_reader_refuses_unknown(self):
+        with self.assertRaisesRegex(Unsupported, 'repeated scalar ExecStart'):
+            unit_observation(b'[Service]\nExecStart=/bin/first\nExecStart=/bin/second\n')
         unit = (FIXTURES / 'sshd.socket').read_bytes()
         self.assertEqual(unit_observation(unit)['Socket'], {'ListenStream': ['22'], 'Accept': 'yes'})
         for extra in (b'ExecStart=/bin/x %i\n', b'[X-Vendor]\n', b'Future=1\n', b'After=a \\\n'):

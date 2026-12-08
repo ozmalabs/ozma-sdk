@@ -2,7 +2,7 @@
 
 **Status:** Executable plan derived from
 [`display-widget-library-research.md`](display-widget-library-research.md).
-Implemented: M0–M4, M6, and most of M5/M7. See §6.1 for the current task
+Implemented slices span M0–M7. See §6.1 for the current task
 ledger and remaining render/CI hardening work.
 **Scope:** widget/theme repository, shared database, lossless Widget IR,
 font intent/translation, render adapters, importers, and built-in themes.
@@ -117,7 +117,7 @@ M0 must land before B/C/D/E merge to avoid schema churn.
 
 | Milestone | State | Landed | Remaining |
 |---|---|---|---|
-| M0 Contracts | **Done** | `ozma-display-ir` models/validation/canonical hash; `controller/display_ir.py` parity; six `schemas/display/*.schema.json`; golden fixtures; lossless capture arrays aligned across Rust/Python/importers | `WGT-004` cross-link in `docs/protocols.md` |
+| M0 Contracts | **Done** | `ozma-display-ir` models/validation/canonical hash; `controller/display_ir.py` parity; `schemas/display/` contracts and golden fixtures; lossless capture arrays aligned across Rust/Python/importers | `WGT-004` cross-link in `docs/protocols.md` |
 | M1 Local repository | **Done** | `controller/asset_repository.py` index/cache/install/update/rollback, hashes, signatures, safe extraction, sync policy, API router; `retro-gauges` manifest migrated; `WidgetPack` preserves repository fields; signed Connect index sync interop tested | Operator deployment tuning only |
 | M2 Connect shared DB | **Private service work** | Hosted asset database, object storage, signed index API, submission/review routes, and cloud bootstrap belong in private `ozmaconnect`; public Ozma retains only local repository/client support | Schema and licence review, service integration, production key management |
 | M3 IR/translation core | **Done** | IR→`ScreenLayout`/`DisplayDefinition`, compact `meta.ozma_ir`, validation, export-report helper; adapters for gauge/bar/number/text/sparkline/status/icon/table/card; PNG render-plan/SVG, fake-canvas PNG/JPEG tests, LVGL export; browser/LVGL/Adaptive Cards goldens | Real raster run requires optional `@napi-rs/canvas`; per-target visual pixel snapshots |
@@ -135,7 +135,7 @@ Known gaps for the next slice:
 3. Optional field validation of the shipped default-on `local` profile; Connect
    hosted submission/review service. The local profile is on by default, while sync stays
    `offline` and importers require `OZMA_DISPLAY_PROFILE=full`.
-4. Live font shaping/render comparison and WOFF2 writing with `brotli`.
+4. Live font shaping/render comparison; WOFF2 writing uses the available Brotli path.
 
 ## 7. Task backlog
 

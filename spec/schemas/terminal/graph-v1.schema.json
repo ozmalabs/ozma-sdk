@@ -430,6 +430,8 @@
             "properties"
           ],
           "properties": {
+            "defaultForeground": {"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},
+            "defaultBackground": {"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},
             "colour": {
               "enum": [
                 "none",

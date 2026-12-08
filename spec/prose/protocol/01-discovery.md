@@ -112,6 +112,7 @@ Nodes use this to locate the Controller for OTA updates and configuration.
 ## Security note
 
 All discovery traffic is on the isolated LAN with no internet routing.
-mDNS has no authentication; this is acceptable for the threat model (physical
-access to the LAN = physical access to the machines). A future `trust` TXT
+mDNS advertisements are unauthenticated discovery hints. LAN membership does
+not establish physical access, peer identity, or authority to send commands
+or install firmware. A future `trust` TXT
 field is reserved for pre-shared key fingerprints.

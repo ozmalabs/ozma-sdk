@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 import base64
 import json
 from pathlib import Path
@@ -6,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from referencing import Registry, Resource
 
 
@@ -40,9 +41,12 @@ class OzmaFsContracts(unittest.TestCase):
         for invalid in (request | {"mode": "pinned"}, request | {"target": pinned}):
             with self.assertRaises(ValidationError):
                 validator.validate(invalid)
-        validator = Draft202012Validator(operation["output"], registry=REGISTRY)
+        validator = Draft202012Validator(operation["output"], registry=REGISTRY, format_checker=FormatChecker())
         result = {"handle": "h1", "initial": pinned, "position": "p1", "expiresAt": "2030-01-01T00:00:00Z"}
         validator.validate(result)
+        with self.assertRaises(ValidationError) as invalid:
+            validator.validate(result | {"expiresAt": "yesterday"})
+        self.assertEqual(invalid.exception.validator, "format")
         with self.assertRaises(ValidationError):
             validator.validate(result | {"initial": target})
         del result["position"]
@@ -56,7 +60,7 @@ class OzmaFsContracts(unittest.TestCase):
             "mediaType": "application/octet-stream", "encoding": "base64", "value": "AAE=",
         }
         validator.validate(request)
-        for change in ({"value": "bad!"}, {"expectedRevision": ""}):
+        for change in ({"value": "bad!"}, {"value": "AAF="}, {"value": "AAE=\n"}, {"expectedRevision": ""}):
             with self.assertRaises(ValidationError):
                 validator.validate(request | change)
 

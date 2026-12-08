@@ -75,6 +75,10 @@ already have switched parsers. Emit READY in full before any responder
 payload. Only parse control records while negotiating; after the switch,
 even payload beginning with `OZMB` belongs to the selected mapping. Use a
 finite local establishment deadline and discard partial records on EOF.
+Enforce local limits on concurrent bootstraps and attachments both per
+authenticated peer and globally. Charge reservations before accepting more
+work and release them on rejection, timeout or teardown. Include pending
+record storage and descriptor validation work in those limits.
 
 ## Byte vector
 

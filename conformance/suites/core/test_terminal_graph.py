@@ -116,6 +116,15 @@ class TerminalGraph(unittest.TestCase):
         self.assertIn('auth', changes)
 
     def test_graph_integrity(self):
+        for mutate, reason in (
+            (lambda g: g['sessions'][0]['windows'][0]['panes'][0].update(endpoint='missing'), 'names no endpoint'),
+            (lambda g: g['presentations'][1].update(lastActive=g['presentations'][0]['lastActive'], access='input'),
+             'tied lastActive values'),
+        ):
+            graph = copy.deepcopy(self.graph)
+            mutate(graph)
+            with self.assertRaisesRegex(ValueError, reason):
+                verify(graph)
         for mutate in (lambda g: g['sessions'][0]['windows'][0]['panes'].pop(),
                        lambda g: g['presentations'][0].update(session='missing'),
                        lambda g: g['sessions'][0]['windows'][0]['layout'].update(value='0000,80x24,0,0,0'),
@@ -132,6 +141,12 @@ class TerminalGraph(unittest.TestCase):
     def test_native_replacement_refuses_unknown(self):
         self.assertEqual(tmux_replacement((FIXTURES / 'tmux.conf').read_bytes()),
                          {'scrollbackLines': 10000, 'sizePolicy': 'smallest', 'term': 'tmux-256color'})
+        for text in (b'set -g -q', b'set -g history-limit 1_000',
+                     'set -g history-limit 100\u2028set -g history-limit 200'.encode()):
+            with self.assertRaisesRegex(Unsupported, 'line 1:'):
+                tmux_replacement(text)
+        with self.assertRaisesRegex(Unsupported, 'line 1:'):
+            ssh_replacement('Host a\u2028HostName evil.example'.encode())
         cases = ((tmux_replacement, 'tmux.conf', 'future-required-hook'),
                  (alacritty_replacement, 'alacritty.toml', 'future-required-shader'),
                  (ssh_replacement, 'ssh_config', 'Future-Required-Option'))
@@ -207,7 +222,7 @@ class Clipboard(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify(self.graph)
         self.graph['sessions'][0]['clipboard'] = {'mode': 'follow-active', 'links': [{'clipboard': 'cb.web', 'direction': 'write'}]}
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             verify(self.graph)
 
 
@@ -228,11 +243,13 @@ class Credentials(unittest.TestCase):
     def test_refuses_without_host_trust_or_credential(self):
         self.assertEqual(credential_plan(self.graph, 't.ssh', {'c.ozma-cert'})['reason'], 'host trust unavailable')
         self.assertEqual(credential_plan(self.graph, 't.ssh', {'c.prod-hosts'})['reason'], 'no usable credential')
+        del next(t for t in self.graph['transports'] if t['id'] == 't.ssh')['auth']['hostTrust']
+        self.assertEqual(credential_plan(self.graph, 't.ssh', {'c.ozma-cert'})['reason'], 'host trust unavailable')
 
     def test_graph_holds_references_not_material(self):
         bad = copy.deepcopy(self.graph)
         bad['credentials'][1]['privateKey'] = '-----BEGIN OPENSSH PRIVATE KEY-----'
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             verify(bad)
 
     def test_credential_rules(self):

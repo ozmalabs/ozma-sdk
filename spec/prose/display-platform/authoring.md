@@ -10,12 +10,12 @@ so a contract can exist before every target consumes it.
 
 `WidgetIR` is the lossless interchange model for a widget. A widget has:
 
-- an identity and version (`id`, `version`, `schema`);
-- source provenance, including the original format and raw document;
-- a tree of nodes with geometry, style, data bindings, and children;
+- an identity and kind (`id`, `kind`);
+- source provenance (`source`), including format and source hash;
+- a semantic widget binding (`binding`), with optional layout and style;
 - asset references (images, fonts, scripts) that are content-addressed;
-- design-language metadata (`vibe`, `shape`, `coherence`);
-- translation metadata used to build export reports.
+- design-language metadata (`vibe`, `shape`);
+- a separate source/translation report for fidelity claims.
 
 Author original IR when you can. The contracts and validators are implemented
 in `ozma-display-ir` (Rust), `controller/display_ir.py` (Python), and the JSON

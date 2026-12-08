@@ -13,14 +13,14 @@ contract. Keep third-party licence and provenance information with every pack.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `id` | yes | Stable pack identifier (`[A-Za-z0-9][A-Za-z0-9._-]*`) |
+| `id` | yes | Stable, nonempty pack identifier |
 | `type` | yes | `widget_pack`, `theme_pack`, `description_pack`, or `import_pack` |
 | `name` | yes | Human-readable name |
 | `version` | yes | Pack version; versions are immutable once published |
-| `schema` | recommended | Defaults to `org.ozma.asset-pack/1` |
+| `schema` | yes | `org.ozma.asset-pack/1` |
 | `author` | yes in practice | Author or publisher identity |
 | `description` | recommended | Short summary |
-| `license` / `licence` | yes | SPDX expression, for example `MIT` |
+| `license` | yes | SPDX expression, for example `MIT` |
 | `source_url` | recommended | Upstream or project URL |
 | `tags` | recommended | Searchable keywords |
 | `capabilities` | recommended | What the pack can do, for example `rendered_widget` |
@@ -30,7 +30,7 @@ contract. Keep third-party licence and provenance information with every pack.
 | `assets` | yes if files | Path, SHA-256, size, MIME, executable flag, sandbox |
 | `checksums` | recommended | `{"algorithm":"sha256","files":{...}}` |
 | `preview` | recommended | Pack-relative preview image |
-| `provenance` | yes | `type`, `source`, `author`, `method`, `notes` |
+| `provenance` | Recommended for publication | `type`, `source`, `author`, `method`, `notes` |
 | `confidence` | recommended | Confidence in provenance/classification |
 | `vibe` / `shape` / `coherence` | optional | Design-language metadata |
 | `signature` | optional | Detached/embedded signature value |
@@ -173,12 +173,14 @@ A non-zero exit means at least one manifest would fail the published policy.
   "confidence": "exact",
   "assets": [
     {
+      "id": "theme",
+      "kind": "theme",
       "path": "theme.json",
       "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "size": 1234,
       "mime": "application/json",
       "executable": false,
-      "sandbox": null
+      "sandbox": "none"
     }
   ],
   "checksums": {

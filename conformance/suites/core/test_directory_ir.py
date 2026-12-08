@@ -30,6 +30,13 @@ class DirectoryFidelity(unittest.TestCase):
         self.manifest = json.loads((self.directory / 'capture.json').read_text())
         self.ir = ingest(self.manifest, self.directory)
 
+    def test_ranged_membership_is_an_explicit_residual(self):
+        nodes, edges, residuals = project('ldif', 'directory', b'dn: cn=large\nmember;range=0-1499: cn=a\n')
+        self.assertEqual(edges, [])
+        self.assertIn('member;range=0-1499', nodes[0]['attributes'])
+        self.assertEqual(residuals[0]['reason'], 'uninterpreted-attribute-options')
+        self.assertEqual(residuals[0]['attribute'], 'member;range=0-1499')
+
     def test_exact_reconstruction_and_trust(self):
         ir = json.loads(json.dumps(self.ir))
         for source in self.manifest['documents']:

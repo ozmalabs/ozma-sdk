@@ -142,7 +142,7 @@ def ldif_entries(data):
     unfolded = data.replace(b'\r\n', b'\n').replace(b'\n ', b'')
     for block in unfolded.split(b'\n\n'):
         attrs = {}
-        for line in block.splitlines():
+        for line in block.split(b'\n'):
             if not line or line.startswith(b'#') or line == b'version: 1':
                 continue
             key, colon, rest = line.partition(b':')
@@ -159,6 +159,8 @@ def ldif_entries(data):
                 value = rest.lstrip(b' ')
             attrs.setdefault(key, []).append(value)
         if attrs:
+            if len(attrs.get('dn', [])) != 1:
+                raise ValueError('LDIF content record requires exactly one DN')
             yield attrs
 
 
@@ -174,6 +176,8 @@ def projection(documents):
 
         if kind == 'graph':
             page = json.loads(data)
+            if not isinstance(page, dict) or not isinstance(page.get('value'), list):
+                raise ValueError('Graph capture requires a JSON collection page')
             if ('@odata.deltaLink' in page or any(marker in str(page.get(key, '')).lower()
                     for key in ('@odata.context', '@odata.nextLink')
                     for marker in ('/delta', '$delta', '%24delta'))):
@@ -181,8 +185,6 @@ def projection(documents):
             rows = page['value']
         else:
             rows = ldif_entries(data)
-        if kind == 'graph' and not isinstance(rows, list):
-            raise ValueError('expected a Graph collection page')
         for i, row in enumerate(rows):
             origin = {'document': doc['name'], 'index': i}
             def edge(subject, relation, target):
@@ -199,6 +201,15 @@ def projection(documents):
                     residuals.append(dict(origin, reason='missing-source-id'))
                     continue
                 name = row['id']
+                required = {
+                    'roleAssignments': ('principalId', 'roleDefinitionId'),
+                    'roleEligibilitySchedules': ('principalId', 'roleDefinitionId'),
+                    'appRoleAssignments': ('principalId', 'resourceId'),
+                    'oauth2PermissionGrants': ('clientId', 'resourceId'),
+                }
+                if not all(isinstance(row.get(key), str) and row[key]
+                           for key in ('id', *required.get(doc['collection'], ()))):
+                    raise ValueError('invalid Graph entity identity or relationship operand')
                 if doc['collection'] == 'members':
                     edge(doc['owner'], 'direct-member', name)
                 elif doc['collection'] in ('roleAssignments', 'roleEligibilitySchedules'):
@@ -228,6 +239,9 @@ def projection(documents):
                 for pointer in secret_values(row):
                     residuals.append(dict(origin, reason='non-exportable-secret', attribute=pointer))
             else:
+                for attr in row:
+                    if ';' in attr:
+                        residuals.append(dict(origin, reason='uninterpreted-attribute-options', attribute=attr))
                 external = [attr for attr, values in row.items() if any(isinstance(v, dict) for v in values)]
                 for attr in external:
                     residuals.append(dict(origin, reason='unresolved-external-value', attribute=attr))
@@ -241,9 +255,12 @@ def projection(documents):
                     # Direction is relative to the local domain; this edge locates
                     # the partner record, not a derived grant or reciprocal trust.
                     for partner in row.get('trustpartner', []):
+                        directions, attributes = row.get('trustdirection', []), row.get('trustattributes', [])
+                        if len(directions) != 1 or len(attributes) != 1:
+                            raise ValueError('LDIF trust requires one direction and one attribute value')
+                        direction, = directions
+                        flags, = attributes
                         edge(name, 'trust-partner-name', partner.decode())
-                        direction, = row['trustdirection']
-                        flags, = row['trustattributes']
                         edges[-1]['trust'] = dict(localDomain=doc['owner'], partner=partner.decode(),
                                                   direction=int(direction), attributes=int(flags))
             # Preserve typed graph fields and multivalued binary LDAP fields
@@ -269,16 +286,21 @@ def verify(ir):
 
 def ingest(manifest, directory):
     docs = []
+    if not isinstance(manifest, dict) or not isinstance(manifest.get('documents'), list):
+        raise ValueError('invalid directory capture manifest')
     for source in manifest['documents']:
+        if not isinstance(source, dict) or not isinstance(source.get('file'), str) or not source['file']:
+            raise ValueError('capture source requires a file path')
         path = (directory / source['file']).resolve()
         if not path.is_relative_to(directory.resolve()):
             raise ValueError('source file outside capture directory')
         data = path.read_bytes()
         meta = {key: value for key, value in source.items() if key != 'file'}
         docs.append(dict(meta, bytes=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest()))
-    nodes, edges, residuals = projection(docs)
-    ir = dict(schema=ID, snapshot=manifest['snapshot'], inventory=manifest['inventory'],
-              gaps=manifest['gaps'], documents=docs, nodes=nodes, edges=edges, residuals=residuals)
+    ir = dict(schema=ID, documents=docs, nodes=[], edges=[], residuals=[])
+    ir.update({key: manifest[key] for key in ('snapshot', 'inventory', 'gaps') if key in manifest})
+    Draft202012Validator(json.loads(SCHEMA.read_text())).validate(ir)
+    ir['nodes'], ir['edges'], ir['residuals'] = projection(docs)
     verify(ir)
     return ir
 

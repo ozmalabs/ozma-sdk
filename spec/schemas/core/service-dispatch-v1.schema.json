@@ -14,6 +14,7 @@
     "leases"
   ],
   "properties": {
+    "hostMesh": {"$ref": "#/$defs/text"},
     "schema": {
       "const": "org.ozma.service-dispatch/1"
     },
