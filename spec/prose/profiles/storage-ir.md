@@ -6,6 +6,10 @@ relationships, and the evidence behind their capabilities. The
 [OzmaFS contracts](ozmafs.md) describe operations on those resources. A
 description grants neither data access nor permission to change storage.
 
+The [storage graph](storage-graph.md) is the logical data layer carried by
+these resources. It includes file trees, database records, object namespaces
+and native graphs as projections with different guarantees.
+
 Providers are interchangeable **for a declared storage intent**. An intent
 names the operations and guarantees the caller requires, the properties it
 prefers, and the degradations it is willing to accept. The resolver compares

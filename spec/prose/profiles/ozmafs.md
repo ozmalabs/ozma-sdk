@@ -9,6 +9,8 @@ profile governs retained copies and claims of erasure.
 
 [Storage IR](storage-ir.md) describes the resources and backing relationships
 used by those operations, including Git, Ceph, S3, ZFS, Btrfs, LVM and XFS.
+The [storage graph](storage-graph.md) is the shared logical layer for file,
+database, object and native graph projections over arbitrary providers.
 
 ## First SDK contracts
 
