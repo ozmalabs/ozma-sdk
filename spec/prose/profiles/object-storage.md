@@ -1,5 +1,8 @@
 # Draft profile: objects, storage views and indexed search
 
+See [OzmaFS](ozmafs.md) for the first callable item and catalog contracts and
+the native Git graph provider model.
+
 A file is one view of an object. In this profile a scoped logical object can
 have multiple revisions, references, representations and storage locations.
 A filesystem path names an entry in a particular view. A reference can follow

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/storage-reference-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "authority", "collection", "item", "selection"],
+  "properties": {
+    "schema": {"const": "org.ozma.storage-reference/1"},
+    "authority": {"$ref": "#/$defs/id"},
+    "collection": {"$ref": "#/$defs/id"},
+    "item": {"$ref": "#/$defs/id"},
+    "selection": {
+      "oneOf": [
+        {"const": {"kind": "head"}},
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "revision"],
+          "properties": {"kind": {"const": "revision"}, "revision": {"$ref": "#/$defs/id"}}
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "source", "incarnation"],
+          "properties": {
+            "kind": {"const": "stream"}, "source": {"$ref": "#/$defs/id"},
+            "incarnation": {"$ref": "#/$defs/id"}
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {"id": {"type": "string", "minLength": 1}}
+}

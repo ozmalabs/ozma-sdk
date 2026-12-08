@@ -1,0 +1,48 @@
+{
+  "schema": "org.ozma.service-contract/1",
+  "id": "git-graph",
+  "revision": "draft-1",
+  "operations": {
+    "resolveRef": {
+      "description": {"purpose": "Resolve a fully qualified Git ref to its direct target.", "usage": "Invoke on the selected authorized repository. Supply refs/...; resolve HEAD symrefs inside the provider before exposing a qualified ref. The object ID is algorithm-qualified."},
+      "pattern": "read", "effects": [],
+      "input": {"type":"string","pattern":"^refs/.+$"},
+      "output": {"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},
+      "failures": {"denied":{"type":"null"},"not_found":{"type":"null"},"unavailable":{"type":"null"}},
+      "assumes": [], "guarantees": ["Do not implicitly peel annotated tags or follow later ref movements. Report not_found only for an authoritative absence in the visible scope."]
+    },
+    "readObject": {
+      "description": {"purpose": "Read one native Git object by its algorithm-qualified object ID.", "result": "kind is the Git object type; bodyBase64 is the RFC 4648 encoding of the exact Git object body without the type/length header. Parse commit parents in on-disk order and use native tree name bytes and modes."},
+      "pattern": "read", "effects": [],
+      "input": {"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},
+      "output": {"type":"object","required":["kind","bodyBase64"],"additionalProperties":false,"properties":{"kind":{"enum":["commit","tree","blob","tag"]},"bodyBase64":{"type":"string","pattern":"^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"}}},
+      "failures": {"denied":{"type":"null"},"unavailable":{"type":"null"},"integrity_error":{"type":"null"},"too_large":{"type":"null"}},
+      "assumes": [], "guarantees": ["Verify the Git object hash and authorize disclosure of the full body including object names, parent IDs and other referenced IDs. Never redact bytes in a native object response."]
+    },
+    "isAncestor": {
+      "description": {"purpose": "Test inclusive commit reachability through parent edges.", "result": "yes proves an authorized path (including the zero-length path); no proves absence; unknown means the provider cannot prove either."},
+      "pattern": "read", "effects": [],
+      "input": {"type":"object","required":["ancestor","descendant"],"additionalProperties":false,"properties":{"ancestor":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},"descendant":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"}}},
+      "output": {"enum":["yes","no","unknown"]},
+      "failures": {"denied":{"type":"null"},"invalid_target":{"type":"null"},"unavailable":{"type":"null"}},
+      "assumes": [], "guarantees": ["No requires complete relevant ancestry. Do not reveal why coverage is incomplete if that reason is protected."]
+    },
+    "mergeBases": {
+      "description": {"purpose": "Compute all best common ancestors of two commits.", "result": "complete gives the full set, including an empty set for unrelated histories. unknown carries no asserted bases."},
+      "pattern": "read", "effects": [],
+      "input": {"type":"object","required":["left","right"],"additionalProperties":false,"properties":{"left":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},"right":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"}}},
+      "output": {"oneOf":[{"type":"object","required":["status","bases"],"additionalProperties":false,"properties":{"status":{"const":"complete"},"bases":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"}}}},{"const":{"status":"unknown"}}]},
+      "failures": {"denied":{"type":"null"},"invalid_target":{"type":"null"},"unavailable":{"type":"null"}},
+      "assumes": [], "guarantees": ["Do not choose an arbitrary single base or claim unrelated histories when a coverage gap could change the result."]
+    },
+    "advanceBranch": {
+      "description": {"purpose": "Compare and swap an existing branch in a repository owned by this provider.", "recovery": "Retry the same requestId after a lost reply. If the original disposition cannot be recovered, stop and reconcile; the current branch tip alone does not resolve the receipt."},
+      "pattern": "call", "effects": ["advance-branch"], "repeatSafe": true,
+      "input": {"type":"object","required":["requestId","ref","expected","target"],"additionalProperties":false,"properties":{"requestId":{"type":"string","minLength":1},"ref":{"type":"string","pattern":"^refs/heads/.+$"},"expected":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},"target":{"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"}}},
+      "output": {"type":"string","pattern":"^(sha1:[a-f0-9]{40}|sha256:[a-f0-9]{64})$"},
+      "failures": {"denied":{"type":"null"},"conflict":{"type":"null"},"stale_ref":{"type":"null"},"invalid_target":{"type":"null"},"non_fast_forward":{"type":"null"},"unavailable":{"type":"null"},"outcome_uncertain":{"type":"null"}},
+      "assumes": ["The provider owns updates to the admitted branch and can reconcile the ref mutation with its receipt."],
+      "guarantees": ["Authorize before receipt lookup. Scope replay by caller and repository; identical replay returns the recorded disposition before the current tip check. Different content using the same ID conflicts. New writes validate a direct ref name and a verified fast-forward, then perform atomic compare and swap. Uncertain receipt history never authorizes a fresh mutation."]
+    }
+  }
+}

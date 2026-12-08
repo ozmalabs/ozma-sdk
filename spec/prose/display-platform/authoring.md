@@ -36,6 +36,24 @@ Practical rules:
 5. Keep the wire projection small. The wire definition is limited to 1 MiB;
    full source, previews, and large assets belong in the pack.
 
+### Media graph bindings (planned)
+
+[Media IR](../profiles/media-ir.md#display-and-widget-ir-bindings) defines
+how a widget can request a visual role or live media and how a resolved scene
+records the actual presentation. For example, an item tile can request a
+content preview with a themed icon as an allowed fallback, and a video panel
+can request a live capture with a separately identified poster fallback.
+For a texture, specify how to use or sample the image separately from its
+source. Both a pack-bundled image and an admitted generated rendition can
+fulfill the same texture role.
+For layered artwork or a 3D model, declare whether the widget needs editable
+layers or an interactive scene, or can render a flattened image or poster.
+The resolved scene identifies which representation it actually presents.
+Declare role, source selection, pin/follow policy and fallback in the binding;
+geometry, styling and the accessible name stay in the widget. Existing pack
+assets still use pack-relative paths and digests. External assets require a
+runtime-authorized binding; a portable pack is not permission to fetch a URL.
+
 ## Free community packs in the alpha editor
 
 Ozma can browse an explicitly configured local clone of the public

@@ -1,0 +1,66 @@
+{
+  "schema": "org.ozma.service-contract/1",
+  "id": "storage-open",
+  "revision": "draft-1",
+  "operations": {
+    "open": {
+      "description": {"purpose": "Acquire an observable, read-only item handle.", "usage": "Select pinned or follow. Pinned requires a revision reference; follow requires a head reference. Reuse requestId only for the same reference and mode."},
+      "pattern": "call", "repeatSafe": true, "effects": ["acquire-open"],
+      "input": {
+        "type": "object", "additionalProperties": false, "required": ["requestId", "target", "mode"],
+        "properties": {
+          "requestId": {"type": "string", "minLength": 1}, "mode": {"enum": ["pinned", "follow"]},
+          "target": {"$ref": "https://ozma.dev/schemas/core/storage-reference-v1.schema.json"}
+        },
+        "if": {"properties": {"mode": {"const": "pinned"}}},
+        "then": {"properties": {"target": {"properties": {"selection": {"properties": {"kind": {"const": "revision"}}}}}}},
+        "else": {"properties": {"target": {"properties": {"selection": {"properties": {"kind": {"const": "head"}}}}}}}
+      },
+      "output": {
+        "type": "object", "additionalProperties": false,
+        "required": ["handle", "initial", "position", "expiresAt"],
+        "properties": {
+          "handle": {"type": "string", "minLength": 1},
+          "initial": {
+            "$ref": "https://ozma.dev/schemas/core/storage-reference-v1.schema.json",
+            "properties": {"selection": {"properties": {"kind": {"const": "revision"}}}}
+          },
+          "position": {"type": "string", "minLength": 1}, "expiresAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "failures": {"denied":{"type":"null"},"unsupported":{"type":"null"},"unavailable":{"type":"null"},"conflict":{"type":"null"},"closed":{"type":"null"},"outcome_uncertain":{"type":"null"}},
+      "assumes": ["Caller is authenticated and the request is bound to a negotiated broker incarnation."],
+      "guarantees": ["Capture the initial revision and observation position at one logical boundary. For a pinned open, return the requested revision and the position at open time, not at that revision's publication. An immutable view with no moving head can expose an empty observation stream. Scope the handle, position and request ID to caller and broker incarnation. Do not replay an acquisition against a new incarnation. After current authorization, identical replay returns the original active handle and initial boundary; a closed or expired open returns closed and does not allocate a replacement. Different content conflicts; uncertain history does not authorize a new handle."]
+    },
+    "observe": {
+      "description": {"purpose": "Read the next observable revision after a handle position.", "result": "A null revision is a caught-up observation. On a gap acquire a fresh observation boundary to resynchronize. A pinned read can continue at its original revision while its lease is valid."},
+      "pattern": "read", "effects": [],
+      "input": {"type":"object","additionalProperties":false,"required":["handle","position"],"properties":{"handle":{"type":"string","minLength":1},"position":{"type":"string","minLength":1}}},
+      "output": {
+        "type": "object", "additionalProperties": false, "required": ["position", "revision"],
+        "properties": {
+          "position": {"type":"string","minLength":1},
+          "revision": {"type":["string","null"],"minLength":1}
+        }
+      },
+      "failures": {"denied":{"type":"null"},"closed":{"type":"null"},"gap":{"type":"null"},"unavailable":{"type":"null"}},
+      "assumes": [],
+      "guarantees": ["Authorize each observation. A non-null revision is an authorized head advance for the same item and can be read as a pinned revision subject to current policy. It never retargets a pinned handle. Resume in committed order, permitting replay from an earlier valid position. A caught-up observation returns the input position unchanged. Report gap if that position's history is unavailable. Do not disclose hidden events or their count."]
+    },
+    "read": {
+      "description": {"purpose": "Read the value selected by an active handle.", "result": "valueBase64 is the exact representation bytes encoded as RFC 4648 Base64. The result names the revision read."},
+      "pattern": "read", "effects": [],
+      "input": {"type":"string","minLength":1},
+      "output": {"type":"object","additionalProperties":false,"required":["revision","mediaType","valueBase64"],"properties":{"revision":{"type":"string","minLength":1},"mediaType":{"type":"string","minLength":1},"valueBase64":{"type":"string","pattern":"^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"}}},
+      "failures": {"denied":{"type":"null"},"closed":{"type":"null"},"unavailable":{"type":"null"},"too_large":{"type":"null"}},
+      "assumes": [], "guarantees": ["Check current authority and lease before delivery. Pinned reads serve only the initial revision; following reads identify the authorized revision actually served. Expiry or revocation prevents new reads. Do not silently return another item or partial bytes."]
+    },
+    "close": {
+      "description": {"purpose": "Release the caller's access handle.", "result": "Null confirms that the handle cannot admit new operations; it does not attest erasure or settlement of previously delivered bytes."},
+      "pattern": "call", "repeatSafe": true, "effects": ["release-open"],
+      "input": {"type":"string","minLength":1}, "output": {"type":"null"},
+      "failures": {"denied":{"type":"null"},"unavailable":{"type":"null"}},
+      "assumes": [], "guarantees": ["Only the holder or an authorized broker authority can close the handle. Repeating a recognized close does not affect another handle or the source data."]
+    }
+  }
+}

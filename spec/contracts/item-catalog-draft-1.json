@@ -1,0 +1,19 @@
+{
+  "schema": "org.ozma.service-contract/1",
+  "id": "item-catalog",
+  "revision": "draft-1",
+  "operations": {
+    "search": {
+      "description": {"purpose": "List or filter visible item heads at a catalog snapshot.", "usage": "Omit mediaType for listing or supply an exact, case-sensitive comparison with the recorded mediaType. Start without cursor; to resume, use nextCursor with the same filter in the selected collection.", "result": "Each hit identifies one item and pins its revision. coverage applies to the query at snapshot, not just to the current page. A null nextCursor means paging is exhausted, not that coverage is complete."},
+      "pattern": "read", "effects": [],
+      "input": {"type":"object","additionalProperties":false,"properties":{"mediaType":{"type":"string","minLength":1},"cursor":{"type":"string","minLength":1}}},
+      "output": {"type":"object","required":["snapshot","coverage","hits","nextCursor"],"additionalProperties":false,"properties":{
+        "snapshot":{"type":"string","minLength":1},"coverage":{"enum":["complete","partial"]},
+        "hits":{"type":"array","items":{"type":"object","required":["item","revision"],"additionalProperties":false,"properties":{"item":{"type":"string","minLength":1},"revision":{"type":"string","minLength":1}}}},
+        "nextCursor":{"type":["string","null"],"minLength":1}
+      }},
+      "failures": {"denied":{"type":"null"},"cursor_invalid":{"type":"null"},"unavailable":{"type":"null"}},
+      "assumes": [], "guarantees": ["Authorize predicate evaluation before consulting providers and authorize each projected hit. Only verified matches at the named snapshot are returned. Bind cursor to the caller, collection, snapshot and filter; recheck authority and invalidate rather than silently restart on a changed authorization context or expired snapshot. A null cursor and partial coverage do not prove absence."]
+    }
+  }
+}

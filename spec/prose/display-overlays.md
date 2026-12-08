@@ -1,5 +1,9 @@
 # Ozma Display — Overlays, Smart Mirror, and Information Display
 
+See [Media IR display bindings](profiles/media-ir.md#display-and-widget-ir-bindings)
+for source provenance, revision or stream identity, explicit preview/icon
+fallback, and mapping source annotations onto a display presentation.
+
 > MagicMirror² is the reference point for information display. Ozma Display
 > meets feature parity and then goes further in every direction that matters:
 > overlays render on top of live KVM streams, data feeds the same metric bus
