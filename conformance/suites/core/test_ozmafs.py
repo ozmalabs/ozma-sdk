@@ -76,9 +76,11 @@ class OzmaFsContracts(unittest.TestCase):
         operations = load_contract("item-store")["operations"]
         for outcome in ("stale_revision", "quota"):
             with self.subTest(outcome=outcome):
-                self.assertEqual(operations["commit"]["failures"][outcome],
-                                 operations["lookupReceipt"]["failures"][outcome])
-                Draft202012Validator(operations["lookupReceipt"]["failures"][outcome]).validate(None)
+                for operation in ("commit", "lookupReceipt"):
+                    validator = Draft202012Validator(operations[operation]["failures"][outcome])
+                    validator.validate(None)
+                    with self.assertRaises(ValidationError):
+                        validator.validate({"revision": "unexpected-success"})
 
     def test_git_ref_payload_rejects_invalid_names(self):
         operations = load_contract("git-graph")["operations"]
