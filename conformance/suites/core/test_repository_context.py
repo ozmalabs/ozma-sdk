@@ -13,6 +13,7 @@ import time
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 from ozma_sdk.repository_context import (
@@ -211,6 +212,8 @@ class RepositoryContextContractTests(unittest.TestCase):
             (302, "application/json", "unexpected_status"), (403, "application/json", "denied"),
             (404, "application/json", "not_found"), (503, "application/json", "unavailable"),
             (200, "application/json; charset=latin-1", "unexpected_content_type"),
+            (200, "application/json; charset*=utf-8''utf-8", "unexpected_content_type"),
+            (200, "application/json; charset=utf-8; charset=latin-1", "unexpected_content_type"),
         ):
             class Handler(http.server.BaseHTTPRequestHandler):
                 def do_POST(self):
@@ -274,6 +277,15 @@ class RepositoryContextContractTests(unittest.TestCase):
                     finally:
                         stop.set()
                         thread.join(timeout=2)
+
+    def test_ipv6_default_port_is_passed_separately(self):
+        client = RepositoryContextClient("https://[::1]", token="local-token",
+                                         certificate_sha256=self.pin, repository_id="checkout-A")
+        with patch("ozma_sdk.repository_context.http.client.HTTPConnection") as connection:
+            connection.return_value.connect.side_effect = OSError
+            with self.assertRaises(ContextTransportError):
+                client.task_context("retry")
+        connection.assert_called_once_with("::1", 443, timeout=5.0)
 
 
 @unittest.skipUnless(os.environ.get("OZAGIA_PYTHON"), "set OZAGIA_PYTHON to a separate Ozagia interpreter")

@@ -196,7 +196,9 @@ class RepositoryContextClient:
         if type(timeout) not in (int, float) or not 0 < timeout <= 120 or not math.isfinite(timeout):
             raise ContextContractError("timeout must be in (0, 120] seconds")
         self._host = str(address)
-        self._port = port or 443
+        # Passing an explicit port keeps HTTPConnection from parsing a bare
+        # IPv6 address as a host with an embedded port.
+        self._port = port if port is not None else http.client.HTTPS_PORT
         self._token = token
         self._certificate_sha256 = bytes.fromhex(certificate_sha256)
         self._repository_id = repository_id
@@ -258,9 +260,12 @@ class RepositoryContextClient:
                     if code is None:
                         code = "unavailable" if 500 <= status < 600 else "unexpected_status"
                     raise ContextTransportError(code, status=status)
-                charset = response.headers.get_param("charset")
-                if (response.headers.get_content_type() != "application/json"
-                        or (charset is not None and charset.lower() != "utf-8")):
+                content_types = response.headers.get_all("Content-Type", [])
+                charsets = [value for name, value in (response.headers.get_params() or [])
+                            if name.lower() == "charset"]
+                if (len(content_types) != 1 or response.headers.get_content_type() != "application/json"
+                        or len(charsets) > 1 or any(not isinstance(value, str) or value.lower() != "utf-8"
+                                                   for value in charsets)):
                     raise ContextTransportError("unexpected_content_type", status=status)
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
         except TimeoutError:
