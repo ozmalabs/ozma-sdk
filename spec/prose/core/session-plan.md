@@ -121,7 +121,8 @@ OZMA_RUNTIME_ROOT=/path/to/ozma python3 -m unittest discover -s conformance/suit
 ```
 
 The second run checks the runtime's Rust C1 fixture and actual Python Setup
-producer with the SDK validator. These vectors qualify the draft mapping
-and its rejection rules. Live picture, target-observed input, Setup fallback,
-provider/physical graph joins, and permanent USB behavior require their own
-runtime evidence.
+producer with the SDK validator. Use an environment with the relevant Ozma
+controller dependencies installed for runtime mapping checks. These vectors
+qualify the draft mapping and its rejection rules. Live picture,
+target-observed input, Setup fallback, provider/physical graph joins, and
+permanent USB behavior require their own runtime evidence.
