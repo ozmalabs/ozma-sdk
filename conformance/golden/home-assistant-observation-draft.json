@@ -1,0 +1,139 @@
+{
+  "profile": "home-assistant-observation/draft-1",
+  "evidence": "synthetic",
+  "cases": [
+    {
+      "id": "observer-stream-without-registry-identity",
+      "scope": {"home": ["sensor.selected", "sensor.other"]},
+      "steps": [
+        {
+          "generation": 1,
+          "source": {"kind": "snapshot", "instance": "home", "version": "2026.12.0", "token": "fictional", "states": [
+            {"entity_id": "sensor.selected", "state": "on", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:01:00Z", "attributes": {"private": "fictional"}, "context": {"user_id": "fictional"}},
+            {"entity_id": "sensor.unselected", "state": "off", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:01:00Z"}
+          ]},
+          "record": {"kind": "snapshot", "instance": "home", "generation": 1, "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.selected", "state": "on", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:01:00Z"}
+          ]},
+          "summary": {"states": {"sensor.selected": {"status": "observed", "state": "on"}, "sensor.other": {"status": "missing"}}, "renames": []}
+        },
+        {
+          "generation": 1,
+          "source": {"kind": "state_changed", "instance": "home", "entity_id": "sensor.selected", "state": {"entity_id": "sensor.selected", "state": "unavailable", "last_changed": "2026-12-01T09:02:00Z", "last_updated": "2026-12-01T09:02:00Z", "attributes": {"private": "fictional"}}},
+          "record": {"kind": "state_changed", "instance": "home", "generation": 1, "entity_id": "sensor.selected", "state": {"entity_id": "sensor.selected", "state": "unavailable", "last_changed": "2026-12-01T09:02:00Z", "last_updated": "2026-12-01T09:02:00Z"}},
+          "summary": {"states": {"sensor.selected": {"status": "observed", "state": "unavailable"}, "sensor.other": {"status": "missing"}}, "renames": []}
+        },
+        {
+          "generation": 1,
+          "source": {"kind": "disconnected", "instance": "home"},
+          "record": {"kind": "disconnected", "instance": "home", "generation": 1},
+          "summary": {"states": {"sensor.selected": {"status": "stale"}, "sensor.other": {"status": "stale"}}, "renames": []}
+        },
+        {
+          "generation": 1,
+          "source": {"kind": "state_changed", "instance": "home", "entity_id": "sensor.selected", "state": null},
+          "record": {"kind": "state_changed", "instance": "home", "generation": 1, "entity_id": "sensor.selected", "state": null},
+          "summary": null
+        },
+        {
+          "generation": 2,
+          "source": {"kind": "snapshot", "instance": "home", "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.other", "state": "unknown", "last_changed": "2026-12-01T09:03:00Z", "last_updated": "2026-12-01T09:03:00Z"}
+          ]},
+          "record": {"kind": "snapshot", "instance": "home", "generation": 2, "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.other", "state": "unknown", "last_changed": "2026-12-01T09:03:00Z", "last_updated": "2026-12-01T09:03:00Z"}
+          ]},
+          "summary": {"states": {"sensor.selected": {"status": "missing"}, "sensor.other": {"status": "observed", "state": "unknown"}}, "renames": []}
+        },
+        {
+          "generation": 1,
+          "source": {"kind": "state_changed", "instance": "home", "entity_id": "sensor.other", "state": null},
+          "record": {"kind": "state_changed", "instance": "home", "generation": 1, "entity_id": "sensor.other", "state": null},
+          "summary": null
+        },
+        {
+          "generation": 2,
+          "source": {"kind": "state_changed", "instance": "home", "entity_id": "sensor.other", "state": null},
+          "record": {"kind": "state_changed", "instance": "home", "generation": 2, "entity_id": "sensor.other", "state": null},
+          "summary": {"states": {"sensor.selected": {"status": "missing"}, "sensor.other": {"status": "missing"}}, "renames": []}
+        },
+        {
+          "generation": 2,
+          "source": {"kind": "state_changed", "instance": "home", "entity_id": "sensor.unselected", "state": null},
+          "record": null,
+          "summary": null
+        },
+        {
+          "generation": 1,
+          "source": {"kind": "disconnected", "instance": "home"},
+          "record": {"kind": "disconnected", "instance": "home", "generation": 1},
+          "summary": null
+        },
+        {
+          "generation": 2,
+          "source": {"kind": "disconnected", "instance": "home"},
+          "record": {"kind": "disconnected", "instance": "home", "generation": 2},
+          "summary": {"states": {"sensor.selected": {"status": "stale"}, "sensor.other": {"status": "stale"}}, "renames": []}
+        },
+        {
+          "generation": 3,
+          "source": {"kind": "snapshot", "instance": "home", "version": "2026.12.0", "states": []},
+          "record": {"kind": "snapshot", "instance": "home", "generation": 3, "version": "2026.12.0", "states": []},
+          "summary": {"states": {"sensor.selected": {"status": "missing"}, "sensor.other": {"status": "missing"}}, "renames": []}
+        }
+      ]
+    },
+    {
+      "id": "trusted-registry-evidence-is-scoped-to-one-instance",
+      "scope": {"home": ["sensor.old", "sensor.new"], "lab": ["sensor.new"]},
+      "steps": [
+        {
+          "generation": 1,
+          "source": {"kind": "snapshot", "instance": "home", "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.old", "registry_id": "opaque-1", "state": "on", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:00:00Z"}
+          ]},
+          "record": {"kind": "snapshot", "instance": "home", "generation": 1, "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.old", "registry_id": "opaque-1", "state": "on", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:00:00Z"}
+          ]},
+          "summary": {"states": {"sensor.old": {"status": "observed", "state": "on"}, "sensor.new": {"status": "missing"}}, "renames": []}
+        },
+        {
+          "generation": 1,
+          "source": {"kind": "snapshot", "instance": "lab", "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.new", "registry_id": "opaque-1", "state": "off", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:00:00Z"}
+          ]},
+          "record": {"kind": "snapshot", "instance": "lab", "generation": 1, "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.new", "registry_id": "opaque-1", "state": "off", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:00:00Z"}
+          ]},
+          "summary": {"states": {"sensor.new": {"status": "observed", "state": "off"}}, "renames": []}
+        },
+        {
+          "generation": 2,
+          "source": {"kind": "snapshot", "instance": "home", "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.new", "registry_id": "opaque-1", "state": "on", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:00:00Z"},
+            {"entity_id": "sensor.old", "registry_id": "opaque-2", "state": "off", "last_changed": "2026-12-01T09:10:00Z", "last_updated": "2026-12-01T09:10:00Z"}
+          ]},
+          "record": {"kind": "snapshot", "instance": "home", "generation": 2, "version": "2026.12.0", "states": [
+            {"entity_id": "sensor.new", "registry_id": "opaque-1", "state": "on", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:00:00Z"},
+            {"entity_id": "sensor.old", "registry_id": "opaque-2", "state": "off", "last_changed": "2026-12-01T09:10:00Z", "last_updated": "2026-12-01T09:10:00Z"}
+          ]},
+          "summary": {"states": {"sensor.new": {"status": "observed", "state": "on"}, "sensor.old": {"status": "observed", "state": "off"}}, "renames": [{"registry_id": "opaque-1", "from": "sensor.old", "to": "sensor.new"}]}
+        }
+      ]
+    }
+  ],
+  "reject_projection": [
+    {
+      "scope": {"home": ["sensor.selected"]},
+      "source": {"kind": "state_changed", "instance": "home", "entity_id": "sensor.selected", "state": {"entity_id": "sensor.unselected", "state": "private", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:00:00Z"}},
+      "error": "entity ID does not match change"
+    }
+  ],
+  "reject": [
+    {"kind": "snapshot", "instance": "home", "generation": 1, "version": "2026.12.0", "states": [], "token": "fictional"},
+    {"kind": "state_changed", "instance": "home", "generation": 1, "entity_id": "sensor.a", "state": {"entity_id": "sensor.a", "state": "on", "last_changed": "2026-12-01T09:00:00Z", "last_updated": "2026-12-01T09:00:00Z", "context": {}}},
+    {"kind": "state_changed", "instance": "home", "generation": 1, "entity_id": "sensor.a", "state": {"entity_id": "sensor.a", "state": "on", "last_changed": "yesterday", "last_updated": "2026-12-01T09:00:00Z"}},
+    {"kind": "disconnected", "instance": "home", "generation": 1, "states": []},
+    {"kind": "disconnected", "instance": "home", "generation": 0}
+  ]
+}

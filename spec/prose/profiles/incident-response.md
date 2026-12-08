@@ -86,3 +86,20 @@ grants to run a remediation. Reports such as time to acknowledge or resolve
 derive from the authorized incident timeline and must disclose their cohort,
 time basis and missing evidence. A public status update must not expose the
 internal timeline by default.
+
+## Direct-owner draft conformance
+
+The [direct-owner vectors](../../../conformance/golden/incident-direct-owner-draft.json)
+pin one subject incarnation and an authorized owner, without a roster or
+escalation. A single attributable negative reachability report can trigger
+this policy. The notice reports reachability from an observer. It does not
+assert that the server failed. Coverage uses a fixed freshness window and the
+declared dependencies; missing vantage points and shared paths limit the
+assessment. Retry identity is scoped to the source, and this policy creates a
+linked new incident only for a new failure after resolution.
+
+The replay checkpoints state via JSON and uses synthetic delivery outcomes.
+It exercises deduplication and recovery of the same pending delivery, and the
+recheck before dispatch after acknowledgement. It does not qualify durable
+runtime commits, the crash window between a send and its receipt, a real
+notification channel, or a PagerDuty wire integration.

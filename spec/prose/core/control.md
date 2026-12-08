@@ -159,7 +159,13 @@ Expired data must not become usable again through restore or sync.
 
 ## Initial acceptance cases
 
-These cases describe future conformance fixtures, not runtime claims.
+The [draft Control vectors](../../../conformance/golden/control-draft.json)
+exercise authority under the prior policy, exact approval and competing
+revisions, external evaluator outcomes and obligations, private fallback,
+joined input constraints, coarse ETA fallback and cadence, restore after
+expiry, holds and cryptographic erasure. They check decisions, permitted
+effects and disposition based on synthetic evidence. They make no runtime
+qualification claim.
 
 | Input | Required outcome |
 |---|---|

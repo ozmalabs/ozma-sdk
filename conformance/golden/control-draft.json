@@ -1,0 +1,190 @@
+{
+  "profile": "control/draft-1",
+  "evidence": "synthetic",
+  "cases": [
+    {
+      "id": "candidate-cannot-bootstrap-its-own-authority",
+      "operation": "amend",
+      "input": {
+        "revisions": {"policy": 7}, "enabled": ["key"], "verified_admin_paths": [["key"]],
+        "bootstrap": ["owner"], "authorities": {}, "lockout_authorities": [],
+        "attempts": [
+          {
+            "candidate": {"target": "policy", "base": {"policy": 7}, "disable": [], "delegate": "proposer"},
+            "approval": {"issuer": "proposer", "candidate": {"target": "policy", "base": {"policy": 7}, "disable": [], "delegate": "proposer"}}
+          },
+          {
+            "candidate": {"target": "policy", "base": {"policy": 7}, "disable": [], "delegate": "proposer"},
+            "approval": {"issuer": "owner", "candidate": {"target": "policy", "base": {"policy": 7}, "disable": [], "delegate": "proposer"}}
+          }
+        ]
+      },
+      "expected": {"results": ["denied", "committed"], "revisions": {"policy": 8}, "enabled": ["key"]}
+    },
+    {
+      "id": "cyclic-authority-and-changed-candidate-cannot-authorize-amendment",
+      "operation": "amend",
+      "input": {
+        "revisions": {"policy": 7}, "enabled": ["key"], "verified_admin_paths": [["key"]],
+        "bootstrap": ["owner"], "authorities": {"a": ["b"], "b": ["a"], "delegate": ["owner"]}, "lockout_authorities": [],
+        "attempts": [
+          {
+            "candidate": {"target": "policy", "base": {"policy": 7}, "disable": []},
+            "approval": {"issuer": "a", "candidate": {"target": "policy", "base": {"policy": 7}, "disable": []}}
+          },
+          {
+            "candidate": {"target": "policy", "base": {"policy": 7}, "disable": [], "delegate": "a"},
+            "approval": {"issuer": "delegate", "candidate": {"target": "policy", "base": {"policy": 7}, "disable": []}}
+          },
+          {
+            "candidate": {"target": "policy", "base": {"policy": 7}, "disable": []},
+            "approval": {"issuer": "delegate", "candidate": {"target": "policy", "base": {"policy": 7}, "disable": []}}
+          }
+        ]
+      },
+      "expected": {"results": ["denied", "denied", "committed"], "revisions": {"policy": 8}, "enabled": ["key"]}
+    },
+    {
+      "id": "competing-credential-and-membership-edits",
+      "operation": "amend",
+      "input": {
+        "revisions": {"credential": 4, "membership": 2},
+        "enabled": ["key-a", "role-a", "key-b", "role-b"],
+        "verified_admin_paths": [["key-a", "role-a"], ["key-b", "role-b"]],
+        "bootstrap": ["owner"], "authorities": {}, "lockout_authorities": ["recovery"],
+        "attempts": [
+          {
+            "candidate": {"target": "credential", "base": {"credential": 4, "membership": 2}, "disable": ["key-a"]},
+            "approval": {"issuer": "owner", "candidate": {"target": "credential", "base": {"credential": 4, "membership": 2}, "disable": ["key-a"]}}
+          },
+          {
+            "candidate": {"target": "membership", "base": {"credential": 4, "membership": 2}, "disable": ["role-b"]},
+            "approval": {"issuer": "owner", "candidate": {"target": "membership", "base": {"credential": 4, "membership": 2}, "disable": ["role-b"]}}
+          },
+          {
+            "candidate": {"target": "membership", "base": {"credential": 5, "membership": 2}, "disable": ["role-b"]},
+            "approval": {"issuer": "owner", "candidate": {"target": "membership", "base": {"credential": 5, "membership": 2}, "disable": ["role-b"]}},
+            "lockout_approval": {"issuer": "recovery", "candidate": {"target": "membership", "base": {"credential": 4, "membership": 2}, "disable": ["role-b"]}}
+          },
+          {
+            "candidate": {"target": "membership", "base": {"credential": 5, "membership": 2}, "disable": ["role-b"]},
+            "approval": {"issuer": "owner", "candidate": {"target": "membership", "base": {"credential": 5, "membership": 2}, "disable": ["role-b"]}},
+            "lockout_approval": {"issuer": "recovery", "candidate": {"target": "membership", "base": {"credential": 5, "membership": 2}, "disable": ["role-b"]}}
+          }
+        ]
+      },
+      "expected": {"results": ["committed", "stale", "would-lock-out", "committed"], "revisions": {"credential": 5, "membership": 3}, "enabled": ["key-b", "role-a"]}
+    },
+    {
+      "id": "private-window-local-route-only",
+      "operation": "routes",
+      "input": {
+        "now": 20, "revision": 4, "grant_until": 30,
+        "grants": [["render", "frames", "local-screen"]],
+        "routes": [
+          {"id": "local", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 30, "duties": [], "qualified_duties": [], "effects": [["render", "frames", "local-screen"]]},
+          {"id": "stale-policy", "native_outcome": "allow", "revision": 3, "fresh_until": 25, "until": 30, "duties": [], "qualified_duties": [], "effects": [["render", "frames", "local-screen"]]},
+          {"id": "stale-decision", "native_outcome": "allow", "revision": 4, "fresh_until": 20, "until": 30, "duties": [], "qualified_duties": [], "effects": [["render", "frames", "local-screen"]]},
+          {"id": "logged-fallback", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 30, "duties": [], "qualified_duties": [], "effects": [["render", "frames", "local-screen"], ["log", "title", "hosted-observer"]]},
+          {"id": "thumbnail-fallback", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 30, "duties": [], "qualified_duties": [], "effects": [["render", "frames", "local-screen"], ["store", "thumbnail", "hosted-store"]]},
+          {"id": "too-long", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 31, "duties": [], "qualified_duties": [], "effects": [["render", "frames", "local-screen"]]}
+        ]
+      },
+      "expected": {
+        "admitted": ["local"],
+        "statuses": {"local": "admitted", "stale-policy": "stale", "stale-decision": "stale", "logged-fallback": "denied", "thumbnail-fallback": "denied", "too-long": "denied"},
+        "released": {"local": [["render", "frames", "local-screen"]]}
+      }
+    },
+    {
+      "id": "native-result-and-redaction-prerequisite",
+      "operation": "routes",
+      "input": {
+        "now": 20, "revision": 4, "grant_until": 30, "grants": [["disclose", "redacted", "recipient"]],
+        "routes": [
+          {"id": "qualified", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 30, "duties": ["redact"], "qualified_duties": ["redact"], "effects": [["disclose", "redacted", "recipient"]]},
+          {"id": "unqualified", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 30, "duties": ["redact"], "qualified_duties": [], "effects": [["disclose", "redacted", "recipient"]]},
+          {"id": "no-evidence", "native_outcome": "indeterminate"},
+          {"id": "not-applicable", "native_outcome": "not-applicable"},
+          {"id": "pending", "native_outcome": "pending"},
+          {"id": "blocked", "native_outcome": "denied"}
+        ]
+      },
+      "expected": {
+        "admitted": ["qualified"],
+        "statuses": {"qualified": "admitted", "unqualified": "denied", "no-evidence": "indeterminate", "not-applicable": "not-applicable", "pending": "pending", "blocked": "denied"},
+        "released": {"qualified": [["disclose", "redacted", "recipient"]]}
+      }
+    },
+    {
+      "id": "join-inherits-both-inputs-audience-and-deadline",
+      "operation": "routes",
+      "input": {
+        "now": 20, "revision": 4, "grant_until": 40,
+        "grants": [["disclose", "summary", "sam"], ["disclose", "summary", "alex"]],
+        "joined_inputs": [
+          {"until": 30, "grants": [["disclose", "summary", "sam"], ["disclose", "summary", "alex"]]},
+          {"until": 25, "grants": [["disclose", "summary", "sam"]]}
+        ],
+        "routes": [
+          {"id": "sam-short", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 25, "duties": [], "qualified_duties": [], "effects": [["disclose", "summary", "sam"]]},
+          {"id": "sam-long", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 30, "duties": [], "qualified_duties": [], "effects": [["disclose", "summary", "sam"]]},
+          {"id": "alex-short", "native_outcome": "allow", "revision": 4, "fresh_until": 25, "until": 25, "duties": [], "qualified_duties": [], "effects": [["disclose", "summary", "alex"]]}
+        ]
+      },
+      "expected": {"admitted": ["sam-short"], "statuses": {"sam-short": "admitted", "sam-long": "denied", "alex-short": "denied"}, "released": {"sam-short": [["disclose", "summary", "sam"]]}}
+    },
+    {
+      "id": "coarse-eta-cadence-and-no-position-fallback",
+      "operation": "share",
+      "input": {
+        "grant": {"recipient": "sam", "view": "coarse-eta", "interval": 5, "until": 22},
+        "requests": [
+          {"at": 10, "recipient": "sam", "requested": "position", "evidence": {"coarse-eta": {"at": 10, "fresh_until": 12, "value": "15-20 minutes"}, "position": {"at": 10, "fresh_until": 11, "value": "private-position"}}},
+          {"at": 11, "recipient": "sam", "requested": "coarse-eta", "evidence": {"coarse-eta": {"at": 11, "fresh_until": 13, "value": "10-15 minutes"}}},
+          {"at": 15, "recipient": "sam", "requested": "coarse-eta", "evidence": {"coarse-eta": {"at": 11, "fresh_until": 15, "value": "10-15 minutes"}, "position": {"at": 15, "fresh_until": 16, "value": "private-position"}}},
+          {"at": 16, "recipient": "alex", "requested": "coarse-eta", "evidence": {"coarse-eta": {"at": 16, "fresh_until": 18, "value": "5-10 minutes"}}},
+          {"at": 17, "recipient": "sam", "requested": "coarse-eta", "evidence": {"coarse-eta": {"at": 17, "fresh_until": 19, "value": "5-10 minutes"}}},
+          {"at": 22, "recipient": "sam", "requested": "coarse-eta", "evidence": {"coarse-eta": {"at": 22, "fresh_until": 24, "value": "0-5 minutes"}}}
+        ]
+      },
+      "expected": [{"at": 10, "view": "coarse-eta", "value": "15-20 minutes"}, {"at": 17, "view": "coarse-eta", "value": "5-10 minutes"}]
+    },
+    {
+      "id": "old-backup-and-recovery-authority-do-not-revive-expired-use",
+      "operation": "restore",
+      "input": {"now": 30, "current_use_until": 30, "backup_use_until": 90, "restore_granted": true, "recovery_authorized": true, "disposal_evidence": "unverified"},
+      "expected": {"usable": false, "disposal": "unverified"}
+    },
+    {
+      "id": "in-bounds-restore-with-current-grant",
+      "operation": "restore",
+      "input": {"now": 29, "current_use_until": 30, "backup_use_until": 90, "restore_granted": true, "recovery_authorized": true, "disposal_evidence": "not-due"},
+      "expected": {"usable": true, "disposal": "not-due"}
+    },
+    {
+      "id": "recovery-authority-alone-does-not-grant-payload-restore",
+      "operation": "restore",
+      "input": {"now": 29, "current_use_until": 30, "backup_use_until": 90, "restore_granted": false, "recovery_authorized": true, "disposal_evidence": "not-due"},
+      "expected": {"usable": false, "disposal": "not-due"}
+    },
+    {
+      "id": "hold-conflicts-with-delete-on-close",
+      "operation": "place",
+      "input": {"delete_on_close": true, "hold_requires_recoverability": true},
+      "expected": "blocked-by-hold"
+    },
+    {
+      "id": "verified-cryptographic-erasure-with-residual-ciphertext",
+      "operation": "disposal",
+      "input": {"method_permitted": true, "inventory_complete": true, "ciphertext_remains": true, "paths": {"primary-key": "verified-erased", "backup-key": "verified-erased"}},
+      "expected": {"complete": true, "ciphertext_remains": true, "outstanding": {}}
+    },
+    {
+      "id": "disabled-pending-and-escrowed-keys-are-outstanding-paths",
+      "operation": "disposal",
+      "input": {"method_permitted": true, "inventory_complete": true, "ciphertext_remains": true, "paths": {"primary-key": "disabled", "backup-key": "scheduled", "recovery-key": "in-escrow"}},
+      "expected": {"complete": false, "ciphertext_remains": true, "outstanding": {"primary-key": "disabled", "backup-key": "scheduled", "recovery-key": "in-escrow"}}
+    }
+  ]
+}
