@@ -45,6 +45,39 @@ callers. Prefetch and offline reuse require their own authority. Scope network
 access and recheck destination and credential policy at redirects; neither
 following a link nor discovering it in an index grants access to its target.
 
+## Workspace providers
+
+Google Workspace, Microsoft 365, ownCloud and other workspace systems are
+first-class providers of graph data and operations. A share URL is one route
+into a workspace, not the workspace's data model. Represent scoped provider
+instances, drives or libraries, collections, items, revisions, representations,
+shares and collaboration bindings. Use typed relationships for containment,
+shortcuts, effective access, shares and provenance. Represent comments, tasks
+or other linked records when the provider exposes them under a declared
+contract. Keep workspace identities and permissions scoped to their native
+authority. A rendered/exported document is one representation of an item;
+it does not necessarily preserve editable structure, history or collaboration.
+
+| Provider | Example graph mapping and boundary |
+|---|---|
+| Google Workspace | Drive items, shared drives, parent and shortcut edges, sharing, provider-supported revisions and change feeds. A native Docs item can offer an editor binding and distinct export representations; an export does not confer edit access or preserve the live session. |
+| Microsoft 365 | Microsoft Graph sites, drives and drive items, including SharePoint libraries and OneDrive, with versions, links, permissions and delta where available. Office editor/co-authoring is an advertised binding, not a consequence of resolving a drive item. |
+| ownCloud | Server/space or storage scope, files and collections, shares, versions and capabilities as exposed by that deployment. WebDAV can provide file operations; an office integration can separately supply browser editing or co-authoring. Do not infer feed or editing support from WebDAV alone. |
+
+Two links can resolve to the same scoped native item while conveying different
+grants. Preserve those relationships separately and apply the caller's
+effective access on resolution, search, and open. Sharing, shortcut traversal,
+copying, and rehosting do not carry permissions across provider boundaries by
+default. Delegated search and change providers declare fields, watermark,
+coverage and resync behavior. Missing permission or provider coverage is an
+explicit boundary, not evidence that no item or edge exists.
+
+Use the [Storage IR translation report](storage-ir.md#translation-loss-and-cross-layer-features)
+when replacing or exporting a workspace binding. For example, a DOCX export
+may satisfy an authorized document read while losing comments, revision history,
+active participants or live co-authoring. Report each required distinction and
+decline substitutions that cannot preserve a hard requirement.
+
 ## Discovery and qualification
 
 HTTP resources use the [common search and indexing model](storage-graph.md#search-and-indexing).
@@ -56,5 +89,8 @@ a fetched copy; a stale snippet does not prove current content or authority.
 Qualify the same open against a local document, a static HTTPS resource, and
 an authenticated shared document. Exercise variants, redirect authorization,
 validator changes, pinned reads after replacement, missing change coverage,
-and stale or incomplete search results. This is a draft binding model; the
-HTTP provider and its conformance fixtures remain to be implemented.
+and stale or incomplete search results. Add provider-specific fixtures for
+sharing scope, native identity versus share links, editable versus exported
+representations, and search/change coverage. Qualify mappings against authorized
+deployments separately. This is a draft binding model; providers and their
+conformance fixtures remain to be implemented.

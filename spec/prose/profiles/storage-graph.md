@@ -21,8 +21,8 @@ another. [OzmaFS](ozmafs.md) defines item, catalog, Git and open semantics.
   or a manifest of files. Record scope and retention. A read can span several
   bindings without claiming they share an atomic snapshot.
 - **Views** expose file trees, object keys, relational rows, document
-  collections, [HTTP resources](http-resources.md), native Git history or typed
-  graph traversals. Preserve native
+  collections, [HTTP resources and workspaces](http-resources.md), native Git
+  history or typed graph traversals. Preserve native
   identities and semantics. A tree view can impose naming and acyclicity rules
   on its own edges without imposing them on the whole graph.
 
