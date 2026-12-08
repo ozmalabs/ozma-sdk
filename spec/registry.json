@@ -5,6 +5,7 @@
   "schemas": [
     {"id":"org.ozma.device-ir/1","owner":"device","status":"draft","document":"schemas/device/ir-v1.schema.json","description":"Device IR"},
     {"id":"org.ozma.spatial-presentation/1","owner":"display","status":"draft","document":"schemas/display/spatial-presentation-v1.schema.json","description":"World-frame effect sampling over scoped emitter placements."},
+    {"id":"org.ozma.network-flow-evidence/1","owner":"core","status":"draft","document":"schemas/core/network-flow-evidence-draft.schema.json","description":"Experimental scoped Network IR flow findings and evidence coverage."},
     {"id":"org.ozma.partial-device-import/1","owner":"device","status":"draft","document":"schemas/device/partial-import-v1.schema.json","description":"Partial device import"},
     {"id":"org.ozma.display-font/1","owner":"display","status":"draft","document":"schemas/display/font-v1.schema.json","description":"Display font documents"},
     {"id":"org.ozma.display-report/1","owner":"display","status":"draft","document":"schemas/display/report-v1.schema.json","description":"Display translation reports"},
@@ -195,6 +196,7 @@
     }
   ],
   "documents": [
+    {"id":"https://ozma.dev/contracts/home-assistant-observation-draft-1.schema.json","owner":"core","status":"draft","path":"contracts/home-assistant-observation-draft-1.schema.json","description":"Scoped Home Assistant entity observation projection with connection generations and optional registry identity."},
     {"id":"repository-context/draft-1","owner":"core","status":"draft","path":"contracts/repository-context-draft-1.json","description":"Repository-scoped context service and authenticated local binding."},
     {"id":"https://ozagia.local/contracts/ozma-inference-v1/request.schema.json","owner":"core","status":"draft","path":"contracts/inference/request.schema.json","description":"Legacy inference schema URL alias."},
     {"id":"https://ozagia.local/contracts/ozma-inference-v1/result.schema.json","owner":"core","status":"draft","path":"contracts/inference/result.schema.json","description":"Legacy inference schema URL alias."},
