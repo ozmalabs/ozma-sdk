@@ -635,8 +635,8 @@
           "$ref": "#/$defs/text"
         },
         "scope": {
-          "$ref": "#/$defs/text",
-          "description": "Value of the sharing domain (session, principal or mesh ID), or the instance ID for an exclusive lease."
+          "oneOf": [{"$ref": "#/$defs/text"}, {"$ref": "#/$defs/ref"}],
+          "description": "Full scoped reference for session or principal sharing; mesh ID for mesh sharing; instance ID for an exclusive lease."
         },
         "holders": {
           "type": "array",

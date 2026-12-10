@@ -92,11 +92,28 @@ class ServiceDispatch(unittest.TestCase):
         self.rejects(duplicate_claim, reason='duplicate shared claim')
         def host_native_session_share(doc):
             doc['templates'][0]['resources'][0]['shareWithin'] = 'session'
+            doc['leases'][0]['scope'] = {'mesh': 'home', 'id': 'ssh'}
         self.rejects(host_native_session_share, reason='outside its session scope')
         # Warm leases with no holders stay valid once nothing binds them.
         doc = copy.deepcopy(self.doc)
         self.retire_infer(doc)
         verify(doc)
+
+    def test_session_and_principal_sharing_uses_full_reference(self):
+        for domain in ('session', 'principal'):
+            with self.subTest(domain=domain):
+                doc = copy.deepcopy(self.doc)
+                resource = next(r for r in doc['templates'][1]['resources'] if r['id'] == 'weights')
+                resource['shareWithin'] = domain
+                doc['leases'][2]['scope'] = copy.deepcopy(doc['instances'][1]['admitted'][0][domain])
+                self.add_infer(doc, 2, 'session-b')
+                verify(doc)
+                doc['instances'][-1]['admitted'][0][domain]['mesh'] = 'elsewhere'
+                with self.assertRaisesRegex(ValueError, f'outside its {domain} scope'):
+                    verify(doc)
+                doc['leases'][2]['scope'] = doc['leases'][2]['scope']['id']
+                with self.assertRaisesRegex(ValueError, f'invalid {domain} scope representation'):
+                    verify(doc)
 
     def retire_infer(self, doc):
         infer = doc['instances'][1]
@@ -162,3 +179,6 @@ class ServiceDispatch(unittest.TestCase):
             with self.subTest(extra=extra), self.assertRaises(Unsupported):
                 unit_observation(unit + extra)
         self.assertEqual(unit_observation(b'[Unit]\nAfter=a b\nAfter=\nAfter=c\n')['Unit']['After'], ['c'])
+        for second in (b'ExecStart=/bin/false\n', b'ExecStart=\n'):
+            with self.assertRaisesRegex(Unsupported, 'repeated ExecStart'):
+                unit_observation(b'[Service]\nType=oneshot\nExecStart=/bin/true\n' + second)

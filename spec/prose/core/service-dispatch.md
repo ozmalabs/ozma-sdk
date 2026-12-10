@@ -25,7 +25,8 @@ under [Control](control.md); reading the document does not start, stop or
 enable anything. Ozma must not rewrite a native definition it cannot round
 trip. The `systemd-unit/1` reference reader maps `[Unit]`, `[Socket]`,
 `[Service]` and `[Install]` keys it understands and refuses any other key,
-section, line continuation or `%` specifier rather than ignoring it.
+section, line continuation, repeated `ExecStart=` (including resets), or `%`
+specifier rather than ignoring it.
 Drop-ins and generated units are separate documents and are not merged.
 
 ## Dispatch
@@ -41,8 +42,11 @@ Drop-ins and generated units are separate documents and are not merged.
 - **Instance.** One running or retired process for one key.
 - **Lease.** A claim on a resource. An exclusive lease has at most one holder,
   and its `scope` is the ID of the instance it belongs to, even while warm and
-  unheld. A shared lease's `scope` is the ID of one `shareWithin` domain: a
-  session, a principal or a mesh. There is one shared lease per resource and
+  unheld. A shared lease's `scope` identifies one `shareWithin` domain: a
+  session, a principal or a mesh. Session and principal domains use the full
+  `{mesh, id}` reference; mesh domains use a mesh ID string. Migrate old draft
+  session/principal strings using authoritative scope evidence; reject ambiguous
+  or unqualified strings, including for an unheld lease. There is one shared lease per resource and
   domain value. Every holder must fall inside that domain according to its
   admitted decisions, so a host-native instance, which has none, can share only
   within the mesh. An empty lease stays warm for reuse. A running instance

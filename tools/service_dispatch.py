@@ -87,6 +87,8 @@ def verify(doc):
             if i is None or i['state'] != 'running' or not any(b['lease'] == lease['id'] for b in i['bindings']):
                 raise ValueError(f'lease {lease["id"]}: holder {holder} is not a running bound instance')
         if resource['use'] == 'exclusive':
+            if not isinstance(lease['scope'], str):
+                raise ValueError(f'lease {lease["id"]}: exclusive lease scope must be an instance ID')
             if len(lease['holders']) > 1:
                 raise ValueError(f'lease {lease["id"]}: exclusive resource has several holders')
             owner = instances.get(lease['scope'])
@@ -94,7 +96,14 @@ def verify(doc):
                     or (lease['holders'] and lease['scope'] != lease['holders'][0]):
                 raise ValueError(f'lease {lease["id"]}: exclusive lease scope must be its holder')
         else:
-            claim = (lease['template']['id'], lease['template']['revision'], lease['resource'], lease['scope'])
+            domain, scope = resource['shareWithin'], lease['scope']
+            if domain == 'mesh' and isinstance(scope, str):
+                scope_key = scope
+            elif domain in {'session', 'principal'} and isinstance(scope, dict):
+                scope_key = (scope['mesh'], scope['id'])
+            else:
+                raise ValueError(f'lease {lease["id"]}: invalid {domain} scope representation')
+            claim = (lease['template']['id'], lease['template']['revision'], lease['resource'], scope_key)
             if claim in shared:
                 raise ValueError(f'lease {lease["id"]}: duplicate shared claim in scope {lease["scope"]}')
             shared.add(claim)
@@ -114,7 +123,7 @@ def within(instance, domain, scope):
         return all(a['principal']['mesh'] == scope for a in instance['admitted'])
     field = 'session' if domain == 'session' else 'principal'
     return bool(instance['admitted']) and all(
-        field in a and a[field]['id'] == scope for a in instance['admitted'])
+        a.get(field) == scope for a in instance['admitted'])
 
 
 # Keys this reader maps. Anything else, including drop-ins and specifiers,
@@ -151,6 +160,8 @@ def unit_observation(data):
             elif key in LIST_KEYS:
                 # An empty assignment resets the list, as in systemd.
                 sections[current][key] = sections[current].get(key, []) + value.split() if value else []
+            elif key == 'ExecStart' and key in sections[current]:
+                unsupported.append(f'line {number}: repeated ExecStart')
             else:
                 sections[current][key] = value
     if unsupported:
