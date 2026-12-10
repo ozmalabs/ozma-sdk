@@ -1,5 +1,8 @@
 # `spec/` — canonical Ozma interface contracts
 
+Ozma's core is **[intent and attention](prose/core/reference.md#intent-and-attention)**:
+what someone wants to happen, and what needs their attention along the way.
+
 ## Reference index
 
 Use the SDK tag or commit to pin the whole reference. The revision column
@@ -21,11 +24,14 @@ not the entire catalog by default.
 | [Scoped access, draft 1](prose/core/scoped-access.md) | `org.ozma.scoped-access/1` | Synthetic pinned-read and revocation cases; no live provider qualification |
 | [Object storage and indexed search, draft 1](prose/profiles/object-storage.md) | Scoped references, provenance and disclosure apertures across storage views | [Snapshot/album negative-query fixture](../conformance/suites/core/test_storage_query.py); no live provider qualification |
 | [Native service contracts and Contract IR](prose/core/service-contract.md) | `org.ozma.service-contract/1`, `org.ozma.contract-ir/1` | JSON reconstruction and synthetic cross-binding coverage outcomes; no general dialect equivalence claim |
+| [Fulfillment declarations, draft 1](prose/core/fulfillment-declaration.md) | `org.ozma.fulfillment-declaration/1` | [SDK discovery vectors](../conformance/golden/fulfillment-discovery.json) and exact-match pilot bindings; no general composition or freshness qualification |
+| [Intent planning services, draft 1](prose/core/intent-planning.md) | `org.ozma.planner-offer/1`; Core, service contracts, fulfillment declarations and Control | SDK discovery vectors; local planner substitution and invalid-proposal fixtures; no remote planner wire qualification |
 | [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1` | TypeScript planning with scoped evidence; no hardware qualification |
 | [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |
 | [Reference core, draft 1](prose/core/reference.md) | No new wire encoding | [Core fixtures](../conformance/suites/core/README.md), exercised subsets only |
 | [Control, draft 1](prose/core/control.md) and [security and data lifecycle](prose/core/security-and-data-lifecycle.md) | Graph authority, admission and enforcement evidence; no new wire encoding | Draft semantics |
-| [Attention, draft 1](prose/core/attention.md) | Core, Control and temporal intent | Draft semantics; no delivery provider qualification |
+| [Attention, draft 1](prose/core/attention.md) | Core, Control and temporal intent; [generic `notify` effect](prose/core/attention.md#the-notify-graph-effect) for timers, alarms and other workflow occurrences | Synthetic offer and cue lifecycle; no delivery provider qualification |
+| [Media continuity, draft 1](prose/profiles/media-continuity.md) | Core, temporal intent, attention and Control; no playlist or playout wire encoding | [Synthetic intent revision and handoff trace](../conformance/golden/intent-attention-evening.json); no live playout, receiver or catalogue qualification |
 | [Temporal intent, draft 1](prose/core/temporal-intent.md) | Core lifecycle; no scheduler ABI | Draft semantics; no scheduling qualification |
 | [Infrastructure self-description, draft 1](prose/profiles/infrastructure.md) | Core; composes with transport and network | Synthetic cutover case; no mesh or provider qualification |
 | [Local lighting, draft 1](prose/profiles/local-lighting.md) | Core; synthetic provider interface | [Lighting vectors](../conformance/golden/core-lighting-draft.json), Python and Node consumers of one named policy |

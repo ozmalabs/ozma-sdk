@@ -3,6 +3,8 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.planner-offer/1","owner":"core","status":"draft","document":"schemas/core/planner-offer-v1.schema.json","description":"Scoped advertised planning operation, supported outcome profile references and proposal time budget."},
+    {"id":"org.ozma.fulfillment-declaration/1","owner":"core","status":"draft","document":"schemas/core/fulfillment-declaration-v1.schema.json","description":"Scoped outcome contribution linked to a provider operation and evidence type."},
     {"id":"org.ozma.service-dispatch/1","owner":"core","status":"draft","document":"schemas/core/service-dispatch-v1.schema.json","description":"Host service units, on-demand dispatchers, instances and resource leases, with native unit definitions kept for round trip."},
     {"id":"org.ozma.device-management/1","owner":"core","status":"draft","document":"schemas/core/device-management-v1.schema.json","description":"Device configuration, compliance, app, update and script intents with include/exclude targeting, remote actions and per-device status."},
     {"id":"org.ozma.software-inventory/1","owner":"core","status":"draft","document":"schemas/core/software-inventory-v1.schema.json","description":"Per-host installed software snapshot with source-native identity, update ownership and source operations."},

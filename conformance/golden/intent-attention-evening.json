@@ -1,0 +1,25 @@
+{
+  "initial": {"occurrence":"evening-1","revision":1,"playlist":"Animal Shows","fixture":"home-game","tv_owner":"evening-1","continuation":"switch","listener":"alex","personal_surface":"alex-inbox","stated":"choose the show myself"},
+  "steps": [
+    {"event":"amend","base":1,"continuation":"notify","withdrawal":"unknown","expected":["amendment-unconfirmed"]},
+    {"event":"amend","base":1,"continuation":"notify","withdrawal":"confirmed","expected":["switch-withdrawn","cue-armed"]},
+    {"event":"amend","base":1,"continuation":"notify","withdrawal":"confirmed","expected":["amendment-unconfirmed"]},
+    {"event":"takeover","owner":"other-viewer","expected":[]},
+    {"event":"kickoff","id":"start-1","fixture":"home-game","expected":["notify:alex-inbox"]},
+    {"event":"kickoff","id":"start-1","fixture":"home-game","expected":[]},
+    {"event":"offer","id":"shared","attributed":false,"permitted":true,"change":"save-list","expected":[]},
+    {"event":"offer","id":"read-only","attributed":true,"permitted":false,"change":"save-list","expected":[]},
+    {"event":"offer","id":"auto","attributed":true,"permitted":true,"change":"auto-select","expected":[]},
+    {"event":"offer","id":"save-old","attributed":true,"permitted":true,"change":"save-list","expected":["queued:alex-inbox"]},
+    {"event":"review","id":"save-old","by":"alex","expected":["present-offer"]},
+    {"event":"revoke","id":"save-old","expected":["offer-withdrawn"]},
+    {"event":"accept","id":"save-old","by":"alex","expected":[]},
+    {"event":"offer","id":"save-new","attributed":true,"permitted":true,"change":"save-list","expected":["queued:alex-inbox"]},
+    {"event":"review","id":"save-new","by":"other-viewer","expected":[]},
+    {"event":"review","id":"save-new","by":"alex","expected":["present-offer"]},
+    {"event":"accept","id":"save-new","by":"other-viewer","expected":[]},
+    {"event":"accept","id":"save-new","by":"alex","expected":["save-list:Animal Shows"]},
+    {"event":"accept","id":"save-new","by":"alex","expected":[]}
+  ],
+  "final": {"occurrence":"evening-1","revision":2,"playlist":"Animal Shows","fixture":"home-game","tv_owner":"other-viewer","continuation":"notify","listener":"alex","personal_surface":"alex-inbox","stated":"choose the show myself"}
+}

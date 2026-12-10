@@ -48,6 +48,22 @@ renewal, revocation and renegotiation remain subject to authority and the
 mandatory guarantees. Enforce the current aperture at execution boundaries;
 an old planner approval cannot authorize work after expiry or revocation.
 
+### Cost of switching
+
+Evaluate transitions from the **current state**, not just candidate routes in
+isolation. Record the setup delay, displacement of existing activity, resource
+or monetary cost, audience disruption, reversibility, and effort to restore
+the previous state where relevant. The affected user or mesh can tune how
+these costs are weighed. A low-cost transition for one person or device may
+be disruptive in a shared room. Unknown restoration or interruption cost
+must not be treated as zero.
+
+Use this assessment both when choosing an initial effect under uncertainty
+and when replacing an active route. A small quality improvement need not
+justify interrupting an established route. Preserve the selected subject
+and authorization on a switch; avoid repeated switching when evidence
+fluctuates. The draft does not prescribe a cost metric or hysteresis algorithm.
+
 ## Assurance dimensions
 
 | Dimension | Distinctions the contract needs to express |
