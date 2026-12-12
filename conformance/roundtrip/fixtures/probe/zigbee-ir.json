@@ -1,0 +1,1 @@
+{"schema":"org.ozma.zigbee-ir/1","provider":{"id":"ozma-native-zigbee","dialect":"ziggurat-state","version":"probe"},"captured_at":"2026-12-11T00:00:00Z","native_state":{"network_info":{"channel":20},"future_extension":{"opaque":[9]}},"security":{"contains_secrets":true,"redacted":true,"protection":"test-fixture"},"provenance":{"source":"probe"}}

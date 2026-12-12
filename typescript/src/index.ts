@@ -21,3 +21,4 @@ export * from "./gen/ozma/v1/session_pb.js";
 export * from "./gen/ozma/v1/transport_pb.js";
 export * from "./gen/ozma/v1/version_pb.js";
 export * from "./adoption.js";
+export * from "./detection.js";

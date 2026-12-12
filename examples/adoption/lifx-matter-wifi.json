@@ -1,0 +1,8 @@
+{
+  "schema": "org.ozma.adoption-path/1",
+  "provider": "lifx-matter",
+  "operation": "commission-matter-wifi",
+  "requirements": ["supported-firmware", "matter-commissioner-and-rendezvous", "setup-code-reference", "network-credential-reference", "destination-fabric"],
+  "effects": ["join-destination-network", "add-fabric-membership"],
+  "confirmation": "authenticated-operational-identity-on-selected-fabric"
+}

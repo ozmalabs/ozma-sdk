@@ -1,0 +1,17 @@
+{
+  "schema": "org.ozma.detection-profile/1",
+  "id": "lifx-commissioning-candidates",
+  "revision": "1",
+  "rules": [
+    {
+      "signal": "wifi-access-point",
+      "match": {"ssid": {"op": "prefix", "value": "LIFX "}},
+      "path": {"provider": "lifx-legacy", "operation": "commission-setup-ap"}
+    },
+    {
+      "signal": "matter-commissionable",
+      "match": {"vendor-id": {"op": "equals", "value": "0x1423"}},
+      "path": {"provider": "lifx-matter", "operation": "commission-matter-wifi"}
+    }
+  ]
+}

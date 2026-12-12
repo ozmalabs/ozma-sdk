@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.ozma.zigbee-ir/1",
+  "title": "Ozma Zigbee IR v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "provider", "native_state"],
+  "properties": {
+    "schema": {"const": "org.ozma.zigbee-ir/1"},
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "dialect", "version"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "dialect": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1}
+      }
+    },
+    "captured_at": {"type": "string", "format": "date-time"},
+    "native_state": {},
+    "normalized": {},
+    "security": {
+      "type": "object",
+      "description": "Secret handling declaration; secret bytes remain in protected native_state/provider payloads.",
+      "additionalProperties": false,
+      "required": ["contains_secrets", "redacted"],
+      "properties": {
+        "contains_secrets": {"type": "boolean"},
+        "redacted": {"type": "boolean"},
+        "protection": {"type": "string", "minLength": 1}
+      }
+    },
+    "provenance": {"type": "object"}
+  }
+}

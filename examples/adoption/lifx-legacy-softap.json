@@ -1,0 +1,8 @@
+{
+  "schema": "org.ozma.adoption-path/1",
+  "provider": "lifx-legacy",
+  "operation": "commission-setup-ap",
+  "requirements": ["supported-firmware", "dedicated-or-restorable-wifi-interface", "verified-setup-association", "authenticated-setup-peer", "network-credential-reference"],
+  "effects": ["use-temporary-setup-network", "configure-device-wifi", "join-destination-network"],
+  "confirmation": "candidate-identity-and-membership-on-destination-network"
+}

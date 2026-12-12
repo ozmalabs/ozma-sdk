@@ -26,7 +26,7 @@ not the entire catalog by default.
 | [Native service contracts and Contract IR](prose/core/service-contract.md) | `org.ozma.service-contract/1`, `org.ozma.contract-ir/1` | JSON reconstruction and synthetic cross-binding coverage outcomes; no general dialect equivalence claim |
 | [Fulfillment declarations, draft 1](prose/core/fulfillment-declaration.md) | `org.ozma.fulfillment-declaration/1` | [SDK discovery vectors](../conformance/golden/fulfillment-discovery.json) and exact-match pilot bindings; no general composition or freshness qualification |
 | [Intent planning services, draft 1](prose/core/intent-planning.md) | `org.ozma.planner-offer/1`; Core, service contracts, fulfillment declarations and Control | SDK discovery vectors; local planner substitution and invalid-proposal fixtures; no remote planner wire qualification |
-| [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1` | TypeScript planning with scoped evidence; no hardware qualification |
+| [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1`, `org.ozma.detection-profile/1` | TypeScript detection and planning, including [LIFX Matter and legacy AP paths](prose/profiles/lifx-onboarding.md); no hardware qualification |
 | [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |
 | [Reference core, draft 1](prose/core/reference.md) | No new wire encoding | [Core fixtures](../conformance/suites/core/README.md), exercised subsets only |
 | [Control, draft 1](prose/core/control.md) and [security and data lifecycle](prose/core/security-and-data-lifecycle.md) | Graph authority, admission and enforcement evidence; no new wire encoding | Draft semantics |
@@ -35,6 +35,8 @@ not the entire catalog by default.
 | [Temporal intent, draft 1](prose/core/temporal-intent.md) | Core lifecycle; no scheduler ABI | Draft semantics; no scheduling qualification |
 | [Infrastructure self-description, draft 1](prose/profiles/infrastructure.md) | Core; composes with transport and network | Synthetic cutover case; no mesh or provider qualification |
 | [Local lighting, draft 1](prose/profiles/local-lighting.md) | Core; synthetic provider interface | [Lighting vectors](../conformance/golden/core-lighting-draft.json), Python and Node consumers of one named policy |
+| [Zigbee IR and provider plan, draft 1](prose/profiles/zigbee-ir.md) | Provider-neutral Zigbee state and migration contract; no runtime qualification | [Round-trip fixture](../conformance/roundtrip/fixtures/zigbee-ir.json); no provider adapter qualification |
+| [Zigbee IR and provider plan, draft 1](prose/profiles/zigbee-ir.md) | Provider-neutral Zigbee state and migration contract; no runtime qualification | Plan only; provider profiles and round-trip evidence pending |
 | [Home Assistant mesh coverage, draft 1](prose/profiles/home-assistant.md) | Core, infrastructure, Control, temporal intent and attention; no new wire encoding | Explicit coverage target; no full runtime qualification |
 | [Incident response, draft 1](prose/profiles/incident-response.md) | Attention, temporal intent and Control | Draft semantics; parity target |
 | [Communication, draft 1](prose/profiles/communication.md) | Core, attention, Control and transport | Draft semantics; no live bridge qualification |
