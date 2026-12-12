@@ -11,6 +11,9 @@ third parties can build on Ozma without adopting the runtime's license.
 
 ## Status
 
+The [portable application delivery plan](docs/portable-app-roadmap.md) tracks
+manifest compatibility, shared provider tests and planned client tooling.
+
 Pin the specifications to an SDK tag; see [VERSION](VERSION). The runtime
 ([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes them through the
 `sdk/` submodule. See [`spec/README.md`](spec/README.md) for the rules.

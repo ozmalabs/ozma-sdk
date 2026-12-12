@@ -2,6 +2,9 @@
 
 ## Reference index
 
+The [portable application delivery plan](../docs/portable-app-roadmap.md) tracks
+manifest compatibility, shared provider tests and planned client tooling.
+
 Use the SDK tag or commit to pin the whole reference. The revision column
 identifies this draft profile's semantics within that snapshot; it is not a
 wire version or an assertion of runtime support. The common model applies
