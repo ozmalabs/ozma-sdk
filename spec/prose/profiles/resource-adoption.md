@@ -45,6 +45,55 @@ advertise that dependency and its purpose for that path.
 | Two new Zigbee switches are visible; the coordinator is available but the grant covers only the switch just installed. | Request a distinguishing action accepted by the provider. Admit only the identified candidate; bound and close any temporary join window. A join event for the other switch cannot confirm adoption. |
 | Connectivity drops after provisioning but before confirmation. | Report an uncertain attempt. On resume, inspect the selected mesh for the candidate before repeating any side effect. |
 
+## Commissioning stages
+
+An adoption path describes prerequisites, effects and confirmation. The
+executor tracks stages of one attempt; these are observable boundaries, not
+a prescribed state-machine or a requirement to perform every stage separately.
+
+| Stage | Record or verify |
+|---|---|
+| Discover and select | Candidate incarnation, observer, freshness, destination and the evidence that distinguishes this unit. |
+| Prepare | Exact path revision, setup grant, required local capabilities and credential references. If a temporary connection would displace the control link, plan restoration before making the change. |
+| Establish setup channel | Check that the active connection is the authorized one for this candidate and that it meets the path's peer trust requirements before releasing credentials. |
+| Apply | Record what was dispatched, which effects were accepted, and what remains unknown. A local send or a disappearing setup endpoint does not prove a join. |
+| Restore and verify | Release temporary resources and restore any displaced connectivity on success, failure or cancellation. Independently check the candidate on the intended destination and verify the declared confirmation predicate. |
+| Bind | Publish the scoped binding only after confirmation. Record residuals, such as credentials possibly applied but membership unverified, and reconcile them before retrying. |
+
+Keep temporary channel credentials and destination credentials out of plans and
+attention updates. A failed path does not authorize a factory reset or fallback
+to a weaker trust path. See [LIFX onboarding](lifx-onboarding.md) for two paths
+with different channel and verification requirements.
+
+## Automatic candidate detection
+
+A [detection profile](../../schemas/device/detection-profile-v1.schema.json)
+matches observations from a named observer signal and suggests an adoption
+path by provider and operation. Deploy it only for permitted observer scopes
+(such as a site's Wi-Fi interfaces, BLE radios or LAN segments). The profile
+is data; it does not enable scans, join a setup network, open a commissioning
+window or release credentials. Active probing needs its own admission.
+
+Match all fields in a rule against the same fresh observation. `equals` and
+`prefix` compare normalized observer-provided strings case-sensitively; a
+missing or non-string field does not match. Unknown signals never match. Keep its
+observer, scope, timestamp, expiry and source reference with the result.
+Resolve path hints to available, pinned adoption path revisions before
+planning. A match is a **candidate**, not established identity, ownership,
+firmware compatibility or a setup grant. Keep generic Matter advertisements
+generic unless additional evidence identifies the vendor or model.
+
+“New” means currently observed and not already bound in the selected mesh
+under qualified identity evidence. With weak evidence, report “possible new
+device”; don't merge similar devices or classify an existing device as factory
+new because it came back online. Coalesce repeats for the same observed
+candidate and scope, expire stale candidates, and suppress an offer for a
+confirmed existing binding. Matches from different observers remain separate
+until evidence supports correlation. Optionally offer adoption through an
+authorized attention surface; repeated advertisements don't repeat the offer.
+Automatic commissioning is possible only under a separately authorized
+standing intent that meets the usual identity, path and setup-grant checks.
+
 ## SDK boundary
 
 Use `adoptionPathRevision` on the validated v1 path when issuing assessments
