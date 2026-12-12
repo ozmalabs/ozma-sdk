@@ -105,8 +105,8 @@
     {"id": "rationale_unknown_node", "patch": [{"op": "set", "path": ["rationale", "zz"], "value": "x"}], "strict": true, "proposal": true, "ozagia": {"strict": false, "proposal": false, "kind": "not_expressible", "note": "rationale keys must name nodes in the map"}},
     {"id": "over_size_bound", "patch": [{"op": "set", "path": ["goal"], "repeat": "x", "count": 16384}], "strict": true, "proposal": true, "ozagia": {"strict": false, "proposal": false, "kind": "not_expressible", "note": "canonical UTF-8 form is at most 16,384 bytes"}},
     {"id": "lone_surrogate", "patch": [{"op": "set", "path": ["goal"], "value": "abc\ud800"}], "strict": true, "proposal": true, "ozagia": {"strict": false, "proposal": false, "kind": "not_expressible", "note": "text must encode as UTF-8; JSON Schema strings are code-unit sequences"}},
-    {"id": "map_id_trailing_line_feed", "patch": [{"op": "set", "path": ["id"], "value": "vector-base\n"}], "strict": false, "proposal": false, "ozagia": {"strict": true, "proposal": true, "kind": "ozagia_bug", "note": "MAP_ID_RE.match accepts a final line feed; use fullmatch"}},
-    {"id": "node_id_trailing_line_feed", "patch": [{"op": "set", "path": ["questions", 0, "id"], "value": "q1\n"}], "strict": false, "proposal": false, "ozagia": {"strict": true, "proposal": true, "kind": "ozagia_bug", "note": "NODE_ID_RE.match accepts a final line feed; use fullmatch"}},
-    {"id": "test_id_trailing_line_feed", "patch": [{"op": "set", "path": ["acceptance", 0, "verified_by"], "value": ["tests/test_fetch.py\n"]}], "strict": false, "proposal": false, "ozagia": {"strict": true, "proposal": true, "kind": "ozagia_bug", "note": "TEST_ID_RE.match accepts a final line feed; use fullmatch"}}
+    {"id": "map_id_trailing_line_feed", "patch": [{"op": "set", "path": ["id"], "value": "vector-base\n"}], "strict": false, "proposal": false},
+    {"id": "node_id_trailing_line_feed", "patch": [{"op": "set", "path": ["questions", 0, "id"], "value": "q1\n"}], "strict": false, "proposal": false},
+    {"id": "test_id_trailing_line_feed", "patch": [{"op": "set", "path": ["acceptance", 0, "verified_by"], "value": ["tests/test_fetch.py\n"]}], "strict": false, "proposal": false}
   ]
 }
