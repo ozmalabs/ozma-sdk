@@ -1,0 +1,639 @@
+[
+  {
+    "name": "appraised protected active generation with fallback",
+    "document": {
+      "schema": "org.ozma.boot-integrity-claim/1",
+      "subject": {
+        "mesh": "mesh-1",
+        "id": "node-7"
+      },
+      "observation": {
+        "incarnation": "device-inc-3",
+        "bootId": "boot-19",
+        "observedAt": 1765080000000,
+        "validUntil": 1765080300000,
+        "revocation": {
+          "state": "current",
+          "checkedAt": 1765080000000,
+          "source": {
+            "mesh": "trust-1",
+            "id": "revocation-list"
+          }
+        }
+      },
+      "claim": {
+        "mode": "protected",
+        "profileRevision": "boot-policy-4",
+        "status": "appraised"
+      },
+      "appraisal": {
+        "verifier": {
+          "mesh": "verifier-1",
+          "id": "provider-coreboot"
+        },
+        "policy": {
+          "ref": {
+            "mesh": "mesh-1",
+            "id": "attestation-policy"
+          },
+          "revision": "8"
+        },
+        "appraisedAt": 1765080001000,
+        "measurementSet": "pcr-0-7-v3",
+        "evidence": [
+          {
+            "mesh": "evidence-1",
+            "id": "measurement-99"
+          }
+        ],
+        "limitations": [
+          "No claim about user-data encryption keys."
+        ]
+      },
+      "generations": [
+        {
+          "id": "gen-12",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer": {
+            "mesh": "trust-1",
+            "id": "signer-4"
+          },
+          "role": "active",
+          "artifact": "os",
+          "bootEvidence": [
+            {
+              "mesh": "evidence-1",
+              "id": "measurement-99"
+            }
+          ]
+        },
+        {
+          "id": "gen-11",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "signer": {
+            "mesh": "trust-1",
+            "id": "signer-4"
+          },
+          "role": "fallback",
+          "artifact": "os"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "activate-12",
+          "kind": "activation",
+          "from": {
+            "mode": "protected",
+            "generation": "gen-11"
+          },
+          "to": {
+            "mode": "protected",
+            "generation": "gen-12"
+          },
+          "base": "gen-11",
+          "status": "verified",
+          "recordedAt": 1765079940000,
+          "requester": {
+            "mesh": "mesh-1",
+            "id": "update-service"
+          },
+          "approval": {
+            "kind": "principal",
+            "ref": {
+              "mesh": "mesh-1",
+              "id": "admin"
+            }
+          },
+          "decision": {
+            "mesh": "mesh-1",
+            "id": "decision-12"
+          },
+          "policies": [
+            {
+              "ref": {
+                "mesh": "mesh-1",
+                "id": "control-prod"
+              },
+              "revision": "2"
+            }
+          ],
+          "receipts": [
+            {
+              "mesh": "boot-1",
+              "id": "health-12"
+            }
+          ],
+          "duties": []
+        }
+      ],
+      "limitations": [
+        "Recovery partition not covered by this provider."
+      ]
+    }
+  },
+  {
+    "name": "self-reported protected without appraisal",
+    "document": {
+      "schema": "org.ozma.boot-integrity-claim/1",
+      "subject": {
+        "mesh": "mesh-1",
+        "id": "node-7"
+      },
+      "observation": {
+        "incarnation": "device-inc-3",
+        "bootId": "boot-20",
+        "observedAt": 1765080000000,
+        "validUntil": 1765080300000,
+        "revocation": {
+          "state": "current",
+          "checkedAt": 1765080000000,
+          "source": {
+            "mesh": "trust-1",
+            "id": "revocation-list"
+          }
+        }
+      },
+      "claim": {
+        "mode": "protected",
+        "profileRevision": "boot-policy-4",
+        "status": "self_reported"
+      },
+      "generations": [
+        {
+          "id": "gen-12",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer": {
+            "mesh": "trust-1",
+            "id": "signer-4"
+          },
+          "role": "active"
+        }
+      ],
+      "transitions": [],
+      "limitations": [
+        "Self-report only; not independently appraised."
+      ]
+    }
+  },
+  {
+    "name": "development transition with verified reseal duty",
+    "document": {
+      "schema": "org.ozma.boot-integrity-claim/1",
+      "subject": {
+        "mesh": "mesh-1",
+        "id": "node-7"
+      },
+      "observation": {
+        "incarnation": "device-inc-3",
+        "bootId": "boot-21",
+        "observedAt": 1765080000000,
+        "validUntil": 1765080300000,
+        "revocation": {
+          "state": "current",
+          "checkedAt": 1765080000000,
+          "source": {
+            "mesh": "trust-1",
+            "id": "revocation-list"
+          }
+        }
+      },
+      "claim": {
+        "mode": "development",
+        "profileRevision": "boot-policy-4",
+        "status": "appraised"
+      },
+      "appraisal": {
+        "verifier": {
+          "mesh": "verifier-1",
+          "id": "local-mode-provider"
+        },
+        "policy": {
+          "ref": {
+            "mesh": "owner-1",
+            "id": "policy-dev"
+          },
+          "revision": "2"
+        },
+        "appraisedAt": 1765080001000,
+        "measurementSet": "pcr-0-7-v3",
+        "evidence": [
+          {
+            "mesh": "local-evidence",
+            "id": "mode-transition-7"
+          }
+        ],
+        "limitations": [
+          "Does not satisfy protected production integrity controls."
+        ]
+      },
+      "generations": [
+        {
+          "id": "gen-dev-2",
+          "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "signer": {
+            "mesh": "local-dev",
+            "id": "key-2"
+          },
+          "role": "active",
+          "artifact": "os",
+          "bootEvidence": [
+            {
+              "mesh": "local-evidence",
+              "id": "mode-transition-7"
+            }
+          ]
+        },
+        {
+          "id": "gen-12",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer": {
+            "mesh": "trust-1",
+            "id": "signer-4"
+          },
+          "role": "recovery",
+          "artifact": "os"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "to-dev-13",
+          "kind": "mode",
+          "from": {
+            "mode": "protected",
+            "generation": "gen-12"
+          },
+          "to": {
+            "mode": "development",
+            "generation": "gen-dev-2"
+          },
+          "base": "gen-12",
+          "status": "verified",
+          "recordedAt": 1765079970000,
+          "requester": {
+            "mesh": "owner-1",
+            "id": "matt"
+          },
+          "approval": {
+            "kind": "local-presence",
+            "ref": {
+              "mesh": "node-7",
+              "id": "physical-button"
+            }
+          },
+          "decision": {
+            "mesh": "owner-1",
+            "id": "control-decision-13"
+          },
+          "policies": [
+            {
+              "ref": {
+                "mesh": "owner-1",
+                "id": "policy-dev"
+              },
+              "revision": "2"
+            }
+          ],
+          "receipts": [
+            {
+              "mesh": "boot-1",
+              "id": "dev-mode-active"
+            }
+          ],
+          "duties": [
+            {
+              "id": {
+                "mesh": "data-lifecycle-1",
+                "id": "vault-reseal-4"
+              },
+              "kind": "reseal",
+              "outcome": "verified",
+              "evidence": [
+                {
+                  "mesh": "data-lifecycle-1",
+                  "id": "reseal-receipt-4"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "limitations": []
+    }
+  },
+  {
+    "name": "flexible mode with a trial generation selected but not booted",
+    "document": {
+      "schema": "org.ozma.boot-integrity-claim/1",
+      "subject": {
+        "mesh": "mesh-1",
+        "id": "node-8"
+      },
+      "observation": {
+        "incarnation": "device-inc-3",
+        "bootId": "boot-3",
+        "observedAt": 1765080000000,
+        "validUntil": 1765080300000,
+        "revocation": {
+          "state": "current",
+          "checkedAt": 1765080000000,
+          "source": {
+            "mesh": "trust-1",
+            "id": "revocation-list"
+          }
+        }
+      },
+      "claim": {
+        "mode": "flexible",
+        "profileRevision": "boot-policy-4",
+        "status": "appraised",
+        "effectiveControls": [
+          {
+            "ref": {
+              "mesh": "mesh-1",
+              "id": "signed-repo-only"
+            },
+            "revision": "5"
+          }
+        ]
+      },
+      "appraisal": {
+        "verifier": {
+          "mesh": "verifier-1",
+          "id": "provider-coreboot"
+        },
+        "policy": {
+          "ref": {
+            "mesh": "mesh-1",
+            "id": "attestation-policy"
+          },
+          "revision": "8"
+        },
+        "appraisedAt": 1765080001000,
+        "measurementSet": "pcr-0-7-v3",
+        "evidence": [
+          {
+            "mesh": "evidence-1",
+            "id": "measurement-120"
+          }
+        ],
+        "limitations": [
+          "No claim about user-data encryption keys."
+        ]
+      },
+      "generations": [
+        {
+          "id": "gen-40",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer": {
+            "mesh": "trust-1",
+            "id": "signer-4"
+          },
+          "role": "active",
+          "bootEvidence": [
+            {
+              "mesh": "evidence-1",
+              "id": "measurement-120"
+            }
+          ]
+        },
+        {
+          "id": "gen-41",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "signer": {
+            "mesh": "trust-1",
+            "id": "signer-4"
+          },
+          "role": "trial"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "try-41",
+          "kind": "activation",
+          "from": {
+            "mode": "flexible",
+            "generation": "gen-40"
+          },
+          "to": {
+            "mode": "flexible",
+            "generation": "gen-41"
+          },
+          "base": "gen-40",
+          "status": "applied",
+          "recordedAt": 1765079999000,
+          "requester": {
+            "mesh": "mesh-1",
+            "id": "update-service"
+          },
+          "approval": {
+            "kind": "principal",
+            "ref": {
+              "mesh": "mesh-1",
+              "id": "admin"
+            }
+          },
+          "decision": {
+            "mesh": "mesh-1",
+            "id": "decision-41"
+          },
+          "policies": [
+            {
+              "ref": {
+                "mesh": "mesh-1",
+                "id": "signed-repo-only"
+              },
+              "revision": "5"
+            }
+          ],
+          "receipts": [
+            {
+              "mesh": "boot-1",
+              "id": "slot-b-selected"
+            }
+          ],
+          "duties": []
+        }
+      ],
+      "limitations": [
+        "Trial generation gen-41 selected for next boot; not yet booted."
+      ]
+    }
+  },
+  {
+    "name": "A/B rollback after failed trial boots",
+    "document": {
+      "schema": "org.ozma.boot-integrity-claim/1",
+      "subject": {
+        "mesh": "mesh-1",
+        "id": "node-9"
+      },
+      "observation": {
+        "incarnation": "device-inc-3",
+        "bootId": "boot-77",
+        "observedAt": 1765080000000,
+        "validUntil": 1765080300000,
+        "revocation": {
+          "state": "current",
+          "checkedAt": 1765080000000,
+          "source": {
+            "mesh": "trust-1",
+            "id": "revocation-list"
+          }
+        }
+      },
+      "claim": {
+        "mode": "protected",
+        "profileRevision": "boot-policy-4",
+        "status": "appraised"
+      },
+      "appraisal": {
+        "verifier": {
+          "mesh": "verifier-1",
+          "id": "provider-coreboot"
+        },
+        "policy": {
+          "ref": {
+            "mesh": "mesh-1",
+            "id": "attestation-policy"
+          },
+          "revision": "8"
+        },
+        "appraisedAt": 1765080001000,
+        "measurementSet": "pcr-0-7-v3",
+        "evidence": [
+          {
+            "mesh": "evidence-1",
+            "id": "measurement-200"
+          }
+        ],
+        "limitations": [
+          "No claim about user-data encryption keys."
+        ]
+      },
+      "generations": [
+        {
+          "id": "gen-11",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "signer": {
+            "mesh": "trust-1",
+            "id": "signer-4"
+          },
+          "role": "active",
+          "artifact": "firmware",
+          "bootEvidence": [
+            {
+              "mesh": "evidence-1",
+              "id": "measurement-200"
+            }
+          ]
+        },
+        {
+          "id": "gen-12",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer": {
+            "mesh": "trust-1",
+            "id": "signer-4"
+          },
+          "role": "standby",
+          "artifact": "firmware"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "try-12",
+          "kind": "activation",
+          "from": {
+            "mode": "protected",
+            "generation": "gen-11"
+          },
+          "to": {
+            "mode": "protected",
+            "generation": "gen-12"
+          },
+          "base": "gen-11",
+          "status": "applied",
+          "recordedAt": 1765079880000,
+          "requester": {
+            "mesh": "mesh-1",
+            "id": "update-service"
+          },
+          "approval": {
+            "kind": "principal",
+            "ref": {
+              "mesh": "mesh-1",
+              "id": "admin"
+            }
+          },
+          "decision": {
+            "mesh": "mesh-1",
+            "id": "decision-12"
+          },
+          "policies": [
+            {
+              "ref": {
+                "mesh": "mesh-1",
+                "id": "control-prod"
+              },
+              "revision": "2"
+            }
+          ],
+          "receipts": [
+            {
+              "mesh": "boot-1",
+              "id": "slot-b-selected"
+            }
+          ],
+          "duties": []
+        },
+        {
+          "id": "rollback-12",
+          "kind": "rollback",
+          "from": {
+            "mode": "protected",
+            "generation": "gen-12"
+          },
+          "to": {
+            "mode": "protected",
+            "generation": "gen-11"
+          },
+          "base": "gen-12",
+          "status": "verified",
+          "recordedAt": 1765079940000,
+          "requester": {
+            "mesh": "node-9",
+            "id": "bootloader"
+          },
+          "approval": {
+            "kind": "principal",
+            "ref": {
+              "mesh": "mesh-1",
+              "id": "rollback-policy"
+            }
+          },
+          "decision": {
+            "mesh": "mesh-1",
+            "id": "decision-12-rollback"
+          },
+          "policies": [
+            {
+              "ref": {
+                "mesh": "mesh-1",
+                "id": "control-prod"
+              },
+              "revision": "2"
+            }
+          ],
+          "receipts": [
+            {
+              "mesh": "boot-1",
+              "id": "health-fail-12"
+            }
+          ],
+          "duties": [],
+          "rollbackReason": "healthcheck failed three consecutive trial boots"
+        }
+      ],
+      "limitations": []
+    }
+  }
+]
