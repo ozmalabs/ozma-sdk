@@ -46,3 +46,13 @@ The inputs and expected outcomes can be consumed without the Python oracles;
 the Home Assistant record shape also has a standalone schema. These tests use
 fictional observations, policies, and providers. Live evidence and rollout
 gates are tracked separately by the runtime plans.
+
+The [instruction map vectors](../../golden/instruction-map-draft.json) check
+the draft schema in strict and proposal modes. With `OZAGIA_ROOT` set to an
+Ozagia checkout, the suite also runs Ozagia's validator on every vector, gold
+brief map and L2 compile target, and fails on any disagreement not recorded in
+the vectors:
+
+```sh
+OZAGIA_ROOT=../ozagia python -m unittest discover -s conformance/suites/core -p test_instruction_map.py -v
+```

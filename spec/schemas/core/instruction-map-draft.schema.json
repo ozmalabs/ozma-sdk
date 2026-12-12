@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/instruction-map-draft.schema.json",
+  "title": "Draft instruction map",
+  "description": "Canonical form of an instruction given to a model or agent, matching Ozagia's ozagia.instruction_map.v0 strict validator. The root is strict mode: every acceptance node names a verifier. #/$defs/proposal is proposal mode. Rules this schema cannot express are listed in spec/prose/core/instruction-map.md.",
+  "$comment": "Patterns are written to mean the same in ECMA-262 and Python re: end of string is (?![\\s\\S]) because '$' also matches before a final line feed in Python, and whitespace is the str.isspace() set written out.",
+  "allOf": [{"$ref": "#/$defs/proposal"}],
+  "properties": {
+    "acceptance": {
+      "items": {
+        "properties": {"verified_by": {"minItems": 1}}
+      }
+    }
+  },
+  "$defs": {
+    "proposal": {
+      "description": "Proposal mode: a map a model compiled or a person has not confirmed. An acceptance node may have verified_by []; such a map cannot be confirmed or dispatched.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "id", "goal", "scope", "invariants", "decisions", "acceptance", "checks", "questions", "rationale"],
+      "properties": {
+        "schema": {"const": "ozagia.instruction_map.v0"},
+        "id": {"$ref": "#/$defs/map_id"},
+        "goal": {"$ref": "#/$defs/text"},
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["write", "read_only", "forbidden"],
+          "properties": {
+            "write": {"$ref": "#/$defs/scope_list"},
+            "read_only": {"$ref": "#/$defs/scope_list"},
+            "forbidden": {"$ref": "#/$defs/scope_list"}
+          }
+        },
+        "invariants": {"type": "array", "items": {"$ref": "#/$defs/invariant"}},
+        "decisions": {"type": "array", "items": {"$ref": "#/$defs/decision"}},
+        "acceptance": {"type": "array", "items": {"$ref": "#/$defs/acceptance"}},
+        "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+        "questions": {"type": "array", "items": {"$ref": "#/$defs/question"}},
+        "rationale": {
+          "description": "Prose keyed by node id. Rationale explains a node and adds no obligation.",
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/node_id"},
+          "additionalProperties": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "map_id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(?![\\s\\S])"},
+    "node_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(?![\\s\\S])"},
+    "test_id": {
+      "description": "A test named by path, optionally with a test function.",
+      "type": "string",
+      "pattern": "^tests/[A-Za-z0-9_./-]+(::[A-Za-z0-9_\\[\\]-]+)?(?![\\s\\S])"
+    },
+    "reference": {
+      "description": "A string with at least one non-whitespace character. Not checked for control characters.",
+      "type": "string",
+      "pattern": "[^\\t\\n\\u000b\\f\\r\\u001c-\\u001f \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+    },
+    "text": {
+      "description": "Non-blank text with no C0/C1 control character (tab and line feed are allowed) and no bidirectional embedding, override or isolate.",
+      "allOf": [{"$ref": "#/$defs/reference"}],
+      "not": {"pattern": "[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]"}
+    },
+    "scope_list": {
+      "type": "array",
+      "items": {
+        "description": "A glob relative to the scope root: not absolute and with no '..' segment.",
+        "allOf": [{"$ref": "#/$defs/text"}],
+        "not": {"anyOf": [{"pattern": "^/"}, {"pattern": "(^|/)\\.\\.(/|(?![\\s\\S]))"}]}
+      }
+    },
+    "invariant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text"],
+      "properties": {
+        "id": {"$ref": "#/$defs/node_id"},
+        "text": {"$ref": "#/$defs/text"},
+        "derived_from": {
+          "description": "The id of the inherited base rule this invariant carries.",
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "by", "applies_to"],
+      "properties": {
+        "id": {"$ref": "#/$defs/node_id"},
+        "text": {"$ref": "#/$defs/text"},
+        "by": {"$ref": "#/$defs/text"},
+        "applies_to": {"type": "array", "items": {"$ref": "#/$defs/node_id"}},
+        "conflicts_with": {
+          "description": "What the decision resolves: decision ids, inherited base rule ids or scope entries.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/reference"}
+        }
+      }
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "criterion", "verified_by"],
+      "properties": {
+        "id": {"$ref": "#/$defs/node_id"},
+        "criterion": {"$ref": "#/$defs/text"},
+        "verified_by": {
+          "description": "Check ids in this map or test ids. Strict mode requires at least one.",
+          "type": "array",
+          "items": {"anyOf": [{"$ref": "#/$defs/node_id"}, {"$ref": "#/$defs/test_id"}]}
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "command"],
+      "properties": {
+        "id": {"$ref": "#/$defs/node_id"},
+        "command": {"$ref": "#/$defs/text"}
+      }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text"],
+      "properties": {
+        "id": {"$ref": "#/$defs/node_id"},
+        "text": {"$ref": "#/$defs/text"}
+      }
+    }
+  }
+}
