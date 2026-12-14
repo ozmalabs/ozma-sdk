@@ -184,17 +184,20 @@
           "enum": [
             "http",
             "websocket"
-          ]
+          ],
+          "description": "A websocket route keeps no receipt; its upgrade must have no effect beyond opening the socket."
         },
         "timeout_ms": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 300000
+          "maximum": 300000,
+          "description": "Deadline of a forwarded request and acknowledgement deadline of its stream frames. Default 30000."
         },
         "max_body_bytes": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 1073741824
+          "maximum": 1073741824,
+          "description": "Larger bodies are answered with HTTP 413: by the edge before dispatch, or in an Ok result once a streamed body passes it."
         }
       }
     },
@@ -323,7 +326,7 @@
         },
         "contract": {
           "$ref": "#/$defs/abi",
-          "description": "Capability contract ABI the capability was built against."
+          "description": "Capability contract ABI the capability was built against. Draft 1 defines ABI 1.0."
         },
         "implementation": {
           "enum": [

@@ -10,7 +10,8 @@
         "audio",
         7
       ]
-    }
+    },
+    "$comment": "Draft 1 defines contract ABI 1.0. This core is at 1.1 only to exercise negotiation. Frames from the capability are checked against the audio manifest."
   },
   "http_status": {
     "invalid_request": 400,
@@ -126,6 +127,24 @@
       "expected": "accept"
     },
     {
+      "name": "event publish with a deadline",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.audio.volume-changed\",\"major\":1,\"data\":{\"level\":0.4},\"timeout_ms\":1000}}",
+      "expected": "accept"
+    },
+    {
+      "name": "publish on an undeclared topic",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.playback-changed\",\"major\":1,\"data\":{}}}",
+      "expected": "denied"
+    },
+    {
+      "name": "rpc to a contract not in requires",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.media\",\"major\":1,\"method\":\"play\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "denied"
+    },
+    {
       "name": "duplicate key inside payload",
       "sender": "capability",
       "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"a\",\"name\":\"b\"},\"timeout_ms\":2000}}",
@@ -141,19 +160,19 @@
       "name": "request_id with slash",
       "sender": "capability",
       "text": "{\"protocol_version\":1,\"request_id\":\"request/with/slash\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
-      "expected": "invalid_request"
+      "expected": "discard"
     },
     {
       "name": "request_id with space",
       "sender": "capability",
       "text": "{\"protocol_version\":1,\"request_id\":\"req 1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
-      "expected": "invalid_request"
+      "expected": "discard"
     },
     {
       "name": "empty request_id",
       "sender": "capability",
       "text": "{\"protocol_version\":1,\"request_id\":\"\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
-      "expected": "invalid_request"
+      "expected": "discard"
     },
     {
       "name": "request_id of 128 bytes",
@@ -165,13 +184,26 @@
       "name": "request_id of 129 bytes",
       "sender": "capability",
       "text": "{\"protocol_version\":1,\"request_id\":\"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
-      "expected": "invalid_request"
+      "expected": "discard"
     },
     {
       "name": "non-ASCII request_id",
       "sender": "capability",
       "text": "{\"protocol_version\":1,\"request_id\":\"r\\u00e9q\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
-      "expected": "invalid_request"
+      "expected": "discard"
+    },
+    {
+      "name": "bad request_id with bad version is discarded",
+      "sender": "capability",
+      "text": "{\"protocol_version\":2,\"request_id\":\"req 1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{},\"timeout_ms\":2000}}",
+      "expected": "discard"
+    },
+    {
+      "name": "bad request_id before hello closes",
+      "sender": "capability",
+      "state": "fresh",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello 1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "expected": "close"
     },
     {
       "name": "protocol version 2",
@@ -329,6 +361,78 @@
       "expected": "backend_unavailable"
     },
     {
+      "name": "websocket upgrade answered with 101",
+      "sender": "capability",
+      "outstanding": {
+        "http-41": "http:websocket"
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":101,\"headers\":[[\"sec-websocket-protocol\",\"ozma.levels.v1\"]]}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "websocket route refused with 403",
+      "sender": "capability",
+      "outstanding": {
+        "http-41": "http:websocket"
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":403,\"headers\":[]}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "101 with a body",
+      "sender": "capability",
+      "outstanding": {
+        "http-41": "http:websocket"
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":101,\"headers\":[],\"body_b64\":\"AAEC\"}}}",
+      "expected": "backend_unavailable"
+    },
+    {
+      "name": "101 marked streamed",
+      "sender": "capability",
+      "outstanding": {
+        "http-41": "http:websocket"
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":101,\"headers\":[],\"streamed\":true}}}",
+      "expected": "backend_unavailable"
+    },
+    {
+      "name": "101 on an http route",
+      "sender": "capability",
+      "outstanding": {
+        "http-41": "http:http"
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":101,\"headers\":[]}}}",
+      "expected": "backend_unavailable"
+    },
+    {
+      "name": "interim status is not a final response",
+      "sender": "capability",
+      "outstanding": {
+        "http-41": "http:http"
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":100,\"headers\":[]}}}",
+      "expected": "backend_unavailable"
+    },
+    {
+      "name": "oversized streamed body is answered with 413",
+      "sender": "capability",
+      "outstanding": {
+        "http-41": "http:http"
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":413,\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJkZXRhaWwiOiJyZXF1ZXN0IGJvZHkgdG9vIGxhcmdlIn0=\"}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "handler error on http is a 500 result",
+      "sender": "capability",
+      "outstanding": {
+        "http-41": "http:http"
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":500,\"headers\":[]}}}",
+      "expected": "accept"
+    },
+    {
       "name": "result with both Ok and Err",
       "sender": "capability",
       "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{},\"Err\":\"denied\"}}",
@@ -390,6 +494,68 @@
         "http-41": 0
       },
       "expected": "accept"
+    },
+    {
+      "name": "websocket message too big closes with 1009",
+      "sender": "capability",
+      "streams": {
+        "http-41": 0
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":0,\"chunk\":\"close\",\"close_code\":1009}}",
+      "expected": "accept"
+    },
+    {
+      "name": "frame past the stream window",
+      "sender": "capability",
+      "streams": {
+        "http-41": 8
+      },
+      "unacked": {
+        "http-41": 8
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-8\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":8,\"chunk\":\"data\",\"data_b64\":\"AAEC\"}}",
+      "expected": "resource_exhausted"
+    },
+    {
+      "name": "frame within the stream window",
+      "sender": "capability",
+      "streams": {
+        "http-41": 8
+      },
+      "unacked": {
+        "http-41": 7
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-8\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":8,\"chunk\":\"data\",\"data_b64\":\"AAEC\"}}",
+      "expected": "accept"
+    },
+    {
+      "name": "close may exceed a full window by one",
+      "sender": "capability",
+      "streams": {
+        "http-41": 8
+      },
+      "unacked": {
+        "http-41": 8
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-8\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":8,\"chunk\":\"close\",\"close_code\":1011}}",
+      "expected": "accept"
+    },
+    {
+      "name": "websocket message over 32 KiB is not a chunk",
+      "sender": "capability",
+      "streams": {
+        "http-41": 0
+      },
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":0,\"chunk\":\"text\",\"data_b64\":\"\"}}",
+      "pad": {
+        "path": [
+          "payload",
+          "data_b64"
+        ],
+        "length": 43696,
+        "char": "A"
+      },
+      "expected": "invalid_request"
     },
     {
       "name": "forwarded http request",
@@ -478,6 +644,60 @@
       "sender": "core",
       "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
       "expected": "invalid_request"
+    },
+    {
+      "name": "raw percent-encoded path",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume%2Fmain\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "expected": "accept"
+    },
+    {
+      "name": "path with a raw space",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume main\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "path with a broken percent escape",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume%2\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "http to a route the capability does not serve",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"media-read\",\"method\":\"GET\",\"path\":\"/api/v1/media\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "expected": "not_found"
+    },
+    {
+      "name": "http without the route scope",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"]},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "expected": "denied"
+    },
+    {
+      "name": "rpc to a contract the capability does not provide",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"rpc-media-9\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.media\",\"major\":1,\"method\":\"play\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+      "expected": "unsupported"
+    },
+    {
+      "name": "event delivery on an unsubscribed topic",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-13\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.focus.changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":13}}}",
+      "expected": "not_found"
+    },
+    {
+      "name": "event delivery with a deadline",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-14\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"timeout_ms\":5000,\"context\":{\"publisher\":\"core\",\"seq\":14}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "core request with a bad request_id is discarded",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"life/3\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"health\",\"generation\":7,\"timeout_ms\":5000}}",
+      "expected": "discard"
     }
   ],
   "receipts": {
@@ -649,5 +869,928 @@
         "expect": "reject"
       }
     ]
+  },
+  "receipt_scopes": {
+    "$comment": "Lifecycle receipts are per connection; rpc, event and http receipts per capability instance across connections. WebSocket upgrades keep none. execute returns {\"Ok\": {\"receipt\": n}}.",
+    "ttl_ms": 600000,
+    "instance": "audio",
+    "steps": [
+      {
+        "name": "lifecycle runs",
+        "at": 0,
+        "connection": "c1",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-1\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"health\",\"generation\":7,\"timeout_ms\":5000}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 1
+          }
+        }
+      },
+      {
+        "name": "lifecycle retry on the same connection replays",
+        "at": 10,
+        "connection": "c1",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-1\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"health\",\"generation\":7,\"timeout_ms\":4000}}",
+        "executed": false,
+        "result": {
+          "Ok": {
+            "receipt": 1
+          }
+        }
+      },
+      {
+        "name": "same lifecycle ID on a new connection is a new request",
+        "at": 20,
+        "connection": "c2",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-1\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"health\",\"generation\":8,\"timeout_ms\":5000}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 2
+          }
+        }
+      },
+      {
+        "name": "rpc runs",
+        "at": 30,
+        "connection": "c1",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-9\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 3
+          }
+        }
+      },
+      {
+        "name": "rpc retry on a new connection replays",
+        "at": 40,
+        "connection": "c2",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-9\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "executed": false,
+        "result": {
+          "Ok": {
+            "receipt": 3
+          }
+        }
+      },
+      {
+        "name": "changed rpc on a new connection conflicts",
+        "at": 50,
+        "connection": "c2",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-9\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":41},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "executed": false,
+        "result": {
+          "Err": "conflict"
+        }
+      },
+      {
+        "name": "write-scope websocket upgrade runs",
+        "at": 60,
+        "connection": "c1",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-60\",\"operation\":\"http\",\"payload\":{\"route\":\"attach\",\"method\":\"GET\",\"path\":\"/api/v1/terminal/s1/attach\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 4
+          }
+        }
+      },
+      {
+        "name": "websocket upgrade retry runs again",
+        "at": 70,
+        "connection": "c1",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-60\",\"operation\":\"http\",\"payload\":{\"route\":\"attach\",\"method\":\"GET\",\"path\":\"/api/v1/terminal/s1/attach\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 5
+          }
+        }
+      }
+    ]
+  },
+  "deadlines": {
+    "$comment": "Receiver side. begin -> run, wait or replay; late says whether a reply may still be sent; commit records a result whenever the work finishes; cancel drops the receipt only if no effect started, else records uncertain.",
+    "ttl_ms": 600000,
+    "event_timeout_ms": 5000,
+    "reply_margin_ms": 50,
+    "requests": {
+      "rpc-7": "{\"protocol_version\":1,\"request_id\":\"rpc-7\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+      "rpc-7-retry": "{\"protocol_version\":1,\"request_id\":\"rpc-7\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+      "rpc-8": "{\"protocol_version\":1,\"request_id\":\"rpc-8\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+      "rpc-9": "{\"protocol_version\":1,\"request_id\":\"rpc-9\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+      "event": "{\"protocol_version\":1,\"request_id\":\"ev-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.node.online\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":1}}}"
+    },
+    "steps": [
+      {
+        "name": "first attempt runs",
+        "op": "begin",
+        "request": "rpc-7",
+        "at": 0,
+        "expect": [
+          "run",
+          null
+        ]
+      },
+      {
+        "name": "a retry while it runs waits",
+        "op": "begin",
+        "request": "rpc-7-retry",
+        "at": 900,
+        "expect": [
+          "wait",
+          null
+        ]
+      },
+      {
+        "name": "no reply at the deadline",
+        "op": "late",
+        "request": "rpc-7",
+        "received_at": 0,
+        "at": 1000,
+        "expect": true
+      },
+      {
+        "name": "reply allowed before the deadline",
+        "op": "late",
+        "request": "rpc-7",
+        "received_at": 0,
+        "at": 949,
+        "expect": false
+      },
+      {
+        "name": "commit after the deadline keeps the receipt",
+        "op": "commit",
+        "request": "rpc-7",
+        "at": 1500,
+        "result": {
+          "Ok": {
+            "level": 40
+          }
+        }
+      },
+      {
+        "name": "timeout after commit: exact retry returns the committed result",
+        "op": "begin",
+        "request": "rpc-7-retry",
+        "at": 2000,
+        "expect": [
+          "replay",
+          {
+            "Ok": {
+              "level": 40
+            }
+          }
+        ]
+      },
+      {
+        "name": "abandoned before any effect",
+        "op": "begin",
+        "request": "rpc-8",
+        "at": 0,
+        "expect": [
+          "run",
+          null
+        ]
+      },
+      {
+        "name": "cancel with no effect keeps no receipt",
+        "op": "cancel",
+        "request": "rpc-8",
+        "at": 1000,
+        "effect_started": false
+      },
+      {
+        "name": "retry of an abandoned request runs",
+        "op": "begin",
+        "request": "rpc-8",
+        "at": 1100,
+        "expect": [
+          "run",
+          null
+        ]
+      },
+      {
+        "name": "cancelled during an effect",
+        "op": "begin",
+        "request": "rpc-9",
+        "at": 0,
+        "expect": [
+          "run",
+          null
+        ]
+      },
+      {
+        "name": "cancel after an effect started records uncertain",
+        "op": "cancel",
+        "request": "rpc-9",
+        "at": 1000,
+        "effect_started": true
+      },
+      {
+        "name": "retry learns the outcome is uncertain",
+        "op": "begin",
+        "request": "rpc-9",
+        "at": 1100,
+        "expect": [
+          "replay",
+          {
+            "Err": "uncertain"
+          }
+        ]
+      },
+      {
+        "name": "event without timeout_ms uses the default",
+        "op": "late",
+        "request": "event",
+        "received_at": 0,
+        "at": 4999,
+        "expect": false
+      },
+      {
+        "name": "event default deadline",
+        "op": "late",
+        "request": "event",
+        "received_at": 0,
+        "at": 5000,
+        "expect": true
+      }
+    ]
+  },
+  "streamed_receipts": {
+    "$comment": "The digest covers the http payload, including headers, not the streamed body bytes. A replayed streamed response reports uncertain. Body frames of a replayed exchange are acknowledged and dropped until close; after close a frame gets not_found.",
+    "ttl_ms": 600000,
+    "requests": {
+      "streamed": "{\"protocol_version\":1,\"request_id\":\"http-70\",\"operation\":\"http\",\"payload\":{\"route\":\"media-write\",\"method\":\"POST\",\"path\":\"/api/v1/media\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/octet-stream\"],[\"content-length\",\"1048576\"]],\"timeout_ms\":300000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"streamed\":true}}",
+      "streamed-other-length": "{\"protocol_version\":1,\"request_id\":\"http-70\",\"operation\":\"http\",\"payload\":{\"route\":\"media-write\",\"method\":\"POST\",\"path\":\"/api/v1/media\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/octet-stream\"],[\"content-length\",\"2097152\"]],\"timeout_ms\":300000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"streamed\":true}}",
+      "inline": "{\"protocol_version\":1,\"request_id\":\"http-71\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}"
+    },
+    "steps": [
+      {
+        "name": "streamed request runs",
+        "op": "begin",
+        "request": "streamed",
+        "at": 0,
+        "expect": [
+          "run",
+          null
+        ]
+      },
+      {
+        "name": "streamed response committed",
+        "op": "commit",
+        "request": "streamed",
+        "at": 100,
+        "result": {
+          "Ok": {
+            "status": 200,
+            "headers": [],
+            "streamed": true
+          }
+        }
+      },
+      {
+        "name": "retry of a streamed response reports uncertain",
+        "op": "begin",
+        "request": "streamed",
+        "at": 200,
+        "expect": [
+          "replay",
+          {
+            "Err": "uncertain"
+          }
+        ]
+      },
+      {
+        "name": "changed headers conflict",
+        "op": "begin",
+        "request": "streamed-other-length",
+        "at": 300,
+        "expect": [
+          "replay",
+          {
+            "Err": "conflict"
+          }
+        ]
+      },
+      {
+        "name": "inline request runs",
+        "op": "begin",
+        "request": "inline",
+        "at": 0,
+        "expect": [
+          "run",
+          null
+        ]
+      },
+      {
+        "name": "inline response committed",
+        "op": "commit",
+        "request": "inline",
+        "at": 100,
+        "result": {
+          "Ok": {
+            "status": 200,
+            "headers": [],
+            "body_b64": "e30="
+          }
+        }
+      },
+      {
+        "name": "inline response replays",
+        "op": "begin",
+        "request": "inline",
+        "at": 200,
+        "expect": [
+          "replay",
+          {
+            "Ok": {
+              "status": 200,
+              "headers": [],
+              "body_b64": "e30="
+            }
+          }
+        ]
+      }
+    ],
+    "late_body": {
+      "stream": "http-70",
+      "frames": [
+        {
+          "seq": 0,
+          "chunk": "data",
+          "data_b64": "AAEC",
+          "expect": "drop"
+        },
+        {
+          "seq": 1,
+          "chunk": "data",
+          "data_b64": "AAEC",
+          "expect": "drop"
+        },
+        {
+          "seq": 2,
+          "chunk": "close",
+          "expect": "drop"
+        },
+        {
+          "seq": 3,
+          "chunk": "data",
+          "data_b64": "AAEC",
+          "expect": "not_found"
+        }
+      ]
+    }
+  },
+  "lifecycle": {
+    "$comment": "Capability side, generation 7. A lifecycle frame for another generation or out of order gets conflict. New http, rpc and event requests outside serving get unavailable and keep no receipt.",
+    "generation": 7,
+    "steps": [
+      {
+        "op": "request",
+        "operation": "rpc",
+        "expect": "unavailable"
+      },
+      {
+        "op": "phase",
+        "phase": "serve",
+        "generation": 7,
+        "expect": "conflict"
+      },
+      {
+        "op": "phase",
+        "phase": "register",
+        "generation": 8,
+        "expect": "conflict"
+      },
+      {
+        "op": "phase",
+        "phase": "register",
+        "generation": 7,
+        "expect": "ok",
+        "state": "registered"
+      },
+      {
+        "op": "phase",
+        "phase": "register",
+        "generation": 7,
+        "expect": "conflict"
+      },
+      {
+        "op": "phase",
+        "phase": "health",
+        "generation": 7,
+        "expect": "ok",
+        "state": "registered"
+      },
+      {
+        "op": "request",
+        "operation": "http",
+        "expect": "unavailable"
+      },
+      {
+        "op": "phase",
+        "phase": "serve",
+        "generation": 7,
+        "expect": "ok",
+        "state": "serving"
+      },
+      {
+        "op": "request",
+        "operation": "http",
+        "expect": "ok"
+      },
+      {
+        "op": "request",
+        "operation": "event",
+        "expect": "ok"
+      },
+      {
+        "op": "phase",
+        "phase": "serve",
+        "generation": 7,
+        "expect": "conflict"
+      },
+      {
+        "op": "phase",
+        "phase": "health",
+        "generation": 6,
+        "expect": "conflict"
+      },
+      {
+        "op": "phase",
+        "phase": "health",
+        "generation": 7,
+        "expect": "ok",
+        "state": "serving"
+      },
+      {
+        "op": "phase",
+        "phase": "drain",
+        "generation": 7,
+        "expect": "ok",
+        "state": "draining"
+      },
+      {
+        "op": "request",
+        "operation": "rpc",
+        "expect": "unavailable"
+      },
+      {
+        "op": "phase",
+        "phase": "serve",
+        "generation": 7,
+        "expect": "conflict"
+      },
+      {
+        "op": "phase",
+        "phase": "unregister",
+        "generation": 7,
+        "expect": "ok",
+        "state": "unregistered"
+      },
+      {
+        "op": "phase",
+        "phase": "health",
+        "generation": 7,
+        "expect": "conflict"
+      },
+      {
+        "op": "phase",
+        "phase": "unregister",
+        "generation": 7,
+        "expect": "conflict"
+      }
+    ]
+  },
+  "drain": {
+    "$comment": "The capability answers drain once in-flight work is done or after min(drain_timeout_ms, timeout_ms) - margin, fencing what remains; the core then resolves the generation's outstanding requests as uncertain.",
+    "reply_margin_ms": 50,
+    "budgets": [
+      {
+        "drain_timeout_ms": 30000,
+        "timeout_ms": 60000,
+        "expect": 29950
+      },
+      {
+        "drain_timeout_ms": 30000,
+        "timeout_ms": 10000,
+        "expect": 9950
+      },
+      {
+        "drain_timeout_ms": 30000,
+        "timeout_ms": 30,
+        "expect": 0
+      }
+    ],
+    "fence": {
+      "generation": 7,
+      "drain_timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "dispatch",
+          "request_id": "r1",
+          "expect": 7
+        },
+        {
+          "op": "dispatch",
+          "request_id": "r2",
+          "expect": 7
+        },
+        {
+          "op": "swap",
+          "generation": 8,
+          "at": 1000
+        },
+        {
+          "op": "reply",
+          "generation": 7,
+          "request_id": "r1",
+          "at": 2000,
+          "expect": "accept"
+        },
+        {
+          "op": "drained",
+          "expect": {
+            "r2": "uncertain"
+          }
+        },
+        {
+          "op": "reply",
+          "generation": 7,
+          "request_id": "r2",
+          "at": 2100,
+          "expect": "discard"
+        }
+      ]
+    }
+  },
+  "stream_acks": {
+    "$comment": "Sender side. A frame is acknowledged when the receiver has consumed it. At most stream_window frames are unacknowledged; close is never blocked. A frame unacknowledged for the route timeout_ms (default 30000) abandons the stream.",
+    "window": 2,
+    "routes": [
+      {
+        "route": {
+          "timeout_ms": 300000
+        },
+        "expect": 300000
+      },
+      {
+        "route": {},
+        "expect": 30000
+      }
+    ],
+    "ack_timeout_ms": 30000,
+    "steps": [
+      {
+        "op": "send",
+        "chunk": "data",
+        "at": 0,
+        "expect": 0
+      },
+      {
+        "op": "send",
+        "chunk": "data",
+        "at": 10,
+        "expect": 1
+      },
+      {
+        "op": "send",
+        "chunk": "data",
+        "at": 20,
+        "expect": "blocked"
+      },
+      {
+        "op": "ack",
+        "seq": 0
+      },
+      {
+        "op": "send",
+        "chunk": "data",
+        "at": 30,
+        "expect": 2
+      },
+      {
+        "op": "check",
+        "at": 30009,
+        "expect": "ok"
+      },
+      {
+        "op": "check",
+        "at": 30010,
+        "expect": "abandon"
+      },
+      {
+        "op": "send",
+        "chunk": "close",
+        "at": 30010,
+        "expect": 3
+      }
+    ]
+  },
+  "websocket": {
+    "$comment": "One message is one chunk of at most 32 KiB; a larger one closes the socket with 1009.",
+    "messages": [
+      {
+        "size": 32768,
+        "expect": "send"
+      },
+      {
+        "size": 32769,
+        "expect": {
+          "chunk": "close",
+          "close_code": 1009
+        }
+      }
+    ]
+  },
+  "body_limit": {
+    "$comment": "A streamed body past max_body_bytes is answered with HTTP 413 in an Ok result. route volume-set has max_body_bytes 4096.",
+    "route": "volume-set",
+    "cases": [
+      {
+        "received_bytes": 4096,
+        "expect": null
+      },
+      {
+        "received_bytes": 4097,
+        "expect": {
+          "Ok": {
+            "status": 413,
+            "headers": [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            "body_b64": "eyJkZXRhaWwiOiJyZXF1ZXN0IGJvZHkgdG9vIGxhcmdlIn0="
+          }
+        }
+      }
+    ]
+  },
+  "handler_errors": {
+    "http": {
+      "Ok": {
+        "status": 500,
+        "headers": []
+      }
+    },
+    "rpc": {
+      "Err": "backend_unavailable"
+    },
+    "event": {
+      "Err": "backend_unavailable"
+    },
+    "lifecycle": {
+      "Err": "unavailable"
+    }
+  },
+  "on_behalf_of": {
+    "$comment": "The core decides. Allowed for an http request, or an rpc that carries a principal, in flight on the caller's generation; the principal, scopes and session are copied.",
+    "generation": 7,
+    "inflight": {
+      "http-41": {
+        "operation": "http",
+        "generation": 7,
+        "principal": {
+          "kind": "user",
+          "id": "alice"
+        },
+        "scopes": [
+          "read",
+          "write"
+        ],
+        "session": "sess-1"
+      },
+      "rpc-media-9": {
+        "operation": "rpc",
+        "generation": 7,
+        "principal": {
+          "kind": "user",
+          "id": "bob"
+        },
+        "scopes": [
+          "read"
+        ]
+      },
+      "rpc-media-10": {
+        "operation": "rpc",
+        "generation": 7
+      },
+      "ev-12": {
+        "operation": "event",
+        "generation": 7
+      },
+      "http-30": {
+        "operation": "http",
+        "generation": 6,
+        "principal": {
+          "kind": "user",
+          "id": "alice"
+        },
+        "scopes": [
+          "read"
+        ]
+      }
+    },
+    "cases": [
+      {
+        "request_id": "http-41",
+        "expect": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read",
+            "write"
+          ],
+          "session": "sess-1"
+        }
+      },
+      {
+        "request_id": "rpc-media-9",
+        "expect": {
+          "principal": {
+            "kind": "user",
+            "id": "bob"
+          },
+          "scopes": [
+            "read"
+          ]
+        }
+      },
+      {
+        "request_id": "rpc-media-10",
+        "expect": "denied"
+      },
+      {
+        "request_id": "ev-12",
+        "expect": "denied"
+      },
+      {
+        "request_id": "http-30",
+        "expect": "denied"
+      },
+      {
+        "request_id": "http-99",
+        "expect": "denied"
+      }
+    ]
+  },
+  "rpc_routing": {
+    "$comment": "Core side: caller media. A provider that is not serving answers unavailable before dispatch, with no receipt, so a retry after it serves runs.",
+    "caller": "media",
+    "cases": [
+      {
+        "name": "serving provider",
+        "providers": {
+          "org.ozma.controller.audio/1": {
+            "capability": "audio",
+            "state": "serving"
+          }
+        },
+        "payload": {
+          "contract": "org.ozma.controller.audio",
+          "major": 1
+        },
+        "expect": "audio"
+      },
+      {
+        "name": "unavailable provider: draining",
+        "providers": {
+          "org.ozma.controller.audio/1": {
+            "capability": "audio",
+            "state": "draining"
+          }
+        },
+        "payload": {
+          "contract": "org.ozma.controller.audio",
+          "major": 1
+        },
+        "expect": "unavailable"
+      },
+      {
+        "name": "unavailable provider: registered, not serving",
+        "providers": {
+          "org.ozma.controller.audio/1": {
+            "capability": "audio",
+            "state": "registered"
+          }
+        },
+        "payload": {
+          "contract": "org.ozma.controller.audio",
+          "major": 1
+        },
+        "expect": "unavailable"
+      },
+      {
+        "name": "unavailable provider: none loaded",
+        "providers": {},
+        "payload": {
+          "contract": "org.ozma.controller.audio",
+          "major": 1
+        },
+        "expect": "unavailable"
+      },
+      {
+        "name": "contract not in requires",
+        "providers": {
+          "com.example.terminal/2": {
+            "capability": "example.terminal",
+            "state": "serving"
+          }
+        },
+        "payload": {
+          "contract": "com.example.terminal",
+          "major": 2
+        },
+        "expect": "denied"
+      }
+    ]
+  },
+  "revocation": {
+    "$comment": "unregister revokes the generation's launch handle and closes its connection.",
+    "steps": [
+      {
+        "op": "connect",
+        "connection": "a"
+      },
+      {
+        "op": "frame",
+        "connection": "a",
+        "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+        "expect": "accept",
+        "generation": 7
+      },
+      {
+        "op": "issue",
+        "handle": "lh-audio-8f3a9c2e",
+        "capability": "audio",
+        "generation": 8
+      },
+      {
+        "op": "unregister",
+        "capability": "audio",
+        "generation": 7
+      },
+      {
+        "op": "frame",
+        "connection": "a",
+        "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+        "expect": "close"
+      },
+      {
+        "op": "connect",
+        "connection": "b"
+      },
+      {
+        "op": "frame",
+        "connection": "b",
+        "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+        "expect": "denied"
+      },
+      {
+        "op": "connect",
+        "connection": "c"
+      },
+      {
+        "op": "frame",
+        "connection": "c",
+        "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-8f3a9c2e\"}}",
+        "expect": "accept",
+        "generation": 8
+      },
+      {
+        "op": "frame",
+        "connection": "c",
+        "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+        "expect": "accept"
+      }
+    ]
+  },
+  "launch": {
+    "$comment": "Conventional hosts: the workload backend sets both variables; the worker removes them once read. The handle never appears on a command line. Under OzmaOS delivery is provider-defined.",
+    "environment": {
+      "OZMA_CAPABILITY_SOCKET": "/run/ozma/capabilities.sock",
+      "OZMA_CAPABILITY_LAUNCH_HANDLE": "lh-audio-7f3a9c2e",
+      "PATH": "/usr/bin"
+    },
+    "expect": {
+      "socket": "/run/ozma/capabilities.sock",
+      "launch_handle": "lh-audio-7f3a9c2e",
+      "remaining": {
+        "PATH": "/usr/bin"
+      }
+    },
+    "missing": {
+      "environment": {
+        "OZMA_CAPABILITY_SOCKET": "/run/ozma/capabilities.sock"
+      },
+      "expect": "unavailable"
+    }
   }
 }

@@ -4,12 +4,15 @@
 The schemas check shape. This module checks what they cannot: route ownership
 across a manifest set, requires resolution and acyclicity, topic ownership,
 signature set shape, signing bytes and crypto policy, frame bounds, request IDs, ABI negotiation,
-receipt replay, generation fencing and the single fault-to-HTTP mapping.
+lifecycle order, receipts and their scope, deadlines, stream windows and acknowledgements,
+WebSocket and body limits, on_behalf_of, rpc routing, launch-handle revocation, generation
+fencing and the single fault-to-HTTP mapping.
 It is a fixture oracle, not a capability host.
 """
 from decimal import Decimal
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -21,6 +24,8 @@ MANIFEST_SCHEMA = ROOT / 'spec/schemas/core/controller-capability-v1.schema.json
 WIRE_SCHEMA = ROOT / 'spec/schemas/core/capability-wire-v1.schema.json'
 
 PROTOCOL_VERSION = 1
+# Draft 1 defines contract ABI 1.0. Vectors use a core at 1.1 only to exercise negotiation.
+DRAFT_ABI = {'major': 1, 'minor': 0}
 MAX_FRAME_BYTES = 64 * 1024
 INLINE_BODY_BYTES = 32 * 1024  # body_b64 maxLength in the wire schema
 SIGNING_DOMAIN = b'ozma-controller-capability-v1'
@@ -34,6 +39,23 @@ SUITES = {
     'ml-dsa-65+ed25519': {'signature_bytes': 3309 + 64},
 }
 DEFAULT_POLICY = {'allowed': ['ml-dsa-65'], 'rule': {'kind': 'any'}}
+# Deadline of an event that carries no timeout_ms.
+EVENT_TIMEOUT_MS = 5000
+# Default route timeout_ms; also the acknowledgement deadline of a stream frame.
+ROUTE_TIMEOUT_MS = 30000
+# Time a receiver keeps back from a deadline so its reply can still arrive.
+REPLY_MARGIN_MS = 50
+# How a conventional workload backend hands a worker its socket and launch handle.
+ENV_SOCKET = 'OZMA_CAPABILITY_SOCKET'
+ENV_LAUNCH_HANDLE = 'OZMA_CAPABILITY_LAUNCH_HANDLE'
+# Capability-side lifecycle: phase -> (states it may arrive in, state after it).
+LIFECYCLE = {
+    'register': ({'bound'}, 'registered'),
+    'health': ({'registered', 'serving', 'draining'}, None),
+    'serve': ({'registered'}, 'serving'),
+    'drain': ({'registered', 'serving'}, 'draining'),
+    'unregister': ({'bound', 'registered', 'serving', 'draining'}, 'unregistered'),
+}
 REQUEST_ID_CHARS = frozenset(b'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-')
 REQUEST_KEYS = {'protocol_version', 'request_id', 'operation', 'payload'}
 RESPONSE_KEYS = {'protocol_version', 'request_id', 'result'}
@@ -76,6 +98,11 @@ class Fault(ValueError):
 
 class Close(ValueError):
     """A frame that cannot be read as an envelope. The receiver closes the connection."""
+
+
+class Discard(ValueError):
+    """A request whose request_id is invalid. It cannot be answered, so the
+    receiver drops it without a reply and without running it."""
 
 
 def http_status(fault):
@@ -517,13 +544,17 @@ def envelope_kind(env):
 
 
 def check_envelope(env):
-    """Return 'request' or 'response'. Raise Close or Fault('invalid_request')."""
+    """Return 'request' or 'response'. Raise Close, Discard or Fault('invalid_request').
+
+    A request with an invalid request_id is discarded: a reply would have to
+    echo the ID, and a response with an invalid ID is not a valid frame.
+    """
     kind = envelope_kind(env)
     version, request_id = env['protocol_version'], env['request_id']
+    if not valid_request_id(request_id):
+        raise Discard('request_id must be 1..128 of [A-Za-z0-9._-]')
     if version != PROTOCOL_VERSION:
         raise Fault('invalid_request', f'protocol_version {version}')
-    if not valid_request_id(request_id):
-        raise Fault('invalid_request', 'request_id must be 1..128 of [A-Za-z0-9._-]')
     try:
         _frame_validator.validate(env)
     except ValidationError as error:
@@ -552,7 +583,10 @@ def negotiate(core_abi, offered):
 
 
 def check_result(operation, result, phase=None):
-    """Validate an Ok value against the request it answers."""
+    """Validate an Ok value against the request it answers.
+
+    phase is the lifecycle phase, or for http the route kind ('http' or 'websocket').
+    """
     if 'Err' in result:
         return
     name = {'hello': 'helloResult', 'http': 'httpResult', 'stream': 'ack', 'event': 'ack'}.get(operation)
@@ -560,6 +594,145 @@ def check_result(operation, result, phase=None):
         name = 'healthResult' if phase == 'health' else 'ack'
     if name:
         _results[name].validate(result['Ok'])
+    if operation == 'http' and result['Ok']['status'] == 101 and phase != 'websocket':
+        raise Fault('backend_unavailable', 'status 101 answers only a websocket route')
+
+
+def check_inbound(manifest, env):
+    """What the capability end checks on a core request before it runs it.
+
+    http: the route must be the capability's, list the method and have its
+    scope in the context. rpc: the contract must be provided. event: the
+    topic must be subscribed.
+    """
+    p = env['payload']
+    if env['operation'] == 'http':
+        route = next((r for r in manifest['routes'] if r['id'] == p['route']), None)
+        if route is None:
+            raise Fault('not_found', f'no route {p["route"]}')
+        if p['method'] not in route['methods']:
+            raise Fault('invalid_request', f'route {route["id"]} does not list {p["method"]}')
+        if route['scope'] not in p['context']['scopes']:
+            raise Fault('denied', f'route {route["id"]} needs scope {route["scope"]}')
+    elif env['operation'] == 'rpc':
+        if not any((c['contract'], c['major']) == (p['contract'], p['major']) for c in manifest['provides']):
+            raise Fault('unsupported', f'{p["contract"]}/{p["major"]} is not provided')
+    elif env['operation'] == 'event':
+        if not any((t['topic'], t['major']) == (p['topic'], p['major']) for t in manifest['events']['subscribe']):
+            raise Fault('not_found', f'not subscribed to {p["topic"]}/{p["major"]}')
+
+
+def handler_error(operation):
+    """Result when a capability handler fails with an unexpected error."""
+    if operation == 'http':
+        return {'Ok': {'status': 500, 'headers': []}}
+    return {'Err': 'unavailable' if operation == 'lifecycle' else 'backend_unavailable'}
+
+
+def body_limit(received_bytes, route):
+    """Result once a streamed request body passes the route's max_body_bytes, else None.
+
+    It is an HTTP response in an Ok result, not a fault.
+    """
+    limit = route.get('max_body_bytes')
+    if limit is None or received_bytes <= limit:
+        return None
+    return {'Ok': {'status': 413, 'headers': [['content-type', 'application/json']],
+                   'body_b64': 'eyJkZXRhaWwiOiJyZXF1ZXN0IGJvZHkgdG9vIGxhcmdlIn0='}}
+
+
+def websocket_message(size):
+    """A WebSocket message of size bytes is sent as one chunk, or closes the socket with 1009."""
+    if size <= INLINE_BODY_BYTES:
+        return 'send'
+    return {'chunk': 'close', 'close_code': 1009}
+
+
+def deadline_ms(env, received_at_ms):
+    """Time after which the receiver sends no reply to env."""
+    timeout = env['payload'].get('timeout_ms')
+    if timeout is None:
+        timeout = EVENT_TIMEOUT_MS if env['operation'] == 'event' else None
+    return None if timeout is None else received_at_ms + timeout
+
+
+def late(env, received_at_ms, now_ms):
+    end = deadline_ms(env, received_at_ms)
+    return end is not None and now_ms >= end
+
+
+def drain_budget_ms(drain_timeout_ms, timeout_ms, margin_ms=REPLY_MARGIN_MS):
+    """How long a capability waits for in-flight work before it answers drain."""
+    return max(0, min(drain_timeout_ms, timeout_ms) - margin_ms)
+
+
+def stream_ack_timeout_ms(route):
+    return route.get('timeout_ms', ROUTE_TIMEOUT_MS)
+
+
+class Lifecycle:
+    """Capability-side lifecycle of one generation on one connection."""
+
+    def __init__(self, generation):
+        self.generation, self.state = generation, 'bound'
+
+    def apply(self, phase, generation):
+        allowed, after = LIFECYCLE[phase]
+        if generation != self.generation:
+            raise Fault('conflict', f'lifecycle for generation {generation}, bound to {self.generation}')
+        if self.state not in allowed:
+            raise Fault('conflict', f'{phase} while {self.state}')
+        if after is not None:
+            self.state = after
+
+    def admit(self, operation):
+        """New http, rpc and event requests run only while serving."""
+        if operation in ('http', 'rpc', 'event') and self.state != 'serving':
+            raise Fault('unavailable', f'{operation} while {self.state}')
+
+
+def check_on_behalf_of(inflight, request_id, generation):
+    """The core's check of rpc.on_behalf_of. Returns the authority to copy.
+
+    inflight maps request IDs the core has in flight to the caller to
+    {operation, generation, principal?, scopes?, session?}. Allowed for an
+    http request, or an rpc that itself carries a principal, in flight on
+    the caller's generation.
+    """
+    row = inflight.get(request_id)
+    if row is None or row['generation'] != generation:
+        raise Fault('denied', f'{request_id} is not in flight on generation {generation}')
+    if row['operation'] == 'rpc' and 'principal' not in row:
+        raise Fault('denied', f'{request_id} carries no principal')
+    if row['operation'] not in ('http', 'rpc'):
+        raise Fault('denied', f'{row["operation"]} carries no principal')
+    return {k: row[k] for k in ('principal', 'scopes', 'session') if k in row}
+
+
+def route_rpc(caller, payload, providers):
+    """Provider the core forwards a capability's rpc to.
+
+    providers maps 'contract/major' to {capability, state}. The caller must
+    require the contract; a provider that is not serving is unavailable.
+    """
+    key = (payload['contract'], payload['major'])
+    if not any((r['contract'], r['major']) == key for r in caller['requires']):
+        raise Fault('denied', f'{caller["id"]} does not require {key[0]}/{key[1]}')
+    provider = providers.get(f'{key[0]}/{key[1]}')
+    if provider is None or provider['state'] != 'serving':
+        raise Fault('unavailable', f'no serving provider of {key[0]}/{key[1]}')
+    return provider['capability']
+
+
+def read_launch_environment(environ=os.environ):
+    """(socket address, launch handle) from a conventional workload backend.
+
+    Both variables are removed once read so child processes do not inherit them.
+    """
+    try:
+        return environ.pop(ENV_SOCKET), environ.pop(ENV_LAUNCH_HANDLE)
+    except KeyError as error:
+        raise Fault('unavailable', f'{error.args[0]} is not set') from None
 
 
 class Connection:
@@ -568,12 +741,16 @@ class Connection:
     handles maps launch handles to (capability, generation).
     """
 
-    def __init__(self, core_abi, handles, receipt_ttl_ms=600000, stream_window=8):
+    def __init__(self, core_abi, handles, receipt_ttl_ms=600000, stream_window=8, manifest=None):
         self.core_abi, self.handles = core_abi, handles
         self.receipt_ttl_ms, self.stream_window = receipt_ttl_ms, stream_window
+        self.manifest = manifest  # the bound capability's manifest, when known
         self.bound = None
-        self.outstanding = {}  # request_id -> operation the core sent, lifecycle as lifecycle:<phase>
+        self.closed = False
+        # request_id -> operation the core sent: lifecycle:<phase>, http:<route kind>
+        self.outstanding = {}
         self.streams = {}      # stream id -> next seq from the capability
+        self.unacked = {}      # stream id -> frames from the capability not yet acknowledged
 
     def _response(self, env):
         """A response cannot be answered. One that matches no outstanding request
@@ -597,12 +774,19 @@ class Connection:
         Raises Close, or Fault: for a request, the reply; for a response, the
         outcome of the request it answers.
         """
+        if self.closed:
+            raise Close('connection revoked')
         env, rest = read_frame(data)
         if rest:
             raise Close('bytes after frame')
         if envelope_kind(env) == 'response':
             return self._response(env)
-        check_envelope(env)
+        try:
+            check_envelope(env)
+        except Discard:
+            if self.bound is None:
+                raise Close('first frame must be hello') from None
+            return 'discard', None
         if self.bound is None:
             if env['operation'] != 'hello':
                 raise Close('first frame must be hello')
@@ -617,14 +801,104 @@ class Connection:
         if env['operation'] == 'hello':
             raise Fault('invalid_request', 'hello after negotiation')
         check_request(env, 'capability')
+        p = env['payload']
+        if self.manifest is not None and env['operation'] == 'rpc' and not any(
+                (r['contract'], r['major']) == (p['contract'], p['major']) for r in self.manifest['requires']):
+            raise Fault('denied', f'{p["contract"]}/{p["major"]} is not in requires')
+        if self.manifest is not None and env['operation'] == 'event' and not any(
+                (t['topic'], t['major']) == (p['topic'], p['major']) for t in self.manifest['events']['publish']):
+            raise Fault('denied', f'{p["topic"]}/{p["major"]} is not in events.publish')
         if env['operation'] == 'stream':
-            stream = env['payload']['stream']
+            stream = p['stream']
             if stream not in self.streams:
                 raise Fault('not_found', f'no open stream {stream}')
-            if env['payload']['seq'] != self.streams[stream]:
+            if p['seq'] != self.streams[stream]:
                 raise Fault('invalid_request', f'stream {stream} expected seq {self.streams[stream]}')
+            # A close chunk may exceed the window by one, so a stalled stream can still be ended.
+            if p['chunk'] != 'close' and self.unacked.get(stream, 0) >= self.stream_window:
+                raise Fault('resource_exhausted', f'stream {stream} has {self.stream_window} unacknowledged frames')
             self.streams[stream] += 1
+            self.unacked[stream] = self.unacked.get(stream, 0) + 1
+            if p['chunk'] == 'close':
+                del self.streams[stream]
         return 'accept', env
+
+
+class Host:
+    """The core's launch handles and connections for capability generations."""
+
+    def __init__(self, core_abi, handles, **options):
+        self.core_abi, self.handles, self.options = core_abi, dict(handles), options
+        self.connections = []
+
+    def connect(self):
+        connection = Connection(self.core_abi, self.handles, **self.options)
+        self.connections.append(connection)
+        return connection
+
+    def issue(self, handle, capability, generation):
+        self.handles[handle] = (capability, generation)
+
+    def unregister(self, capability, generation):
+        """Revoke the generation's launch handles and close its connections."""
+        for handle in [h for h, b in self.handles.items() if tuple(b) == (capability, generation)]:
+            del self.handles[handle]
+        for connection in self.connections:
+            if connection.bound is not None and tuple(connection.bound) == (capability, generation):
+                connection.closed = True
+
+
+class StreamSender:
+    """Sender side of one stream: at most window unacknowledged frames, each
+    acknowledged within ack_timeout_ms or the stream is abandoned."""
+
+    def __init__(self, window, ack_timeout_ms):
+        self.window, self.ack_timeout_ms = window, ack_timeout_ms
+        self.seq, self.unacked = 0, {}
+
+    def send(self, chunk, now_ms):
+        """seq of the frame sent, or 'blocked' when the window is full. A close is never blocked."""
+        if chunk != 'close' and len(self.unacked) >= self.window:
+            return 'blocked'
+        self.unacked[self.seq] = now_ms
+        self.seq += 1
+        return self.seq - 1
+
+    def ack(self, seq):
+        self.unacked.pop(seq, None)
+
+    def check(self, now_ms):
+        """'ok', or 'abandon' once a frame has waited ack_timeout_ms for its acknowledgement."""
+        if any(now_ms - sent >= self.ack_timeout_ms for sent in self.unacked.values()):
+            return 'abandon'
+        return 'ok'
+
+
+class BodySink:
+    """Receiver of request bodies. A stream whose exchange was replayed or
+    already answered is drained: its frames are acknowledged and dropped."""
+
+    def __init__(self):
+        self.streams = {}  # stream id -> [next seq, 'consume' or 'drop']
+
+    def open(self, stream):
+        self.streams[stream] = [0, 'consume']
+
+    def drop(self, stream):
+        if stream in self.streams:
+            self.streams[stream][1] = 'drop'
+
+    def receive(self, payload):
+        """'consume' or 'drop'; both are acknowledged with {"Ok": {}}."""
+        row = self.streams.get(payload['stream'])
+        if row is None:
+            raise Fault('not_found', f'no open stream {payload["stream"]}')
+        if payload['seq'] != row[0]:
+            raise Fault('invalid_request', f'expected seq {row[0]}')
+        row[0] += 1
+        if payload['chunk'] == 'close':
+            del self.streams[payload['stream']]
+        return row[1]
 
 
 def request_digest(env):
@@ -633,29 +907,79 @@ def request_digest(env):
     return hashlib.sha256(canonical({'operation': env['operation'], 'payload': payload})).hexdigest()
 
 
+_PENDING = object()
+
+
+def receipt_scope(env, instance, connection):
+    """Lifecycle receipts belong to one connection; rpc, event and http
+    receipts to the capability instance, across its connections."""
+    return ('connection', connection) if env['operation'] == 'lifecycle' else ('instance', instance)
+
+
+def replayable(result):
+    """A streamed response cannot be replayed; its retry learns only that it ran."""
+    ok = result.get('Ok') if isinstance(result, dict) else None
+    if isinstance(ok, dict) and ok.get('streamed'):
+        return {'Err': 'uncertain'}
+    return result
+
+
 class Receipts:
-    """Receiver-side receipts: one execution per request_id within the TTL."""
+    """Receiver-side receipts: one execution per request_id and scope within the TTL.
+
+    begin starts or finds an execution; commit records its result whenever it
+    finishes, even after the sender's deadline; cancel drops a receipt only
+    if the work started no effect, and otherwise records uncertain.
+    """
 
     def __init__(self, ttl_ms):
         self.ttl_ms, self.rows = ttl_ms, {}
 
-    def submit(self, env, now_ms, execute):
-        """Return (result, executed)."""
-        digest = request_digest(env)
-        row = self.rows.get(env['request_id'])
-        if row is not None and now_ms < row[2]:
-            if row[0] != digest:
-                return {'Err': 'conflict'}, False
-            return row[1], False
+    def _expire(self, now_ms):
+        for key in [k for k, row in self.rows.items() if row[2] is not None and now_ms >= row[2]]:
+            del self.rows[key]
+
+    def begin(self, env, now_ms, scope=None):
+        """('run', None), ('wait', None) while the first execution runs, or ('replay', result)."""
+        self._expire(now_ms)
+        key, digest = (scope, env['request_id']), request_digest(env)
+        row = self.rows.get(key)
+        if row is None:
+            self.rows[key] = [digest, _PENDING, None]
+            return 'run', None
+        if row[0] != digest:
+            return 'replay', {'Err': 'conflict'}
+        if row[1] is _PENDING:
+            return 'wait', None
+        return 'replay', replayable(row[1])
+
+    def commit(self, env, result, now_ms, scope=None):
+        self.rows[(scope, env['request_id'])] = [request_digest(env), result, now_ms + self.ttl_ms]
+
+    def cancel(self, env, now_ms, effect_started, scope=None):
+        if effect_started:
+            self.commit(env, {'Err': 'uncertain'}, now_ms, scope)
+        else:
+            self.rows.pop((scope, env['request_id']), None)
+
+    def submit(self, env, now_ms, execute, scope=None):
+        """Run to completion: return (result, executed)."""
+        state, value = self.begin(env, now_ms, scope)
+        if state != 'run':
+            return value, False
         result = execute(env)
-        self.rows[env['request_id']] = (digest, result, now_ms + self.ttl_ms)
+        self.commit(env, result, now_ms, scope)
         return result, True
 
 
 def needs_receipt(env, docs):
+    """rpc, event, lifecycle and write- or admin-scope http. A WebSocket
+    upgrade never keeps a receipt."""
     op = env['operation']
     if op == 'http':
         found = resolve_route(docs, env['payload']['method'], env['payload']['path'])
+        if found and found[1] is not None and found[1]['kind'] == 'websocket':
+            return False
         return not found or found[1] is None or found[1]['scope'] != 'read'
     return op in ('rpc', 'event', 'lifecycle')
 
@@ -680,6 +1004,13 @@ class Fence:
     def expire(self, now_ms):
         """Resolve requests still held by a draining generation past its deadline as uncertain."""
         if self.draining is None or now_ms < self.deadline:
+            return {}
+        return self.drained()
+
+    def drained(self):
+        """The draining generation answered drain: requests it still holds were
+        fenced by the capability and resolve as uncertain now."""
+        if self.draining is None:
             return {}
         lost = {r: 'uncertain' for r, g in self.inflight.items() if g == self.draining}
         for request_id in lost:

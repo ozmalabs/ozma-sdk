@@ -16,7 +16,8 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
-      "pattern": "^[A-Za-z0-9._-]+$"
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Unique per sender: the core never reuses one for any generation of a capability; a capability never reuses one within receipt_ttl_ms, except to retry the same request. A request whose request_id does not match is discarded without a reply."
     },
     "id": {
       "type": "string",
@@ -269,7 +270,8 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2048,
-          "pattern": "^/"
+          "pattern": "^/([A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*$",
+          "description": "Raw path as received by the edge, still percent-encoded and not normalised. Routes match it segment by segment without decoding."
         },
         "query": {
           "type": "string",
@@ -329,7 +331,8 @@
         "close_code": {
           "type": "integer",
           "minimum": 1000,
-          "maximum": 4999
+          "maximum": 4999,
+          "description": "WebSocket close code. On an HTTP body stream a close without a code ends the body, 1011 marks an aborted body and 1009 a body the core stopped forwarding past max_body_bytes."
         }
       },
       "if": {
@@ -385,7 +388,8 @@
           "$ref": "#/$defs/timeout"
         },
         "on_behalf_of": {
-          "$ref": "#/$defs/requestId"
+          "$ref": "#/$defs/requestId",
+          "description": "An http request, or an rpc carrying a principal, in flight on the caller's generation. The core verifies it."
         },
         "context": {
           "$ref": "#/$defs/rpcContext"
@@ -412,6 +416,10 @@
         },
         "context": {
           "$ref": "#/$defs/eventContext"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/timeout",
+          "description": "Time the sender waits for the acknowledgement. Default 5000 when absent."
         }
       }
     },
@@ -486,8 +494,16 @@
       "properties": {
         "status": {
           "type": "integer",
-          "minimum": 100,
-          "maximum": 599
+          "anyOf": [
+            {
+              "const": 101
+            },
+            {
+              "minimum": 200,
+              "maximum": 599
+            }
+          ],
+          "description": "101 accepts a WebSocket upgrade and is valid only for a websocket route; other 1xx are not final responses."
         },
         "headers": {
           "$ref": "#/$defs/headers"
@@ -504,7 +520,37 @@
           "body_b64",
           "streamed"
         ]
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": 101
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "body_b64"
+                  ]
+                },
+                {
+                  "required": [
+                    "streamed"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
     },
     "healthResult": {
       "type": "object",

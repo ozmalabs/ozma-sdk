@@ -1570,6 +1570,19 @@
         "example.terminal",
         "sessions"
       ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/media/items/a%2Fb",
+      "expected": [
+        "media",
+        "item"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/audio%2Fvolume",
+      "expected": null
     }
   ]
 }
