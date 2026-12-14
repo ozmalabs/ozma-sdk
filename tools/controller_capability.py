@@ -5,7 +5,7 @@ The schemas check shape. This module checks what they cannot: route templates,
 precedence and conflicts across a manifest set and the core's routes, the
 policy for unauthenticated routes, the scope hierarchy, wildcard subscriptions,
 per-method requirements, requires resolution and acyclicity, topic ownership,
-signature set shape, signing bytes and crypto policy, frame bounds, request IDs, ABI negotiation,
+signature set rules, signing bytes and crypto policy from the crypto-suite registry, frame bounds, request IDs, ABI negotiation,
 lifecycle order, receipts and their scope, deadlines, stream windows and acknowledgements,
 WebSocket and body limits, on_behalf_of, rpc routing, launch-handle revocation, generation
 fencing and the single fault-to-HTTP mapping.
@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import struct
 import sys
+import time
 
 from jsonschema import Draft202012Validator, ValidationError
 
@@ -30,16 +31,13 @@ PROTOCOL_VERSION = 1
 DRAFT_ABI = {'major': 1, 'minor': 0}
 MAX_FRAME_BYTES = 64 * 1024
 INLINE_BODY_BYTES = 32 * 1024  # body_b64 maxLength in the wire schema
-SIGNING_DOMAIN = b'ozma-controller-capability-v1'
-# Signature lengths for the algorithm IDs the vectors use. The authoritative
-# list is org.ozma.crypto-suite/1; a verifier passes its own table. The
-# composite is assumed to concatenate its parts' signatures in ID order.
-SUITES = {
-    'ml-dsa-65': {'signature_bytes': 3309},
-    'ml-dsa-87': {'signature_bytes': 4627},
-    'ed25519': {'signature_bytes': 64},
-    'ml-dsa-65+ed25519': {'signature_bytes': 3309 + 64},
-}
+# Algorithm IDs, sizes, status and signing domains come from the crypto-suite
+# registry (org.ozma.crypto-suite/1, spec/prose/core/crypto-suite.md).
+CRYPTO_REGISTRY = ROOT / 'spec/crypto/algorithms-v1.json'
+CRYPTO_SUITE_SCHEMA = ROOT / 'spec/schemas/core/crypto-suite-v1.schema.json'
+CRYPTO_POLICY_SCHEMA = ROOT / 'spec/schemas/core/crypto-policy-v1.schema.json'
+SIGNING_DOMAIN_ID = 'controller-capability'
+COMPOSITE_DOMAIN = b'ozma-composite-signature-v1'
 DEFAULT_POLICY = {'allowed': ['ml-dsa-65'], 'rule': {'kind': 'any'}}
 # Deadline of an event that carries no timeout_ms.
 EVENT_TIMEOUT_MS = 5000
@@ -127,8 +125,13 @@ _results = {name: _validator(_wire, name) for name in ('helloResult', 'httpResul
 def _number(value):
     if isinstance(value, bool):
         raise ValueError('bool is not a number')
-    if isinstance(value, int):
+    if isinstance(value, int) and abs(value) <= 2 ** 53 - 1:
         return str(value)
+    # RFC 8785 numbers are IEEE 754 doubles; a larger integer is written as its double.
+    try:
+        value = float(value)
+    except OverflowError:
+        raise ValueError('number outside the double range') from None
     if value != value or value in (float('inf'), float('-inf')):
         raise ValueError('non-finite number')
     if value == 0:
@@ -149,9 +152,15 @@ def _number(value):
     return sign + text
 
 
+def _utf16_key(item):
+    """RFC 8785 sorts member names by their UTF-16 code units, not by code points:
+    U+10000 (D800 DC00) sorts before U+FFFF."""
+    return item[0].encode('utf-16-be', 'surrogatepass')
+
+
 def _canonical(value):
     if isinstance(value, dict):
-        items = sorted(value.items(), key=lambda item: item[0].encode('utf-16-be'))
+        items = sorted(value.items(), key=_utf16_key)
         return '{' + ','.join(json.dumps(k, ensure_ascii=False) + ':' + _canonical(v) for k, v in items) + '}'
     if isinstance(value, list):
         return '[' + ','.join(_canonical(v) for v in value) + ']'
@@ -166,58 +175,229 @@ def canonical(value):
     return _canonical(value).encode('utf-8')
 
 
+# Crypto suite: registry, signing domain and policy (spec/prose/core/crypto-suite.md).
+
+CRYPTO = json.loads(CRYPTO_REGISTRY.read_text())
+ALGORITHMS = {entry['id']: entry for entry in CRYPTO['algorithms']}
+ALIASES = {alias: entry['id'] for entry in CRYPTO['algorithms'] for alias in entry.get('aliases', [])}
+
+
+def _signing_format(domain_id):
+    """The current (non-legacy) format of a signing domain in the registry."""
+    domain = next(d for d in CRYPTO['signing_domains'] if d['id'] == domain_id)
+    (fmt,) = [f for f in domain['formats'] if not f.get('legacy')]
+    return fmt
+
+
+SIGNING_FORMAT = _signing_format(SIGNING_DOMAIN_ID)
+assert SIGNING_FORMAT['framing'] == 'algorithm-id-v1', SIGNING_FORMAT
+(SIGNING_DOMAIN,) = (d.encode('ascii') for d in SIGNING_FORMAT['domains'])
+
+
+def _policy_validator():
+    from referencing import Registry, Resource
+    suite = json.loads(CRYPTO_SUITE_SCHEMA.read_text())
+    policy = json.loads(CRYPTO_POLICY_SCHEMA.read_text())
+    registry = Registry().with_resources([(s['$id'], Resource.from_contents(s)) for s in (suite, policy)])
+    return Draft202012Validator(policy, registry=registry)
+
+
+_crypto_policy_validator = _policy_validator()
+
+
+def _now(now):
+    return int(time.time()) if now is None else now
+
+
+def status_at(entry, now):
+    """Registry status at Unix time now: the last transition that has begun, else status."""
+    status = entry['status']
+    for transition in entry.get('transitions', []):
+        if transition['from'] <= now:
+            status = transition['status']
+    return status
+
+
+class PolicyError(ValueError):
+    """A crypto policy document that cannot be loaded."""
+
+
+class RuleNotMet(ValueError):
+    """The signature set does not meet the policy rule. ignored maps entry index to reason."""
+
+    def __init__(self, message, ignored):
+        super().__init__(message)
+        self.ignored = ignored
+
+
+def load_policy(doc, now=None):
+    """Load an org.ozma.crypto-policy/1 document for the controller-capability domain.
+
+    Schema first, then the registry cross-checks of crypto-suite.md: canonical
+    registered IDs only, nothing forbidden at now in allowed, allowed and
+    forbidden disjoint, well-formed windows, legacy opt-ins only for allowed
+    algorithms the registry deprecates, and a satisfiable rule.
+    """
+    now = _now(now)
+    errors = sorted(_crypto_policy_validator.iter_errors(doc), key=lambda e: list(e.absolute_path))
+    if errors:
+        raise PolicyError(f'crypto policy: {errors[0].message}')
+    if doc.get('domain', SIGNING_DOMAIN_ID) != SIGNING_DOMAIN_ID:
+        raise PolicyError(f'crypto policy is scoped to signing domain {doc["domain"]}, not {SIGNING_DOMAIN_ID}')
+
+    def canonical_id(name):
+        if name in ALIASES:
+            raise PolicyError(f'crypto policy names alias {name}; use {ALIASES[name]}')
+        if name not in ALGORITHMS:
+            raise PolicyError(f'crypto policy names unregistered algorithm {name}')
+        return name
+
+    allowed = [canonical_id(a) for a in doc['allowed']]
+    for a in allowed:
+        if status_at(ALGORITHMS[a], now) == 'forbidden':
+            raise PolicyError(f'crypto policy allows forbidden algorithm {a}')
+    forbidden = {canonical_id(a) for a in doc.get('forbidden', [])}
+    if forbidden & set(allowed):
+        raise PolicyError(f'crypto policy both allows and forbids {", ".join(sorted(forbidden & set(allowed)))}')
+    windows = {}
+    for window in doc.get('windows', []):
+        a = canonical_id(window['algorithm'])
+        if a in windows or window.get('not_before', 0) >= window.get('not_after', float('inf')):
+            raise PolicyError(f'crypto policy has a bad window for {a}')
+        windows[a] = window
+    legacy = {}
+    for opt in doc.get('legacy', []):
+        a = canonical_id(opt['algorithm'])
+        entry = ALGORITHMS[a]
+        deprecable = entry['status'] == 'deprecated' or any(t['status'] == 'deprecated'
+                                                             for t in entry.get('transitions', []))
+        if a not in allowed or not deprecable or a in legacy:
+            raise PolicyError(f'crypto policy has a bad legacy opt-in for {a}')
+        legacy[a] = opt
+    rule = doc.get('rule', {'kind': 'any'})
+    signing = [a for a in allowed if ALGORITHMS[a]['purpose'] == 'signature']
+    if rule['kind'] == 'all-of':
+        for a in rule['algorithms']:
+            if canonical_id(a) not in signing:
+                raise PolicyError(f'crypto policy rule all-of names {a}, which is not an allowed signature algorithm')
+    if rule['kind'] == 'hybrid-required':
+        classes = {ALGORITHMS[a]['class'] for a in signing}
+        if 'hybrid' not in classes and not {'classical', 'post-quantum'} <= classes:
+            raise PolicyError('crypto policy rule hybrid-required cannot be met by its allowed algorithms')
+    return {'allowed': allowed, 'forbidden': forbidden, 'windows': windows, 'legacy': legacy, 'rule': rule}
+
+
+def unusable(policy, algorithm, now):
+    """Why a signature algorithm does not count under a loaded policy at now, or None."""
+    entry = ALGORITHMS.get(algorithm)
+    if entry is None:
+        return 'unknown-algorithm'
+    if entry['purpose'] != 'signature':
+        return 'wrong-purpose'
+    status = status_at(entry, now)
+    if status == 'forbidden' or algorithm in policy['forbidden']:
+        return 'forbidden'
+    if algorithm not in policy['allowed']:
+        return 'not-allowed'
+    window = policy['windows'].get(algorithm)
+    if window and not window.get('not_before', 0) <= now < window.get('not_after', float('inf')):
+        return 'outside-window'
+    legacy = policy['legacy'].get(algorithm)
+    if status == 'deprecated' and not (legacy and now < legacy['not_after']):
+        return 'deprecated'
+    return None
+
+
 # Manifests.
 
+def _lp(data):
+    return struct.pack('>I', len(data)) + data
+
+
 def signing_message(doc, signature):
-    """Bytes one signature covers: domain, algorithm ID, key ID, canonical manifest.
+    """Bytes one signature covers, in the controller-capability signing domain's
+    algorithm-id-v1 framing: domain, 0x00, lp(algorithm ID), lp(key ID), canonical manifest.
 
     The algorithm ID is inside the signed bytes, so a signature cannot be
     relabelled as another algorithm. Each signature covers only the manifest,
     not the other signatures.
     """
-    algorithm = signature['algorithm'].encode('ascii')
-    key_id = signature['key_id'].encode('ascii')
-    return (SIGNING_DOMAIN + b'\0' + struct.pack('>I', len(algorithm)) + algorithm
-            + struct.pack('>I', len(key_id)) + key_id + canonical(doc['manifest']))
+    return (SIGNING_DOMAIN + b'\0' + _lp(signature['algorithm'].encode('ascii'))
+            + _lp(signature['key_id'].encode('ascii')) + canonical(doc['manifest']))
+
+
+def components(algorithm):
+    """Registry entries a signature algorithm is computed with, in encoding order."""
+    entry = ALGORITHMS[algorithm]
+    if entry['class'] == 'hybrid':
+        assert entry['construction'] == 'ozma-composite-v1', algorithm
+        return [ALGORITHMS[c] for c in entry['components']]
+    return [entry]
+
+
+def composite_message(algorithm, message):
+    """What each component of an ozma-composite-v1 signature signs:
+    "ozma-composite-signature-v1" || 0x00 || lp(composite ID) || M. A component
+    lifted out of the composite therefore does not verify stand-alone over M."""
+    return COMPOSITE_DOMAIN + b'\0' + _lp(algorithm.encode('ascii')) + message
 
 
 def _primitive(algorithm):
+    """(private key from seed, public key from bytes) for an implemented single algorithm."""
     from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
     return {
-        'ml-dsa-65': (mldsa.MLDSA65PrivateKey.from_seed_bytes, mldsa.MLDSA65PublicKey.from_public_bytes, 1952),
-        'ml-dsa-87': (mldsa.MLDSA87PrivateKey.from_seed_bytes, mldsa.MLDSA87PublicKey.from_public_bytes, 2592),
-        'ed25519': (ed25519.Ed25519PrivateKey.from_private_bytes, ed25519.Ed25519PublicKey.from_public_bytes, 32),
+        'ml-dsa-44': (mldsa.MLDSA44PrivateKey.from_seed_bytes, mldsa.MLDSA44PublicKey.from_public_bytes),
+        'ml-dsa-65': (mldsa.MLDSA65PrivateKey.from_seed_bytes, mldsa.MLDSA65PublicKey.from_public_bytes),
+        'ml-dsa-87': (mldsa.MLDSA87PrivateKey.from_seed_bytes, mldsa.MLDSA87PublicKey.from_public_bytes),
+        'ed25519': (ed25519.Ed25519PrivateKey.from_private_bytes, ed25519.Ed25519PublicKey.from_public_bytes),
     }[algorithm]
 
 
-def crypto_verify(doc, signature, public_key):
-    """Verify one signature. Needs the optional `cryptography` package with ML-DSA.
+PRIMITIVES = frozenset({'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87', 'ed25519'})
+# Signature algorithms this reference can verify; other registered ones are unavailable and do not count.
+IMPLEMENTED = frozenset(a for a, e in ALGORITHMS.items()
+                        if e['purpose'] == 'signature' and all(c['id'] in PRIMITIVES for c in components(a)))
 
-    A composite verifies every part over the same message; its public key and
-    signature are the parts concatenated in ID order.
-    """
+
+def verify_message(algorithm, public_key, message, signature):
+    """Verify a registry algorithm's signature over message. Sizes come from the
+    registry; a composite verifies every component over composite_message."""
     from cryptography.exceptions import InvalidSignature
-    message = signing_message(doc, signature)
-    blob = bytes.fromhex(signature['signature'])
-    parts = signature['algorithm'].split('+')
+    entry = ALGORITHMS[algorithm]
+    if len(public_key) != entry['sizes']['public_key'] or len(signature) != entry['sizes']['signature']:
+        return False
+    parts = components(algorithm)
+    if len(parts) > 1:
+        message = composite_message(algorithm, message)
     for part in parts:
-        _, load, key_bytes = _primitive(part)
-        size = SUITES[part]['signature_bytes']
-        key, public_key = public_key[:key_bytes], public_key[key_bytes:]
-        sig, blob = blob[:size], blob[size:]
+        key_size, sig_size = part['sizes']['public_key'], part['sizes']['signature']
+        key, public_key = public_key[:key_size], public_key[key_size:]
+        sig, signature = signature[:sig_size], signature[sig_size:]
         try:
-            load(key).verify(sig, message)
+            _primitive(part['id'])[1](key).verify(sig, message)
         except (InvalidSignature, ValueError):
             return False
-    return not blob and not public_key
+    return True
+
+
+def sign_message(algorithm, seeds, message):
+    """Sign with one seed per component. Test tooling only."""
+    parts = components(algorithm)
+    if len(parts) > 1:
+        message = composite_message(algorithm, message)
+    return b''.join(_primitive(part['id'])[0](seed).sign(message) for part, seed in zip(parts, seeds, strict=True))
+
+
+def crypto_verify(doc, signature, public_key):
+    """Verify one manifest signature. Needs the optional `cryptography` package with ML-DSA."""
+    return verify_message(signature['algorithm'], public_key, signing_message(doc, signature),
+                          bytes.fromhex(signature['signature']))
 
 
 def sign(doc, algorithm, key_id, seeds):
     """Append a signature made from key seeds, one per composite part. Test tooling only."""
     signature = {'algorithm': algorithm, 'key_id': key_id, 'signature': ''}
-    message = signing_message(doc, signature)
-    signature['signature'] = b''.join(_primitive(part)[0](seed).sign(message)
-                                      for part, seed in zip(algorithm.split('+'), seeds)).hex()
+    signature['signature'] = sign_message(algorithm, seeds, signing_message(doc, signature)).hex()
     doc['signatures'].append(signature)
     return doc
 
@@ -225,23 +405,33 @@ def sign(doc, algorithm, key_id, seeds):
 def public_key(algorithm, seeds):
     from cryptography.hazmat.primitives import serialization
     raw = serialization.Encoding.Raw, serialization.PublicFormat.Raw
-    return b''.join(_primitive(part)[0](seed).public_key().public_bytes(*raw)
-                    for part, seed in zip(algorithm.split('+'), seeds))
+    return b''.join(_primitive(part['id'])[0](seed).public_key().public_bytes(*raw)
+                    for part, seed in zip(components(algorithm), seeds, strict=True))
 
 
-def check_signatures(doc, suites=SUITES):
-    """Shape of the signature set: known algorithms, exact lengths, no repeats."""
+def check_signatures(doc):
+    """Signature set rules that reject the whole set whatever the policy:
+    a repeated (algorithm, key_id), an alias spelling, a registered algorithm
+    that is not a signature algorithm, and a length other than the registered
+    size. An unknown algorithm ID is not an error here; it is ignored."""
     seen = set()
     for signature in doc['signatures']:
-        suite = suites.get(signature['algorithm'])
-        if suite is None:
-            raise ValueError(f'unknown signature algorithm {signature["algorithm"]}')
-        if len(signature['signature']) != 2 * suite['signature_bytes']:
-            raise ValueError(f'{signature["algorithm"]} signature must be {suite["signature_bytes"]} bytes')
-        key = (signature['algorithm'], signature['key_id'])
+        algorithm = signature['algorithm']
+        key = (algorithm, signature['key_id'])
         if key in seen:
             raise ValueError(f'duplicate signature {key[0]} {key[1]}')
         seen.add(key)
+        if algorithm in ALIASES:
+            raise ValueError(f'signature algorithm {algorithm} is an alias of {ALIASES[algorithm]}; '
+                             'signature sets use canonical IDs')
+        entry = ALGORITHMS.get(algorithm)
+        if entry is None:
+            continue
+        if entry['purpose'] != 'signature':
+            raise ValueError(f'{algorithm} is not a signature algorithm')
+        size = entry['sizes']['signature']
+        if len(signature['signature']) != 2 * size:
+            raise ValueError(f'{algorithm} signature must be {size} bytes')
 
 
 def shape_verify(doc, signature, public_key):
@@ -249,39 +439,71 @@ def shape_verify(doc, signature, public_key):
     return True
 
 
-def admit(doc, trust, policy=DEFAULT_POLICY, verify=shape_verify, suites=SUITES):
-    """Apply a verifier's crypto policy. Returns the accepted signatures.
+def _trust_record(record):
+    return {'public_key': record} if isinstance(record, (bytes, bytearray)) else record
 
-    trust maps key_id to (algorithm, public key bytes). A signature counts only
-    if its algorithm is allowed, its key is trusted for that algorithm and it
-    verifies. Signatures that do not count are ignored, except that an unknown
-    algorithm rejects the manifest. Rules:
-      any                    at least one counting signature;
-      threshold, count       counting signatures from at least count distinct keys;
-      all-of, algorithms     a counting signature for every listed algorithm.
+
+def evaluate_signatures(doc, trust, policy=DEFAULT_POLICY, verify=shape_verify, now=None, available=IMPLEMENTED):
+    """Evaluate the signature set under a crypto policy at Unix time now.
+
+    Returns (counted signatures, {index: reason} for ignored ones) or raises
+    ValueError. trust maps (algorithm, key_id) to public key bytes or to
+    {public_key, not_before?, not_after?}: a key is trusted for one algorithm.
+
+    1. Reject the set: shape errors (verify_manifest), or an algorithm that is
+       forbidden by the registry at now or by the policy.
+    2. Ignore an entry: unknown algorithm, not allowed, outside its window,
+       deprecated without a current legacy opt-in, unavailable here, key not
+       trusted for that algorithm or outside its validity, or not verifying.
+    3. Apply the rule: any, all, threshold, all-of or hybrid-required.
     """
-    verify_manifest(doc, suites)
-    counted = []
+    now = _now(now)
+    verify_manifest(doc)
+    loaded = load_policy(policy, now)
     for signature in doc['signatures']:
-        trusted = trust.get(signature['key_id'])
-        if signature['algorithm'] not in policy['allowed'] or trusted is None \
-                or trusted[0] != signature['algorithm']:
-            continue
-        if verify(doc, signature, trusted[1]):
+        if unusable(loaded, signature['algorithm'], now) == 'forbidden':
+            raise ValueError(f'forbidden signature algorithm {signature["algorithm"]}')
+    counted, ignored = [], {}
+    for index, signature in enumerate(doc['signatures']):
+        algorithm = signature['algorithm']
+        reason = unusable(loaded, algorithm, now)
+        if reason is None and SIGNING_FORMAT.get('algorithms') and algorithm not in SIGNING_FORMAT['algorithms']:
+            reason = 'format-algorithm'
+        if reason is None and algorithm not in available:
+            reason = 'unavailable'
+        if reason is None:
+            record = trust.get((algorithm, signature['key_id']))
+            if record is None:
+                reason = 'unknown-key'
+            else:
+                record = _trust_record(record)
+                if not record.get('not_before', 0) <= now < record.get('not_after', float('inf')):
+                    reason = 'key-not-valid'
+                elif not verify(doc, signature, bytes(record['public_key'])):
+                    reason = 'invalid-signature'
+        if reason is None:
             counted.append(signature)
-    rule = policy['rule']
-    if rule['kind'] == 'any':
-        ok = bool(counted)
-    elif rule['kind'] == 'threshold':
-        ok = len({s['key_id'] for s in counted}) >= rule['count']
-    elif rule['kind'] == 'all-of':
-        ok = set(rule['algorithms']) <= {s['algorithm'] for s in counted}
-    else:
-        raise ValueError(f'unknown policy rule {rule["kind"]}')
+        else:
+            ignored[index] = reason
+    rule = loaded['rule']
+    algorithms = {s['algorithm'] for s in counted}
+    classes = {ALGORITHMS[a]['class'] for a in algorithms}
+    ok = {
+        'any': lambda: bool(counted),
+        'all': lambda: bool(counted) and not ignored,
+        'threshold': lambda: len(counted) >= rule['count'],
+        'all-of': lambda: set(rule['algorithms']) <= algorithms,
+        'hybrid-required': lambda: 'hybrid' in classes or {'classical', 'post-quantum'} <= classes,
+    }[rule['kind']]()
     if not ok:
-        have = sorted({s['algorithm'] for s in counted}) or ['none']
-        raise ValueError(f'signature policy {rule["kind"]} not met by {", ".join(have)}')
-    return counted
+        have = sorted(algorithms) or ['none']
+        raise RuleNotMet(f'signature policy {rule["kind"]} not met by {", ".join(have)}', ignored)
+    return counted, ignored
+
+
+def admit(doc, trust, policy=DEFAULT_POLICY, verify=shape_verify, now=None, available=IMPLEMENTED):
+    """Apply a verifier's crypto policy (see evaluate_signatures). Returns the counted signatures."""
+    return evaluate_signatures(doc, trust, policy, verify, now, available)[0]
 
 
 # Routes are path templates. A segment is static text, a {name} parameter
@@ -378,8 +600,15 @@ def core_conflict(core_route, route):
 
 
 def satisfies(scopes, required):
-    """admin includes write, which includes read. scopes is the granted set the core sent."""
-    return any(SCOPE_RANK.get(s, 0) >= SCOPE_RANK[required] for s in scopes)
+    """admin includes write, which includes read. scopes is the granted set the core sent.
+
+    Scope values are exactly read, write and admin (the schemas reject any
+    other); satisfies is not defined for other values and refuses them.
+    """
+    unknown = sorted({*scopes, required} - set(SCOPE_RANK))
+    if unknown:
+        raise ValueError(f'unknown scope {", ".join(unknown)}')
+    return any(SCOPE_RANK[s] >= SCOPE_RANK[required] for s in scopes)
 
 
 def unauthenticated_write(route):
@@ -438,10 +667,10 @@ def check_route_policy(manifest, policy=DEFAULT_ROUTE_POLICY):
                              'is not listed by local policy')
 
 
-def verify_manifest(doc, suites=SUITES):
+def verify_manifest(doc):
     _manifest_validator.validate(doc)
     m = doc['manifest']
-    check_signatures(doc, suites)
+    check_signatures(doc)
     for what, rows, key in (('route', m['routes'], 'id'), ('resource', m['resources'], 'id')):
         ids = [r[key] for r in rows]
         if len(ids) != len(set(ids)):
@@ -761,13 +990,15 @@ def check_result(operation, result, phase=None):
 def check_inbound(manifest, env):
     """What the capability end checks on a core request before it runs it.
 
-    http: the route must be the capability's, list the method and match the
-    path, and the context must fit the route's auth and scope. rpc: the
+    http: the route must be the capability's, list the method, match the path
+    and be the highest-precedence route of this capability for that method and
+    path; the context must fit the route's auth and scope. rpc: the
     contract must be provided. event: the topic must match a subscription,
     exactly or through a trailing wildcard.
     """
     p = env['payload']
     if env['operation'] == 'http':
+        # Route IDs are unique within one capability only.
         route = next((r for r in manifest['routes'] if r['id'] == p['route']), None)
         if route is None:
             raise Fault('not_found', f'no route {p["route"]}')
@@ -775,6 +1006,11 @@ def check_inbound(manifest, env):
             raise Fault('invalid_request', f'route {route["id"]} does not list {p["method"]}')
         if match(route['path'], p['path']) is None:
             raise Fault('not_found', f'{p["path"]} does not match route {route["id"]}')
+        # Precedence among the capability's own routes: a higher-precedence route
+        # of this capability that also lists the method and matches the path wins.
+        best = resolve_route([{'manifest': manifest}], p['method'], p['path'])
+        if best is None or best[1] is None or best[1]['id'] != route['id']:
+            raise Fault('not_found', f'{p["path"]} resolves to route {best[1]["id"]}, not {route["id"]}')
         check_context(route, p['context'])
     elif env['operation'] == 'rpc':
         if not any((c['contract'], c['major']) == (p['contract'], p['major']) for c in manifest['provides']):
@@ -857,13 +1093,22 @@ def check_on_behalf_of(inflight, request_id, generation):
     """The core's check of rpc.on_behalf_of. Returns the authority to copy.
 
     inflight maps request IDs the core has in flight to the caller to
-    {operation, generation, principal?, scopes?, session?}. Allowed for an
-    http or rpc request that carries a principal (an http request on an
-    auth none route has none), in flight on the caller's generation.
+    {operation, generation, principal?, scopes?, session?, answered?, websocket?}.
+    Allowed for an http or rpc request that carries a principal (an http
+    request on an auth none route has none), in flight on the caller's
+    generation and not yet answered. A WebSocket upgrade answered with 101
+    (websocket: 'open') stays nameable while its socket is open, with the
+    upgrade's own principal, scopes and session; from the first close in
+    either direction (websocket: 'closed') it is denied.
     """
     row = inflight.get(request_id)
     if row is None or row['generation'] != generation:
         raise Fault('denied', f'{request_id} is not in flight on generation {generation}')
+    if 'websocket' in row:
+        if row['websocket'] != 'open':
+            raise Fault('denied', f'the socket of {request_id} is closed')
+    elif row.get('answered'):
+        raise Fault('denied', f'{request_id} is already answered')
     if row['operation'] in ('http', 'rpc') and 'principal' not in row:
         raise Fault('denied', f'{request_id} carries no principal')
     if row['operation'] not in ('http', 'rpc'):
@@ -1133,16 +1378,34 @@ class Receipts:
         return result, True
 
 
+def route_needs_receipt(route):
+    """Whether an http request on route keeps a receipt. The WebSocket check comes
+    first: an upgrade never keeps one, even on an auth none route, which is a
+    write route for local policy. Otherwise write- and admin-class routes do."""
+    if route['kind'] == 'websocket':
+        return False
+    return route_class(route) != 'read'
+
+
 def needs_receipt(env, docs):
     """rpc, event, lifecycle and write- or admin-class http (an auth none route
-    has the class of its methods). A WebSocket upgrade never keeps a receipt."""
+    has the class of its methods). A WebSocket upgrade never keeps a receipt.
+    docs is the set the core resolves the path in; a capability passes its own
+    manifest's route through needs_receipt_for."""
     op = env['operation']
     if op == 'http':
         found = resolve_route(docs, env['payload']['method'], env['payload']['path'])
-        if found and found[1] is not None and found[1]['kind'] == 'websocket':
-            return False
-        return not found or found[1] is None or route_class(found[1]) != 'read'
+        return not found or found[1] is None or route_needs_receipt(found[1])
     return op in ('rpc', 'event', 'lifecycle')
+
+
+def needs_receipt_for(env, manifest):
+    """needs_receipt for a request the core forwarded to manifest's capability,
+    looking the route up by its ID in that capability (route IDs are per capability)."""
+    if env['operation'] != 'http':
+        return env['operation'] in ('rpc', 'event', 'lifecycle')
+    route = next((r for r in manifest['routes'] if r['id'] == env['payload']['route']), None)
+    return route is None or route_needs_receipt(route)
 
 
 class Fence:
@@ -1185,6 +1448,108 @@ class Fence:
             return 'discard'
         del self.inflight[request_id]
         return 'accept'
+
+
+# Request bodies, late work, inbound order and effect signals.
+
+def request_body_end(close_code, received_bytes=None, declared_bytes=None):
+    """How a close chunk ends a streamed HTTP request body.
+
+    'complete': close without a code, and no declared content-length or
+    exactly that many bytes received. 'too_large': close 1009 (answer HTTP 413).
+    'aborted': any other close code (1011, 1000, 1001, 4000, ...) or a close
+    without a code before the declared length. An aborted request that has
+    not been answered is answered {"Err": "uncertain"}, which is its receipt.
+    """
+    if close_code == 1009:
+        return 'too_large'
+    if close_code is not None:
+        return 'aborted'
+    if declared_bytes is not None and received_bytes != declared_bytes:
+        return 'aborted'
+    return 'complete'
+
+
+ABORTED_BODY_RESULT = {'Err': 'uncertain'}
+
+
+def late_work_limit_ms(env, received_at_ms, drain_timeout_ms):
+    """Time by which receipted work past its deadline is cancelled: the deadline
+    plus the capability's lifecycle.drain_timeout_ms (default 30000)."""
+    end = deadline_ms(env, received_at_ms)
+    return None if end is None else end + drain_timeout_ms
+
+
+def late_work(env, received_at_ms, now_ms, drain_timeout_ms=30000):
+    """'reply' before the deadline; 'finish' past it (no reply, the result becomes
+    the receipt); 'cancel' at late_work_limit_ms, after which the receiver
+    cancels the work and its receipt follows the cancellation rules."""
+    if not late(env, received_at_ms, now_ms):
+        return 'reply'
+    if now_ms < late_work_limit_ms(env, received_at_ms, drain_timeout_ms):
+        return 'finish'
+    return 'cancel'
+
+
+def receive_inbound(manifest, env, lifecycle, receipts, now_ms, scope=None):
+    """Order of the capability end's answers to a core request.
+
+    1. Inbound checks (not_found, invalid_request, unsupported, denied): answered,
+       no receipt kept or looked up.
+    2. Receipt lookup: replay (including conflict) or wait.
+    3. Not serving: unavailable, and the receipt just begun is dropped.
+    Returns ('answer', result), ('wait', None) or ('run', None).
+    """
+    try:
+        check_inbound(manifest, env)
+    except Fault as fault:
+        return 'answer', {'Err': fault.fault}
+    receipted = needs_receipt_for(env, manifest)
+    if receipted:
+        state, value = receipts.begin(env, now_ms, scope)
+        if state == 'replay':
+            return 'answer', value
+        if state == 'wait':
+            return 'wait', None
+    try:
+        lifecycle.admit(env['operation'])
+    except Fault as fault:
+        if receipted:
+            receipts.cancel(env, now_ms, effect_started=False, scope=scope)
+        return 'answer', {'Err': fault.fault}
+    return 'run', None
+
+
+class EffectSignal:
+    """Whether a request's effect may have started, for the cancellation rules.
+
+    Before its handler is invoked, no effect has started. Invoking the handler
+    counts as started unless the handler declares no_effect_yet(); that
+    declaration lasts until effect_starting(), after which it cannot be made
+    again for the request.
+    """
+
+    def __init__(self):
+        self.state = 'pending'
+
+    def invoke(self):
+        self.state = 'invoked'
+
+    def no_effect_yet(self):
+        if self.state == 'effect':
+            raise ValueError('an effect has already started')
+        if self.state == 'pending':
+            raise ValueError('the handler has not been invoked')
+        self.state = 'held'
+
+    def effect_starting(self):
+        if self.state == 'pending':
+            raise ValueError('the handler has not been invoked')
+        self.state = 'effect'
+
+    @property
+    def started(self):
+        return self.state in ('invoked', 'effect')
 
 
 def main(argv):

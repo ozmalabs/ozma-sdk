@@ -25,6 +25,7 @@ CORE = MANIFESTS['core']
 POLICY = MANIFESTS['route_policy']
 DOCS = MANIFESTS['manifests']
 AUDIO = DOCS['audio']['manifest']
+CRYPTO_VECTORS = json.loads((GOLDEN / 'crypto-policy-v1.json').read_text())
 
 
 def parse(text):
@@ -40,6 +41,11 @@ def run(test, fn, expect):
     except cc.Fault as fault:
         got = fault.fault
     test.assertEqual(got, expect)
+
+
+def trust_table(rows):
+    """Trust store keyed by (algorithm, key_id); key_id is the label unless the row gives one."""
+    return {(row['algorithm'], row.get('key_id', label)): bytes.fromhex(row['public_key_hex']) for label, row in rows.items()}
 
 
 def patched(doc, patches):
@@ -148,37 +154,123 @@ class ControllerCapabilityManifest(unittest.TestCase):
 
     def test_policy_cases(self):
         verify = crypto_verify()
-        trust_all = {k: (v['algorithm'], bytes.fromhex(v['public_key_hex'])) for k, v in MANIFESTS['trust'].items()}
+        trust_all = trust_table(MANIFESTS['trust'])
         for case in MANIFESTS['policy_cases']:
             with self.subTest(case['name']):
                 if case.get('requires_crypto') and verify is cc.shape_verify:
                     self.skipTest('needs cryptography with ML-DSA')
                 doc = dict(DOCS['audio'], signatures=[MANIFESTS['signature_pool'][s] for s in case['signatures']])
-                trust = {k: trust_all[k] for k in case.get('trust', trust_all)}
+                trust = trust_table({k: MANIFESTS['trust'][k] for k in case.get('trust', MANIFESTS['trust'])})
                 policy = MANIFESTS['policies'][case['policy']]
-                admit = lambda: cc.admit(doc, trust, policy, verify, MANIFESTS['algorithms'])
+                now = case.get('now', MANIFESTS['policy_now'])
+                evaluate = lambda: cc.evaluate_signatures(doc, trust, policy, verify, now)
                 if case['expected'] == 'accept':
-                    self.assertTrue(admit())
+                    counted, ignored = evaluate()
+                    self.assertTrue(counted)
+                    if 'ignored' in case:
+                        self.assertEqual({str(k): r for k, r in ignored.items()}, case['ignored'])
                 else:
                     with self.assertRaises(ValueError) as caught:
-                        admit()
+                        evaluate()
                     self.assertIn(case['reason'], str(caught.exception))
+                    if 'ignored' in case:
+                        self.assertEqual({str(k): r for k, r in caught.exception.ignored.items()}, case['ignored'])
+        self.assertEqual(trust_all, trust_table(MANIFESTS['trust']))
+
+    def test_policies_are_crypto_policy_documents(self):
+        a6 = {c['name']: c for c in CRYPTO_VECTORS['policy_documents']}
+        for name, policy in MANIFESTS['policies'].items():
+            with self.subTest(name):
+                cc.load_policy(policy, MANIFESTS['policy_now'])
+                if f'a4-{name}' in a6:
+                    self.assertEqual(a6[f'a4-{name}']['policy'], policy)
+        self.assertEqual(MANIFESTS['policies']['default'], cc.DEFAULT_POLICY)
+        for bad, why in (({'allowed': ['ml-dsa-65-v1']}, 'alias'), ({'allowed': ['falcon-512']}, 'unregistered'),
+                         ({'allowed': ['ml-dsa-65'], 'forbidden': ['ml-dsa-65']}, 'both allows and forbids'),
+                         ({'allowed': ['ml-dsa-65'], 'rule': {'kind': 'threshold', 'count': 0}}, 'crypto policy'),
+                         ({'allowed': ['ml-dsa-65'], 'rule': {'kind': 'all-of', 'algorithms': ['ed25519']}}, 'all-of'),
+                         ({'allowed': ['ml-dsa-65'], 'rule': {'kind': 'hybrid-required'}}, 'hybrid-required'),
+                         ({'allowed': ['ml-dsa-65'], 'domain': 'component-distribution'}, 'signing domain'),
+                         ({'allowed': ['ml-dsa-65'], 'rule': {'kind': 'one-of'}}, 'crypto policy')):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cc.PolicyError) as caught:
+                    cc.load_policy(bad, MANIFESTS['policy_now'])
+                self.assertIn(why, str(caught.exception))
+        # Ed25519 is forbidden by the registry from 2036, so a policy allowing it no longer loads.
+        with self.assertRaises(cc.PolicyError):
+            cc.load_policy(MANIFESTS['policies']['hybrid-separate'], 2082758400)
+
+    def test_registry_is_the_source_of_algorithms(self):
+        registry = json.loads((ROOT / 'spec/crypto/algorithms-v1.json').read_text())
+        sizes = {e['id']: e['sizes']['signature'] for e in registry['algorithms'] if e['purpose'] == 'signature'}
+        # The algorithms section is a copy for earlier readers; it must agree with the registry.
+        for algorithm, row in MANIFESTS['algorithms'].items():
+            self.assertEqual(row['signature_bytes'], sizes[algorithm], algorithm)
+        domain = next(d for d in registry['signing_domains'] if d['id'] == 'controller-capability')
+        self.assertEqual(domain['formats'], [{'version': 1, 'framing': 'algorithm-id-v1',
+                                              'domains': [cc.SIGNING_DOMAIN.decode()]}])
+        for label, row in MANIFESTS['trust'].items():
+            self.assertEqual(len(row['public_key_hex']) // 2, cc.ALGORITHMS[row['algorithm']]['sizes']['public_key'], label)
+
+    def test_framing_agrees_with_the_crypto_suite(self):
+        for case in CRYPTO_VECTORS['framing_cases']:
+            with self.subTest(case['name']):
+                if case['framing'] == 'algorithm-id-v1':
+                    self.assertEqual(case['domain'].encode(), cc.SIGNING_DOMAIN)
+                    doc = {'manifest': json.loads(case['payload'])}
+                    self.assertEqual(cc.canonical(doc['manifest']), case['payload'].encode())
+                    signature = {'algorithm': case['algorithm'], 'key_id': case['key_id']}
+                    self.assertEqual(cc.signing_message(doc, signature).hex(), case['message'])
+                elif case['framing'] == 'composite-v1':
+                    self.assertEqual(cc.composite_message(case['algorithm'], case['payload'].encode()).hex(),
+                                     case['message'])
+
+    def test_composite_known_answer(self):
+        if crypto_verify() is cc.shape_verify:
+            self.skipTest('cryptography with ML-DSA is not installed')
+        kat = json.loads((GOLDEN / 'crypto-kat-v1.json').read_text())
+        for row in kat['ozma_composite']:
+            key, message, signature = (bytes.fromhex(row[k]) for k in ('public_key', 'message', 'signature'))
+            seed = bytes.fromhex(row['seed'])
+            self.assertEqual(cc.public_key(row['algorithm'], [seed[:32], seed[32:]]), key)
+            self.assertTrue(cc.verify_message(row['algorithm'], key, message, signature))
+            # Each part signs the composite message, not M: lifted out, neither part verifies over M.
+            self.assertFalse(cc.verify_message('ed25519', key[1952:], message, signature[3309:]))
+            self.assertFalse(cc.verify_message('ml-dsa-65', key[:1952], message, signature[:3309]))
+            framed = cc.composite_message(row['algorithm'], message)
+            self.assertTrue(cc.verify_message('ed25519', key[1952:], framed, signature[3309:]))
+
+    def test_canonical_json(self):
+        for case in MANIFESTS['canonical_json']:
+            with self.subTest(case['canonical']):
+                self.assertEqual(cc.canonical(case['input']).decode(), case['canonical'])
+        a6 = [c for c in CRYPTO_VECTORS['jcs_cases'] if 'canonical' in c]
+        self.assertEqual(MANIFESTS['canonical_json'][:len(a6)], a6)
 
     def test_signatures_verify(self):
         verify = crypto_verify()
         if verify is cc.shape_verify:
             self.skipTest('cryptography with ML-DSA is not installed')
-        trust = MANIFESTS['trust']
+        trust = trust_table(MANIFESTS['trust'])
+        pool = MANIFESTS['signature_pool']
         signatures = [(DOCS[name], s) for name in DOCS for s in DOCS[name]['signatures']]
-        signatures += [(DOCS['audio'], MANIFESTS['signature_pool'][label]) for label in trust]
+        signatures += [(DOCS['audio'], pool[label]) for label in MANIFESTS['test_keys']]
+        signatures += [(DOCS['audio'], pool['hybrid-1-ed25519-direct'])]
         for doc, signature in signatures:
             with self.subTest(doc['manifest']['id'], key=signature['key_id']):
-                key = bytes.fromhex(trust[signature['key_id']]['public_key_hex'])
+                key = trust[(signature['algorithm'], signature['key_id'])]
                 self.assertTrue(verify(doc, signature, key))
                 changed = patched(doc, [{'path': ['manifest', 'version'], 'value': '9.9.9'}])
                 self.assertFalse(verify(changed, signature, key))
                 relabelled = dict(signature, key_id=signature['key_id'] + 'x')
                 self.assertFalse(verify(doc, relabelled, key))
+        for label in ('hybrid-1-stripped', 'classic-key-as-pq', 'pq-2026-as-pq-2025'):
+            signature = pool[label]
+            key = trust.get((signature['algorithm'], signature['key_id']))
+            self.assertFalse(key is not None and verify(DOCS['audio'], signature, key), label)
+        for name, row in MANIFESTS['test_keys'].items():
+            self.assertEqual(cc.public_key(row['algorithm'], [bytes.fromhex(s) for s in row['seeds_hex']]).hex(),
+                             MANIFESTS['trust'][name]['public_key_hex'])
 
     def test_manifest_cases(self):
         for case in MANIFESTS['manifest_cases']:
@@ -206,6 +298,11 @@ class ControllerCapabilityManifest(unittest.TestCase):
                 policy = case.get('route_policy', POLICY)
                 if case['expected'] == 'accept':
                     cc.verify_set(list(docs.values()), core, policy)
+                    routes = {r['id']: r for d in docs.values() for r in d['manifest']['routes']}
+                    for route_id, kind in case.get('route_classes', {}).items():
+                        self.assertEqual(cc.route_class(routes[route_id]), kind)
+                    for route_id, receipt in case.get('receipts', {}).items():
+                        self.assertEqual(cc.route_needs_receipt(routes[route_id]), receipt)
                 elif case['reason'] == 'schema':
                     self.assertRaises(ValidationError, cc.verify_set, list(docs.values()), core, policy)
                 else:
@@ -268,15 +365,22 @@ class ControllerCapabilityManifest(unittest.TestCase):
                 env = {'protocol_version': 1, 'request_id': 'az-1', 'operation': 'http', 'payload': payload}
                 self.assertEqual(cc.check_envelope(env), 'request')
                 run(self, lambda: cc.authorize_http(docs, payload, CORE) and 'ok', case['expect'])
-                owner = cc.resolve_route(docs, case['method'], case['path'])[0]
-                run(self, lambda: cc.check_inbound(DOCS[owner]['manifest'], env) or 'ok', case['expect'])
+                manifest = DOCS[case['capability']]['manifest']
+                run(self, lambda: cc.check_inbound(manifest, env) or 'ok', case['expect'])
                 self.assertEqual(cc.needs_receipt(env, docs), case['receipt'])
+                if case['expect'] == 'ok':
+                    self.assertEqual(cc.needs_receipt_for(env, manifest), case['receipt'])
 
     def test_scope_hierarchy(self):
         for granted, required, ok in ((['read'], 'read', True), (['write'], 'read', True),
                                       (['admin'], 'read', True), (['admin'], 'write', True),
                                       (['read'], 'write', False), (['read', 'write'], 'admin', False)):
             self.assertEqual(cc.satisfies(granted, required), ok, (granted, required))
+        # Scope values are exactly read, write and admin; others are refused, not ignored.
+        for granted, required in ((['owner'], 'read'), (['read'], 'owner'), (['read', 'Read'], 'read')):
+            self.assertRaises(ValueError, cc.satisfies, granted, required)
+        scopes = cc._wire['$defs']['scopes']['items']['enum']
+        self.assertEqual(scopes, list(cc.SCOPE_RANK))
 
     def test_deliveries(self):
         docs = list(DOCS.values())
@@ -342,6 +446,9 @@ class CapabilityWire(unittest.TestCase):
                 env, _ = cc.read_frame(struct.pack('>I', len(step['text'].encode())) + step['text'].encode())
                 self.assertEqual(cc.check_envelope(env), 'request')
                 before = len(executions)
+                if 'capability' in step:
+                    self.assertEqual(cc.needs_receipt_for(env, DOCS[step['capability']]['manifest']),
+                                     cc.needs_receipt(env, docs))
                 if cc.needs_receipt(env, docs):
                     result, executed = receipts.submit(env, step['at'], execute)
                 else:
@@ -391,6 +498,9 @@ class CapabilityWire(unittest.TestCase):
             with self.subTest(step['name']):
                 env = parse(step['text'])
                 self.assertEqual(cc.check_envelope(env), 'request')
+                if 'capability' in step:
+                    self.assertEqual(cc.needs_receipt_for(env, DOCS[step['capability']]['manifest']),
+                                     cc.needs_receipt(env, docs))
                 if cc.needs_receipt(env, docs):
                     scope = cc.receipt_scope(env, spec['instance'], step['connection'])
                     result, executed = receipts.submit(env, step['at'], execute, scope)
@@ -536,6 +646,63 @@ class CapabilityWire(unittest.TestCase):
                     self.assertEqual(outcome, step['expect'])
                     if 'generation' in step:
                         self.assertEqual(value['generation'], step['generation'])
+
+    def test_body_close(self):
+        spec = WIRE['body_close']
+        for case in spec['cases']:
+            with self.subTest(case):
+                self.assertEqual(cc.request_body_end(case['close_code'], case['received_bytes'], case['declared_bytes']),
+                                 case['expect'])
+        self.assertEqual(cc.ABORTED_BODY_RESULT, spec['aborted_result'])
+        self.assertTrue(cc.needs_receipt_for(parse(spec['requests']['upload']), AUDIO))
+        self._receipt_steps(spec)
+
+    def test_late_work(self):
+        spec = WIRE['late_work']
+        for check in spec['checks']:
+            with self.subTest(check):
+                env = parse(spec['requests'][check['request']])
+                self.assertEqual(cc.late_work(env, check['received_at'], check['at'],
+                                              check.get('drain_timeout_ms', spec['drain_timeout_ms'])), check['expect'])
+        self.assertEqual(AUDIO['lifecycle']['drain_timeout_ms'], spec['drain_timeout_ms'])
+        self._receipt_steps(spec)
+
+    def test_inbound_order(self):
+        spec = WIRE['inbound_order']
+        manifest = DOCS[spec['capability']]['manifest']
+        receipts = cc.Receipts(spec['ttl_ms'])
+        lifecycle = cc.Lifecycle(spec['generation'])
+        for step in spec['steps']:
+            with self.subTest(step['name']):
+                env = parse(step['text'])
+                self.assertEqual(cc.check_envelope(env), 'request')
+                lifecycle.state = step['state']
+                outcome, value = cc.receive_inbound(manifest, env, lifecycle, receipts, step['at'])
+                self.assertEqual(value if outcome == 'answer' else outcome, step['expect'])
+                if 'commit' in step:
+                    receipts.commit(env, step['commit'], step['at'])
+
+    def test_effect_signal(self):
+        for case in WIRE['effect_signal']['cases']:
+            with self.subTest(case['calls']):
+                signal, refused = cc.EffectSignal(), None
+                for call in case['calls']:
+                    try:
+                        getattr(signal, call)()
+                    except ValueError:
+                        refused = call
+                self.assertEqual(signal.started, case['started'])
+                self.assertEqual(refused, case.get('refused'))
+
+    def test_publish_checks_schema_before_declaration(self):
+        # A wildcard topic that is also undeclared: the schema answer comes first.
+        text = ('{"protocol_version":1,"request_id":"ev-pub-9","operation":"event","payload":'
+                '{"topic":"org.ozma.undeclared.*","major":1,"data":{}}}')
+        outcome, _ = classify({'name': 'wildcard publish', 'sender': 'capability', 'text': text})
+        self.assertEqual(outcome, 'invalid_request')
+        text = text.replace('.*', '.thing')
+        outcome, _ = classify({'name': 'undeclared publish', 'sender': 'capability', 'text': text})
+        self.assertEqual(outcome, 'denied')
 
     def test_launch_environment(self):
         spec = WIRE['launch']

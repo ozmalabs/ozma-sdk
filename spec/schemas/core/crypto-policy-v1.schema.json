@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/crypto-policy-v1.schema.json",
+  "title": "Ozma crypto policy (draft)",
+  "description": "org.ozma.crypto-policy/1: accepted algorithms in preference order, the signature-set rule, planned windows and explicit legacy opt-ins. Semantics in prose/core/crypto-suite.md. Cross-checks against the registry (registered canonical IDs, statuses, satisfiable rules) are done by verifiers, not by this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "allowed"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.crypto-policy/1"
+    },
+    "policy_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "description": {
+      "type": "string"
+    },
+    "domain": {
+      "type": "string",
+      "description": "Signing-domain ID this policy is scoped to. A scoped policy is refused for any other domain."
+    },
+    "allowed": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "crypto-suite-v1.schema.json#/$defs/algorithm_id"
+      },
+      "description": "Accepted canonical IDs of any purpose. Order within a purpose is local preference, most preferred first."
+    },
+    "rule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "any",
+                "all",
+                "hybrid-required"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "count"
+          ],
+          "properties": {
+            "kind": {
+              "const": "threshold"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "algorithms"
+          ],
+          "properties": {
+            "kind": {
+              "const": "all-of"
+            },
+            "algorithms": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "crypto-suite-v1.schema.json#/$defs/algorithm_id"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "forbidden": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "crypto-suite-v1.schema.json#/$defs/algorithm_id"
+      }
+    },
+    "windows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "algorithm"
+        ],
+        "minProperties": 2,
+        "properties": {
+          "algorithm": {
+            "$ref": "crypto-suite-v1.schema.json#/$defs/algorithm_id"
+          },
+          "not_before": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "not_after": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "legacy": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "algorithm",
+          "not_after",
+          "reason"
+        ],
+        "properties": {
+          "algorithm": {
+            "$ref": "crypto-suite-v1.schema.json#/$defs/algorithm_id"
+          },
+          "not_after": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

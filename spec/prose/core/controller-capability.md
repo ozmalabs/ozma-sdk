@@ -1,4 +1,4 @@
-# Controller capabilities — draft 1, revision 2
+# Controller capabilities — draft 1, revision 3
 
 A controller capability is one separately packaged part of the Ozma
 controller: audio, media, a terminal service and so on. The controller core
@@ -24,7 +24,10 @@ envelope that this contract extends. Times are milliseconds.
 Revision 2 replaces route prefixes with path templates and adds
 unauthenticated routes, the scope hierarchy, one naming grammar, wildcard
 subscriptions, per-method requirements and network leases. The changes are
-listed under [Revision 2](#revision-2).
+listed under [Revision 2](#revision-2). Revision 3 aligns signatures with the
+[crypto suite](crypto-suite.md) and settles request-body, late-work,
+answer-order, WebSocket authority and effect-signal rules; see
+[Revision 3](#revision-3).
 
 ## Manifest
 
@@ -51,53 +54,105 @@ The document has three fields: `schema`, `manifest` and `signatures`. The
 
 ### Signatures
 
-`signatures` is a list of one to eight independent signatures, each
-`{algorithm, key_id, signature}`, with the signature bytes in lowercase
-hexadecimal. `algorithm` is an ID from the algorithm registry
-`org.ozma.crypto-suite/1`, for example `ml-dsa-65`, `ml-dsa-87`, `ed25519`, or
-the composite `ml-dsa-65+ed25519`. The manifest does not fix an algorithm, and
-a pair `(algorithm, key_id)` appears at most once. In-tree manifests are
-signed too, so the host has one admission path.
+`signatures` is a signature set as defined by the
+[crypto suite](crypto-suite.md#signature-sets): one to eight independent
+entries `{algorithm, key_id, signature}`, with the signature bytes in
+lowercase hexadecimal. `algorithm` is a canonical ID from the algorithm
+registry `org.ozma.crypto-suite/1`
+([`algorithms-v1.json`](../../crypto/algorithms-v1.json)), for example
+`ml-dsa-65`, `ml-dsa-87`, `ed25519`, or the composite `ml-dsa-65+ed25519`.
+IDs, key and signature sizes, class and status come from that registry; this
+contract keeps no algorithm table of its own. The manifest does not fix an
+algorithm. In-tree manifests are signed too, so the host has one admission
+path.
 
-Each signature covers: the ASCII domain `ozma-controller-capability-v1`, a
-zero byte, the algorithm ID and then the key ID, each preceded by its length as
-a 4-byte big-endian integer, then the canonical JSON of the `manifest` object.
-Because the algorithm ID is signed, a signature cannot be relabelled as another
+Manifests use the `controller-capability` signing domain of the registry,
+domain string `ozma-controller-capability-v1`, with the `algorithm-id-v1`
+framing. Each signature covers: the ASCII domain string, a zero byte, the
+algorithm ID and then the key ID, each preceded by its length as a 4-byte
+big-endian integer, then the canonical JSON of the `manifest` object. Because
+the algorithm ID is signed, a signature cannot be relabelled as another
 algorithm. A signature covers only the manifest, so signatures can be added or
 removed without invalidating the others; policy, not the signature set,
-decides what is enough. This layout follows the `ozma-component` v2 message
-with the suite byte replaced by the algorithm ID. Canonical JSON is RFC 8785:
-sorted keys, no whitespace, UTF-8. Manifests hold only strings, integers,
-booleans, arrays and objects, so key order is the only thing that varies
-between encoders.
+decides what is enough. The domain is its own trust boundary: keys trusted for
+component releases or any other signing domain are not consulted here, and
+signatures made for another domain do not verify.
 
-Which signatures are enough comes from the verifier's crypto policy, not from
-the manifest. A policy lists the `allowed` algorithm IDs and one rule:
+Canonical JSON is RFC 8785: no whitespace, UTF-8, and object members sorted by
+the UTF-16 code units of their names, not by code points, so a name starting
+with U+10000 (`D800 DC00`) sorts before one starting with U+FFFF. Numbers are
+written as ECMAScript writes the IEEE 754 double they parse to; an integer
+beyond 2^53 − 1 is written as that double. Manifests hold only strings,
+integers, booleans, arrays and objects.
+
+**Composite signatures.** A composite such as `ml-dsa-65+ed25519` follows the
+registry's `ozma-composite-v1` construction. Its public key and signature are
+the component values concatenated in algorithm-ID order (ML-DSA-65, then
+Ed25519). Each component signs
+`"ozma-composite-signature-v1" || 0x00 || u32be(len(id)) || id || M`, where
+`id` is the composite ID and `M` the manifest signing message above, not `M`
+itself. The composite verifies only if every component does. A component
+lifted out of a composite therefore does not verify as a stand-alone
+`ed25519` or `ml-dsa-65` signature over the manifest, even under a key with
+the same bytes.
+
+**Evaluation.** Which signatures are enough comes from the verifier's crypto
+policy, an `org.ozma.crypto-policy/1` document
+([crypto suite, Policy](crypto-suite.md#policy)), not from the manifest. A
+policy that fails to load (an alias or unregistered ID, an algorithm the
+registry forbids now in `allowed`, an unsatisfiable rule, or a `domain` other
+than `controller-capability`) admits nothing. The verifier evaluates the set
+at the current time:
+
+1. It **rejects the whole set**, and so the manifest, if an entry has a
+   malformed algorithm or key ID, repeats an `(algorithm, key_id)` pair, uses
+   an alias spelling such as `ml-dsa-65-v1`, names a registered algorithm that
+   is not a signature algorithm, has a signature whose length differs from the
+   registered size, or uses an algorithm the registry forbids at that time or
+   the policy lists in `forbidden`.
+2. It **ignores an entry**, which then does not count and does not reject the
+   set, if its algorithm ID is unknown to the verifier's registry, not in
+   `allowed`, outside its policy window, deprecated without a current legacy
+   opt-in, or not implemented by the verifier; or if its `(algorithm, key_id)`
+   is not trusted in this signing domain, is outside its key validity, or the
+   signature does not verify.
+3. It applies the rule to the entries that count:
 
 | Rule | Met when |
 |---|---|
-| `any` | At least one signature counts. |
-| `threshold`, `count` | Signatures from at least `count` distinct keys count. |
-| `all-of`, `algorithms` | A signature counts for every listed algorithm (hybrid). |
+| `any` | At least one signature counts (default). |
+| `all` | At least one counts and none is ignored. |
+| `threshold`, `count` | At least `count` distinct trusted keys count. |
+| `all-of`, `algorithms` | A signature counts for every listed algorithm. |
+| `hybrid-required` | A hybrid signature counts, or a post-quantum and a classical one both count. |
 
-A signature counts when its algorithm is allowed, its key is in the trust
-store for that same algorithm, and it verifies. Signatures that do not count
-are ignored, so a manifest may carry an old key's signature during rotation.
-An algorithm ID the verifier does not know rejects the manifest. The default
-policy allows only `ml-dsa-65` with rule `any`.
+Keys are trusted per `(algorithm, key_id)`: a key trusted for `ed25519` is not
+trusted for `ml-dsa-65` under the same key ID, and a key trusted for a
+composite is not trusted for either component. The default policy is
+`{"allowed": ["ml-dsa-65"], "rule": {"kind": "any"}}`.
 
 A hybrid policy is how a verifier refuses downgrade. Under
-`all-of ["ml-dsa-65", "ed25519"]`, a manifest whose ML-DSA-65 signature was
-stripped fails. Under a policy that allows only `ml-dsa-65+ed25519`, the
-classical half of a composite presented on its own fails, because the key is
-trusted only for the composite. A composite's public key and signature are its
-parts concatenated in ID order, each part verified over the same message.
-This encoding is an assumption until `org.ozma.crypto-suite/1` defines it.
+`all-of ["ml-dsa-65", "ed25519"]` or `hybrid-required`, a manifest whose
+ML-DSA-65 signature was stripped fails. Under a policy that allows only
+`ml-dsa-65+ed25519`, the classical part of a composite presented on its own
+fails twice over: the key is trusted only for the composite, and the part was
+signed over the composite message.
+
+**Rollout order.** Verifiers move first. A verifier MUST implement the rules
+above, in particular ignoring unknown and disallowed algorithms, before any
+publisher adds a signature it may not know: draft 1 and revision 2 verifiers
+reject a manifest carrying an unknown algorithm ID. To move from algorithm A
+to B: deploy verifiers that accept (ignore or count) additional signatures;
+register B and add it to verifier policies; publishers sign with A and B;
+verifiers require B (`all-of`, `hybrid-required`, or B alone in `allowed`);
+publishers stop signing with A. Key rotation follows the same order with a
+second key of the same algorithm.
 
 The host checks the signatures against its policy and trust store before it
-acts on any other field, and treats the publisher as local policy input. A
-valid signature authenticates the manifest. It does not sandbox the
-capability.
+acts on any other field, re-evaluates them when it reopens a stored manifest
+(the evaluation result does not survive a policy, registry or trust change),
+and treats the publisher as local policy input. A valid signature
+authenticates the manifest. It does not sandbox the capability.
 
 ### Names
 
@@ -204,7 +259,10 @@ caller needs, and is required unless `auth` is `none`. The scopes are ordered:
 `context.scopes`, the scopes granted to the principal, not an expanded set;
 a route's scope is met when any granted scope is the route's or a higher one.
 An admin caller is allowed on a read route even though `read` is not in its
-list. The core checks this before it forwards a request, and the capability
+list. `read`, `write` and `admin` are the only scope values: the schemas
+reject any other value in a route's `scope` or in `context.scopes`, and the
+scope check is defined only on these three (the reference refuses others
+rather than ignoring them). The core checks this before it forwards a request, and the capability
 checks it again the same way. The scope tables that live in controller code
 today become manifest data.
 
@@ -228,7 +286,10 @@ Here `media` may expose unauthenticated read routes and the write route
 The default policy is empty.
 
 For receipts, an unauthenticated route counts as a write route or a read
-route by the rule above.
+route by the rule above, with one exception that is checked first: a
+WebSocket route never keeps a receipt (see WebSocket below). An `auth: none`
+WebSocket route is therefore a write route for local policy, and must be
+listed by ID, yet its upgrade keeps no receipt.
 
 ### Events
 
@@ -459,9 +520,17 @@ all before dispatch.
 principal and the scopes granted to it; `scopes` appears exactly when
 `principal` does, and `session` only with a principal.
 
+Route IDs are unique within one capability only; two capabilities may both
+have a `discovery` route. A forwarded request is identified by the capability
+it is sent to and the route ID.
+
 The capability end rechecks a forwarded request before it runs it: a route it
-does not serve, or a `path` the route's template does not match, gets
-`not_found`; a method the route does not list gets `invalid_request`; on an
+does not serve, a `path` the route's template does not match, or a route
+that is not the highest-precedence route of this capability for the method
+and path, gets `not_found`. For example, media answers `not_found` to a
+request naming `files` (`/api/v1/media/files/{file_path:path}`) for
+`/api/v1/media/files/index`, because its own `files-index` route takes
+precedence there; a method the route does not list gets `invalid_request`; on an
 `auth: none` route, a context with a principal or scopes gets
 `invalid_request`; on any other route, a context without a principal, or
 whose granted scopes do not meet the route's scope, gets `denied`.
@@ -506,10 +575,23 @@ A `stream` frame is `{stream, seq, chunk}`. `stream` is the request ID of the
 gap or repeat gets `invalid_request`, and a chunk for an unknown or closed
 stream gets `not_found`. `chunk` is `data` (HTTP body bytes), `text` or
 `binary` (WebSocket messages), each with `data_b64`, or `close`, which ends
-that direction. On a WebSocket, `close` may carry the `close_code`. On an HTTP
-body, `close` without a code ends a complete body, 1011 marks an aborted body
-and 1009 a body the core stopped forwarding at `max_body_bytes`. The edge
+that direction. On a WebSocket, `close` may carry the `close_code`. The edge
 handles WebSocket ping and pong itself.
+
+**Ending a request body.** On an HTTP request body, a `close` chunk means:
+
+| `close` | Body |
+|---|---|
+| no code, and the declared `content-length` received (or none declared) | complete |
+| 1009 | stopped at `max_body_bytes`; answered with HTTP 413 (below) |
+| 1011, or any other code (for example 1000 or 1001 before the declared end) | aborted |
+| no code before the declared `content-length` | aborted |
+
+A capability does not run an effect on an aborted body as if it were
+complete. Its handler sees the abort (an ASGI adapter delivers
+`http.disconnect`). If the request has not been answered, the capability
+answers `{"Err": "uncertain"}`, and for a receipted request that result is
+the receipt, so an exact retry replays `uncertain` instead of running again.
 
 **Acknowledgement.** The receiver acknowledges each `stream` frame with
 `{"Ok": {}}` when it has consumed it: handed it to the application or the
@@ -551,10 +633,24 @@ request on an `auth: none` route, an `rpc` without a principal, a request
 already answered or fenced, another generation) gets `denied`. A capability SDK may check the same rule before
 sending, but the core's check is the one that counts.
 
+A WebSocket upgrade is answered by its 101, but its socket stays open. A call
+made while the socket is open may name the upgrade's request ID (the stream
+ID): the core copies the upgrade request's principal, granted scopes and
+session, as for any other `http` request, so the call acts for the user who
+opened the socket and for no one else. From the first `close` chunk in either
+direction, abandonment of the stream, or loss of the connection, the upgrade
+can no longer be named and a call naming it gets `denied`. An upgrade on an
+`auth: none` route has no principal and cannot be named. When the core ends
+the principal's session or revokes the credential the upgrade was authorized
+with, it closes the socket with 1008, which ends the authority with it.
+
 ### event
 
 A capability publishes `{topic, major, data}` for a topic it declared in
-`events.publish`; a publish on another topic gets `denied`. The core delivers
+`events.publish`; a publish on another topic gets `denied`. The frame is
+checked against the schema first and the declaration second, so a publish on a
+wildcard topic gets `invalid_request` even when the topic is also undeclared.
+A capability SDK may refuse such a publish locally before sending. The core delivers
 it to each subscriber with a `context` naming the publisher and a
 per-subscriber `seq`. A subscriber that receives a delivery for a topic that
 matches none of its `events.subscribe` entries, exactly or through a
@@ -612,10 +708,40 @@ time, and the receipt follows what happened:
   "uncertain"}`. A retry gets `uncertain` and does not run again; the caller
   reconciles by reading state.
 
-A receiver that cannot tell whether an effect started (for example, a Python
-task cancelled at an arbitrary await) treats it as started, or lets the work
-run to completion. Fencing at `drain`, `unregister` or connection loss follows
-the same rules.
+**Limit on late work.** Receipted work that continues past its deadline may
+run until the deadline plus the capability's `lifecycle.drain_timeout_ms`
+(default 30000). At that point the receiver cancels it, and its receipt
+follows the rules above: `uncertain` if an effect may have started. Late work
+therefore never outlives its deadline by more than a drain would allow.
+Unreceipted work (read-scope `http`) past its deadline may be cancelled at
+once.
+
+**When an effect may have started.** Before the handler is invoked, no effect
+has started. Once it is invoked, an effect counts as started, unless the SDK
+offers, and the handler uses, an explicit signal that it has not started one
+yet: for example `no_effect_yet()` at the start of a handler that first
+validates or reads, then `effect_starting()` before its first write. Work
+cancelled while that signal holds keeps no receipt, so a retry runs it. The
+signal ends at `effect_starting()` and cannot be given again for the same
+request; a handler that gives it wrongly breaks at-most-once for that request.
+Without the signal (for example, a Python task cancelled at an arbitrary
+await), invoked means started. Fencing at `drain`, `unregister` or connection
+loss follows the same rules.
+
+**Order of answers.** The capability end answers a request from the core in
+this order:
+
+1. Inbound checks: `not_found`, `invalid_request`, `unsupported` and `denied`
+   as listed under each operation. These are answered without looking up or
+   keeping a receipt, so a corrected retry with the same request ID runs.
+2. The receipt lookup, for a request that keeps one: a recorded result is
+   replayed, a changed digest gets `conflict`, and a retry of running work
+   waits.
+3. The lifecycle state: a new `http`, `rpc` or `event` request while not
+   `serving` gets `unavailable`, and the receipt begun in step 2 is dropped.
+
+So an exact retry of a committed request is replayed while draining, and a
+request refused in step 1 or 3 leaves nothing behind.
 
 **Streamed exchanges.** For a request with `streamed: true` the digest covers
 the `http` payload, headers included, but not the body bytes that follow; the
@@ -696,25 +822,49 @@ the revision.
 | `on_behalf_of` | Any `http` request | Only a request with a principal |
 | Capability recheck | Route ID, method, scope | Also the path against the template, auth class and scope hierarchy |
 
+## Revision 3
+
+Revision 3 changes revision 2 as follows. Contract ABI stays 1.0, the schema
+identifiers and both schemas are unchanged, and manifests that verified under
+revision 2 with non-composite signatures still verify byte for byte.
+
+| Area | Revision 2 | Revision 3 |
+|---|---|---|
+| Algorithm table | Local sizes, assumed | `org.ozma.crypto-suite/1` registry: IDs, sizes, status, signing domain |
+| Unknown algorithm ID | Rejects the manifest | Ignored; does not count |
+| Set rejection | Unknown ID, wrong length, duplicate | Malformed entry, duplicate `(algorithm, key_id)`, alias spelling, non-signature algorithm, wrong length, algorithm forbidden by registry or policy |
+| Policy | `allowed` and `any`/`threshold`/`all-of` | A valid `org.ozma.crypto-policy/1` document; adds `all`, `hybrid-required`, `forbidden`, windows, legacy opt-ins and time |
+| Trust | By key ID with an algorithm | By `(algorithm, key_id)`, optional validity window |
+| Composite | Parts sign `M` | Parts sign `"ozma-composite-signature-v1" \|\| 0x00 \|\| lp(id) \|\| M` |
+| Canonical JSON | RFC 8785 | Stated: UTF-16 code-unit key order; integers beyond 2^53 − 1 as doubles |
+| Rollout | — | Verifiers accept additional signatures before publishers add them |
+| HTTP body `close` | 1011 aborted | Any code other than 1009, or a short body, is aborted; unanswered: `uncertain`, kept as the receipt |
+| Late receipted work | Runs to completion | Cancelled at deadline + `drain_timeout_ms` |
+| Answer order | Unstated | Inbound checks, then receipt lookup, then `unavailable` |
+| `on_behalf_of` and WebSocket | Upgrade answered, so denied | Allowed while the socket is open, with the upgrade's authority |
+| Effect started | Unknown means started | Optional `no_effect_yet` signal; without it, invoked means started |
+| Capability recheck | Route ID, method, path, auth, scope | Also precedence among the capability's own routes; route IDs per capability |
+| Scope values | Schema enum | Stated: exactly `read`, `write`, `admin` |
+| Publish checks | Unstated | Schema, then declaration |
+
 ## Pending joint review
 
 These parts of draft 1 are known to change. They wait for the joint review
-with OzmaOS and for the A6 crypto suite, and are not changed by this
-revision. The proposed direction is recorded so implementations avoid
+with OzmaOS and are not changed by this revision. (The crypto items formerly
+listed here are settled by revision 3.) The proposed direction is recorded so implementations avoid
 depending on the current form.
 
 | Topic | Draft 1 now | Proposed direction |
 |---|---|---|
 | Principal and session identity | `context.principal.id` and `context.session` are unqualified text. | Qualified `{mesh, id}` references as in `org.ozma.service-dispatch/1` at `549db9b`, so equal local IDs on two meshes do not collide; ambiguous legacy text is rejected before effects. |
 | Provider grants | `context.scopes` from the core is the only grant. | `context` gains provider grants. Under `ozmad` an effect needs both the controller scope and the provider grant. |
-| Unknown signature algorithms | An unknown algorithm ID rejects the manifest. | Unknown algorithm IDs are ignored (they do not count toward policy); forbidden or malformed entries still reject. |
-| Composite signature encoding | Parts concatenated in ID order, assumed. | Taken from `org.ozma.crypto-suite/1`. |
 
 ## Reference checks
 
 `tools/controller_capability.py` checks what the schemas cannot. For a
-manifest: known algorithm IDs, signature lengths, no repeated signature, the
-signing bytes, crypto policy (`any`, `threshold`, `all-of`), unique route and
+manifest: the signature set rules against the crypto-suite registry, the
+signing bytes and composite construction, policy loading and evaluation with
+all five rules, time and trust per `(algorithm, key_id)`, unique route and
 resource IDs, a scope on every authenticated route, GET-only WebSocket routes,
 unique parameter names, no conflicting routes and no self-requirement. For a
 set: unique IDs, ABI served by the core, one provider per contract major,
@@ -731,7 +881,9 @@ negotiation, launch-handle revocation, lifecycle phase order, drain budget,
 stream order, window and acknowledgement deadline, WebSocket 101 and 1009
 rules, the body limit, handler-error results, `on_behalf_of`, rpc routing to
 unavailable providers, receipt replay, conflict and scope, deadline and
-cancellation outcomes, streamed receipts, launch environment, generation
+cancellation outcomes, the late-work limit, the order of answers, the effect
+signal, request-body endings, WebSocket `on_behalf_of`, capability-side
+precedence, streamed receipts, launch environment, generation
 fencing, and that the fault mapping is total.
 
 The [conformance suite](../../../conformance/suites/core/test_controller_capability.py)
@@ -740,6 +892,10 @@ and [wire vectors](../../../conformance/golden/capability-wire-v1.json). The
 vectors carry real ML-DSA-65, ML-DSA-87, Ed25519 and composite signatures from
 test-only keys. They are verified when the `cryptography` package provides
 ML-DSA; otherwise policy is checked with any well-formed signature from a
-trusted key counting. Signature lengths for the algorithm IDs are pinned in
-the vectors until the crypto-suite registry is available. No capability host,
+trusted key counting. Algorithm sizes come from the vendored crypto-suite
+registry; the manifest vectors' `algorithms` section is a copy kept for
+earlier readers and is checked against it. The suite also checks the signing
+and composite framing against the crypto-suite `framing_cases`, canonical JSON
+against its `jcs_cases`, the composite known-answer vector, and that every
+vector policy is a valid `org.ozma.crypto-policy/1` document. No capability host,
 worker runtime or operating-system peer check has been qualified.

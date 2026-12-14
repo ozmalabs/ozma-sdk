@@ -1,0 +1,548 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/crypto-suite-v1.schema.json",
+  "title": "Ozma algorithm registry and signing-domain table (draft)",
+  "description": "org.ozma.crypto-suite/1. Semantics in prose/core/crypto-suite.md. Schema validity does not check cross-entry rules (unique IDs and codes, composite sizes, component purposes, unique domain strings); tools and verifiers check those.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "revision",
+    "algorithms"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.crypto-suite/1"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "algorithms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/algorithm"
+      }
+    },
+    "signing_domains": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/signing_domain"
+      }
+    }
+  },
+  "$defs": {
+    "algorithm_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.+-]{0,63}$",
+      "description": "Algorithm ID: 1-64 bytes of lowercase letters, digits, '-', '.', '+'. Syntactically valid IDs may be unknown to a verifier."
+    },
+    "key_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$"
+    },
+    "hex": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{2})*$",
+      "description": "Lowercase hexadecimal; uppercase is invalid so each value has one spelling."
+    },
+    "purpose": {
+      "enum": [
+        "signature",
+        "kem",
+        "aead",
+        "hash",
+        "kdf",
+        "mac",
+        "password-hash"
+      ]
+    },
+    "status": {
+      "enum": [
+        "recommended",
+        "allowed",
+        "deprecated",
+        "forbidden"
+      ]
+    },
+    "algorithm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "code",
+        "purpose",
+        "class",
+        "status",
+        "sizes",
+        "encoding",
+        "references"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/algorithm_id"
+        },
+        "code": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Compact code, unique in the registry. The high byte is the purpose block; signature codes are the v2 suite byte."
+        },
+        "purpose": {
+          "$ref": "#/$defs/purpose"
+        },
+        "class": {
+          "enum": [
+            "classical",
+            "post-quantum",
+            "hybrid",
+            "symmetric"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "from"
+            ],
+            "properties": {
+              "status": {
+                "$ref": "#/$defs/status"
+              },
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Unix seconds."
+              }
+            }
+          }
+        },
+        "sizes": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "public_key": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "signature": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "encapsulation_key": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "decapsulation_key": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "ciphertext": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "shared_secret": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "key": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "nonce": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "tag": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "output": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "output_max": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "prk": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "key_min": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "salt_min": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "encoding": {
+          "type": "string",
+          "minLength": 1
+        },
+        "references": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/algorithm_id"
+          },
+          "uniqueItems": true
+        },
+        "components": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/algorithm_id"
+          }
+        },
+        "construction": {
+          "enum": [
+            "ozma-composite-v1",
+            "x-wing"
+          ]
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "signature"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sizes": {
+                "required": [
+                  "public_key",
+                  "signature",
+                  "seed"
+                ]
+              },
+              "code": {
+                "minimum": 1,
+                "maximum": 255
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "kem"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sizes": {
+                "required": [
+                  "encapsulation_key",
+                  "decapsulation_key",
+                  "ciphertext",
+                  "shared_secret"
+                ]
+              },
+              "code": {
+                "minimum": 256,
+                "maximum": 511
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "aead"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sizes": {
+                "required": [
+                  "key",
+                  "nonce",
+                  "tag"
+                ]
+              },
+              "code": {
+                "minimum": 512,
+                "maximum": 767
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "hash"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sizes": {
+                "required": [
+                  "output"
+                ]
+              },
+              "code": {
+                "minimum": 768,
+                "maximum": 1023
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "kdf"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sizes": {
+                "required": [
+                  "output_max",
+                  "prk"
+                ]
+              },
+              "code": {
+                "minimum": 1024,
+                "maximum": 1279
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "mac"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sizes": {
+                "required": [
+                  "tag"
+                ]
+              },
+              "code": {
+                "minimum": 1280,
+                "maximum": 1535
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "password-hash"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sizes": {
+                "required": [
+                  "output"
+                ]
+              },
+              "code": {
+                "minimum": 1536,
+                "maximum": 1791
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "const": "hybrid"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "components",
+              "construction"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "components"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "signing_domain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "owner",
+        "description",
+        "formats"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "formats": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "framing",
+              "domains"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "framing": {
+                "enum": [
+                  "suite-byte-v2",
+                  "algorithm-id-v1",
+                  "legacy-concat-v1",
+                  "ozmaos-profile"
+                ]
+              },
+              "domains": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[\\u0000-\\u007f]+$"
+                }
+              },
+              "profile": {
+                "type": "string"
+              },
+              "algorithms": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/algorithm_id"
+                }
+              },
+              "legacy": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "public_key": {
+      "description": "Algorithm-tagged public key. A key is identified by (algorithm, key_id); key bytes alone never select an algorithm.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "key_id",
+        "public_key"
+      ],
+      "properties": {
+        "algorithm": {
+          "$ref": "#/$defs/algorithm_id"
+        },
+        "key_id": {
+          "$ref": "#/$defs/key_id"
+        },
+        "public_key": {
+          "$ref": "#/$defs/hex"
+        },
+        "not_before": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_after": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "signature_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "key_id",
+        "signature"
+      ],
+      "properties": {
+        "algorithm": {
+          "$ref": "#/$defs/algorithm_id"
+        },
+        "key_id": {
+          "$ref": "#/$defs/key_id"
+        },
+        "signature": {
+          "$ref": "#/$defs/hex"
+        }
+      }
+    },
+    "signature_set": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/signature_entry"
+      },
+      "description": "Signatures over one payload. A pair (algorithm, key_id) appears at most once; formats may lower maxItems."
+    }
+  }
+}

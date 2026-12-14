@@ -804,7 +804,7 @@
   ],
   "receipts": {
     "ttl_ms": 600000,
-    "$comment": "execute returns {\"Ok\": {\"receipt\": n}} with n counting executions from 1.",
+    "$comment": "execute returns {\"Ok\": {\"receipt\": n}} with n counting executions from 1. capability names the capability an http step is forwarded to; route IDs are unique only within one capability.",
     "steps": [
       {
         "name": "first call executes",
@@ -857,7 +857,8 @@
           "Ok": {
             "receipt": 3
           }
-        }
+        },
+        "capability": "audio"
       },
       {
         "name": "write route retry replays again",
@@ -868,7 +869,8 @@
           "Ok": {
             "receipt": 3
           }
-        }
+        },
+        "capability": "audio"
       },
       {
         "name": "read route has no receipt",
@@ -879,7 +881,8 @@
           "Ok": {
             "receipt": 4
           }
-        }
+        },
+        "capability": "audio"
       },
       {
         "name": "read route retry executes again",
@@ -890,7 +893,8 @@
           "Ok": {
             "receipt": 5
           }
-        }
+        },
+        "capability": "audio"
       },
       {
         "name": "receipt expires after its TTL",
@@ -973,7 +977,7 @@
     ]
   },
   "receipt_scopes": {
-    "$comment": "Lifecycle receipts are per connection; rpc, event and http receipts per capability instance across connections. WebSocket upgrades keep none. execute returns {\"Ok\": {\"receipt\": n}}.",
+    "$comment": "Lifecycle receipts are per connection; rpc, event and http receipts per capability instance across connections. WebSocket upgrades keep none. execute returns {\"Ok\": {\"receipt\": n}}. capability names the capability an http step is forwarded to.",
     "ttl_ms": 600000,
     "instance": "audio",
     "steps": [
@@ -1057,7 +1061,8 @@
           "Ok": {
             "receipt": 4
           }
-        }
+        },
+        "capability": "example.terminal"
       },
       {
         "name": "websocket upgrade retry runs again",
@@ -1069,7 +1074,8 @@
           "Ok": {
             "receipt": 5
           }
-        }
+        },
+        "capability": "example.terminal"
       }
     ]
   },
@@ -1218,6 +1224,186 @@
         "received_at": 0,
         "at": 5000,
         "expect": true
+      }
+    ]
+  },
+  "late_work": {
+    "$comment": "Receipted work past its deadline runs on without a reply until the deadline plus the capability's lifecycle.drain_timeout_ms (default 30000), then it is cancelled and its receipt follows the cancellation rules: uncertain if an effect may have started.",
+    "drain_timeout_ms": 30000,
+    "ttl_ms": 600000,
+    "requests": {
+      "rpc-90": "{\"protocol_version\":1,\"request_id\":\"rpc-90\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":30},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}"
+    },
+    "checks": [
+      {
+        "request": "rpc-90",
+        "received_at": 0,
+        "at": 949,
+        "expect": "reply"
+      },
+      {
+        "request": "rpc-90",
+        "received_at": 0,
+        "at": 1000,
+        "expect": "finish"
+      },
+      {
+        "request": "rpc-90",
+        "received_at": 0,
+        "at": 30999,
+        "expect": "finish"
+      },
+      {
+        "request": "rpc-90",
+        "received_at": 0,
+        "at": 31000,
+        "expect": "cancel"
+      },
+      {
+        "request": "rpc-90",
+        "received_at": 0,
+        "at": 31000,
+        "drain_timeout_ms": 5000,
+        "expect": "cancel"
+      },
+      {
+        "request": "rpc-90",
+        "received_at": 0,
+        "at": 5999,
+        "drain_timeout_ms": 5000,
+        "expect": "finish"
+      }
+    ],
+    "steps": [
+      {
+        "name": "late work runs",
+        "op": "begin",
+        "request": "rpc-90",
+        "at": 0,
+        "expect": [
+          "run",
+          null
+        ]
+      },
+      {
+        "name": "cancelled at the cap with an effect started",
+        "op": "cancel",
+        "request": "rpc-90",
+        "at": 31000,
+        "effect_started": true
+      },
+      {
+        "name": "retry learns the outcome is uncertain",
+        "op": "begin",
+        "request": "rpc-90",
+        "at": 31100,
+        "expect": [
+          "replay",
+          {
+            "Err": "uncertain"
+          }
+        ]
+      }
+    ]
+  },
+  "inbound_order": {
+    "$comment": "Capability end, audio manifest. Inbound checks first (not_found, invalid_request, unsupported, denied) with no receipt; then the receipt lookup (replay, conflict, wait); then unavailable when not serving, with no receipt kept. state is the lifecycle state the request arrives in. answer is the result sent, or run.",
+    "capability": "audio",
+    "generation": 7,
+    "ttl_ms": 600000,
+    "steps": [
+      {
+        "name": "unknown route while draining is not_found",
+        "state": "draining",
+        "at": 0,
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-100\",\"operation\":\"http\",\"payload\":{\"route\":\"no-such-route\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "expect": {
+          "Err": "not_found"
+        }
+      },
+      {
+        "name": "unlisted method while registered is invalid_request",
+        "state": "registered",
+        "at": 0,
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-101\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "expect": {
+          "Err": "invalid_request"
+        }
+      },
+      {
+        "name": "missing scope while draining is denied",
+        "state": "draining",
+        "at": 0,
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"bob\"},\"scopes\":[\"read\"],\"session\":\"sess-2\"},\"body_b64\":\"e30=\"}}",
+        "expect": {
+          "Err": "denied"
+        }
+      },
+      {
+        "name": "contract not provided while registered is unsupported",
+        "state": "registered",
+        "at": 0,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-103\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.media\",\"major\":1,\"method\":\"set_volume\",\"args\":{},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "expect": {
+          "Err": "unsupported"
+        }
+      },
+      {
+        "name": "refused request kept no receipt: retry while serving is refused again",
+        "state": "serving",
+        "at": 10,
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"bob\"},\"scopes\":[\"read\"],\"session\":\"sess-2\"},\"body_b64\":\"e30=\"}}",
+        "expect": {
+          "Err": "denied"
+        }
+      },
+      {
+        "name": "serving: runs and commits",
+        "state": "serving",
+        "at": 20,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-104\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":10},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "expect": "run",
+        "commit": {
+          "Ok": {
+            "level": 10
+          }
+        }
+      },
+      {
+        "name": "draining: exact retry replays before unavailable",
+        "state": "draining",
+        "at": 30,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-104\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":10},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "expect": {
+          "Ok": {
+            "level": 10
+          }
+        }
+      },
+      {
+        "name": "draining: changed body conflicts before unavailable",
+        "state": "draining",
+        "at": 40,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-104\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":11},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "expect": {
+          "Err": "conflict"
+        }
+      },
+      {
+        "name": "registered: new request is unavailable",
+        "state": "registered",
+        "at": 50,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-105\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":12},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "expect": {
+          "Err": "unavailable"
+        }
+      },
+      {
+        "name": "unavailable kept no receipt: retry while serving runs",
+        "state": "serving",
+        "at": 60,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-105\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":12},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "expect": "run"
       }
     ]
   },
@@ -1633,6 +1819,99 @@
       }
     ]
   },
+  "body_close": {
+    "$comment": "How a close chunk ends a streamed HTTP request body. complete: no code and the declared content-length received (or none declared). too_large: 1009, answered with HTTP 413. aborted: any other code, or no code before the declared length; an unanswered aborted request is answered {\"Err\": \"uncertain\"} and that is its receipt, so an exact retry replays uncertain.",
+    "cases": [
+      {
+        "close_code": null,
+        "received_bytes": 100,
+        "declared_bytes": 100,
+        "expect": "complete"
+      },
+      {
+        "close_code": null,
+        "received_bytes": 100,
+        "declared_bytes": null,
+        "expect": "complete"
+      },
+      {
+        "close_code": null,
+        "received_bytes": 40,
+        "declared_bytes": 100,
+        "expect": "aborted"
+      },
+      {
+        "close_code": 1009,
+        "received_bytes": 4097,
+        "declared_bytes": null,
+        "expect": "too_large"
+      },
+      {
+        "close_code": 1011,
+        "received_bytes": 40,
+        "declared_bytes": 100,
+        "expect": "aborted"
+      },
+      {
+        "close_code": 1000,
+        "received_bytes": 40,
+        "declared_bytes": 100,
+        "expect": "aborted"
+      },
+      {
+        "close_code": 1001,
+        "received_bytes": 40,
+        "declared_bytes": null,
+        "expect": "aborted"
+      },
+      {
+        "close_code": 4000,
+        "received_bytes": 100,
+        "declared_bytes": 100,
+        "expect": "aborted"
+      }
+    ],
+    "aborted_result": {
+      "Err": "uncertain"
+    },
+    "ttl_ms": 600000,
+    "requests": {
+      "upload": "{\"protocol_version\":1,\"request_id\":\"http-80\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"],[\"content-length\",\"100\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"streamed\":true}}"
+    },
+    "steps": [
+      {
+        "name": "streamed write runs",
+        "op": "begin",
+        "request": "upload",
+        "at": 0,
+        "expect": [
+          "run",
+          null
+        ]
+      },
+      {
+        "name": "body aborted: the uncertain answer is the receipt",
+        "op": "commit",
+        "request": "upload",
+        "at": 50,
+        "result": {
+          "Err": "uncertain"
+        }
+      },
+      {
+        "name": "exact retry replays uncertain",
+        "op": "begin",
+        "request": "upload",
+        "at": 100,
+        "expect": [
+          "replay",
+          {
+            "Err": "uncertain"
+          }
+        ]
+      }
+    ]
+  },
   "handler_errors": {
     "http": {
       "Ok": {
@@ -1651,7 +1930,7 @@
     }
   },
   "on_behalf_of": {
-    "$comment": "The core decides. Allowed for an http or rpc request that carries a principal, in flight on the caller's generation; the principal, scopes and session are copied. An http request on an auth none route (http-77) has no principal to act for.",
+    "$comment": "The core decides. Allowed for an http or rpc request that carries a principal, in flight on the caller's generation and not yet answered; the principal, scopes and session are copied. An http request on an auth none route (http-77) has no principal to act for. A WebSocket upgrade answered with 101 stays nameable while its socket is open (websocket: open), with the upgrade's principal, scopes and session; from the first close in either direction (websocket: closed) it is denied. An answered ordinary request (answered: true) is denied.",
     "generation": 7,
     "inflight": {
       "http-41": {
@@ -1700,6 +1979,62 @@
       "http-77": {
         "operation": "http",
         "generation": 7
+      },
+      "ws-5": {
+        "operation": "http",
+        "generation": 7,
+        "websocket": "open",
+        "principal": {
+          "kind": "user",
+          "id": "carol"
+        },
+        "scopes": [
+          "read"
+        ],
+        "session": "sess-3"
+      },
+      "ws-6": {
+        "operation": "http",
+        "generation": 7,
+        "websocket": "closed",
+        "principal": {
+          "kind": "user",
+          "id": "carol"
+        },
+        "scopes": [
+          "read"
+        ],
+        "session": "sess-3"
+      },
+      "ws-7": {
+        "operation": "http",
+        "generation": 7,
+        "websocket": "open"
+      },
+      "ws-8": {
+        "operation": "http",
+        "generation": 6,
+        "websocket": "open",
+        "principal": {
+          "kind": "user",
+          "id": "carol"
+        },
+        "scopes": [
+          "read"
+        ]
+      },
+      "http-42": {
+        "operation": "http",
+        "generation": 7,
+        "answered": true,
+        "principal": {
+          "kind": "user",
+          "id": "alice"
+        },
+        "scopes": [
+          "read",
+          "write"
+        ]
       }
     },
     "cases": [
@@ -1748,6 +2083,88 @@
       {
         "request_id": "http-77",
         "expect": "denied"
+      },
+      {
+        "request_id": "ws-5",
+        "expect": {
+          "principal": {
+            "kind": "user",
+            "id": "carol"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-3"
+        }
+      },
+      {
+        "request_id": "ws-6",
+        "expect": "denied"
+      },
+      {
+        "request_id": "ws-7",
+        "expect": "denied"
+      },
+      {
+        "request_id": "ws-8",
+        "expect": "denied"
+      },
+      {
+        "request_id": "http-42",
+        "expect": "denied"
+      }
+    ]
+  },
+  "effect_signal": {
+    "$comment": "Whether an effect may have started when work is cancelled. Not invoked: no. Invoked: yes, unless the handler declared no_effect_yet, which lasts until effect_starting and cannot be made after it. started false keeps no receipt; true records uncertain.",
+    "cases": [
+      {
+        "calls": [],
+        "started": false
+      },
+      {
+        "calls": [
+          "invoke"
+        ],
+        "started": true
+      },
+      {
+        "calls": [
+          "invoke",
+          "no_effect_yet"
+        ],
+        "started": false
+      },
+      {
+        "calls": [
+          "invoke",
+          "no_effect_yet",
+          "effect_starting"
+        ],
+        "started": true
+      },
+      {
+        "calls": [
+          "invoke",
+          "effect_starting"
+        ],
+        "started": true
+      },
+      {
+        "calls": [
+          "invoke",
+          "effect_starting",
+          "no_effect_yet"
+        ],
+        "started": true,
+        "refused": "no_effect_yet"
+      },
+      {
+        "calls": [
+          "no_effect_yet"
+        ],
+        "started": false,
+        "refused": "no_effect_yet"
       }
     ]
   },

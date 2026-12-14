@@ -14,7 +14,7 @@ not the entire catalog by default.
 | Profile and revision | Dependencies and encoded boundary | Evidence in this snapshot |
 |---|---|---|
 | [Service dispatch, draft 1](prose/core/service-dispatch.md) | `org.ozma.service-dispatch/1` | Synthetic systemd socket activation and mesh-admitted GPU dispatch; systemd unit byte round trip; no live service-manager qualification |
-| [Controller capabilities, draft 1 revision 2](prose/core/controller-capability.md) | `org.ozma.controller-capability/1`, `org.ozma.capability-wire/1`; service dispatch; algorithm IDs from `org.ozma.crypto-suite/1` | [Manifest](../conformance/golden/controller-capability-v1.json) and [wire](../conformance/golden/capability-wire-v1.json) vectors with test-key signatures; no capability host or worker qualification |
+| [Controller capabilities, draft 1 revision 3](prose/core/controller-capability.md) | `org.ozma.controller-capability/1`, `org.ozma.capability-wire/1`; service dispatch; signature sets and policy from `org.ozma.crypto-suite/1` and `org.ozma.crypto-policy/1` | [Manifest](../conformance/golden/controller-capability-v1.json) and [wire](../conformance/golden/capability-wire-v1.json) vectors with test-key signatures; no capability host or worker qualification |
 | [Device management, draft 1](prose/core/device-management.md) | `org.ozma.device-management/1` | Intune intent parity mapping; synthetic targeting, approval and capture cases; no live tenant or enforcement qualification |
 | [Software inventory, draft 1](prose/core/software-inventory.md) | `org.ozma.software-inventory/1` | Synthetic Steam, Store, dpkg and winget snapshot; byte round trip; no live source qualification |
 | [Service catalog, draft 1](prose/core/service-catalog.md) | `org.ozma.service-catalog/1` | Synthetic store, thaw and GPU power-on planning cases; no store or power provider qualification |
@@ -48,6 +48,7 @@ not the entire catalog by default.
 | [Network, draft 1](prose/profiles/network.md) | Core and transport graph; no provider wire changes | Synthetic cutover fixture; no live forwarding qualification |
 | [App authoring, draft 1](prose/profiles/app-authoring.md) | Core, Widget IR, Application Graph; `org.ozma.authoring-package/1` | [Source vectors](../conformance/golden/authoring-package-draft.json) exercised by Python and TypeScript; scripted representation assessments; no runtime installation claim |
 | [Portable app runtime, draft 1](prose/profiles/portable-app-runtime.md) | Core identity and Control/security lifecycle; `org.ozma.portable-app/1`; private settings are distinct from object storage | Envelope schema vectors; provider semantics and host qualification pending |
+| [Crypto suite and policy, draft 1](prose/core/crypto-suite.md) | `org.ozma.crypto-suite/1`, `org.ozma.crypto-policy/1`; signing domains for component, update, portable-app, core-generation, trial-outcome and capability signatures | [KAT vectors](../conformance/golden/crypto-kat-v1.json) on two Rust backends; [policy vectors](../conformance/golden/crypto-policy-v1.json) in Python and Rust; no HSM, KMS or peer interoperability qualification |
 
 Prose defines semantics; schemas, Protobuf and API descriptions define their
 encoded boundaries. A contradiction blocks publication until reconciled.
