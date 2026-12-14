@@ -31,7 +31,8 @@
     "name": {
       "type": "string",
       "maxLength": 128,
-      "pattern": "^[a-z0-9]+(\\.[a-z0-9][a-z0-9-]*)+$"
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)+$",
+      "description": "Contract or concrete topic name: two or more dotted segments of [a-z0-9][a-z0-9_-]*. No wildcards."
     },
     "major": {
       "type": "integer",
@@ -156,10 +157,6 @@
     "httpContext": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "principal",
-        "scopes"
-      ],
       "properties": {
         "principal": {
           "$ref": "#/$defs/principal"
@@ -171,7 +168,18 @@
           "$ref": "#/$defs/text"
         }
       },
-      "description": "Set by the core. The only source of authority for a forwarded request."
+      "description": "Set by the core. The only source of authority for a forwarded request. Empty for a route with auth none; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read.",
+      "dependentRequired": {
+        "principal": [
+          "scopes"
+        ],
+        "scopes": [
+          "principal"
+        ],
+        "session": [
+          "principal"
+        ]
+      }
     },
     "rpcContext": {
       "type": "object",
@@ -271,7 +279,7 @@
           "minLength": 1,
           "maxLength": 2048,
           "pattern": "^/([A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*$",
-          "description": "Raw path as received by the edge, still percent-encoded and not normalised. Routes match it segment by segment without decoding."
+          "description": "Raw path as received by the edge, still percent-encoded and not normalised. Route templates match it segment by segment without decoding."
         },
         "query": {
           "type": "string",
@@ -379,7 +387,8 @@
         },
         "method": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          "maxLength": 128,
+          "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
         },
         "args": {
           "type": "object"

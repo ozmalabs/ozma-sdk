@@ -624,7 +624,7 @@
     {
       "name": "event delivery",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-12\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"context\":{\"publisher\":\"core\",\"seq\":12,\"dropped\":3}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-12\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"context\":{\"publisher\":\"core\",\"seq\":12,\"dropped\":3}}}",
       "expected": "accept"
     },
     {
@@ -648,7 +648,7 @@
     {
       "name": "raw percent-encoded path",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume%2Fmain\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"channel-volume\",\"method\":\"PUT\",\"path\":\"/api/v1/audio/channels/front%2Fleft/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
       "expected": "accept"
     },
     {
@@ -684,13 +684,13 @@
     {
       "name": "event delivery on an unsubscribed topic",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-13\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.focus.changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":13}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-13\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.focus.changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":13}}}",
       "expected": "not_found"
     },
     {
       "name": "event delivery with a deadline",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-14\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"timeout_ms\":5000,\"context\":{\"publisher\":\"core\",\"seq\":14}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-14\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"timeout_ms\":5000,\"context\":{\"publisher\":\"core\",\"seq\":14}}}",
       "expected": "accept"
     },
     {
@@ -698,6 +698,108 @@
       "sender": "core",
       "text": "{\"protocol_version\":1,\"request_id\":\"life/3\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"health\",\"generation\":7,\"timeout_ms\":5000}}",
       "expected": "discard"
+    },
+    {
+      "name": "admin caller on a read route",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-70\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"admin\"]}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "write caller on a read route",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-71\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"write\"]}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "path that does not match the route template",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-72\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume/main\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "expected": "not_found"
+    },
+    {
+      "name": "no principal on an authenticated route",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-73\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{}}}",
+      "expected": "denied"
+    },
+    {
+      "name": "unauthenticated route without a principal",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-74\",\"operation\":\"http\",\"payload\":{\"route\":\"discovery\",\"method\":\"GET\",\"path\":\"/.well-known/ozma-audio\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "unauthenticated route with a principal",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-75\",\"operation\":\"http\",\"payload\":{\"route\":\"discovery\",\"method\":\"GET\",\"path\":\"/.well-known/ozma-audio\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"]}}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "scopes without a principal",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-76\",\"operation\":\"http\",\"payload\":{\"route\":\"discovery\",\"method\":\"GET\",\"path\":\"/.well-known/ozma-audio\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"scopes\":[\"read\"]}}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "event delivery through a wildcard subscription",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-20\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.playback-changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "event delivery on the wildcard prefix itself",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-21\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20}}}",
+      "expected": "not_found"
+    },
+    {
+      "name": "event delivery with another major under a wildcard",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-22\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.playback-changed\",\"major\":2,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20}}}",
+      "expected": "not_found"
+    },
+    {
+      "name": "event delivery on a wildcard topic",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-23\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.*\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20}}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "publish on a wildcard topic",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-30\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.audio.*\",\"major\":1,\"data\":{}}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "publish on a topic with an underscore",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-31\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.audio.device_added\",\"major\":1,\"data\":{}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "rpc with a dotted method listed in requires",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-32\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"nodes.list\",\"args\":{},\"timeout_ms\":2000}}",
+      "expected": "accept"
+    },
+    {
+      "name": "rpc to a method not listed in requires",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-33\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_rotate\",\"args\":{},\"timeout_ms\":2000}}",
+      "expected": "denied"
+    },
+    {
+      "name": "rpc method with an uppercase letter",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-34\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"nodes.List\",\"args\":{},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "rpc method with an empty segment",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-35\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"nodes..list\",\"args\":{},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
     }
   ],
   "receipts": {
@@ -981,7 +1083,7 @@
       "rpc-7-retry": "{\"protocol_version\":1,\"request_id\":\"rpc-7\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
       "rpc-8": "{\"protocol_version\":1,\"request_id\":\"rpc-8\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
       "rpc-9": "{\"protocol_version\":1,\"request_id\":\"rpc-9\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
-      "event": "{\"protocol_version\":1,\"request_id\":\"ev-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.node.online\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":1}}}"
+      "event": "{\"protocol_version\":1,\"request_id\":\"ev-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.node.online\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":1}}}"
     },
     "steps": [
       {
@@ -1549,7 +1651,7 @@
     }
   },
   "on_behalf_of": {
-    "$comment": "The core decides. Allowed for an http request, or an rpc that carries a principal, in flight on the caller's generation; the principal, scopes and session are copied.",
+    "$comment": "The core decides. Allowed for an http or rpc request that carries a principal, in flight on the caller's generation; the principal, scopes and session are copied. An http request on an auth none route (http-77) has no principal to act for.",
     "generation": 7,
     "inflight": {
       "http-41": {
@@ -1594,6 +1696,10 @@
         "scopes": [
           "read"
         ]
+      },
+      "http-77": {
+        "operation": "http",
+        "generation": 7
       }
     },
     "cases": [
@@ -1638,11 +1744,15 @@
       {
         "request_id": "http-99",
         "expect": "denied"
+      },
+      {
+        "request_id": "http-77",
+        "expect": "denied"
       }
     ]
   },
   "rpc_routing": {
-    "$comment": "Core side: caller media. A provider that is not serving answers unavailable before dispatch, with no receipt, so a retry after it serves runs.",
+    "$comment": "Core side: caller media. A provider that is not serving answers unavailable before dispatch, with no receipt, so a retry after it serves runs. A requirement that lists methods admits only those; one without methods admits every method of the contract.",
     "caller": "media",
     "cases": [
       {
@@ -1655,7 +1765,8 @@
         },
         "payload": {
           "contract": "org.ozma.controller.audio",
-          "major": 1
+          "major": 1,
+          "method": "set_volume"
         },
         "expect": "audio"
       },
@@ -1669,7 +1780,8 @@
         },
         "payload": {
           "contract": "org.ozma.controller.audio",
-          "major": 1
+          "major": 1,
+          "method": "set_volume"
         },
         "expect": "unavailable"
       },
@@ -1683,7 +1795,8 @@
         },
         "payload": {
           "contract": "org.ozma.controller.audio",
-          "major": 1
+          "major": 1,
+          "method": "set_volume"
         },
         "expect": "unavailable"
       },
@@ -1692,7 +1805,8 @@
         "providers": {},
         "payload": {
           "contract": "org.ozma.controller.audio",
-          "major": 1
+          "major": 1,
+          "method": "set_volume"
         },
         "expect": "unavailable"
       },
@@ -1706,9 +1820,55 @@
         },
         "payload": {
           "contract": "com.example.terminal",
-          "major": 2
+          "major": 2,
+          "method": "open"
         },
         "expect": "denied"
+      },
+      {
+        "name": "dotted method listed in requires",
+        "providers": {
+          "org.ozma.controller.audio/1": {
+            "capability": "audio",
+            "state": "serving"
+          }
+        },
+        "payload": {
+          "contract": "org.ozma.controller.audio",
+          "major": 1,
+          "method": "volume.get"
+        },
+        "expect": "audio"
+      },
+      {
+        "name": "method not listed in requires",
+        "providers": {
+          "org.ozma.controller.audio/1": {
+            "capability": "audio",
+            "state": "serving"
+          }
+        },
+        "payload": {
+          "contract": "org.ozma.controller.audio",
+          "major": 1,
+          "method": "mute"
+        },
+        "expect": "denied"
+      },
+      {
+        "name": "contract-level requirement allows any method",
+        "providers": {
+          "org.ozma.controller.core/1": {
+            "capability": "core",
+            "state": "serving"
+          }
+        },
+        "payload": {
+          "contract": "org.ozma.controller.core",
+          "major": 1,
+          "method": "focus.activate"
+        },
+        "expect": "core"
       }
     ]
   },

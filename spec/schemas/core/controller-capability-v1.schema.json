@@ -68,8 +68,8 @@
     "contractName": {
       "type": "string",
       "maxLength": 128,
-      "pattern": "^[a-z0-9]+(\\.[a-z0-9][a-z0-9-]*)+$",
-      "description": "Dotted contract or topic name, for example org.ozma.controller.audio."
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)+$",
+      "description": "Dotted name of a contract or topic: two or more segments of [a-z0-9][a-z0-9_-]*, for example org.ozma.controller.audio or org.ozma.controller.core.node.token_changed."
     },
     "provided": {
       "type": "object",
@@ -112,6 +112,16 @@
         },
         "min_minor": {
           "$ref": "#/$defs/count"
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/methodName"
+          },
+          "description": "Methods of the contract the capability calls. When present the core denies any other method; when absent every method of the contract may be called."
         }
       }
     },
@@ -133,28 +143,21 @@
         }
       }
     },
-    "prefix": {
-      "type": "string",
-      "maxLength": 512,
-      "pattern": "^(/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}))+$",
-      "description": "Path prefix matched segment by segment. A {name} segment matches any one non-empty segment."
-    },
     "route": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "id",
-        "prefix",
+        "path",
         "methods",
-        "scope",
         "kind"
       ],
       "properties": {
         "id": {
           "$ref": "#/$defs/id"
         },
-        "prefix": {
-          "$ref": "#/$defs/prefix"
+        "path": {
+          "$ref": "#/$defs/path"
         },
         "methods": {
           "type": "array",
@@ -172,13 +175,21 @@
             ]
           }
         },
+        "auth": {
+          "enum": [
+            "required",
+            "none"
+          ],
+          "default": "required",
+          "description": "none: the core forwards the request without authenticating it and the context has no principal. Admitted only when local policy allows it."
+        },
         "scope": {
           "enum": [
             "read",
             "write",
             "admin"
           ],
-          "description": "Scope the core requires before it forwards a matching request."
+          "description": "Lowest scope the core requires before it forwards a matching request; admin includes write, which includes read. Required unless auth is none, and absent then."
         },
         "kind": {
           "enum": [
@@ -199,6 +210,28 @@
           "maximum": 1073741824,
           "description": "Larger bodies are answered with HTTP 413: by the edge before dispatch, or in an Ok result once a streamed body passes it."
         }
+      },
+      "if": {
+        "required": [
+          "auth"
+        ],
+        "properties": {
+          "auth": {
+            "const": "none"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "scope"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "scope"
+        ]
       }
     },
     "lease": {
@@ -221,12 +254,13 @@
             "port",
             "storage",
             "secret",
-            "setting"
+            "setting",
+            "network"
           ]
         },
         "name": {
           "$ref": "#/$defs/text",
-          "description": "What is leased, for example tcp:7381, a storage area, a secret handle or a settings key."
+          "description": "What is leased, for example tcp:7381, a storage area, a secret handle, a settings key or, for network, a label for the outbound use."
         },
         "use": {
           "enum": [
@@ -246,27 +280,60 @@
             "read",
             "read-write"
           ]
+        },
+        "egress": {
+          "$ref": "#/$defs/egress"
         }
       },
-      "if": {
-        "properties": {
-          "use": {
-            "const": "shared"
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "use": {
+                "const": "shared"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "share_within"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "share_within"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "network"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "egress"
+            ],
+            "properties": {
+              "access": {
+                "const": "read-write"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "egress"
+              ]
+            }
           }
         }
-      },
-      "then": {
-        "required": [
-          "share_within"
-        ]
-      },
-      "else": {
-        "not": {
-          "required": [
-            "share_within"
-          ]
-        }
-      }
+      ]
     },
     "origin": {
       "oneOf": [
@@ -389,7 +456,7 @@
               "type": "array",
               "maxItems": 256,
               "items": {
-                "$ref": "#/$defs/topic"
+                "$ref": "#/$defs/subscription"
               }
             }
           }
@@ -517,6 +584,88 @@
           "description": "Lowercase hexadecimal signature bytes."
         }
       }
+    },
+    "methodName": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$",
+      "description": "RPC method name: one or more dotted segments of [a-z0-9][a-z0-9_-]*, for example set_volume or focus.activate."
+    },
+    "subscription": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topic",
+        "major"
+      ],
+      "properties": {
+        "topic": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)+(\\.\\*)?$",
+          "description": "A topic name, or a topic name followed by .* to match every topic with one or more further segments."
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}))*/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}|\\{[a-z_][a-z0-9_]*:path\\})$",
+      "description": "Path template matched exactly against the raw path. A {name} segment matches one non-empty segment; a final {name:path} segment matches one or more non-empty segments."
+    },
+    "egress": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "protocol",
+            "host",
+            "port"
+          ],
+          "properties": {
+            "protocol": {
+              "enum": [
+                "tcp",
+                "udp",
+                "http",
+                "https"
+              ]
+            },
+            "host": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253,
+              "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|\\[[0-9a-f:.]+\\])$",
+              "description": "Lowercase DNS name, IPv4 address or bracketed IPv6 address."
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "profile"
+          ],
+          "properties": {
+            "profile": {
+              "$ref": "#/$defs/id",
+              "description": "Named egress profile defined by local policy, for destinations known only at run time."
+            }
+          }
+        }
+      ],
+      "description": "Outbound destination of a network lease."
     }
   }
 }

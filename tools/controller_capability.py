@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Reference checks for controller capability manifests and the capability wire.
 
-The schemas check shape. This module checks what they cannot: route ownership
-across a manifest set, requires resolution and acyclicity, topic ownership,
+The schemas check shape. This module checks what they cannot: route templates,
+precedence and conflicts across a manifest set and the core's routes, the
+policy for unauthenticated routes, the scope hierarchy, wildcard subscriptions,
+per-method requirements, requires resolution and acyclicity, topic ownership,
 signature set shape, signing bytes and crypto policy, frame bounds, request IDs, ABI negotiation,
 lifecycle order, receipts and their scope, deadlines, stream windows and acknowledgements,
 WebSocket and body limits, on_behalf_of, rpc routing, launch-handle revocation, generation
@@ -282,28 +284,158 @@ def admit(doc, trust, policy=DEFAULT_POLICY, verify=shape_verify, suites=SUITES)
     return counted
 
 
-def segments(prefix):
-    return prefix.split('/')[1:]
+# Routes are path templates. A segment is static text, a {name} parameter
+# that matches one non-empty raw segment, or, last only, a {name:path} tail
+# that matches one or more non-empty raw segments.
+
+SCOPE_RANK = {'read': 1, 'write': 2, 'admin': 3}
+SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
+ALL_METHODS = frozenset({'GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'})
+DEFAULT_ROUTE_POLICY = {'unauthenticated': {}}
+_RANK = {'static': 2, 'param': 1, 'tail': 0}
 
 
-def _param(segment):
-    return segment.startswith('{')
+def template(path):
+    """[(kind, value)] for a path template: ('static', text), ('param', name) or ('tail', name)."""
+    out = []
+    for segment in path.split('/')[1:]:
+        if segment.startswith('{') and segment.endswith(':path}'):
+            out.append(('tail', segment[1:-6]))
+        elif segment.startswith('{'):
+            out.append(('param', segment[1:-1]))
+        else:
+            out.append(('static', segment))
+    return out
 
 
-def _segment_match(a, b):
-    return a == b or _param(a) or _param(b)
+def shape(path):
+    """Template with parameter names dropped. Two templates of one shape match the same paths."""
+    return tuple((kind, value if kind == 'static' else None) for kind, value in template(path))
+
+
+def precedence(path):
+    """Sort key: at the first differing segment a static beats a parameter, which beats a tail."""
+    return tuple(_RANK[kind] for kind, _ in template(path))
+
+
+def match(path, raw_path):
+    """Parameters of raw_path under the template path, or None. Raw segments are not decoded."""
+    have = raw_path.split('?')[0].split('/')[1:]
+    params = {}
+    for i, (kind, value) in enumerate(template(path)):
+        if kind == 'tail':
+            rest = have[i:]
+            if not rest or not all(rest):
+                return None
+            params[value] = '/'.join(rest)
+            return params
+        if i >= len(have):
+            return None
+        if kind == 'static' and have[i] != value:
+            return None
+        if kind == 'param':
+            if not have[i]:
+                return None
+            params[value] = have[i]
+    return params if len(have) == len(template(path)) else None
+
+
+def _overlap(a, b):
+    if a and a[0][0] == 'tail':
+        return bool(b)
+    if b and b[0][0] == 'tail':
+        return bool(a)
+    if not a or not b:
+        return not a and not b
+    (ka, va), (kb, vb) = a[0], b[0]
+    if ka == kb == 'static' and va != vb:
+        return False
+    return _overlap(a[1:], b[1:])
 
 
 def overlaps(p, q):
-    """Whether one prefix can match a path the other also matches."""
-    a, b = segments(p), segments(q)
-    return all(_segment_match(x, y) for x, y in zip(a, b))
+    """Whether some concrete path matches both templates, ignoring precedence."""
+    return _overlap(template(p), template(q))
 
 
-def matches(prefix, path):
-    want, have = segments(prefix), path.split('?')[0].split('/')[1:]
-    return len(have) >= len(want) and all(
-        (_param(w) and h) or w == h for w, h in zip(want, have))
+def methods_of(route):
+    return set(route.get('methods') or ALL_METHODS)
+
+
+def route_conflict(a, b):
+    """Two routes conflict when precedence cannot separate them: same shape and a common method."""
+    return shape(a['path']) == shape(b['path']) and bool(methods_of(a) & methods_of(b))
+
+
+def core_conflict(core_route, route):
+    """A capability route against a core route. A core tail reserves its whole subtree for
+    its methods, so a more specific capability template inside it still conflicts."""
+    if not methods_of(core_route) & methods_of(route):
+        return False
+    if template(core_route['path'])[-1][0] == 'tail':
+        return overlaps(core_route['path'], route['path'])
+    return shape(core_route['path']) == shape(route['path'])
+
+
+def satisfies(scopes, required):
+    """admin includes write, which includes read. scopes is the granted set the core sent."""
+    return any(SCOPE_RANK.get(s, 0) >= SCOPE_RANK[required] for s in scopes)
+
+
+def unauthenticated_write(route):
+    """An auth none route that is a WebSocket or lists a method other than GET, HEAD, OPTIONS."""
+    return route['kind'] == 'websocket' or bool(set(route['methods']) - SAFE_METHODS)
+
+
+def route_class(route):
+    """read, write or admin: the scope, or for an auth none route the class its methods give."""
+    if route.get('auth') == 'none':
+        return 'write' if unauthenticated_write(route) else 'read'
+    return route['scope']
+
+
+def topic_matches(pattern, topic):
+    """A subscription ending in .* matches one or more further segments; others match exactly."""
+    if pattern.endswith('.*'):
+        return topic.startswith(pattern[:-1]) and len(topic) > len(pattern) - 1
+    return pattern == topic
+
+
+def subscribed(manifest, topic, major):
+    return any(t['major'] == major and topic_matches(t['topic'], topic) for t in manifest['events']['subscribe'])
+
+
+def subscribers(docs, topic, major):
+    """Capabilities a concrete topic is delivered to, once each."""
+    return [d['manifest']['id'] for d in docs if subscribed(d['manifest'], topic, major)]
+
+
+def requirement(manifest, contract, major):
+    return next((r for r in manifest['requires'] if (r['contract'], r['major']) == (contract, major)), None)
+
+
+def check_call(manifest, payload):
+    """A capability's rpc must name a required contract and, if the requirement lists
+    methods, one of those methods."""
+    r = requirement(manifest, payload['contract'], payload['major'])
+    if r is None:
+        raise Fault('denied', f'{manifest["id"]} does not require {payload["contract"]}/{payload["major"]}')
+    if 'methods' in r and payload['method'] not in r['methods']:
+        raise Fault('denied', f'{payload["method"]} is not in requires methods of {payload["contract"]}')
+
+
+def check_route_policy(manifest, policy=DEFAULT_ROUTE_POLICY):
+    """Local policy for auth none routes: the capability must be listed, and each
+    unauthenticated write route must be listed by ID."""
+    allowed = policy.get('unauthenticated', {}).get(manifest['id'])
+    for route in manifest['routes']:
+        if route.get('auth') != 'none':
+            continue
+        if allowed is None:
+            raise ValueError(f'{manifest["id"]}: unauthenticated route {route["id"]} is not allowed by local policy')
+        if unauthenticated_write(route) and route['id'] not in allowed.get('write_routes', []):
+            raise ValueError(f'{manifest["id"]}: unauthenticated write route {route["id"]} '
+                             'is not listed by local policy')
 
 
 def verify_manifest(doc, suites=SUITES):
@@ -325,15 +457,16 @@ def verify_manifest(doc, suites=SUITES):
         if (r['contract'], r['major']) in provided:
             raise ValueError(f'{m["id"]}: requires a contract it provides')
     for i, route in enumerate(m['routes']):
-        if route.get('scope') not in ('read', 'write', 'admin'):
+        if route.get('auth', 'required') == 'required' and route.get('scope') not in SCOPE_RANK:
             raise ValueError(f'{m["id"]}: route {route["id"]} has no scope')
         if route['kind'] == 'websocket' and route['methods'] != ['GET']:
             raise ValueError(f'{m["id"]}: websocket route {route["id"]} must be GET only')
+        names = [value for kind, value in template(route['path']) if kind != 'static']
+        if len(names) != len(set(names)):
+            raise ValueError(f'{m["id"]}: route {route["id"]} repeats a parameter name')
         for other in m['routes'][i + 1:]:
-            if len(segments(route['prefix'])) == len(segments(other['prefix'])) \
-                    and overlaps(route['prefix'], other['prefix']) \
-                    and set(route['methods']) & set(other['methods']):
-                raise ValueError(f'{m["id"]}: routes {route["id"]} and {other["id"]} are ambiguous')
+            if route_conflict(route, other):
+                raise ValueError(f'{m["id"]}: routes {route["id"]} and {other["id"]} conflict')
     return m
 
 
@@ -358,9 +491,12 @@ def _cycle(graph):
     return None
 
 
-def verify_set(docs, core):
-    """Check a set of manifests against one core. Returns a dependency-first load order."""
+def verify_set(docs, core, route_policy=DEFAULT_ROUTE_POLICY):
+    """Check a set of manifests against one core and the local route policy.
+    Returns a dependency-first load order."""
     manifests = [verify_manifest(d) for d in docs]
+    if 'reserved_prefixes' in core:
+        raise ValueError('core reserved_prefixes is replaced by reserved_routes (path templates)')
     by_id = {}
     for m in manifests:
         if m['id'] in by_id:
@@ -391,14 +527,24 @@ def verify_set(docs, core):
                 graph[m['id']].add(owner)
     if cycle := _cycle(graph):
         raise ValueError('dependency cycle: ' + ' -> '.join(cycle))
-    owned = [('core', p) for p in core['reserved_prefixes']]
+    reserved = core['reserved_routes']
+    for i, a in enumerate(reserved):
+        for b in reserved[i + 1:]:
+            if route_conflict(a, b):
+                raise ValueError(f'core routes {a["path"]} and {b["path"]} conflict')
+    owned = []
     for m in manifests:
+        check_route_policy(m, route_policy)
         for route in m['routes']:
-            for owner, prefix in owned:
-                if owner != m['id'] and overlaps(prefix, route['prefix']):
-                    what = 'reserved core prefix' if owner == 'core' else f'route of {owner}'
-                    raise ValueError(f'{m["id"]}: route prefix {route["prefix"]} overlaps {what} {prefix}')
-        owned += [(m['id'], r['prefix']) for r in m['routes']]
+            for c in reserved:
+                if core_conflict(c, route):
+                    raise ValueError(f'{m["id"]}: route {route["id"]} {route["path"]} conflicts with '
+                                     f'reserved core route {c["path"]}')
+            for owner, other in owned:
+                if route_conflict(other, route):
+                    raise ValueError(f'{m["id"]}: route {route["id"]} {route["path"]} conflicts with '
+                                     f'route {other["id"]} of {owner}')
+        owned += [(m['id'], r) for r in m['routes']]
     publishers = {(t['topic'], t['major']): 'core' for t in core['topics']}
     for m in manifests:
         for t in m['events']['publish']:
@@ -408,7 +554,8 @@ def verify_set(docs, core):
             publishers[key] = m['id']
     for m in manifests:
         for t in m['events']['subscribe']:
-            if (t['topic'], t['major']) not in publishers:
+            # A wildcard subscription is a pattern; it need not match a loaded topic.
+            if not t['topic'].endswith('.*') and (t['topic'], t['major']) not in publishers:
                 raise ValueError(f'{m["id"]}: subscribes to {t["topic"]}/{t["major"]} with no publisher')
     order, done = [], set()
 
@@ -423,12 +570,13 @@ def verify_set(docs, core):
     return order
 
 
-def check_update(docs, new, core):
+def check_update(docs, new, core, route_policy=DEFAULT_ROUTE_POLICY):
     """Admit a staged update only if the set with it replacing its predecessor verifies."""
     ids = [d['manifest']['id'] for d in docs]
     if new['manifest']['id'] not in ids:
         raise ValueError(f'{new["manifest"]["id"]} is not loaded')
-    return verify_set([new if d['manifest']['id'] == new['manifest']['id'] else d for d in docs], core)
+    return verify_set([new if d['manifest']['id'] == new['manifest']['id'] else d for d in docs], core,
+                      route_policy)
 
 
 def check_dispatch(doc, dispatch_doc):
@@ -450,32 +598,44 @@ def check_dispatch(doc, dispatch_doc):
         raise ValueError(f'{m["id"]}: template resources differ from manifest lease requests')
 
 
-def resolve_route(docs, method, path):
-    """(capability id, route) the core forwards to, or None for no route.
+def resolve_route(docs, method, path, core=None):
+    """(owner, route) the edge dispatches to, or None for no route.
 
-    The longest matching prefix that lists the method wins. A path whose
-    prefix matches but whose method is not listed resolves to ('method', None).
+    Among the templates that match the raw path and list the method, the one
+    with the highest precedence wins: comparing segment by segment, a static
+    segment beats a parameter, which beats a tail. A path that some template
+    matches but none for this method resolves to ('method', None). With core,
+    the core's reserved routes take part and resolve to ('core', route).
     """
-    best, seen = None, False
-    for d in docs:
-        for route in d['manifest']['routes']:
-            if matches(route['prefix'], path):
-                seen = True
-                if method in route['methods'] and (
-                        best is None or len(segments(route['prefix'])) > len(segments(best[1]['prefix']))):
-                    best = (d['manifest']['id'], route)
-    if best is None and seen:
-        return ('method', None)
-    return best
+    candidates = [('core', r) for r in (core or {}).get('reserved_routes', [])]
+    candidates += [(d['manifest']['id'], r) for d in docs for r in d['manifest']['routes']]
+    matched = [(owner, r) for owner, r in candidates if match(r['path'], path) is not None]
+    listed = [(owner, r) for owner, r in matched if method in methods_of(r)]
+    if listed:
+        return max(listed, key=lambda row: precedence(row[1]['path']))
+    return ('method', None) if matched else None
 
 
-def authorize_http(docs, payload):
-    """Recheck, as the core does before dispatch, that the context carries the route scope."""
-    found = resolve_route(docs, payload['method'], payload['path'])
-    if found is None or found[1] is None or found[1]['id'] != payload['route']:
+def check_context(route, context):
+    """The core's context against the route's auth. An auth none route gets no
+    principal; any other route needs a principal granted the route's scope or a
+    higher one."""
+    if route.get('auth') == 'none':
+        if 'principal' in context or 'scopes' in context:
+            raise Fault('invalid_request', f'route {route["id"]} is unauthenticated but the context has a principal')
+        return
+    if 'principal' not in context:
+        raise Fault('denied', f'route {route["id"]} needs an authenticated principal')
+    if not satisfies(context['scopes'], route['scope']):
+        raise Fault('denied', f'route {route["id"]} needs scope {route["scope"]}')
+
+
+def authorize_http(docs, payload, core=None):
+    """Recheck, as the core does before dispatch, the route and the context's authority."""
+    found = resolve_route(docs, payload['method'], payload['path'], core)
+    if found is None or found[1] is None or found[1].get('id') != payload['route']:
         raise Fault('not_found', f'no route {payload["route"]} for {payload["method"]} {payload["path"]}')
-    if found[1]['scope'] not in payload['context']['scopes']:
-        raise Fault('denied', f'route {payload["route"]} needs scope {found[1]["scope"]}')
+    check_context(found[1], payload['context'])
     return found
 
 
@@ -601,9 +761,10 @@ def check_result(operation, result, phase=None):
 def check_inbound(manifest, env):
     """What the capability end checks on a core request before it runs it.
 
-    http: the route must be the capability's, list the method and have its
-    scope in the context. rpc: the contract must be provided. event: the
-    topic must be subscribed.
+    http: the route must be the capability's, list the method and match the
+    path, and the context must fit the route's auth and scope. rpc: the
+    contract must be provided. event: the topic must match a subscription,
+    exactly or through a trailing wildcard.
     """
     p = env['payload']
     if env['operation'] == 'http':
@@ -612,13 +773,14 @@ def check_inbound(manifest, env):
             raise Fault('not_found', f'no route {p["route"]}')
         if p['method'] not in route['methods']:
             raise Fault('invalid_request', f'route {route["id"]} does not list {p["method"]}')
-        if route['scope'] not in p['context']['scopes']:
-            raise Fault('denied', f'route {route["id"]} needs scope {route["scope"]}')
+        if match(route['path'], p['path']) is None:
+            raise Fault('not_found', f'{p["path"]} does not match route {route["id"]}')
+        check_context(route, p['context'])
     elif env['operation'] == 'rpc':
         if not any((c['contract'], c['major']) == (p['contract'], p['major']) for c in manifest['provides']):
             raise Fault('unsupported', f'{p["contract"]}/{p["major"]} is not provided')
     elif env['operation'] == 'event':
-        if not any((t['topic'], t['major']) == (p['topic'], p['major']) for t in manifest['events']['subscribe']):
+        if not subscribed(manifest, p['topic'], p['major']):
             raise Fault('not_found', f'not subscribed to {p["topic"]}/{p["major"]}')
 
 
@@ -696,13 +858,13 @@ def check_on_behalf_of(inflight, request_id, generation):
 
     inflight maps request IDs the core has in flight to the caller to
     {operation, generation, principal?, scopes?, session?}. Allowed for an
-    http request, or an rpc that itself carries a principal, in flight on
-    the caller's generation.
+    http or rpc request that carries a principal (an http request on an
+    auth none route has none), in flight on the caller's generation.
     """
     row = inflight.get(request_id)
     if row is None or row['generation'] != generation:
         raise Fault('denied', f'{request_id} is not in flight on generation {generation}')
-    if row['operation'] == 'rpc' and 'principal' not in row:
+    if row['operation'] in ('http', 'rpc') and 'principal' not in row:
         raise Fault('denied', f'{request_id} carries no principal')
     if row['operation'] not in ('http', 'rpc'):
         raise Fault('denied', f'{row["operation"]} carries no principal')
@@ -713,11 +875,11 @@ def route_rpc(caller, payload, providers):
     """Provider the core forwards a capability's rpc to.
 
     providers maps 'contract/major' to {capability, state}. The caller must
-    require the contract; a provider that is not serving is unavailable.
+    require the contract, and the method if its requirement lists methods; a
+    provider that is not serving is unavailable.
     """
     key = (payload['contract'], payload['major'])
-    if not any((r['contract'], r['major']) == key for r in caller['requires']):
-        raise Fault('denied', f'{caller["id"]} does not require {key[0]}/{key[1]}')
+    check_call(caller, payload)
     provider = providers.get(f'{key[0]}/{key[1]}')
     if provider is None or provider['state'] != 'serving':
         raise Fault('unavailable', f'no serving provider of {key[0]}/{key[1]}')
@@ -802,9 +964,8 @@ class Connection:
             raise Fault('invalid_request', 'hello after negotiation')
         check_request(env, 'capability')
         p = env['payload']
-        if self.manifest is not None and env['operation'] == 'rpc' and not any(
-                (r['contract'], r['major']) == (p['contract'], p['major']) for r in self.manifest['requires']):
-            raise Fault('denied', f'{p["contract"]}/{p["major"]} is not in requires')
+        if self.manifest is not None and env['operation'] == 'rpc':
+            check_call(self.manifest, p)
         if self.manifest is not None and env['operation'] == 'event' and not any(
                 (t['topic'], t['major']) == (p['topic'], p['major']) for t in self.manifest['events']['publish']):
             raise Fault('denied', f'{p["topic"]}/{p["major"]} is not in events.publish')
@@ -973,14 +1134,14 @@ class Receipts:
 
 
 def needs_receipt(env, docs):
-    """rpc, event, lifecycle and write- or admin-scope http. A WebSocket
-    upgrade never keeps a receipt."""
+    """rpc, event, lifecycle and write- or admin-class http (an auth none route
+    has the class of its methods). A WebSocket upgrade never keeps a receipt."""
     op = env['operation']
     if op == 'http':
         found = resolve_route(docs, env['payload']['method'], env['payload']['path'])
         if found and found[1] is not None and found[1]['kind'] == 'websocket':
             return False
-        return not found or found[1] is None or found[1]['scope'] != 'read'
+        return not found or found[1] is None or route_class(found[1]) != 'read'
     return op in ('rpc', 'event', 'lifecycle')
 
 

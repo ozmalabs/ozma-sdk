@@ -22,6 +22,7 @@ GOLDEN = ROOT / 'conformance/golden'
 MANIFESTS = json.loads((GOLDEN / 'controller-capability-v1.json').read_text())
 WIRE = json.loads((GOLDEN / 'capability-wire-v1.json').read_text())
 CORE = MANIFESTS['core']
+POLICY = MANIFESTS['route_policy']
 DOCS = MANIFESTS['manifests']
 AUDIO = DOCS['audio']['manifest']
 
@@ -128,7 +129,7 @@ class ControllerCapabilityManifest(unittest.TestCase):
             Draft202012Validator.check_schema(json.loads(path.read_text()))
 
     def test_valid_set(self):
-        self.assertEqual(cc.verify_set(list(DOCS.values()), CORE), ['audio', 'example.terminal', 'media'])
+        self.assertEqual(cc.verify_set(list(DOCS.values()), CORE, POLICY), ['audio', 'example.terminal', 'media'])
         for doc in DOCS.values():
             cc.check_dispatch(doc, MANIFESTS['dispatch_document'])
 
@@ -183,7 +184,9 @@ class ControllerCapabilityManifest(unittest.TestCase):
         for case in MANIFESTS['manifest_cases']:
             with self.subTest(case['name']):
                 doc = patched(DOCS[case['manifest']], case['patch'])
-                if case['reason'] == 'schema':
+                if case['expected'] == 'accept':
+                    cc.verify_manifest(doc)
+                elif case['reason'] == 'schema':
                     self.assertRaises(ValidationError, cc.verify_manifest, doc)
                 else:
                     with self.assertRaises(ValueError) as caught:
@@ -194,14 +197,21 @@ class ControllerCapabilityManifest(unittest.TestCase):
     def test_set_cases(self):
         for case in MANIFESTS['set_cases']:
             with self.subTest(case['name']):
-                docs = copy.deepcopy(DOCS)
+                docs, core = copy.deepcopy(DOCS), CORE
                 for patch in case['patch']:
-                    docs[patch['manifest']] = patched(docs[patch['manifest']], [patch])
-                if case['reason'] == 'schema':
-                    self.assertRaises(ValidationError, cc.verify_set, list(docs.values()), CORE)
+                    if patch.get('core'):
+                        core = patched(core, [patch])
+                    else:
+                        docs[patch['manifest']] = patched(docs[patch['manifest']], [patch])
+                policy = case.get('route_policy', POLICY)
+                if case['expected'] == 'accept':
+                    cc.verify_set(list(docs.values()), core, policy)
+                elif case['reason'] == 'schema':
+                    self.assertRaises(ValidationError, cc.verify_set, list(docs.values()), core, policy)
                 else:
                     with self.assertRaises(ValueError) as caught:
-                        cc.verify_set(list(docs.values()), CORE)
+                        cc.verify_set(list(docs.values()), core, policy)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
                     self.assertIn(case['reason'], str(caught.exception))
 
     def test_update_cases(self):
@@ -209,10 +219,10 @@ class ControllerCapabilityManifest(unittest.TestCase):
             with self.subTest(case['name']):
                 new = patched(DOCS[case['manifest']], case['patch'])
                 if case['expected'] == 'accept':
-                    cc.check_update(list(DOCS.values()), new, CORE)
+                    cc.check_update(list(DOCS.values()), new, CORE, POLICY)
                 else:
                     with self.assertRaises(ValueError) as caught:
-                        cc.check_update(list(DOCS.values()), new, CORE)
+                        cc.check_update(list(DOCS.values()), new, CORE, POLICY)
                     self.assertIn(case['reason'], str(caught.exception))
 
     def test_dispatch_template_must_match(self):
@@ -232,9 +242,47 @@ class ControllerCapabilityManifest(unittest.TestCase):
         docs = list(DOCS.values())
         for row in MANIFESTS['routes']:
             with self.subTest(method=row['method'], path=row['path']):
-                found = cc.resolve_route(docs, row['method'], row['path'])
+                found = cc.resolve_route(docs, row['method'], row['path'], CORE)
                 got = None if found is None else 'method' if found[1] is None else [found[0], found[1]['id']]
                 self.assertEqual(got, row['expected'])
+                if 'params' in row:
+                    self.assertEqual(cc.match(found[1]['path'], row['path']), row['params'])
+        # Without the core table only capability routes resolve.
+        self.assertIsNone(cc.resolve_route(docs, 'GET', '/api/v1/users/me'))
+
+    def test_route_precedence_is_total(self):
+        # Templates of different shapes never tie, so a conflict is only a shared shape and method.
+        paths = [r['path'] for d in DOCS.values() for r in d['manifest']['routes']]
+        paths += [r['path'] for r in CORE['reserved_routes']]
+        for a in paths:
+            for b in paths:
+                if cc.shape(a) != cc.shape(b) and cc.overlaps(a, b):
+                    self.assertNotEqual(cc.precedence(a), cc.precedence(b), (a, b))
+
+    def test_authorization(self):
+        docs = list(DOCS.values())
+        for case in MANIFESTS['authorization']['cases']:
+            with self.subTest(case['name']):
+                payload = {'route': case['route'], 'method': case['method'], 'path': case['path'], 'query': '',
+                           'headers': [], 'timeout_ms': 30000, 'context': case['context']}
+                env = {'protocol_version': 1, 'request_id': 'az-1', 'operation': 'http', 'payload': payload}
+                self.assertEqual(cc.check_envelope(env), 'request')
+                run(self, lambda: cc.authorize_http(docs, payload, CORE) and 'ok', case['expect'])
+                owner = cc.resolve_route(docs, case['method'], case['path'])[0]
+                run(self, lambda: cc.check_inbound(DOCS[owner]['manifest'], env) or 'ok', case['expect'])
+                self.assertEqual(cc.needs_receipt(env, docs), case['receipt'])
+
+    def test_scope_hierarchy(self):
+        for granted, required, ok in ((['read'], 'read', True), (['write'], 'read', True),
+                                      (['admin'], 'read', True), (['admin'], 'write', True),
+                                      (['read'], 'write', False), (['read', 'write'], 'admin', False)):
+            self.assertEqual(cc.satisfies(granted, required), ok, (granted, required))
+
+    def test_deliveries(self):
+        docs = list(DOCS.values())
+        for case in MANIFESTS['deliveries']['cases']:
+            with self.subTest(topic=case['topic'], major=case['major']):
+                self.assertEqual(cc.subscribers(docs, case['topic'], case['major']), case['expect'])
 
     def test_core_rechecks_route_scope(self):
         docs = list(DOCS.values())
