@@ -642,8 +642,8 @@ dependencies = [
 name = "ozma-component-signing"
 version = "0.1.0"
 dependencies = [
- "aws-lc-rs",
  "ed25519-dalek",
+ "ozma-crypto-suite",
  "semver",
  "serde",
  "serde_json",
