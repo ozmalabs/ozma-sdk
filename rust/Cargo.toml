@@ -5,6 +5,7 @@ members = [
     "crates/ozma-broker-contracts",
     "crates/ozma-peer-credentials",
     "crates/ozma-component-signing",
+    "crates/ozma-crypto-suite",
 ]
 
 [workspace.package]

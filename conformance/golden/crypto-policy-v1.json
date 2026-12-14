@@ -1,0 +1,1914 @@
+{
+ "$comment": "Policy, signature-set, negotiation and framing vectors for org.ozma.crypto-policy/1 (spec/prose/core/crypto-suite.md). Signature-set cases use the mock scheme in mock_scheme so they test policy evaluation, not primitives; crypto-kat-v1.json covers primitives.",
+ "schema": "org.ozma.crypto-policy-vectors/1",
+ "mock_scheme": {
+  "public_key": "first sizes.public_key bytes of SHA-256(\"ozma-mock-key\" || 0x00 || algorithm || 0x00 || key_id) repeated",
+  "signature": "first sizes.signature bytes of SHA-256(public_key || message) repeated, where message is the framed message of signed_domain_string (default domain_string)",
+  "forms": {
+   "valid": "the mock signature",
+   "invalid": "the mock signature with its first byte XOR 0x01",
+   "wrong-length": "the mock signature without its last byte",
+   "raw": "length zero bytes, for algorithms the verifier does not implement"
+  }
+ },
+ "set_cases": [
+  {
+   "name": "a4-default-accepts-ml-dsa-65",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65",
+      "pub-1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "unknown-algorithm-is-ignored",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    },
+    {
+     "algorithm": "future-sig-2",
+     "key_id": "pub-9",
+     "form": "raw",
+     "length": 100
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65",
+      "pub-1"
+     ]
+    ],
+    "ignored": {
+     "1": "unknown-algorithm"
+    }
+   }
+  },
+  {
+   "name": "only-unknown-algorithm-fails-rule",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "future-sig-2",
+     "key_id": "pub-9",
+     "form": "raw",
+     "length": 100
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "unknown-algorithm"
+    }
+   }
+  },
+  {
+   "name": "policy-forbidden-algorithm-rejects-set",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "forbidden": [
+     "ed25519"
+    ]
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "forbidden"
+   }
+  },
+  {
+   "name": "registry-forbidden-after-2035-rejects-set",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 2051222400,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ]
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "forbidden"
+   }
+  },
+  {
+   "name": "deprecated-after-2030-is-ignored",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1900000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ]
+   },
+   "trust": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "deprecated"
+    }
+   }
+  },
+  {
+   "name": "deprecated-with-bounded-legacy-opt-in-counts",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1900000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ],
+    "legacy": [
+     {
+      "algorithm": "ed25519",
+      "not_after": 1950000000,
+      "reason": "fleet overlap"
+     }
+    ]
+   },
+   "trust": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ed25519",
+      "ed-1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "legacy-opt-in-expires",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1950000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ],
+    "legacy": [
+     {
+      "algorithm": "ed25519",
+      "not_after": 1950000000,
+      "reason": "fleet overlap"
+     }
+    ]
+   },
+   "trust": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "deprecated"
+    }
+   }
+  },
+  {
+   "name": "not-allowed-algorithm-is-ignored",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "not-allowed"
+    }
+   }
+  },
+  {
+   "name": "hybrid-required-separate-signatures",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ],
+    "rule": {
+     "kind": "hybrid-required"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65",
+      "pub-1"
+     ],
+     [
+      "ed25519",
+      "ed-1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "hybrid-required-rejects-stripped-ml-dsa",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ],
+    "rule": {
+     "kind": "hybrid-required"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met"
+   },
+   "note": "Downgrade: the post-quantum signature was removed in transit."
+  },
+  {
+   "name": "hybrid-required-rejects-ml-dsa-only",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ],
+    "rule": {
+     "kind": "hybrid-required"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met"
+   }
+  },
+  {
+   "name": "hybrid-required-accepts-composite",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65+ed25519"
+    ],
+    "rule": {
+     "kind": "hybrid-required"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65+ed25519",
+     "key_id": "hyb-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65+ed25519",
+     "key_id": "hyb-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65+ed25519",
+      "hyb-1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "all-of-separate-accepted",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ],
+    "rule": {
+     "kind": "all-of",
+     "algorithms": [
+      "ml-dsa-65",
+      "ed25519"
+     ]
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ed25519",
+      "ed-1"
+     ],
+     [
+      "ml-dsa-65",
+      "pub-1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "all-of-rejects-stripped-ml-dsa",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ],
+    "rule": {
+     "kind": "all-of",
+     "algorithms": [
+      "ml-dsa-65",
+      "ed25519"
+     ]
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met"
+   }
+  },
+  {
+   "name": "composite-key-not-trusted-for-its-classical-half",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65+ed25519",
+     "ed25519"
+    ]
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65+ed25519",
+     "key_id": "hyb-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ed25519",
+     "key_id": "hyb-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "unknown-key"
+    }
+   },
+   "note": "The key ID is trusted only for the composite algorithm; a stand-alone Ed25519 entry under the same key ID does not count."
+  },
+  {
+   "name": "threshold-two-keys-for-rotation",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "threshold",
+     "count": 2
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2026"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2027"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2026",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2027",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65",
+      "pub-2026"
+     ],
+     [
+      "ml-dsa-65",
+      "pub-2027"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "threshold-not-met-by-one-key",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "threshold",
+     "count": 2
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2026"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2027"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2026",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met"
+   }
+  },
+  {
+   "name": "rotation-overlap-old-key-retired",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2026",
+     "not_after": 1800000000
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2027",
+     "not_before": 1799913600
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2026",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2027",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65",
+      "pub-2027"
+     ]
+    ],
+    "ignored": {
+     "0": "key-not-valid"
+    }
+   }
+  },
+  {
+   "name": "rotation-verifier-knows-only-new-key",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2027"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2026",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2027",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65",
+      "pub-2027"
+     ]
+    ],
+    "ignored": {
+     "0": "unknown-key"
+    }
+   }
+  },
+  {
+   "name": "invalid-signature-does-not-count",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "invalid"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-2",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65",
+      "pub-2"
+     ]
+    ],
+    "ignored": {
+     "0": "invalid-signature"
+    }
+   }
+  },
+  {
+   "name": "tampered-only-signature-fails",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "invalid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "invalid-signature"
+    }
+   }
+  },
+  {
+   "name": "rule-all-fails-on-any-ignored-entry",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "all"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-unknown",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "1": "unknown-key"
+    }
+   }
+  },
+  {
+   "name": "wrong-signature-length-is-malformed",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "wrong-length"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "malformed"
+   }
+  },
+  {
+   "name": "duplicate-entry-is-rejected",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "duplicate"
+   }
+  },
+  {
+   "name": "alias-spelling-is-malformed-in-sets",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65-v1",
+     "key_id": "pub-1",
+     "form": "raw",
+     "length": 3309
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "malformed"
+   }
+  },
+  {
+   "name": "wrong-purpose-is-malformed",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "aes-256-gcm",
+     "key_id": "pub-1",
+     "form": "raw",
+     "length": 16
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "malformed"
+   }
+  },
+  {
+   "name": "empty-set-is-rejected",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [],
+   "expect": {
+    "accepted": false,
+    "rejection": "empty"
+   }
+  },
+  {
+   "name": "key-trusted-in-other-domain-only",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "domain": "component-distribution"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "unknown-key"
+    }
+   },
+   "note": "Publisher keys trusted for component distribution are never trusted for controller capabilities."
+  },
+  {
+   "name": "signature-made-for-another-domain",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    },
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "domain": "component-distribution"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid",
+     "signed_domain_string": "ozma-component-release-v2"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "invalid-signature"
+    }
+   },
+   "note": "Same key trusted in both domains; the signed bytes name the component-release domain, so the capability check fails."
+  },
+  {
+   "name": "domain-string-outside-signing-domain",
+   "domain": "controller-capability",
+   "domain_string": "ozma-component-catalog-v2",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "wrong-domain"
+   }
+  },
+  {
+   "name": "component-release-suite-byte-framing",
+   "domain": "component-distribution",
+   "domain_string": "ozma-component-release-v2",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ]
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "pub-1",
+     "form": "valid"
+    },
+    {
+     "algorithm": "ed25519",
+     "key_id": "ed-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": true,
+    "counted": [
+     [
+      "ml-dsa-65",
+      "pub-1"
+     ]
+    ],
+    "ignored": {
+     "1": "unknown-key"
+    }
+   }
+  },
+  {
+   "name": "policy-window-not-yet-open",
+   "domain": "controller-capability",
+   "domain_string": "ozma-controller-capability-v1",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ml-dsa-87"
+    ],
+    "windows": [
+     {
+      "algorithm": "ml-dsa-87",
+      "not_before": 1800000001
+     }
+    ]
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-87",
+     "key_id": "pub-87"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-87",
+     "key_id": "pub-87",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "rule-not-met",
+    "ignored": {
+     "0": "outside-window"
+    }
+   }
+  },
+  {
+   "name": "ozmaos-profile-framing-is-not-implemented-here",
+   "domain": "core-generation",
+   "domain_string": "OZMAOS-CORE-GENERATION\u0000v2\u0000",
+   "now": 1800000000,
+   "payload": "{\"manifest\":\"example\"}",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "trust": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "gen-1"
+    }
+   ],
+   "signatures": [
+    {
+     "algorithm": "ml-dsa-65",
+     "key_id": "gen-1",
+     "form": "valid"
+    }
+   ],
+   "expect": {
+    "accepted": false,
+    "rejection": "unsupported-framing"
+   }
+  }
+ ],
+ "negotiation_cases": [
+  {
+   "name": "kem-prefers-hybrid-in-local-order",
+   "purpose": "kem",
+   "policy": {
+    "schema": "org.ozma.crypto-policy/1",
+    "policy_id": "ozma-sdk-default",
+    "revision": 1,
+    "description": "SDK default: post-quantum and hybrid preferred, Ed25519 accepted until the registry deprecates it, classical-only key exchange refused.",
+    "allowed": [
+     "ml-dsa-65",
+     "ml-dsa-65+ed25519",
+     "ml-dsa-87",
+     "ed25519",
+     "x25519+ml-kem-768",
+     "ml-kem-1024",
+     "ml-kem-768",
+     "xchacha20-poly1305",
+     "aes-256-gcm",
+     "chacha20-poly1305",
+     "sha-256",
+     "sha-384",
+     "sha-512",
+     "blake3",
+     "hkdf-sha256",
+     "hkdf-sha384",
+     "hmac-sha256",
+     "argon2id"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "peer_offers": [
+    "ml-kem-768",
+    "x25519+ml-kem-768",
+    "future-kem"
+   ],
+   "unavailable": [],
+   "now": 1800000000,
+   "expect": {
+    "selected": "x25519+ml-kem-768",
+    "transcript": "6f7a6d612d63727970746f2d6e65676f74696174696f6e2d763100000000036b656d000000030000000a6d6c2d6b656d2d373638000000117832353531392b6d6c2d6b656d2d3736380000000a6675747572652d6b656d000000117832353531392b6d6c2d6b656d2d373638"
+   }
+  },
+  {
+   "name": "kem-refuses-classical-only-peer",
+   "purpose": "kem",
+   "policy": {
+    "schema": "org.ozma.crypto-policy/1",
+    "policy_id": "ozma-sdk-default",
+    "revision": 1,
+    "description": "SDK default: post-quantum and hybrid preferred, Ed25519 accepted until the registry deprecates it, classical-only key exchange refused.",
+    "allowed": [
+     "ml-dsa-65",
+     "ml-dsa-65+ed25519",
+     "ml-dsa-87",
+     "ed25519",
+     "x25519+ml-kem-768",
+     "ml-kem-1024",
+     "ml-kem-768",
+     "xchacha20-poly1305",
+     "aes-256-gcm",
+     "chacha20-poly1305",
+     "sha-256",
+     "sha-384",
+     "sha-512",
+     "blake3",
+     "hkdf-sha256",
+     "hkdf-sha384",
+     "hmac-sha256",
+     "argon2id"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "peer_offers": [
+    "x25519"
+   ],
+   "unavailable": [],
+   "now": 1800000000,
+   "expect": {
+    "error": "no-common-algorithm"
+   }
+  },
+  {
+   "name": "kem-skips-locally-unavailable",
+   "purpose": "kem",
+   "policy": {
+    "schema": "org.ozma.crypto-policy/1",
+    "policy_id": "ozma-sdk-default",
+    "revision": 1,
+    "description": "SDK default: post-quantum and hybrid preferred, Ed25519 accepted until the registry deprecates it, classical-only key exchange refused.",
+    "allowed": [
+     "ml-dsa-65",
+     "ml-dsa-65+ed25519",
+     "ml-dsa-87",
+     "ed25519",
+     "x25519+ml-kem-768",
+     "ml-kem-1024",
+     "ml-kem-768",
+     "xchacha20-poly1305",
+     "aes-256-gcm",
+     "chacha20-poly1305",
+     "sha-256",
+     "sha-384",
+     "sha-512",
+     "blake3",
+     "hkdf-sha256",
+     "hkdf-sha384",
+     "hmac-sha256",
+     "argon2id"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "peer_offers": [
+    "x25519+ml-kem-768",
+    "ml-kem-768"
+   ],
+   "unavailable": [
+    "x25519+ml-kem-768"
+   ],
+   "now": 1800000000,
+   "expect": {
+    "selected": "ml-kem-768",
+    "transcript": "6f7a6d612d63727970746f2d6e65676f74696174696f6e2d763100000000036b656d00000002000000117832353531392b6d6c2d6b656d2d3736380000000a6d6c2d6b656d2d3736380000000a6d6c2d6b656d2d373638"
+   }
+  },
+  {
+   "name": "aead-local-preference",
+   "purpose": "aead",
+   "policy": {
+    "schema": "org.ozma.crypto-policy/1",
+    "policy_id": "ozma-sdk-default",
+    "revision": 1,
+    "description": "SDK default: post-quantum and hybrid preferred, Ed25519 accepted until the registry deprecates it, classical-only key exchange refused.",
+    "allowed": [
+     "ml-dsa-65",
+     "ml-dsa-65+ed25519",
+     "ml-dsa-87",
+     "ed25519",
+     "x25519+ml-kem-768",
+     "ml-kem-1024",
+     "ml-kem-768",
+     "xchacha20-poly1305",
+     "aes-256-gcm",
+     "chacha20-poly1305",
+     "sha-256",
+     "sha-384",
+     "sha-512",
+     "blake3",
+     "hkdf-sha256",
+     "hkdf-sha384",
+     "hmac-sha256",
+     "argon2id"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "peer_offers": [
+    "chacha20-poly1305",
+    "aes-256-gcm"
+   ],
+   "unavailable": [],
+   "now": 1800000000,
+   "expect": {
+    "selected": "aes-256-gcm",
+    "transcript": "6f7a6d612d63727970746f2d6e65676f74696174696f6e2d7631000000000461656164000000020000001163686163686132302d706f6c79313330350000000b6165732d3235362d67636d0000000b6165732d3235362d67636d"
+   }
+  },
+  {
+   "name": "signature-deprecated-not-negotiated",
+   "purpose": "signature",
+   "policy": {
+    "allowed": [
+     "ed25519"
+    ]
+   },
+   "peer_offers": [
+    "ed25519"
+   ],
+   "unavailable": [],
+   "now": 1900000000,
+   "expect": {
+    "error": "no-common-algorithm"
+   }
+  },
+  {
+   "name": "malformed-offer-is-refused",
+   "purpose": "kem",
+   "policy": {
+    "schema": "org.ozma.crypto-policy/1",
+    "policy_id": "ozma-sdk-default",
+    "revision": 1,
+    "description": "SDK default: post-quantum and hybrid preferred, Ed25519 accepted until the registry deprecates it, classical-only key exchange refused.",
+    "allowed": [
+     "ml-dsa-65",
+     "ml-dsa-65+ed25519",
+     "ml-dsa-87",
+     "ed25519",
+     "x25519+ml-kem-768",
+     "ml-kem-1024",
+     "ml-kem-768",
+     "xchacha20-poly1305",
+     "aes-256-gcm",
+     "chacha20-poly1305",
+     "sha-256",
+     "sha-384",
+     "sha-512",
+     "blake3",
+     "hkdf-sha256",
+     "hkdf-sha384",
+     "hmac-sha256",
+     "argon2id"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "peer_offers": [
+    "X25519"
+   ],
+   "unavailable": [],
+   "now": 1800000000,
+   "expect": {
+    "error": "malformed-offers"
+   }
+  },
+  {
+   "name": "duplicate-offer-is-refused",
+   "purpose": "kem",
+   "policy": {
+    "schema": "org.ozma.crypto-policy/1",
+    "policy_id": "ozma-sdk-default",
+    "revision": 1,
+    "description": "SDK default: post-quantum and hybrid preferred, Ed25519 accepted until the registry deprecates it, classical-only key exchange refused.",
+    "allowed": [
+     "ml-dsa-65",
+     "ml-dsa-65+ed25519",
+     "ml-dsa-87",
+     "ed25519",
+     "x25519+ml-kem-768",
+     "ml-kem-1024",
+     "ml-kem-768",
+     "xchacha20-poly1305",
+     "aes-256-gcm",
+     "chacha20-poly1305",
+     "sha-256",
+     "sha-384",
+     "sha-512",
+     "blake3",
+     "hkdf-sha256",
+     "hkdf-sha384",
+     "hmac-sha256",
+     "argon2id"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "peer_offers": [
+    "ml-kem-768",
+    "ml-kem-768"
+   ],
+   "unavailable": [],
+   "now": 1800000000,
+   "expect": {
+    "error": "malformed-offers"
+   }
+  }
+ ],
+ "framing_cases": [
+  {
+   "name": "component-release-v2-ed25519",
+   "framing": "suite-byte-v2",
+   "domain": "ozma-component-release-v2",
+   "algorithm": "ed25519",
+   "key_id": "publisher-1",
+   "payload": "{\"schema_version\":2}",
+   "message": "6f7a6d612d636f6d706f6e656e742d72656c656173652d763200010000000b7075626c69736865722d317b22736368656d615f76657273696f6e223a327d"
+  },
+  {
+   "name": "component-catalog-v2-ml-dsa-65",
+   "framing": "suite-byte-v2",
+   "domain": "ozma-component-catalog-v2",
+   "algorithm": "ml-dsa-65",
+   "key_id": "publisher-ml",
+   "payload": "{}",
+   "message": "6f7a6d612d636f6d706f6e656e742d636174616c6f672d763200020000000c7075626c69736865722d6d6c7b7d"
+  },
+  {
+   "name": "capability-v1-composite",
+   "framing": "algorithm-id-v1",
+   "domain": "ozma-controller-capability-v1",
+   "algorithm": "ml-dsa-65+ed25519",
+   "key_id": "pub-1",
+   "payload": "{\"id\":\"x\"}",
+   "message": "6f7a6d612d636f6e74726f6c6c65722d6361706162696c6974792d763100000000116d6c2d6473612d36352b65643235353139000000057075622d317b226964223a2278227d"
+  },
+  {
+   "name": "composite-component-message",
+   "framing": "composite-v1",
+   "domain": "ozma-composite-signature-v1",
+   "algorithm": "ml-dsa-65+ed25519",
+   "key_id": "",
+   "payload": "abc",
+   "message": "6f7a6d612d636f6d706f736974652d7369676e61747572652d763100000000116d6c2d6473612d36352b65643235353139616263"
+  }
+ ],
+ "jcs_cases": [
+  {
+   "input": {
+    "b": [
+     true,
+     null,
+     -5
+    ],
+    "a": "x\u0001\n\"\u00e9"
+   },
+   "canonical": "{\"a\":\"x\\u0001\\n\\\"\u00e9\",\"b\":[true,null,-5]}"
+  },
+  {
+   "input": {
+    "\ud800\udc00": 1,
+    "\uffff": 2
+   },
+   "canonical": "{\"\ud800\udc00\":1,\"\uffff\":2}",
+   "note": "Members sort by UTF-16 code units, not code points."
+  },
+  {
+   "input": {
+    "n": 9007199254740991
+   },
+   "canonical": "{\"n\":9007199254740991}"
+  },
+  {
+   "input": {
+    "n": 1.5
+   },
+   "error": "non-integer"
+  },
+  {
+   "input": {
+    "n": 9007199254740992
+   },
+   "error": "integer-out-of-range"
+  }
+ ],
+ "policy_documents": [
+  {
+   "name": "a4-default",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "valid": true
+  },
+  {
+   "name": "a4-rotation-threshold",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "threshold",
+     "count": 2
+    }
+   },
+   "valid": true
+  },
+  {
+   "name": "a4-hybrid-separate",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65",
+     "ed25519"
+    ],
+    "rule": {
+     "kind": "all-of",
+     "algorithms": [
+      "ml-dsa-65",
+      "ed25519"
+     ]
+    }
+   },
+   "valid": true
+  },
+  {
+   "name": "a4-hybrid-composite",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65+ed25519"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "valid": true
+  },
+  {
+   "name": "a4-ml-dsa-87",
+   "policy": {
+    "allowed": [
+     "ml-dsa-87"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "valid": true
+  },
+  {
+   "name": "sdk-default",
+   "policy": {
+    "schema": "org.ozma.crypto-policy/1",
+    "policy_id": "ozma-sdk-default",
+    "revision": 1,
+    "description": "SDK default: post-quantum and hybrid preferred, Ed25519 accepted until the registry deprecates it, classical-only key exchange refused.",
+    "allowed": [
+     "ml-dsa-65",
+     "ml-dsa-65+ed25519",
+     "ml-dsa-87",
+     "ed25519",
+     "x25519+ml-kem-768",
+     "ml-kem-1024",
+     "ml-kem-768",
+     "xchacha20-poly1305",
+     "aes-256-gcm",
+     "chacha20-poly1305",
+     "sha-256",
+     "sha-384",
+     "sha-512",
+     "blake3",
+     "hkdf-sha256",
+     "hkdf-sha384",
+     "hmac-sha256",
+     "argon2id"
+    ],
+    "rule": {
+     "kind": "any"
+    }
+   },
+   "valid": true
+  },
+  {
+   "name": "unknown-id",
+   "policy": {
+    "allowed": [
+     "rsa-pss-2048"
+    ]
+   },
+   "valid": false,
+   "error": "unknown-algorithm"
+  },
+  {
+   "name": "alias-not-canonical",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65-v1"
+    ]
+   },
+   "valid": false,
+   "error": "non-canonical"
+  },
+  {
+   "name": "allowed-and-forbidden",
+   "policy": {
+    "allowed": [
+     "ed25519"
+    ],
+    "forbidden": [
+     "ed25519"
+    ]
+   },
+   "valid": false,
+   "error": "allowed-and-forbidden"
+  },
+  {
+   "name": "hybrid-required-unsatisfiable",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "hybrid-required"
+    }
+   },
+   "valid": false,
+   "error": "bad-rule"
+  },
+  {
+   "name": "threshold-zero",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "rule": {
+     "kind": "threshold",
+     "count": 0
+    }
+   },
+   "valid": false,
+   "error": "bad-rule"
+  },
+  {
+   "name": "legacy-for-never-deprecated",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "legacy": [
+     {
+      "algorithm": "ml-dsa-65",
+      "not_after": 1,
+      "reason": "x"
+     }
+    ]
+   },
+   "valid": false,
+   "error": "bad-legacy"
+  },
+  {
+   "name": "legacy-not-allowed",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "legacy": [
+     {
+      "algorithm": "ed25519",
+      "not_after": 1,
+      "reason": "x"
+     }
+    ]
+   },
+   "valid": false,
+   "error": "bad-legacy"
+  },
+  {
+   "name": "unknown-field",
+   "policy": {
+    "allowed": [
+     "ml-dsa-65"
+    ],
+    "prefer_fast": true
+   },
+   "valid": false,
+   "error": "json"
+  }
+ ]
+}
