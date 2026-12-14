@@ -4,10 +4,14 @@ on:
   push:
     paths:
       - "rust/**"
+      - "spec/crypto/**"
+      - "conformance/golden/crypto-*.json"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "rust/**"
+      - "spec/crypto/**"
+      - "conformance/golden/crypto-*.json"
       - ".github/workflows/rust.yml"
 
 permissions:
@@ -42,3 +46,20 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+
+      # ozma-crypto-suite backends: the rustcrypto alternative, both
+      # together, and no backend (registry, policy and vectors only).
+      - name: Test rustcrypto backend
+        run: cargo test --locked --workspace --no-default-features --features rustcrypto
+
+      - name: Test all backends
+        run: cargo test --locked --workspace --all-features
+
+      - name: Test crypto-suite without backends
+        run: cargo test --locked -p ozma-crypto-suite --no-default-features
+
+      - name: Clippy feature matrix
+        run: |
+          cargo clippy --locked --workspace --all-targets --no-default-features --features rustcrypto -- -D warnings
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo clippy --locked -p ozma-crypto-suite --all-targets --no-default-features -- -D warnings

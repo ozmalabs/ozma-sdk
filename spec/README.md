@@ -47,6 +47,7 @@ not the entire catalog by default.
 | [Network, draft 1](prose/profiles/network.md) | Core and transport graph; no provider wire changes | Synthetic cutover fixture; no live forwarding qualification |
 | [App authoring, draft 1](prose/profiles/app-authoring.md) | Core, Widget IR, Application Graph; `org.ozma.authoring-package/1` | [Source vectors](../conformance/golden/authoring-package-draft.json) exercised by Python and TypeScript; scripted representation assessments; no runtime installation claim |
 | [Portable app runtime, draft 1](prose/profiles/portable-app-runtime.md) | Core identity and Control/security lifecycle; `org.ozma.portable-app/1`; private settings are distinct from object storage | Envelope schema vectors; provider semantics and host qualification pending |
+| [Crypto suite and policy, draft 1](prose/core/crypto-suite.md) | `org.ozma.crypto-suite/1`, `org.ozma.crypto-policy/1`; signing domains for component, update, portable-app, core-generation, trial-outcome and capability signatures | [KAT vectors](../conformance/golden/crypto-kat-v1.json) on two Rust backends; [policy vectors](../conformance/golden/crypto-policy-v1.json) in Python and Rust; no HSM, KMS or peer interoperability qualification |
 
 Prose defines semantics; schemas, Protobuf and API descriptions define their
 encoded boundaries. A contradiction blocks publication until reconciled.

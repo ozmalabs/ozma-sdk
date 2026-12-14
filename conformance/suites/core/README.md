@@ -24,3 +24,13 @@ candidate pipelines directly. The Python suite and
 admissible set under permission and aperture bounds, then exercise two
 qualifying ranking policies. Neither exercises pipeline discovery,
 negotiation, or providers.
+
+The [crypto suite test](test_crypto_suite.py) validates the
+`org.ozma.crypto-suite/1` registry and `org.ozma.crypto-policy/1` schemas,
+checks registry cross-entry rules, and evaluates the
+[policy vectors](../../golden/crypto-policy-v1.json) (signature sets,
+negotiation, framing, RFC 8785) with its own oracle. It needs the
+`referencing` package that `jsonschema` 4.18+ installs. The Rust crate
+`ozma-crypto-suite` runs the same vectors and the
+[known-answer vectors](../../golden/crypto-kat-v1.json) on each backend; the
+Python test recomputes only the hash, HMAC and HKDF answers.
