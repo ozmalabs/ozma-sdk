@@ -173,10 +173,10 @@
    }
   },
   {
-   "name": "registry-forbidden-after-2035-rejects-set",
+   "name": "registry-forbidden-from-2036-rejects-set",
    "domain": "controller-capability",
    "domain_string": "ozma-controller-capability-v1",
-   "now": 2051222400,
+   "now": 2082758400,
    "payload": "{\"manifest\":\"example\"}",
    "policy": {
     "allowed": [

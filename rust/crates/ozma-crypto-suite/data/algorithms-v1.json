@@ -25,10 +25,10 @@
         },
         {
           "status": "forbidden",
-          "from": 2051222400
+          "from": 2082758400
         }
       ],
-      "notes": "Quantum-vulnerable. NIST IR 8547 disallows it after 2035; the 2030 deprecation is an Ozma choice."
+      "notes": "Quantum-vulnerable. NIST IR 8547 (initial public draft, Tables 2 and 4) disallows it after 2035; the 2030 deprecation is an Ozma choice that makes continued use an explicit, bounded legacy opt-in."
     },
     {
       "id": "ml-dsa-65",
@@ -106,10 +106,10 @@
         },
         {
           "status": "forbidden",
-          "from": 2051222400
+          "from": 2082758400
         }
       ],
-      "notes": "Quantum-vulnerable. NIST IR 8547 disallows it after 2035; the 2030 deprecation is an Ozma choice. X.509 and DER-encoded ECDSA (mesh PKI, WebTransport) are outside this ID."
+      "notes": "Quantum-vulnerable. NIST IR 8547 (initial public draft, Tables 2 and 4) disallows it after 2035; the 2030 deprecation is an Ozma choice that makes continued use an explicit, bounded legacy opt-in. X.509 and DER-encoded ECDSA (mesh PKI, WebTransport) are outside this ID."
     },
     {
       "id": "slh-dsa-sha2-128s",
@@ -173,10 +173,10 @@
         },
         {
           "status": "forbidden",
-          "from": 2051222400
+          "from": 2082758400
         }
       ],
-      "notes": "Quantum-vulnerable. NIST IR 8547 disallows it after 2035; the 2030 deprecation is an Ozma choice."
+      "notes": "Quantum-vulnerable. NIST IR 8547 (initial public draft, Tables 2 and 4) disallows it after 2035; the 2030 deprecation is an Ozma choice that makes continued use an explicit, bounded legacy opt-in."
     },
     {
       "id": "ml-kem-768",

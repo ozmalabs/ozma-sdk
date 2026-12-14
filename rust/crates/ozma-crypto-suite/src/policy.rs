@@ -556,7 +556,7 @@ mod tests {
         );
         assert_eq!(
             legacy
-                .check("ed25519", Purpose::Signature, 2_051_222_400)
+                .check("ed25519", Purpose::Signature, 2_082_758_400)
                 .unwrap_err(),
             Unusable::Forbidden
         );

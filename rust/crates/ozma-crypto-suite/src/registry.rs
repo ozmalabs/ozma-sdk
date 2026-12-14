@@ -480,7 +480,7 @@ mod tests {
         let ed = default_registry().get("ed25519").unwrap();
         assert_eq!(ed.status_at(1_700_000_000), Status::Allowed);
         assert_eq!(ed.status_at(1_893_456_000), Status::Deprecated);
-        assert_eq!(ed.status_at(2_051_222_400), Status::Forbidden);
+        assert_eq!(ed.status_at(2_082_758_400), Status::Forbidden);
     }
 
     #[test]
