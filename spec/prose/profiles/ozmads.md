@@ -1,0 +1,146 @@
+# Ozma Data Services (OzmaDS / ODS) — draft 1
+
+**Status:** proposed, 2026-12-14. **Contract family:** `ozma.data`. **Delivery:** [implementation plan](../../../docs/ozmads-roadmap.md). MUST, SHOULD and MAY describe proposed interoperability requirements. No deployed compatibility is implied. Use OzmaDS externally; ASAM ODS is a separate standard.
+
+## 1. Decision and scope
+
+OzmaDS is the Fabric contract for establishing and maintaining relationships with stored, live and computed data. A consumer identifies an outcome and the conditions under which it is useful. A provider or composition supplies a qualified binding. A consumer can change providers **for that intent** without learning their implementation. Native operations remain available through declared extensions.
+
+OzmaDS takes over the general data-service role of OzmaFS. OzmaFS remains the file-oriented interface, with existing identifiers, revisions and clients. No bulk data conversion or namespace change is required. A standalone sensor answering one query, a local SQLite application and a federated analytics service can all participate. No central catalog, controller, OzmaOS installation, common database, universal query language or mandatory data path is required.
+
+| Owner | Owns | Boundary |
+|---|---|---|
+| Fabric | Identity, discovery, resolution, grants, delegation, admission, assurance, transport selection | ODS supplies data-specific requirements and evidence, never a parallel authority system |
+| SDK | Versioned Contract IR declarations, data dialects, profile semantics, test vectors | One observable contract across languages and carriers |
+| ODS | Data references, typed views, operations, results, transformations, obligations | Profiles qualify behaviour; a provider need not implement every operation |
+| OzmaFS | Entries, paths, byte handles, file locks, mounts, editor integration | A file view can refer to a record; a file grant does not grant database access |
+| OzmaOS / `ozmad` | Reference broker, process isolation, leases, placement, resource accounting | Uses Storage IR for physical topology; peers can bind directly |
+
+Related SDK drafts: [Fabric assurance](../core/fabric-assurance.md), [service contracts](../core/service-contract.md), [storage graph](storage-graph.md), [Storage IR](storage-ir.md), [OzmaFS](ozmafs.md). Existing pinned contracts govern existing operations. New generic semantics require an explicit revision and mapping before adoption.
+
+## 2. Data model
+
+Reuse the SDK scoped storage reference and logical graph. The graph describes relationships; no per-sample graph materialisation is required. The following are logical fields, not a new wire encoding.
+
+| Term | Required meaning |
+|---|---|
+| ResourceRef | Declaring identity scope, opaque native identity, kind, validity frame; optional pinned consistency point. Paths, URLs, labels and content hashes alone do not establish continuity |
+| Dataset | Resource defining membership rules, schema revision and authority for each write scope. A computed dataset names a definition revision and qualified dependencies |
+| Edge | Scoped identity, type, endpoints, validity and provenance. A directory entry, foreign key and `derivedFrom` have different constraints |
+| View | Resource plus profile revision and mapping revision; declares authoritative or derived status, selectable fields and update rules |
+| Representation | Encoding revision, logical type mapping, framing and applicable integrity/size limits. Arrow, CSV and Parquet are representations, not consistency models |
+| Binding | Provider instance, generation, exact declaration, view, supported operations, limits and dependencies. Alternative routes need not imply different resources |
+| Point | Issuer, scope, generation, point kind, opaque value, comparison rules and retention. Item revision, transaction snapshot, manifest and stream offset are distinct |
+| Relationship | Subject-bound handle, admitted scope, effective contract, dependencies, expiry and optional observation boundary. A handle alone conveys no transferable authority |
+
+One authority or declared coordination protocol MUST decide writes within any overlapping authoritative scope. A replica, index or cache MUST identify its source and verified coverage. Two matching names or values MUST NOT be used to silently merge identities. A multi-source point is a vector of scoped points unless a shared snapshot mechanism is evidenced. Distinct vectors need not be comparable.
+
+### Types and scientific meaning
+
+Describe physical encoding, logical type and semantic meaning separately. Preserve width, signedness, decimal precision/scale, nullability, absent vs null, NaN treatment, text comparison, time scale/zone/precision and schema evolution rules where relevant. Field identity survives renames only by explicit mapping. Unknown semantics MUST NOT default to the consumer's local conventions.
+
+Measurement profiles add quantity, unit identifier, axes, coordinate reference, sampling interval, uncertainty, quality flags, calibration reference and missing-value convention as applicable. A query requiring any of these fails if unavailable. A Celsius-to-Kelvin mapping distinguishes absolute values from differences; compatible units do not make ambient and junction sensors interchangeable. An array slice preserves dimension identity, order, bounds and coordinate mapping. Bulk payloads MAY reference one shared descriptor per batch or relationship.
+
+## 3. Contract surface
+
+Register exact declarations in existing Contract IR. A conforming binding MUST provide authorised description, intent admission, at least one data operation, cancellation and terminal status. It MAY inline admission and release for a single operation. Persistent relationships additionally implement renew and close. Discovery can be local or through Fabric; knowing an identifier is sufficient to request resolution. No operation is implicitly granted by another.
+
+| Family | Input → output | Semantics |
+|---|---|---|
+| `describe` | scoped reference → filtered descriptor | Exact profiles, schema references, capabilities, limits and supported representations; no invocation grant |
+| `plan` | intent → candidate report or refusal | Optional preflight; redacted, time-bounded, no data mutation or reservation by implication |
+| `open` | intent + optional accepted report → relationship + effective report | Revalidate dependencies; acquire declared leases and establish requested observation boundary |
+| `execute` | relationship + operation revision + typed arguments + request ID → result stream | Validate operation, scope, budgets and current authority before effects and delivery |
+| `observe` / `resume` | relationship + selection + start or checkpoint → event stream | Snapshot, changes, progress and explicit discontinuities as qualified below |
+| `status` / `cancel` | subject-scoped request ID → known disposition | Cancellation stops future work where possible; does not imply rollback |
+| `renew` / `close` | handle + expected generation → effective lifetime or release | Renew re-evaluates admission. Close is idempotent within the handle scope |
+| `maintain` | desired state + scope + lifetime → obligation reference | Optional persistent service, independently observable and cancellable |
+
+### Capability descriptor
+
+Each advertised capability binds `(profile revision, operation revision, target scope, argument domain, result schema, limits)` to specific semantics. Qualify predicate support, ordering/ties, isolation, conflict handling, atomicity domain, durability acknowledgement, replay, mutability and time as applicable. Mark native, composed or emulated behaviour and dependencies. Unknown is distinct from unsupported; neither satisfies a requirement. A statement of support is not evidence of a guarantee.
+
+Consumers MUST pin compatible declarations and schemas for an admitted operation. Unknown required constructors, loss of a constraint or incompatible evolution fail closed. Forwarders MAY preserve unrecognised IR intact. Optional additions are ignorable only under the pinned dialect's compatibility rules. Never silently reinterpret an in-flight operation after schema change.
+
+### Profiles and release boundary
+
+Profiles compose independently. Names below are proposed SDK aliases, not replacements for published identifiers. A provider advertises operations individually; e.g. a relational scan does not imply SQL, joins or transactions.
+
+| Profile | Minimum useful operation and distinguishing semantics | Track |
+|---|---|---|
+| `item`, `fs` | Read a pinned item / resolve entry and range; preserve item revisions, native names and open rules | v1 bridge |
+| `relational` | Typed scan with projection; qualify keys, predicates, nulls, collation, order and snapshot scope | v1 |
+| `kv` | Get by typed key; distinguish missing from null; qualify conditional put, partition and expiry | v1 |
+| `timeseries` | Series selection and interval scan; define event clock, duplicate identity, units, late records and window rules | v1 |
+| `stream`, `log` | Observe scoped ordered changes / tail records; partition, retention, gap and replay rules | v1 subset |
+| `computed` | Evaluate a pinned definition over declared input points; determinism, provenance and refresh policy | v1 subset |
+| `document`, `graph` | Read field paths / traverse typed edges; preserve absence, cardinality, cycles and traversal bounds | extensions |
+| `object`, `repository`, `http`, `search` | Range/version, native history, variant-aware resource, ranked lookup; retain existing SDK profile semantics | extensions |
+| `array`, `spatial`, `vector` | Slice axes, select geometry, find neighbours; coordinates, metric, exactness, recall evidence | extensions |
+| `native` | Provider-qualified language and revision, typed parameters, effect classification, budgets and result contract | opt-in extension |
+
+NoSQL is a family of behaviours. A document service and a partitioned key/value service need not share a mutation model. A domain profile MAY add operations via a versioned declaration with semantic vectors, without changing core. Native execution requires its own authority and enforceable bounds; reject opaque operations whose effects cannot be admitted.
+
+## 4. Intent, admission and lifecycle
+
+An intent names a target or authorised selector, operation and parameters, required semantics, optional ranked preferences, allowed degradations, evidence conditions, budgets, lifetime and failure policy. Defaults: no weakening, no implicit export, no implicit persistent copy, no unbounded fan-out. Apply tighter provider/policy limits. Example authoring form (illustrative references, not credentials):
+
+```yaml
+target: {scope: lab-a, id: gpu-readings}
+profile: timeseries/1
+operation: mean/1
+arguments:
+  series: gpu-junction
+  interval: ['2026-12-14T10:00:00Z', '2026-12-14T11:00:00Z']
+  weighting: per-sample
+  unit: Cel
+require: {execution: at-source, disclosure: aggregate-only, coverage: complete}
+prefer: [native-aggregation]
+budget: {deadline_ms: 2000, result_bytes: 4096}
+lifetime: single-operation
+on_failure: reject
+```
+
+1. Resolve the target within the caller's discovery aperture. Freeze the requested population or specify how membership changes. Resolve schemas and candidate bindings separately from routing.
+2. Construct bounded candidate plans. Include conversions, temporary storage, caches, intermediate transfers, observation and cleanup. For every step check **possible**, **permitted**, **guaranteed** under the stated assumptions, expiry and budget. A delegated grant cannot widen the original one.
+3. Produce a Storage IR-compatible translation report per candidate: exact intents, bindings and generations, policy revisions, dependencies, evidence and validity, preserved/emulated/changed/unrepresentable/unknown properties, residuals, operational costs and effective scope. Reject required loss. Apply optional loss only under named fallback terms. Rank admitted plans only.
+4. Bind any required acceptance to the immutable report digest and exact inputs. Recheck before effects. A changed dependency invalidates reliance on the old report. No interactive approval is required where policy already authorises the exact outcome.
+5. During operation track lease, policy, evidence and provider generation. On loss of a required property stop affected disclosure/effects, settle outstanding operations, then suspend, terminate or explicitly renegotiate. A substitute must meet continuity, point, receipt and fencing requirements before resuming.
+
+`opening → active → suspended → active` is permitted after revalidation. `opening`, `active` or `suspended` can terminate through `closing → closed`; expiry and revocation are terminal reasons. Once closed, use a new open. Bound outstanding work, release reservations and invalidate cursors on scope loss. Revocation cannot recall already disclosed bytes. Offline operation requires an explicit bounded offline grant and compatible revocation assumptions.
+
+## 5. Execution and transformation
+
+The initial portable expression subset is typed scan, field projection, equality/range predicates, half-open time interval `[start,end)`, grouping and count/sum/mean. Pin comparisons, overflow, rounding, null handling and ordering. For the reference mean exclude nulls, return null for zero valid samples, report valid and missing counts and combine compatible partial sums/counts, never unweighted means of partitions. Duplicate handling must precede aggregation. Floating-point tolerance is explicit; require compatible arithmetic or reject. No inference of event-time completeness from row count alone.
+
+Query language, logical operation, data model, physical representation and engine are independent. Pushdown requires equivalent semantics. Residual evaluation requires authorised access to all intermediate data and adequate coverage. For aggregate-only access reject raw fallback; disclosure policy also applies to small groups, repeated queries and metadata. Use trusted named aggregate releases or a qualified disclosure control when required. No universal privacy guarantee follows from aggregation.
+
+Each transformation names its version, input/output contracts, preconditions, determinism, authority, execution location, identity mapping, cost, preserved properties and loss. Compose reports transitively. A projection is read-only unless a putback contract identifies writable fields, keys, omitted-state handling, base point, conflict policy and authority. Under declared equivalence, `put(s,get(s)) = s` and `get(put(s,v)) = v` for valid states and accepted views. Refuse ambiguous changes or stale bases. A CSV export alone cannot authorise table replacement.
+
+## 6. Results and observation
+
+Every result binds a request, declaration, effective report and schema to scoped source points, provenance, freshness, coverage, quality and terminal disposition. Provide authorised summaries or resolvable scoped references. Never leak hidden membership through counts, plans, errors, cursors, metrics or provenance. Integrity evidence covers the exact representation it describes.
+
+* **Coverage** is `complete`, `partial` or `unknown` relative to the requested population, predicate, interval and point. Record the basis and known gaps if disclosable. Completeness needs positive evidence; discovery success, silence and empty pages are insufficient. Missing providers outside the requested scope do not imply partial coverage.
+* **Finality** is `provisional` or `final` under a named closure rule. **Exactness** is separate: an approximate result can cover all inputs. A final negative answer requires sufficient closure. Corrections after a declared boundary require the profile's correction or integrity-failure protocol.
+* **Delivery** uses bounded batches, demand/credit or equivalent backpressure, cancellation and a terminal frame. An interrupted stream is not success. Pages bind subject, query, schema, ordering, point, generation and expiry. Stable pagination needs deterministic ties or equivalent pinned cursor state. No silent truncation. For strict consumers buffer until certified or mark preliminary data unusable as a final answer.
+
+Observation events are `snapshot`, `boundary`, `insert`, `remove`, `replace`, `progress`, `gap`, `end`. Profiles declare the supported subset, event IDs, order domain, replay window, correction rules and delivery semantics. A gap-free open MUST couple a snapshot at P to changes after P without a race, e.g. an atomic snapshot/feed cut or retained log with proved reconciliation. Otherwise advertise best-effort observation only. A checkpoint binds the selection and scope to the last processed position per partition. Acknowledge after applying changes; replay may duplicate events. Do not claim exactly-once effects without a coupled sink protocol.
+
+Distinguish event time, ingestion time, commit position and processing progress. A progress frontier closes only the declared domain; a log offset alone does not close an event-time window. On retention loss, overflow, epoch mismatch or incomparable positions emit a gap and require resnapshot or terminate. A mandatory no-gap relationship cannot silently restart at latest.
+
+**Example:** for the intent above, three valid readings 40, 42, 44 °C at a verified closed source point yield 42 °C, coverage complete, final, with authorised evidence references. If a required partition is unavailable and no equivalent replica is proven, return `incomplete`, not 42. A different intent allowing partial answers can receive 42 labelled partial, with no inference about the missing values.
+
+## 7. Mutations, recovery and obligations
+
+Mutation contracts name the write scope, precondition, isolation, writer generation, durable acknowledgement point, conflict behaviour and retry horizon. Bind request identity to subject, authority scope and operation; compare exact semantic request content including target, payload digest, preconditions and contract revision. Preserve existing OzmaFS equality rules. An exact retry within the declared window returns the durable receipt without reapplying effects; changed content under the same key is a conflict. Do not promise this mode unless effect and receipt are atomically committed or recoverably coupled.
+
+Dispositions: `not-applied`, `pending`, `committed`, `unknown`. After reply loss, cancellation or expiry, query authorised status at the original authority before any unsafe retry. Unknown is not rollback. A new provider must prove receipt continuity and fence old writers before writable handoff. No cross-provider atomic commit by default. Staged multi-step work must expose partial outcomes and any compensation as new effects. Disconnected writes require specified operations, invariants, merge rules and evidence that reconciliation preserves them, or reserved rights/coordination.
+
+An obligation records desired state, scope, accountable actor, admission, evidence freshness, observed state, remediation permissions, cost ceiling, expiry and cancellation effects. Report `pending`, `satisfied`, `degraded`, `unknown`, `expired` or `cancelled` separately from acceptance. Count verified replicas of the right point in the required failure domains. Expired evidence cannot establish satisfaction. Ending an obligation does not authorise deleting data.
+
+## 8. Interoperability gates
+
+Errors carry stable category, affected scope if disclosable, disposition, retry conditions and optional evidence reference. Categories: `unavailable` (including undisclosable targets), `denied` where permitted, `unsupported`, `unverified`, `stale-binding`, `conflict`, `incomplete`, `gap`, `budget`, `expired`, `cancelled`, `integrity`, `internal`. Hide diagnostic distinctions outside the caller's aperture. Retry guidance never overrides mutation disposition.
+
+Conformance is reported per declaration revision, profile, operation, binding generation, environment and guarantee. Distinguish schema-valid, contract-tested, native-integrated and fault-qualified. Passing a mock never proves durability, offline safety or distributed continuity. See the [SDK qualification matrix](../../../docs/ozmads-roadmap.md#qualification-matrix).

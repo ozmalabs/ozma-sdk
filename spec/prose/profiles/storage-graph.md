@@ -7,6 +7,8 @@ not store its data in a graph database or copy it into a common engine.
 [Storage IR](storage-ir.md) describes where the providers run, how their
 capabilities are supplied, and what changes when substituting one binding for
 another. [OzmaFS](ozmafs.md) defines item, catalog, Git and open semantics.
+The [OzmaDS draft](ozmads.md) proposes how to negotiate these views alongside
+other data services and qualify their answers.
 
 ## Common data model
 
