@@ -17,8 +17,9 @@ Pin the specifications to an SDK tag; see [VERSION](VERSION). The runtime
 
 **Implementation targets:** the [reference index](spec/README.md) identifies
 contract revisions, encoded boundaries and evidence by profile.
-**Available here:** TypeScript protocol bindings and adoption planning, Rust
-broker, peer-credential and component-signing crates, Python
+**Available here:** TypeScript protocol bindings and adoption planning,
+candidate Rust broker, peer-credential, crypto-suite and component-signing
+crates, Python
 contract and authoring tools, examples and conformance fixtures.
 **Qualification targets:** Fabric assurance, provider commissioning and other
 draft profiles have only the evidence listed in the index.

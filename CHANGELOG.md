@@ -5,6 +5,10 @@
 - Add the `rust/` Cargo workspace with `ozma-broker-contracts`,
   `ozma-peer-credentials` and `ozma-component-signing`, moved from `ozmaos`
   and `ozma-component` and relicensed under MIT.
+- Add draft `org.ozma.crypto-suite/1` (algorithm registry and signing
+  domains) and `org.ozma.crypto-policy/1`, the candidate `ozma-crypto-suite`
+  crate with aws-lc-rs and RustCrypto backends, known-answer and policy
+  vectors, and policy-driven signature sets in `ozma-component-signing`.
 
 ## 0.1.0-dev.12
 
