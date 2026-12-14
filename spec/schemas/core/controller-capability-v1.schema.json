@@ -1,0 +1,519 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/controller-capability-v1.schema.json",
+  "title": "Controller capability manifest (draft)",
+  "description": "Manifest of one Ozma controller capability with a set of signatures. Extends the ozma-component manifest. Does not itself grant authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "manifest",
+    "signatures"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.controller-capability/1"
+    },
+    "manifest": {
+      "$ref": "#/$defs/manifest"
+    },
+    "signatures": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/signature"
+      },
+      "description": "Independent signatures over the manifest. Which algorithms and how many are required is verifier policy."
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "semver": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "abi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "major",
+        "minor"
+      ],
+      "properties": {
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "minor": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "contractName": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9]+(\\.[a-z0-9][a-z0-9-]*)+$",
+      "description": "Dotted contract or topic name, for example org.ozma.controller.audio."
+    },
+    "provided": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "major",
+        "minor"
+      ],
+      "properties": {
+        "contract": {
+          "$ref": "#/$defs/contractName"
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "minor": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "required": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "major",
+        "min_minor"
+      ],
+      "properties": {
+        "contract": {
+          "$ref": "#/$defs/contractName"
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "min_minor": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "topic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topic",
+        "major"
+      ],
+      "properties": {
+        "topic": {
+          "$ref": "#/$defs/contractName"
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "prefix": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}))+$",
+      "description": "Path prefix matched segment by segment. A {name} segment matches any one non-empty segment."
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "prefix",
+        "methods",
+        "scope",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "prefix": {
+          "$ref": "#/$defs/prefix"
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ]
+          }
+        },
+        "scope": {
+          "enum": [
+            "read",
+            "write",
+            "admin"
+          ],
+          "description": "Scope the core requires before it forwards a matching request."
+        },
+        "kind": {
+          "enum": [
+            "http",
+            "websocket"
+          ]
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300000
+        },
+        "max_body_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824
+        }
+      }
+    },
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "use",
+        "access"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "device",
+            "port",
+            "storage",
+            "secret",
+            "setting"
+          ]
+        },
+        "name": {
+          "$ref": "#/$defs/text",
+          "description": "What is leased, for example tcp:7381, a storage area, a secret handle or a settings key."
+        },
+        "use": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "share_within": {
+          "enum": [
+            "session",
+            "principal",
+            "mesh"
+          ]
+        },
+        "access": {
+          "enum": [
+            "read",
+            "read-write"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "use": {
+            "const": "shared"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "share_within"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "share_within"
+          ]
+        }
+      }
+    },
+    "origin": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "in-tree"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "publisher"
+          ],
+          "properties": {
+            "kind": {
+              "const": "third-party"
+            },
+            "publisher": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      ]
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "contract",
+        "implementation",
+        "origin",
+        "entrypoint",
+        "provides",
+        "requires",
+        "routes",
+        "events",
+        "resources",
+        "dispatch"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "contract": {
+          "$ref": "#/$defs/abi",
+          "description": "Capability contract ABI the capability was built against."
+        },
+        "implementation": {
+          "enum": [
+            "rust-inproc",
+            "rust-process",
+            "python-process"
+          ]
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        },
+        "entrypoint": {
+          "$ref": "#/$defs/text"
+        },
+        "artifact_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "worker_group": {
+          "$ref": "#/$defs/id",
+          "description": "Python capabilities with the same group share one worker process."
+        },
+        "provides": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/provided"
+          }
+        },
+        "requires": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/required"
+          }
+        },
+        "routes": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/route"
+          }
+        },
+        "events": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "publish",
+            "subscribe"
+          ],
+          "properties": {
+            "publish": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "$ref": "#/$defs/topic"
+              }
+            },
+            "subscribe": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "$ref": "#/$defs/topic"
+              }
+            }
+          }
+        },
+        "resources": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/lease"
+          }
+        },
+        "dispatch": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "template",
+            "instance_key"
+          ],
+          "properties": {
+            "template": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "revision"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/text"
+                },
+                "revision": {
+                  "$ref": "#/$defs/text"
+                }
+              },
+              "description": "Template in an org.ozma.service-dispatch/1 document."
+            },
+            "instance_key": {
+              "enum": [
+                "singleton",
+                "per-session"
+              ]
+            }
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "health_timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60000
+            },
+            "drain_timeout_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 600000
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "properties": {
+                  "kind": {
+                    "const": "third-party"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "artifact_sha256"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "implementation": {
+                "const": "python-process"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "worker_group"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "key_id",
+        "signature"
+      ],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9.-]*(\\+[a-z0-9][a-z0-9.-]*)*$",
+          "description": "Signature algorithm ID registered in org.ozma.crypto-suite/1. A + joins the parts of a composite."
+        },
+        "key_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 2,
+          "pattern": "^([0-9a-f]{2})+$",
+          "description": "Lowercase hexadecimal signature bytes."
+        }
+      }
+    }
+  }
+}

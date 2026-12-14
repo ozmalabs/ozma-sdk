@@ -1,0 +1,704 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/capability-wire-v1.schema.json",
+  "title": "Controller capability wire frame (draft)",
+  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9]+(\\.[a-z0-9][a-z0-9-]*)+$"
+    },
+    "major": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300000
+    },
+    "base64": {
+      "type": "string",
+      "maxLength": 43692,
+      "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+    },
+    "fault": {
+      "enum": [
+        "invalid_request",
+        "denied",
+        "unsupported",
+        "conflict",
+        "not_found",
+        "resource_exhausted",
+        "unavailable",
+        "backend_unavailable",
+        "uncertain"
+      ]
+    },
+    "abi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "major",
+        "minor"
+      ],
+      "properties": {
+        "major": {
+          "$ref": "#/$defs/major"
+        },
+        "minor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      }
+    },
+    "headers": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[!#$%&'*+.^_`|~0-9a-z-]+$"
+          },
+          {
+            "type": "string",
+            "maxLength": 8192
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "principal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "user",
+            "node",
+            "service"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "read",
+          "write",
+          "admin"
+        ]
+      }
+    },
+    "caller": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "generation"
+      ],
+      "properties": {
+        "capability": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/generation"
+        }
+      }
+    },
+    "httpContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "principal",
+        "scopes"
+      ],
+      "properties": {
+        "principal": {
+          "$ref": "#/$defs/principal"
+        },
+        "scopes": {
+          "$ref": "#/$defs/scopes"
+        },
+        "session": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "description": "Set by the core. The only source of authority for a forwarded request."
+    },
+    "rpcContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "caller"
+      ],
+      "properties": {
+        "caller": {
+          "$ref": "#/$defs/caller"
+        },
+        "principal": {
+          "$ref": "#/$defs/principal"
+        },
+        "scopes": {
+          "$ref": "#/$defs/scopes"
+        },
+        "session": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "description": "Set by the core when it routes a call. principal and scopes appear only for a verified on_behalf_of."
+    },
+    "eventContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "publisher",
+        "seq"
+      ],
+      "properties": {
+        "publisher": {
+          "oneOf": [
+            {
+              "const": "core"
+            },
+            {
+              "$ref": "#/$defs/caller"
+            }
+          ]
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dropped": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "launch_handle"
+      ],
+      "properties": {
+        "contract": {
+          "$ref": "#/$defs/abi"
+        },
+        "launch_handle": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{16,256}$"
+        }
+      }
+    },
+    "http": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "route",
+        "method",
+        "path",
+        "headers",
+        "timeout_ms",
+        "context"
+      ],
+      "properties": {
+        "route": {
+          "$ref": "#/$defs/id"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^/"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "headers": {
+          "$ref": "#/$defs/headers"
+        },
+        "body_b64": {
+          "$ref": "#/$defs/base64"
+        },
+        "streamed": {
+          "const": true
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/timeout"
+        },
+        "context": {
+          "$ref": "#/$defs/httpContext"
+        }
+      },
+      "not": {
+        "required": [
+          "body_b64",
+          "streamed"
+        ]
+      }
+    },
+    "stream": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream",
+        "seq",
+        "chunk"
+      ],
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/requestId"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "chunk": {
+          "enum": [
+            "data",
+            "text",
+            "binary",
+            "close"
+          ]
+        },
+        "data_b64": {
+          "$ref": "#/$defs/base64"
+        },
+        "close_code": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 4999
+        }
+      },
+      "if": {
+        "properties": {
+          "chunk": {
+            "const": "close"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "data_b64"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "data_b64"
+        ],
+        "not": {
+          "required": [
+            "close_code"
+          ]
+        }
+      }
+    },
+    "rpc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "major",
+        "method",
+        "args",
+        "timeout_ms"
+      ],
+      "properties": {
+        "contract": {
+          "$ref": "#/$defs/name"
+        },
+        "major": {
+          "$ref": "#/$defs/major"
+        },
+        "method": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "args": {
+          "type": "object"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/timeout"
+        },
+        "on_behalf_of": {
+          "$ref": "#/$defs/requestId"
+        },
+        "context": {
+          "$ref": "#/$defs/rpcContext"
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topic",
+        "major",
+        "data"
+      ],
+      "properties": {
+        "topic": {
+          "$ref": "#/$defs/name"
+        },
+        "major": {
+          "$ref": "#/$defs/major"
+        },
+        "data": {
+          "type": "object"
+        },
+        "context": {
+          "$ref": "#/$defs/eventContext"
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "generation",
+        "timeout_ms"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "register",
+            "health",
+            "serve",
+            "drain",
+            "unregister"
+          ]
+        },
+        "generation": {
+          "$ref": "#/$defs/generation"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/timeout"
+        }
+      }
+    },
+    "helloResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "capability",
+        "generation",
+        "max_frame_bytes",
+        "receipt_ttl_ms",
+        "stream_window"
+      ],
+      "properties": {
+        "contract": {
+          "$ref": "#/$defs/abi"
+        },
+        "capability": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/generation"
+        },
+        "max_frame_bytes": {
+          "const": 65536
+        },
+        "receipt_ttl_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "stream_window": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        }
+      }
+    },
+    "httpResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "headers"
+      ],
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "headers": {
+          "$ref": "#/$defs/headers"
+        },
+        "body_b64": {
+          "$ref": "#/$defs/base64"
+        },
+        "streamed": {
+          "const": true
+        }
+      },
+      "not": {
+        "required": [
+          "body_b64",
+          "streamed"
+        ]
+      }
+    },
+    "healthResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "healthy"
+      ],
+      "properties": {
+        "healthy": {
+          "const": true
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {}
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "request_id",
+        "operation",
+        "payload"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 1
+        },
+        "request_id": {
+          "$ref": "#/$defs/requestId"
+        },
+        "operation": {
+          "enum": [
+            "hello",
+            "http",
+            "stream",
+            "rpc",
+            "event",
+            "lifecycle"
+          ]
+        },
+        "payload": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "operation": {
+                "const": "hello"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/hello"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "operation": {
+                "const": "http"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/http"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "operation": {
+                "const": "stream"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/stream"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "operation": {
+                "const": "rpc"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/rpc"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "operation": {
+                "const": "event"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/event"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "operation": {
+                "const": "lifecycle"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/lifecycle"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "request_id",
+        "result"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 1
+        },
+        "request_id": {
+          "$ref": "#/$defs/requestId"
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Ok"
+              ],
+              "properties": {
+                "Ok": {}
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Err"
+              ],
+              "properties": {
+                "Err": {
+                  "$ref": "#/$defs/fault"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

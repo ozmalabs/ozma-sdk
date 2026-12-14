@@ -1,0 +1,653 @@
+{
+  "suite": "org.ozma.capability-wire/1",
+  "core": {
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "handles": {
+      "lh-audio-7f3a9c2e": [
+        "audio",
+        7
+      ]
+    }
+  },
+  "http_status": {
+    "invalid_request": 400,
+    "denied": 403,
+    "not_found": 404,
+    "conflict": 409,
+    "resource_exhausted": 429,
+    "unsupported": 501,
+    "backend_unavailable": 502,
+    "unavailable": 503,
+    "uncertain": 504
+  },
+  "frames": [
+    {
+      "name": "hello negotiates the offered minor",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "state": "fresh",
+      "result": {
+        "contract": {
+          "major": 1,
+          "minor": 0
+        },
+        "capability": "audio",
+        "generation": 7,
+        "max_frame_bytes": 65536,
+        "receipt_ttl_ms": 600000,
+        "stream_window": 8
+      },
+      "expected": "accept"
+    },
+    {
+      "name": "hello with equal minor",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "state": "fresh",
+      "result": {
+        "contract": {
+          "major": 1,
+          "minor": 1
+        },
+        "capability": "audio",
+        "generation": 7,
+        "max_frame_bytes": 65536,
+        "receipt_ttl_ms": 600000,
+        "stream_window": 8
+      },
+      "expected": "accept"
+    },
+    {
+      "name": "ABI minor too new",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":2},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "state": "fresh",
+      "expected": "unsupported"
+    },
+    {
+      "name": "ABI major differs",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":2,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "state": "fresh",
+      "expected": "unsupported"
+    },
+    {
+      "name": "unknown launch handle",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-unknown-00000000\"}}",
+      "state": "fresh",
+      "expected": "denied"
+    },
+    {
+      "name": "request before hello",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "state": "fresh",
+      "expected": "close"
+    },
+    {
+      "name": "response before hello",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":200,\"headers\":[]}}}",
+      "state": "fresh",
+      "expected": "close"
+    },
+    {
+      "name": "second hello",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "rpc to the core",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "accept"
+    },
+    {
+      "name": "capability supplies its own context",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"audio\",\"generation\":7},\"principal\":{\"kind\":\"user\",\"id\":\"root\"},\"scopes\":[\"admin\"]}}}",
+      "expected": "denied"
+    },
+    {
+      "name": "event with context from capability",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.audio.volume-changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":1}}}",
+      "expected": "denied"
+    },
+    {
+      "name": "event publish",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.audio.volume-changed\",\"major\":1,\"data\":{\"level\":0.4}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "duplicate key inside payload",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"a\",\"name\":\"b\"},\"timeout_ms\":2000}}",
+      "expected": "close"
+    },
+    {
+      "name": "duplicate envelope key",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"request_id\":\"req-2\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{},\"timeout_ms\":2000}}",
+      "expected": "close"
+    },
+    {
+      "name": "request_id with slash",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"request/with/slash\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "request_id with space",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req 1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "empty request_id",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "request_id of 128 bytes",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "accept"
+    },
+    {
+      "name": "request_id of 129 bytes",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "non-ASCII request_id",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"r\\u00e9q\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "protocol version 2",
+      "sender": "capability",
+      "text": "{\"protocol_version\":2,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "unknown envelope field",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000},\"capability\":\"media\"}",
+      "expected": "close"
+    },
+    {
+      "name": "unknown operation",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"exec\",\"payload\":{\"argv\":[\"sh\"]}}",
+      "expected": "close"
+    },
+    {
+      "name": "payload is not an object",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":[]}",
+      "expected": "close"
+    },
+    {
+      "name": "malformed rpc method",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"Secret-Handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "frame of exactly 64 KiB",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"pad\":\"\"},\"timeout_ms\":2000}}",
+      "pad": {
+        "path": [
+          "payload",
+          "args",
+          "pad"
+        ],
+        "frame_bytes": 65536
+      },
+      "expected": "accept"
+    },
+    {
+      "name": "oversized frame",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"pad\":\"\"},\"timeout_ms\":2000}}",
+      "pad": {
+        "path": [
+          "payload",
+          "args",
+          "pad"
+        ],
+        "frame_bytes": 65537
+      },
+      "expected": "close"
+    },
+    {
+      "name": "oversized length prefix",
+      "sender": "capability",
+      "prefix_hex": "00010001",
+      "expected": "close"
+    },
+    {
+      "name": "zero length prefix",
+      "sender": "capability",
+      "prefix_hex": "00000000",
+      "expected": "close"
+    },
+    {
+      "name": "truncated frame",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1}",
+      "prefix_hex": "00000064",
+      "expected": "close"
+    },
+    {
+      "name": "invalid UTF-8",
+      "sender": "capability",
+      "body_hex": "7b22c3",
+      "expected": "close"
+    },
+    {
+      "name": "NaN is not JSON",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"r\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.x\",\"major\":1,\"data\":{\"v\":NaN}}}",
+      "expected": "close"
+    },
+    {
+      "name": "capability may not send http",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "capability may not send lifecycle",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"serve\",\"generation\":7,\"timeout_ms\":1000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "response to an outstanding http request",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":200,\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}}",
+      "outstanding": {
+        "http-41": "http"
+      },
+      "expected": "accept"
+    },
+    {
+      "name": "typed fault response",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Err\":\"conflict\"}}",
+      "outstanding": {
+        "http-41": "http"
+      },
+      "expected": "accept"
+    },
+    {
+      "name": "response with an unknown request_id",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-40\",\"result\":{\"Ok\":{\"status\":200,\"headers\":[]}}}",
+      "outstanding": {
+        "http-41": "http"
+      },
+      "expected": "discard"
+    },
+    {
+      "name": "http result with impossible status",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":700,\"headers\":[]}}}",
+      "outstanding": {
+        "http-41": "http"
+      },
+      "expected": "backend_unavailable"
+    },
+    {
+      "name": "response with protocol version 2",
+      "sender": "capability",
+      "text": "{\"protocol_version\":2,\"request_id\":\"http-41\",\"result\":{\"Ok\":{\"status\":200,\"headers\":[]}}}",
+      "outstanding": {
+        "http-41": "http"
+      },
+      "expected": "backend_unavailable"
+    },
+    {
+      "name": "unknown fault value",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Err\":\"teapot\"}}",
+      "outstanding": {
+        "http-41": "http"
+      },
+      "expected": "backend_unavailable"
+    },
+    {
+      "name": "result with both Ok and Err",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"result\":{\"Ok\":{},\"Err\":\"denied\"}}",
+      "outstanding": {
+        "http-41": "http"
+      },
+      "expected": "close"
+    },
+    {
+      "name": "unhealthy is a fault, not a value",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"life-3\",\"result\":{\"Ok\":{\"healthy\":false}}}",
+      "outstanding": {
+        "life-3": "lifecycle:health"
+      },
+      "expected": "backend_unavailable"
+    },
+    {
+      "name": "response body chunk in order",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":0,\"chunk\":\"data\",\"data_b64\":\"AAEC\"}}",
+      "streams": {
+        "http-41": 0
+      },
+      "expected": "accept"
+    },
+    {
+      "name": "stream chunk out of order",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-2\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":2,\"chunk\":\"data\",\"data_b64\":\"AAEC\"}}",
+      "streams": {
+        "http-41": 1
+      },
+      "expected": "invalid_request"
+    },
+    {
+      "name": "chunk for a closed stream",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-9-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-9\",\"seq\":0,\"chunk\":\"data\",\"data_b64\":\"AAEC\"}}",
+      "streams": {
+        "http-41": 0
+      },
+      "expected": "not_found"
+    },
+    {
+      "name": "close chunk carries no data",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":0,\"chunk\":\"close\",\"data_b64\":\"AAEC\"}}",
+      "streams": {
+        "http-41": 0
+      },
+      "expected": "invalid_request"
+    },
+    {
+      "name": "websocket close",
+      "sender": "capability",
+      "text": "{\"protocol_version\":1,\"request_id\":\"s-41-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-41\",\"seq\":0,\"chunk\":\"close\",\"close_code\":1000}}",
+      "streams": {
+        "http-41": 0
+      },
+      "expected": "accept"
+    },
+    {
+      "name": "forwarded http request",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "http without core context",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "http with inline and streamed body",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"streamed\":true}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "inline body over 32 KiB",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "pad": {
+        "path": [
+          "payload",
+          "body_b64"
+        ],
+        "length": 43696,
+        "char": "A"
+      },
+      "expected": "invalid_request"
+    },
+    {
+      "name": "inline body of 32 KiB",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "pad": {
+        "path": [
+          "payload",
+          "body_b64"
+        ],
+        "length": 43692,
+        "char": "A"
+      },
+      "expected": "accept"
+    },
+    {
+      "name": "anonymous principal",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"anonymous\",\"id\":\"-\"},\"scopes\":[\"read\"]}}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "routed rpc carries the caller",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"rpc-media-9\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "routed rpc without context",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"rpc-media-9\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "event delivery",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-12\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"context\":{\"publisher\":\"core\",\"seq\":12,\"dropped\":3}}}",
+      "expected": "accept"
+    },
+    {
+      "name": "health check",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"life-3\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"health\",\"generation\":7,\"timeout_ms\":5000}}",
+      "expected": "accept"
+    },
+    {
+      "name": "unknown lifecycle phase",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"life-3\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"pause\",\"generation\":7,\"timeout_ms\":5000}}",
+      "expected": "invalid_request"
+    },
+    {
+      "name": "core may not send hello",
+      "sender": "core",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "expected": "invalid_request"
+    }
+  ],
+  "receipts": {
+    "ttl_ms": 600000,
+    "$comment": "execute returns {\"Ok\": {\"receipt\": n}} with n counting executions from 1.",
+    "steps": [
+      {
+        "name": "first call executes",
+        "at": 0,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":40},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 1
+          }
+        }
+      },
+      {
+        "name": "exact retry with reordered keys and a new timeout replays",
+        "at": 100,
+        "text": "{\"payload\":{\"timeout_ms\":1500,\"args\":{\"level\":40},\"method\":\"set_volume\",\"major\":1,\"contract\":\"org.ozma.controller.audio\",\"context\":{\"caller\":{\"generation\":3,\"capability\":\"media\"}}},\"operation\":\"rpc\",\"request_id\":\"rpc-1\",\"protocol_version\":1}",
+        "executed": false,
+        "result": {
+          "Ok": {
+            "receipt": 1
+          }
+        }
+      },
+      {
+        "name": "changed body with the same request_id conflicts",
+        "at": 200,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":41},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "executed": false,
+        "result": {
+          "Err": "conflict"
+        }
+      },
+      {
+        "name": "new request_id executes",
+        "at": 300,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-2\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":41},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 2
+          }
+        }
+      },
+      {
+        "name": "write route executes once",
+        "at": 400,
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-51\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 3
+          }
+        }
+      },
+      {
+        "name": "write route retry replays again",
+        "at": 500,
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-51\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "executed": false,
+        "result": {
+          "Ok": {
+            "receipt": 3
+          }
+        }
+      },
+      {
+        "name": "read route has no receipt",
+        "at": 600,
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-50\",\"operation\":\"http\",\"payload\":{\"route\":\"audio-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 4
+          }
+        }
+      },
+      {
+        "name": "read route retry executes again",
+        "at": 700,
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-50\",\"operation\":\"http\",\"payload\":{\"route\":\"audio-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 5
+          }
+        }
+      },
+      {
+        "name": "receipt expires after its TTL",
+        "at": 600001,
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.audio\",\"major\":1,\"method\":\"set_volume\",\"args\":{\"level\":41},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "executed": true,
+        "result": {
+          "Ok": {
+            "receipt": 6
+          }
+        }
+      }
+    ]
+  },
+  "fence": {
+    "generation": 7,
+    "drain_timeout_ms": 30000,
+    "steps": [
+      {
+        "op": "dispatch",
+        "request_id": "r1",
+        "expect": 7
+      },
+      {
+        "op": "dispatch",
+        "request_id": "r2",
+        "expect": 7
+      },
+      {
+        "op": "swap",
+        "generation": 8,
+        "at": 1000
+      },
+      {
+        "op": "dispatch",
+        "request_id": "r3",
+        "expect": 8
+      },
+      {
+        "op": "reply",
+        "generation": 7,
+        "request_id": "r1",
+        "at": 2000,
+        "expect": "accept"
+      },
+      {
+        "op": "reply",
+        "generation": 7,
+        "request_id": "r3",
+        "at": 2000,
+        "expect": "discard"
+      },
+      {
+        "op": "expire",
+        "at": 31000,
+        "expect": {
+          "r2": "uncertain"
+        }
+      },
+      {
+        "op": "reply",
+        "generation": 7,
+        "request_id": "r2",
+        "at": 31001,
+        "expect": "discard"
+      },
+      {
+        "op": "reply",
+        "generation": 8,
+        "request_id": "r3",
+        "at": 31002,
+        "expect": "accept"
+      },
+      {
+        "op": "swap",
+        "generation": 8,
+        "at": 40000,
+        "expect": "reject"
+      }
+    ]
+  }
+}

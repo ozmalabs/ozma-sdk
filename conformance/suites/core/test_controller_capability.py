@@ -1,0 +1,308 @@
+# SPDX-License-Identifier: MIT
+"""Controller capability manifests and the capability wire.
+
+Signatures are checked for shape and crypto policy. When the optional
+`cryptography` package provides ML-DSA, they are also verified against the
+test keys; otherwise any well-formed signature from a trusted key counts.
+"""
+import copy
+import json
+from pathlib import Path
+import struct
+import sys
+import unittest
+
+from jsonschema import Draft202012Validator, ValidationError
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tools'))
+import controller_capability as cc
+
+GOLDEN = ROOT / 'conformance/golden'
+MANIFESTS = json.loads((GOLDEN / 'controller-capability-v1.json').read_text())
+WIRE = json.loads((GOLDEN / 'capability-wire-v1.json').read_text())
+CORE = MANIFESTS['core']
+DOCS = MANIFESTS['manifests']
+
+
+def patched(doc, patches):
+    doc = copy.deepcopy(doc)
+    for patch in patches:
+        parent = doc
+        for key in patch['path'][:-1]:
+            parent = parent[key]
+        last = patch['path'][-1]
+        if patch.get('remove'):
+            del parent[last]
+        elif isinstance(parent, list) and last == len(parent):
+            parent.append(patch['value'])
+        else:
+            parent[last] = patch['value']
+    return doc
+
+
+def frame_bytes(row):
+    if 'body_hex' in row:
+        body = bytes.fromhex(row['body_hex'])
+    elif 'text' in row:
+        body = row['text'].encode('utf-8')
+        if 'pad' in row:
+            pad = row['pad']
+            env = json.loads(row['text'])
+            parent = env
+            for key in pad['path'][:-1]:
+                parent = parent[key]
+            if 'length' in pad:
+                parent[pad['path'][-1]] = pad['char'] * pad['length']
+            else:
+                base = len(json.dumps(env, separators=(',', ':')).encode())
+                parent[pad['path'][-1]] = 'x' * (pad['frame_bytes'] - base)
+            body = json.dumps(env, separators=(',', ':')).encode()
+            if 'frame_bytes' in pad:
+                assert len(body) == pad['frame_bytes']
+    else:
+        body = b''
+    prefix = bytes.fromhex(row['prefix_hex']) if 'prefix_hex' in row else struct.pack('>I', len(body))
+    return prefix + body
+
+
+def crypto_verify():
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa  # noqa: F401
+    except ImportError:
+        return cc.shape_verify
+    return cc.crypto_verify
+
+
+def classify(row):
+    """Outcome of one frame vector: accept, discard, close or a fault value."""
+    data = frame_bytes(row)
+    try:
+        if row['sender'] == 'core':
+            env, rest = cc.read_frame(data)
+            assert not rest
+            if cc.check_envelope(env) == 'request':
+                cc.check_request(env, 'core')
+            return 'accept', env
+        connection = cc.Connection(WIRE['core']['contract'],
+                                   {h: tuple(b) for h, b in WIRE['core']['handles'].items()})
+        if row.get('state') != 'fresh':
+            connection.bound = ('audio', 7)
+        connection.outstanding.update(row.get('outstanding', {}))
+        connection.streams.update(row.get('streams', {}))
+        return connection.receive(data)
+    except cc.Close:
+        return 'close', None
+    except cc.Fault as fault:
+        return fault.fault, None
+
+
+class ControllerCapabilityManifest(unittest.TestCase):
+    def test_schemas_and_registry(self):
+        registry = json.loads((ROOT / 'spec/registry.json').read_text())
+        documents = {row['id']: row.get('document') for row in registry['schemas']}
+        for identifier, path in (('org.ozma.controller-capability/1', cc.MANIFEST_SCHEMA),
+                                 ('org.ozma.capability-wire/1', cc.WIRE_SCHEMA)):
+            self.assertEqual(ROOT / 'spec' / documents[identifier], path)
+            Draft202012Validator.check_schema(json.loads(path.read_text()))
+
+    def test_valid_set(self):
+        self.assertEqual(cc.verify_set(list(DOCS.values()), CORE), ['audio', 'example.terminal', 'media'])
+        for doc in DOCS.values():
+            cc.check_dispatch(doc, MANIFESTS['dispatch_document'])
+
+    def test_signing_message(self):
+        import hashlib
+        doc = DOCS[MANIFESTS['signing']['manifest']]
+        signature = doc['signatures'][MANIFESTS['signing']['signature']]
+        message = cc.signing_message(doc, signature)
+        self.assertEqual(hashlib.sha256(message).hexdigest(), MANIFESTS['signing']['message_sha256'])
+        self.assertEqual(message[:64].hex(), MANIFESTS['signing']['message_prefix_hex'])
+        # Key order in the manifest does not change the signed bytes.
+        reordered = dict(doc, manifest=dict(reversed(list(doc['manifest'].items()))))
+        self.assertEqual(cc.signing_message(reordered, signature), message)
+        # The algorithm ID is part of the signed bytes.
+        self.assertNotEqual(cc.signing_message(doc, dict(signature, algorithm='ml-dsa-87')), message)
+
+    def test_policy_cases(self):
+        verify = crypto_verify()
+        trust_all = {k: (v['algorithm'], bytes.fromhex(v['public_key_hex'])) for k, v in MANIFESTS['trust'].items()}
+        for case in MANIFESTS['policy_cases']:
+            with self.subTest(case['name']):
+                if case.get('requires_crypto') and verify is cc.shape_verify:
+                    self.skipTest('needs cryptography with ML-DSA')
+                doc = dict(DOCS['audio'], signatures=[MANIFESTS['signature_pool'][s] for s in case['signatures']])
+                trust = {k: trust_all[k] for k in case.get('trust', trust_all)}
+                policy = MANIFESTS['policies'][case['policy']]
+                admit = lambda: cc.admit(doc, trust, policy, verify, MANIFESTS['algorithms'])
+                if case['expected'] == 'accept':
+                    self.assertTrue(admit())
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        admit()
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_signatures_verify(self):
+        verify = crypto_verify()
+        if verify is cc.shape_verify:
+            self.skipTest('cryptography with ML-DSA is not installed')
+        trust = MANIFESTS['trust']
+        signatures = [(DOCS[name], s) for name in DOCS for s in DOCS[name]['signatures']]
+        signatures += [(DOCS['audio'], MANIFESTS['signature_pool'][label]) for label in trust]
+        for doc, signature in signatures:
+            with self.subTest(doc['manifest']['id'], key=signature['key_id']):
+                key = bytes.fromhex(trust[signature['key_id']]['public_key_hex'])
+                self.assertTrue(verify(doc, signature, key))
+                changed = patched(doc, [{'path': ['manifest', 'version'], 'value': '9.9.9'}])
+                self.assertFalse(verify(changed, signature, key))
+                relabelled = dict(signature, key_id=signature['key_id'] + 'x')
+                self.assertFalse(verify(doc, relabelled, key))
+
+    def test_manifest_cases(self):
+        for case in MANIFESTS['manifest_cases']:
+            with self.subTest(case['name']):
+                doc = patched(DOCS[case['manifest']], case['patch'])
+                if case['reason'] == 'schema':
+                    self.assertRaises(ValidationError, cc.verify_manifest, doc)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_manifest(doc)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_set_cases(self):
+        for case in MANIFESTS['set_cases']:
+            with self.subTest(case['name']):
+                docs = copy.deepcopy(DOCS)
+                for patch in case['patch']:
+                    docs[patch['manifest']] = patched(docs[patch['manifest']], [patch])
+                if case['reason'] == 'schema':
+                    self.assertRaises(ValidationError, cc.verify_set, list(docs.values()), CORE)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_set(list(docs.values()), CORE)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_update_cases(self):
+        for case in MANIFESTS['update_cases']:
+            with self.subTest(case['name']):
+                new = patched(DOCS[case['manifest']], case['patch'])
+                if case['expected'] == 'accept':
+                    cc.check_update(list(DOCS.values()), new, CORE)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.check_update(list(DOCS.values()), new, CORE)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_dispatch_template_must_match(self):
+        dispatch = copy.deepcopy(MANIFESTS['dispatch_document'])
+        dispatch['templates'][0]['instanceKey'] = 'per-session'
+        with self.assertRaisesRegex(ValueError, 'instance_key differs'):
+            cc.check_dispatch(DOCS['audio'], dispatch)
+        dispatch = copy.deepcopy(MANIFESTS['dispatch_document'])
+        dispatch['templates'][0]['resources'].pop()
+        with self.assertRaisesRegex(ValueError, 'differ from manifest lease requests'):
+            cc.check_dispatch(DOCS['audio'], dispatch)
+        with self.assertRaisesRegex(ValueError, 'not found'):
+            cc.check_dispatch(patched(DOCS['audio'], [{'path': ['manifest', 'dispatch', 'template', 'revision'],
+                                                       'value': '2'}]), MANIFESTS['dispatch_document'])
+
+    def test_route_resolution(self):
+        docs = list(DOCS.values())
+        for row in MANIFESTS['routes']:
+            with self.subTest(method=row['method'], path=row['path']):
+                found = cc.resolve_route(docs, row['method'], row['path'])
+                got = None if found is None else 'method' if found[1] is None else [found[0], found[1]['id']]
+                self.assertEqual(got, row['expected'])
+
+    def test_core_rechecks_route_scope(self):
+        docs = list(DOCS.values())
+        payload = json.loads(next(r['text'] for r in WIRE['frames'] if r['name'] == 'forwarded http request'))['payload']
+        self.assertEqual(cc.authorize_http(docs, payload)[0], 'audio')
+        reader = copy.deepcopy(payload)
+        reader['context']['scopes'] = ['read']
+        with self.assertRaises(cc.Fault) as caught:
+            cc.authorize_http(docs, reader)
+        self.assertEqual(caught.exception.fault, 'denied')
+        wrong = dict(payload, route='audio-read')
+        with self.assertRaises(cc.Fault) as caught:
+            cc.authorize_http(docs, wrong)
+        self.assertEqual(caught.exception.fault, 'not_found')
+
+
+class CapabilityWire(unittest.TestCase):
+    def test_fault_mapping_is_total(self):
+        self.assertEqual(WIRE['http_status'], cc.HTTP_STATUS)
+        self.assertEqual(set(cc.HTTP_STATUS), set(cc.FAULTS))
+        self.assertEqual(len(set(cc.HTTP_STATUS.values())), len(cc.FAULTS))
+        for fault in cc.FAULTS:
+            self.assertTrue(400 <= cc.http_status(fault) <= 599)
+
+    def test_faults_are_the_broker_faults(self):
+        self.assertEqual(cc.FAULTS, ('invalid_request', 'denied', 'unsupported', 'conflict', 'not_found',
+                                     'resource_exhausted', 'unavailable', 'backend_unavailable', 'uncertain'))
+
+    def test_frames(self):
+        for row in WIRE['frames']:
+            with self.subTest(row['name']):
+                outcome, value = classify(row)
+                self.assertEqual(outcome, row['expected'])
+                if 'result' in row:
+                    self.assertEqual(value, row['result'])
+
+    def test_encode_refuses_oversized_frames(self):
+        envelope = {'protocol_version': 1, 'request_id': 'r', 'operation': 'event',
+                    'payload': {'topic': 'org.ozma.x', 'major': 1, 'data': {'pad': 'x' * cc.MAX_FRAME_BYTES}}}
+        with self.assertRaises(cc.Fault) as caught:
+            cc.encode_frame(envelope)
+        self.assertEqual(caught.exception.fault, 'resource_exhausted')
+        envelope['payload']['data']['pad'] = 'x'
+        self.assertEqual(cc.read_frame(cc.encode_frame(envelope)), (envelope, b''))
+
+    def test_receipts(self):
+        docs = list(DOCS.values())
+        receipts = cc.Receipts(WIRE['receipts']['ttl_ms'])
+        executions = []
+
+        def execute(env):
+            executions.append(env['request_id'])
+            return {'Ok': {'receipt': len(executions)}}
+
+        for step in WIRE['receipts']['steps']:
+            with self.subTest(step['name']):
+                env, _ = cc.read_frame(struct.pack('>I', len(step['text'].encode())) + step['text'].encode())
+                self.assertEqual(cc.check_envelope(env), 'request')
+                before = len(executions)
+                if cc.needs_receipt(env, docs):
+                    result, executed = receipts.submit(env, step['at'], execute)
+                else:
+                    result, executed = execute(env), True
+                self.assertEqual((result, executed), (step['result'], step['executed']))
+                self.assertEqual(len(executions) - before, int(step['executed']))
+
+    def test_canonical_numbers(self):
+        # RFC 8785 number forms, which differ from Python's repr.
+        for value, text in ((1e21, '1e+21'), (1e20, '100000000000000000000'), (1e-7, '1e-7'),
+                            (0.000001, '0.000001'), (-0.5, '-0.5'), (0.0, '0'), (3, '3'), (1.5e300, '1.5e+300')):
+            self.assertEqual(cc.canonical(value).decode(), text)
+        self.assertEqual(cc.canonical({'b': 1, 'a': [True, None, 'é']}).decode(), '{"a":[true,null,"é"],"b":1}')
+
+    def test_generation_fence(self):
+        spec = WIRE['fence']
+        fence = cc.Fence(spec['generation'])
+        for step in spec['steps']:
+            with self.subTest(step):
+                if step['op'] == 'dispatch':
+                    self.assertEqual(fence.dispatch(step['request_id']), step['expect'])
+                elif step['op'] == 'swap' and step.get('expect') == 'reject':
+                    self.assertRaises(ValueError, fence.swap, step['generation'], step['at'], spec['drain_timeout_ms'])
+                elif step['op'] == 'swap':
+                    fence.swap(step['generation'], step['at'], spec['drain_timeout_ms'])
+                elif step['op'] == 'expire':
+                    self.assertEqual(fence.expire(step['at']), step['expect'])
+                else:
+                    self.assertEqual(fence.reply(step['generation'], step['request_id'], step['at']), step['expect'])
+
+
+if __name__ == '__main__':
+    unittest.main()
