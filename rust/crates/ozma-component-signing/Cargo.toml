@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "ozma-component-signing"
+description = "ML-DSA-65/Ed25519 signature profiles, component manifests and signed release verification for Ozma"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+ed25519-dalek.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

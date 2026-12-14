@@ -17,7 +17,8 @@ Pin the specifications to an SDK tag; see [VERSION](VERSION). The runtime
 
 **Implementation targets:** the [reference index](spec/README.md) identifies
 contract revisions, encoded boundaries and evidence by profile.
-**Available here:** TypeScript protocol bindings and adoption planning, Python
+**Available here:** TypeScript protocol bindings and adoption planning, Rust
+broker, peer-credential and component-signing crates, Python
 contract and authoring tools, examples and conformance fixtures.
 **Qualification targets:** Fabric assurance, provider commissioning and other
 draft profiles have only the evidence listed in the index.
@@ -34,7 +35,8 @@ spec/
   prose/              Device IR, display platform, widget and app authoring specs
   prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)
   openapi/            Published node and controller API snapshots (planned)
-rust/                 Reserved for planned contract crates and client
+rust/                 Shared contract crates: broker envelope, peer
+                      credentials, component signing
 typescript/           @ozma/sdk: committed protobuf-es bindings, tests (M3)
 python/               Reserved for planned Python package
 kotlin/ cpp/          Reserved for planned generated packages
@@ -70,6 +72,14 @@ import { HelloSchema, WireFormat } from "@ozma/sdk";
 
 Codegen is pinned (`buf` 1.47.2, `protoc-gen-es` 2.13.0) and CI regenerates and
 fails on drift. Never hand-edit `typescript/src/gen`.
+
+## Rust
+
+[`rust/`](rust/README.md) is a Cargo workspace (MIT) with the crates shared by
+the Ozma runtime and OzmaOS: `ozma-broker-contracts`, `ozma-peer-credentials`
+and `ozma-component-signing` (ML-DSA-65 signed component manifests and
+releases). Consumers use git or path dependencies; the crates are not
+published to crates.io.
 
 ## Using the SDK from the Ozma repository
 

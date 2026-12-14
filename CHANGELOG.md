@@ -1,5 +1,11 @@
 # SDK reference changelog
 
+## Unreleased
+
+- Add the `rust/` Cargo workspace with `ozma-broker-contracts`,
+  `ozma-peer-credentials` and `ozma-component-signing`, moved from `ozmaos`
+  and `ozma-component` and relicensed under MIT.
+
 ## 0.1.0-dev.12
 
 - Fix schema acceptance of valid CMSIS-SVD imports, non-executable widget
