@@ -1139,6 +1139,10 @@ def check_request(env, sender):
         raise Fault('denied', 'authority comes from the core, not from capability payloads')
     if sender == 'core' and op in ('rpc', 'event') and not has_context:
         raise Fault('invalid_request', f'core {op} must carry its context')
+    if sender == 'core' and op == 'event':
+        context = env['payload']['context']
+        if not isinstance(context, dict) or context.get('delivery_id') != env['request_id']:
+            raise Fault('invalid_request', 'event delivery_id must equal the envelope request_id')
 
 
 def negotiate(core_abi, offered):
@@ -1160,8 +1164,15 @@ def abi_features(env):
         used.append('hello readmit')
     if op in ('http', 'rpc'):
         used += [f'{op} context {k}' for k in ('auth_method', 'client_cert') if k in p.get('context', {})]
+        if 'provider_grant' in p.get('context', {}):
+            used.append(f'{op} context provider_grant')
         if any(k in p.get('context', {}) for k in ('principal', 'session')):
             used.append(f'{op} context qualified identity')
+    if op == 'event' and 'context' in p:
+        if 'provider_grant' in p['context']:
+            used.append('event context provider_grant')
+        if 'delivery_id' in p['context']:
+            used.append('event context delivery_id')
     if op == 'rpc':
         used += [f'rpc {k}' for k in ('streamed', 'response_stream') if k in p]
     if op == 'stream' and 'continues' in p:
@@ -1177,6 +1188,44 @@ def check_abi(env, minor):
     """invalid_request for a 1.1 field on a connection that negotiated minor 0."""
     if minor < 1 and (used := abi_features(env)):
         raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.1')
+
+
+def select_provider_grant(grant, provider):
+    """Validate provider-grant envelope, uniqueness, token encoding and audience.
+
+    Cryptographic/token-record verification remains provider-local. This
+    helper models the shape and exact-audience checks a provider performs
+    before consulting its authorization record.
+    """
+    if (not isinstance(grant, dict) or type(grant.get('version')) is not int or grant.get('version') != 1
+            or not isinstance(grant.get('grants'), list)):
+        raise Fault('denied', 'missing or unsupported provider grant')
+    seen, matches = set(), []
+    for entry in grant['grants']:
+        if not isinstance(entry, dict) or set(entry) != {'provider', 'token'}:
+            raise Fault('denied', 'malformed provider grant entry')
+        ref, token = entry['provider'], entry['token']
+        if (not isinstance(ref, dict) or set(ref) != {'mesh', 'id'}
+                or any(not isinstance(ref[k], str) or not ref[k] for k in ('mesh', 'id'))):
+            raise Fault('denied', 'malformed provider audience')
+        identity = (ref['mesh'], ref['id'])
+        if identity in seen:
+            raise Fault('denied', 'duplicate provider audience')
+        seen.add(identity)
+        if not isinstance(token, str) or not token.startswith('pg1_'):
+            raise Fault('denied', 'malformed provider grant token')
+        encoded = token[4:]
+        try:
+            decoded = base64.urlsafe_b64decode(encoded + '=')
+        except (ValueError, base64.binascii.Error):
+            raise Fault('denied', 'malformed provider grant token')
+        if len(encoded) != 43 or len(decoded) != 32 or base64.urlsafe_b64encode(decoded).decode().rstrip('=') != encoded:
+            raise Fault('denied', 'malformed provider grant token')
+        if identity == (provider.get('mesh'), provider.get('id')):
+            matches.append(token)
+    if len(matches) != 1:
+        raise Fault('denied', 'provider grant audience does not match exactly once')
+    return matches[0]
 
 
 def check_result(operation, result, phase=None):

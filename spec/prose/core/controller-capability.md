@@ -1363,21 +1363,102 @@ still verify byte for byte.
 
 ## Pending joint review
 
-The provider grant proposal still needs joint review with OzmaOS. The A4
-contract is unpublished, so the historical SDK pins are evidence and not
-compatibility targets.
+### A44 provider grants
 
-**A44-PROVIDER-GRANT.** A provider effect requires both controller scope and a
-provider grant, independently verified at the provider effect boundary. Grant
-issuer/integrity, binding to principal/session, dispatch/instance/generation
-and request/effect, operation/object naming, expiry, revocation linearization,
-and in-flight uncertain outcomes remain unresolved. Until this contract is
-specified, a provider-backed effect with no verified grant is unsupported or
-denied; absence of `context.provider_grant` must never be interpreted as
-authorization. The current ABI 1.1 schema intentionally has no provider-grant
-field yet, so effectful provider integrations remain blocked pending joint
-review. Preserve SDK pins `549db9b` and `cb78be1` as historical evidence; their
-lease-identity difference is not a wire-compatibility requirement.
+The A4 contract is unpublished. The historical SDK pins `549db9b` and
+`cb78be1` are evidence; their lease-identity difference is not a wire
+compatibility requirement.
+
+Provider effects require both controller authorization for the dispatched
+route and a provider grant. Neither authorization implies the other. The core
+places `context.provider_grant` on HTTP, RPC, and effect-capable event
+deliveries. It has `version: 1` and a `grants` array. Each entry contains the
+provider's canonical qualified identity `{mesh,id}` and an opaque `pg1_` token
+whose unpadded base64url suffix decodes to 32 bytes. Provider references in a
+single array are unique. A provider accepts exactly one entry matching its
+canonical identity. It denies absent, duplicate, unknown-version, malformed,
+wrong-audience, and otherwise ambiguous grants. The provider identity is only
+a selector; it conveys no authority. No legacy or implicit-grant fallback is
+permitted. Absence of `provider_grant` means no grant is present; if the field
+is present its `grants` array must contain at least one entry. An empty array
+is malformed.
+
+After the route is authorized, the core obtains a grant over an authenticated
+controller-to-provider channel. The provider allowlists the authenticated
+controller identity, derives every claim from that trusted issuance request,
+and never trusts scope or claims supplied by a capability. It stores only the
+token hash alongside its authorization record. The provider intersects the
+controller's route decision with its own policy before issuing. A grant binds the issuer and
+provider audience; route and protocol method; effective controller scope and
+authentication constraints; principal and session as qualified identities,
+including explicit absence; verified `on_behalf_of` caller as capability ID
+and generation, including absence; target capability ID and generation;
+dispatch, manifest revision, and process instance; request or event delivery
+identity; and provider policy decision ID and revision. Missing or mismatched
+claims deny.
+
+Provider claims authorize canonical operation/object pairs. The provider
+registry defines which operations are object-free. An empty object list
+authorizes only those declared object-free operations. Missing, unknown, or
+mismatched operation or object fields deny. Grants expire no later than the
+request deadline and have a provider-configured maximum lifetime. The provider
+uses a monotonic authorization revision. Issuance records the revision and
+decision; authenticated policy updates and revocations advance revision.
+Providers reject stale or unknown freshness. The provider-configured
+stale-authority window is at most 30 seconds and applies only to cached
+authenticated authority state; it never extends grant expiry. If the provider
+cannot establish freshness before effect admission, it denies the effect (or
+reports `unavailable` if freshness cannot be checked); no effect was admitted.
+A grant-issuance failure is likewise `denied` or `unavailable` and cannot be
+reported as an admitted effect. When the provider is unreachable, the
+controller reports `unavailable` if it can establish the effect request never
+reached admission. If the request may have reached admission but its status or
+reply is lost, the controller reports `uncertain`, not `denied` or
+`unavailable`.
+
+Revocation is serialized by the provider against effect admission. The durable
+effect-admission record is the linearization point: an effect admitted before
+revocation may finish and must be reconciled; one not admitted before
+revocation must not execute. Provider receipt lookup and replay recheck current
+grant validity, audience, freshness, expiry, and revocation before returning
+any receipt. An expired or revoked grant cannot reveal a prior result. The
+controller likewise reauthorizes the route before replaying its request
+receipt.
+
+The provider receipt key is `(authenticated controller identity, target
+capability ID, target generation, request or delivery ID, effect_id)`. The
+target identity prevents collisions between capabilities or generations.
+Dispatch and process instance are grant claims, but are not receipt-key parts:
+they may change on restart or regrant while the logical request and effect
+remain the same. The capability supplies a stable `effect_id` for one logical
+effect, unchanged across retry, redelivery, process restart, and regrant. It is
+unique within that request/delivery and binds to canonical operation, object,
+and payload digest. Exact repeats replay the recorded outcome; reuse with
+different content returns `conflict`. Providers persist a `Pending` record
+before external execution. A `Pending` record with unknown outcome is never
+executed again automatically: the provider reconciles with downstream
+idempotency or reports `uncertain`. An adapter must use downstream idempotency
+or a reconciliation mechanism; it must not claim at-most-once effects when it
+cannot establish them.
+
+For every core-to-capability event delivery, envelope `request_id` MUST equal
+`context.delivery_id`. The core keeps that value stable when it redelivers the
+same event to the same target generation; it uses a different value for a
+different target generation. Thus event redelivery is an exact request retry
+for receipt purposes. Event `seq` remains publisher ordering metadata, not an
+effect ID. Direct provider effects from HTTP/RPC stream frames are
+unsupported: frame sequence is not a stable logical effect identity. Effects
+must be submitted through the request's ordinary effect interface and use an
+explicit stable `effect_id`.
+
+If wall time is unavailable, moves backwards, or cannot be checked against the
+provider's monotonic time anchor, the provider fails closed for new admission.
+The provider persists expiry, revision, and receipt state before acknowledging
+admission. A crash before durable admission means no effect was admitted; a
+crash after admission with no known result leaves `Pending` and requires
+reconciliation. Revocation racing an admitted effect follows the linearization
+rule above. Logs may contain identifiers, decisions, revisions, and outcome
+states, but never grant tokens, bearer credentials, or secret payload bytes.
 
 ## Reference checks
 

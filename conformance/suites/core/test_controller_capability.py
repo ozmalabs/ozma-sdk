@@ -792,6 +792,66 @@ class Revision4QualifiedIdentity(unittest.TestCase):
             with self.subTest(case=case['name']):
                 self.assertFalse(validator.is_valid(case['context']))
 
+
+class Revision5ProviderGrant(unittest.TestCase):
+    def test_provider_grant_shape_and_audience_vectors(self):
+        schema = json.loads((ROOT / 'spec/schemas/core/capability-wire-v1.schema.json').read_text())
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema).evolve(schema=schema['$defs']['providerGrant'])
+        vectors = WIRE['revision_5']['provider_grant_cases']
+        self.assertTrue(validator.is_valid(vectors['valid']))
+        provider = vectors['provider']
+        with self.assertRaises(cc.Fault):
+            cc.select_provider_grant(None, provider)
+        self.assertEqual(cc.select_provider_grant(vectors['valid'], provider), vectors['valid']['grants'][1]['token'])
+        for case in vectors['invalid']:
+            with self.subTest(case=case['name']):
+                if case['name'] in ('unsupported version', 'short token', 'empty grants'):
+                    self.assertFalse(validator.is_valid(case['grant']))
+                else:
+                    self.assertTrue(validator.is_valid(case['grant']))  # context-dependent audience policy
+                with self.assertRaises(cc.Fault):
+                    cc.select_provider_grant(case['grant'], provider)
+
+    def test_event_identity_and_abi_feature_gating(self):
+        schema = json.loads((ROOT / 'spec/schemas/core/capability-wire-v1.schema.json').read_text())
+        event_validator = Draft202012Validator(schema).evolve(schema=schema['$defs']['eventContext'])
+        vectors = WIRE['revision_5']['provider_grant_cases']
+        self.assertTrue(event_validator.is_valid(vectors['event_delivery']))
+        self.assertFalse(event_validator.is_valid({'publisher':'core','seq':17}))
+        http = {'operation':'http','payload':{'context':{'provider_grant':vectors['valid']}}}
+        self.assertIn('http context provider_grant', cc.abi_features(http))
+        event = {'operation':'event','payload':{'context':vectors['event_delivery']}}
+        self.assertIn('event context delivery_id', cc.abi_features(event))
+        self.assertIn('event context provider_grant', cc.abi_features({
+            'operation':'event','payload':{'context':dict(vectors['event_delivery'], provider_grant=vectors['valid'])}}))
+        self.assertRaises(cc.Fault, cc.check_abi, http, 0)
+        self.assertRaises(cc.Fault, cc.check_abi, event, 0)
+
+    def test_effect_replay_decision_vectors_are_explicit(self):
+        rules = {row['name']: row for row in WIRE['revision_5']['provider_grant_cases']['effect_rules']}
+        self.assertEqual(rules['same effect retry']['same_key_and_content'], 'replay')
+        self.assertEqual(rules['same key changed payload digest']['same_key_changed_content'], 'conflict')
+        self.assertEqual(rules['expired or revoked receipt replay']['expected'], 'denied')
+        self.assertEqual(rules['unknown pending after crash']['expected'], 'uncertain_no_automatic_retry')
+        self.assertEqual(rules['grant issuance fails before effect admission']['expected'], 'denied_or_unavailable_no_effect')
+        self.assertEqual(rules['freshness fails before effect admission']['expected'], 'denied_or_unavailable_no_effect')
+        self.assertEqual(rules['provider outage before admission is known']['expected'], 'unavailable_no_effect')
+        self.assertEqual(rules['provider admission may have occurred but status is lost']['expected'], 'uncertain')
+        self.assertEqual(rules['admission persisted but effect reply is lost']['expected'], 'uncertain')
+
+    def test_event_envelope_and_context_identity_must_match(self):
+        for case in WIRE['revision_5']['provider_grant_cases']['event_identity_cases']:
+            with self.subTest(case=case['name']):
+                env = {'request_id': case['request_id'], 'operation': 'event',
+                       'payload': {'context': {'delivery_id': case['delivery_id']}}}
+                if case['expected'] == 'accept':
+                    self.assertIsNone(cc.check_request(env, 'core'))
+                else:
+                    with self.assertRaises(cc.Fault) as caught:
+                        cc.check_request(env, 'core')
+                    self.assertEqual(caught.exception.fault, case['expected'])
+
     def test_manifest_cases(self):
         for case in R4M['manifest_cases']:
             with self.subTest(case['name']):

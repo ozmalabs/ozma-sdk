@@ -117,7 +117,7 @@
     {
       "name": "event with context from capability",
       "sender": "capability",
-      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.audio.volume-changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":1}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.audio.volume-changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":1,\"delivery_id\":\"req-1\"}}}",
       "expected": "denied"
     },
     {
@@ -624,7 +624,7 @@
     {
       "name": "event delivery",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-12\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"context\":{\"publisher\":\"core\",\"seq\":12,\"dropped\":3}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-12\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"context\":{\"publisher\":\"core\",\"seq\":12,\"dropped\":3,\"delivery_id\":\"ev-12\"}}}",
       "expected": "accept"
     },
     {
@@ -684,13 +684,13 @@
     {
       "name": "event delivery on an unsubscribed topic",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-13\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.focus.changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":13}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-13\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.focus.changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":\"core\",\"seq\":13,\"delivery_id\":\"ev-13\"}}}",
       "expected": "not_found"
     },
     {
       "name": "event delivery with a deadline",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-14\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"timeout_ms\":5000,\"context\":{\"publisher\":\"core\",\"seq\":14}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-14\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.core.node.online\",\"major\":1,\"data\":{\"node\":\"n1\"},\"timeout_ms\":5000,\"context\":{\"publisher\":\"core\",\"seq\":14,\"delivery_id\":\"ev-14\"}}}",
       "expected": "accept"
     },
     {
@@ -744,25 +744,25 @@
     {
       "name": "event delivery through a wildcard subscription",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-20\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.playback-changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-20\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.playback-changed\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20,\"delivery_id\":\"ev-20\"}}}",
       "expected": "accept"
     },
     {
       "name": "event delivery on the wildcard prefix itself",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-21\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-21\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20,\"delivery_id\":\"ev-21\"}}}",
       "expected": "not_found"
     },
     {
       "name": "event delivery with another major under a wildcard",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-22\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.playback-changed\",\"major\":2,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-22\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.playback-changed\",\"major\":2,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20,\"delivery_id\":\"ev-22\"}}}",
       "expected": "not_found"
     },
     {
       "name": "event delivery on a wildcard topic",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"ev-23\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.*\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"ev-23\",\"operation\":\"event\",\"payload\":{\"topic\":\"org.ozma.controller.media.*\",\"major\":1,\"data\":{},\"context\":{\"publisher\":{\"capability\":\"media\",\"generation\":3},\"seq\":20,\"delivery_id\":\"ev-23\"}}}",
       "expected": "invalid_request"
     },
     {
@@ -4965,7 +4965,7 @@
       "values": [
         "{\"z\":1,\"a\":2,\"m\":{\"y\":true,\"b\":null}}",
         "{\"big\":9007199254740993,\"neg\":-9007199254740993,\"huge\":123456789012345678901234567890}",
-        "[3,1,2,{\"b\":\"é\",\"a\":\"\\u0000\"}]"
+        "[3,1,2,{\"b\":\"\u00e9\",\"a\":\"\\u0000\"}]"
       ],
       "canonical": [
         {
@@ -5099,6 +5099,192 @@
               "read"
             ]
           }
+        }
+      ]
+    }
+  },
+  "revision_5": {
+    "provider_grant_cases": {
+      "provider": {
+        "mesh": "mesh-west",
+        "id": "storage"
+      },
+      "valid": {
+        "version": 1,
+        "grants": [
+          {
+            "provider": {
+              "mesh": "mesh-east",
+              "id": "catalog"
+            },
+            "token": "pg1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          {
+            "provider": {
+              "mesh": "mesh-west",
+              "id": "storage"
+            },
+            "token": "pg1_AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
+          }
+        ]
+      },
+      "invalid": [
+        {
+          "name": "missing audience",
+          "grant": {
+            "version": 1,
+            "grants": [
+              {
+                "provider": {
+                  "mesh": "mesh-east",
+                  "id": "catalog"
+                },
+                "token": "pg1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+              }
+            ]
+          }
+        },
+        {
+          "name": "duplicate audience",
+          "grant": {
+            "version": 1,
+            "grants": [
+              {
+                "provider": {
+                  "mesh": "mesh-west",
+                  "id": "storage"
+                },
+                "token": "pg1_AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
+              },
+              {
+                "provider": {
+                  "mesh": "mesh-west",
+                  "id": "storage"
+                },
+                "token": "pg1_AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+              }
+            ]
+          }
+        },
+        {
+          "name": "unsupported version",
+          "grant": {
+            "version": 2,
+            "grants": []
+          }
+        },
+        {
+          "name": "short token",
+          "grant": {
+            "version": 1,
+            "grants": [
+              {
+                "provider": {
+                  "mesh": "mesh-west",
+                  "id": "storage"
+                },
+                "token": "pg1_short"
+              }
+            ]
+          }
+        },
+        {
+          "name": "wrong audience",
+          "grant": {
+            "version": 1,
+            "grants": [
+              {
+                "provider": {
+                  "mesh": "mesh-east",
+                  "id": "storage"
+                },
+                "token": "pg1_AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
+              }
+            ]
+          }
+        },
+        {
+          "name": "empty grants",
+          "grant": {
+            "version": 1,
+            "grants": []
+          }
+        },
+        {
+          "name": "noncanonical token encoding",
+          "grant": {
+            "version": 1,
+            "grants": [
+              {
+                "provider": {
+                  "mesh": "mesh-west",
+                  "id": "storage"
+                },
+                "token": "pg1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+              }
+            ]
+          }
+        }
+      ],
+      "event_delivery": {
+        "publisher": "core",
+        "seq": 17,
+        "delivery_id": "deliver-42"
+      },
+      "effect_rules": [
+        {
+          "name": "same effect retry",
+          "same_key_and_content": "replay"
+        },
+        {
+          "name": "same key changed payload digest",
+          "same_key_changed_content": "conflict"
+        },
+        {
+          "name": "expired or revoked receipt replay",
+          "expected": "denied"
+        },
+        {
+          "name": "unknown pending after crash",
+          "expected": "uncertain_no_automatic_retry"
+        },
+        {
+          "name": "stream frame direct effect",
+          "expected": "unsupported"
+        },
+        {
+          "name": "grant issuance fails before effect admission",
+          "expected": "denied_or_unavailable_no_effect"
+        },
+        {
+          "name": "freshness fails before effect admission",
+          "expected": "denied_or_unavailable_no_effect"
+        },
+        {
+          "name": "provider outage before admission is known",
+          "expected": "unavailable_no_effect"
+        },
+        {
+          "name": "provider admission may have occurred but status is lost",
+          "expected": "uncertain"
+        },
+        {
+          "name": "admission persisted but effect reply is lost",
+          "expected": "uncertain"
+        }
+      ],
+      "event_identity_cases": [
+        {
+          "name": "delivery context and envelope identity match",
+          "request_id": "deliver-42",
+          "delivery_id": "deliver-42",
+          "expected": "accept"
+        },
+        {
+          "name": "different delivery identity is rejected",
+          "request_id": "deliver-42",
+          "delivery_id": "deliver-43",
+          "expected": "invalid_request"
         }
       ]
     }

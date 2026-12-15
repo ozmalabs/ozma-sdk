@@ -167,10 +167,38 @@
         }
       }
     },
+    "providerGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "grants"],
+      "properties": {
+        "version": {"const": 1},
+        "grants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/providerGrantEntry"},
+          "description": "At most one grant may name a given qualified provider. Consumers reject duplicate provider references and require exactly one grant for the provider they serve."
+        }
+      },
+      "description": "Opaque provider-issued authorization evidence. It supplements controller scope and never replaces it."
+    },
+    "providerGrantEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "token"],
+      "properties": {
+        "provider": {"$ref": "#/$defs/qualifiedRef"},
+        "token": {
+          "type": "string",
+          "pattern": "^pg1_[A-Za-z0-9_-]{43}$",
+          "description": "Base64url without padding of exactly 32 random bytes; provider treats it as an opaque bearer handle and stores only its hash."
+        }
+      }
+    },
     "httpContext": {
       "type": "object",
       "additionalProperties": false,
-      "description": "ABI 1.1 identity is qualified. Controller scopes authorize the forwarded route only; provider-backed effects require a separately defined and verified provider grant.",
+      "description": "ABI 1.1 identity is qualified. Controller scopes authorize the forwarded route only; provider-backed effects also require a provider grant verified by the provider.",
       "properties": {
         "principal": {
           "$ref": "#/$defs/principal"
@@ -187,6 +215,10 @@
         },
         "client_cert": {
           "$ref": "#/$defs/clientCert"
+        },
+        "provider_grant": {
+          "$ref": "#/$defs/providerGrant",
+          "description": "Controller-carried opaque provider authorization evidence; provider independently verifies it at each effect boundary."
         }
       },
       "description": "Set by the core. The only source of authority for a forwarded request. On a route with auth none it is empty, except for client_cert on a client_cert route; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read, and on ABI 1.1 auth_method.",
@@ -208,7 +240,7 @@
     "rpcContext": {
       "type": "object",
       "additionalProperties": false,
-      "description": "ABI 1.1 identity is qualified. Controller scopes do not authorize provider-backed effects; those remain unavailable until provider-grant semantics are defined and verified.",
+      "description": "ABI 1.1 identity is qualified. Controller scopes do not authorize provider-backed effects; the provider independently verifies provider_grant at each effect boundary.",
       "required": [
         "caller"
       ],
@@ -228,6 +260,9 @@
         },
         "auth_method": {
           "$ref": "#/$defs/authMethod"
+        },
+        "provider_grant": {
+          "$ref": "#/$defs/providerGrant"
         }
       },
       "description": "Set by the core when it routes a call. principal and scopes appear only for a verified on_behalf_of.",
@@ -251,7 +286,8 @@
       "additionalProperties": false,
       "required": [
         "publisher",
-        "seq"
+        "seq",
+        "delivery_id"
       ],
       "properties": {
         "publisher": {
@@ -267,6 +303,13 @@
         "seq": {
           "type": "integer",
           "minimum": 0
+        },
+        "delivery_id": {
+          "$ref": "#/$defs/requestId",
+          "description": "Stable request/delivery identity for one target capability generation; unchanged across redelivery and distinct for another target generation."
+        },
+        "provider_grant": {
+          "$ref": "#/$defs/providerGrant"
         },
         "dropped": {
           "type": "integer",
