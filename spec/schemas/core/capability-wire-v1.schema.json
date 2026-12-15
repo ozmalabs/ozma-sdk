@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ozma.dev/schemas/core/capability-wire-v1.schema.json",
   "title": "Controller capability wire frame (draft)",
-  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind. Contract ABI 1.0 to 1.4 (revisions 4 to 7); a field of a minor is never sent on a connection that negotiated a lower one.",
+  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind. Contract ABI 1.0 to 1.5 (revisions 4 to 8; 1.5 adds no frame field); a field of a minor is never sent on a connection that negotiated a lower one.",
   "oneOf": [
     {
       "$ref": "#/$defs/request"

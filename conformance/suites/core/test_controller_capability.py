@@ -1574,10 +1574,9 @@ class Revision7Manifest(unittest.TestCase):
                     self.assertTrue(verify(doc, sig, trust[(sig['algorithm'], sig['key_id'])]), name)
 
     def test_abi(self):
-        self.assertEqual(cc.ABI, {'major': 1, 'minor': 4})
-        self.assertEqual(SESSION['contract'], cc.ABI)
-        self.assertEqual(R7M['core']['contract'], cc.ABI)
-        self.assertEqual(WIRE['core']['contract'], cc.ABI)
+        self.assertEqual(cc.ABI_1_4, {'major': 1, 'minor': 4})
+        self.assertEqual(SESSION['contract'], cc.ABI_1_4)
+        self.assertEqual(R7M['core']['contract'], cc.ABI_1_4)
         self.assertEqual(cc.abi14_manifest_features(TYPED), [])
         self.assertEqual(cc.abi14_manifest_features(SESSION),
                          ['route authorize browser_session', 'route userinfo browser_session',
@@ -1696,6 +1695,169 @@ class Revision7Wire(unittest.TestCase):
             with self.subTest(row):
                 connection = cc.Connection(WIRE['core']['contract'], handles, manifest=BY_NAME[spec['manifest']])
                 env = {'protocol_version': 1, 'request_id': 'hello-7', 'operation': 'hello',
+                       'payload': {'contract': row['offered'], 'launch_handle': 'lh-audio-7f3a9c2e'}}
+                body = json.dumps(env).encode()
+                try:
+                    outcome, _ = connection.receive(struct.pack('>I', len(body)) + body)
+                except cc.Fault as fault:
+                    outcome = fault.fault
+                self.assertEqual(outcome, row['expect'])
+
+
+R8M = MANIFESTS['revision_8']
+R8W = WIRE['revision_8']
+MEDIA_DOC = MANIFESTS['manifests_r8']['example.media']
+MEDIA = MEDIA_DOC['manifest']
+R8_DOCS = dict(R7_DOCS, **{'example.media': MEDIA_DOC})
+BY_NAME.update({'example.media': MEDIA})
+
+
+class Revision8Manifest(unittest.TestCase):
+    def test_example_manifest_signature(self):
+        verify = crypto_verify()
+        if verify is cc.shape_verify:
+            self.skipTest('cryptography with ML-DSA is not installed')
+        trust = trust_table(MANIFESTS['trust'])
+        [signature] = MEDIA_DOC['signatures']
+        self.assertEqual((signature['algorithm'], signature['key_id']), ('ml-dsa-65', 'pq-2025'))
+        key = trust[(signature['algorithm'], signature['key_id'])]
+        self.assertTrue(verify(MEDIA_DOC, signature, key))
+        tampered = patched(MEDIA_DOC, [{'path': ['manifest', 'routes', 0, 'forward', 'content_types', 1],
+                                        'value': 'text/html'}])
+        self.assertFalse(verify(tampered, signature, key))
+        self.assertEqual(cc.admit(MEDIA_DOC, trust, verify=verify), [signature])
+        # Signing is unchanged: every earlier manifest verifies byte for byte.
+        for name, doc in (list(DOCS.items()) + list(MANIFESTS['manifests_r4'].items())
+                          + list(MANIFESTS['manifests_r5'].items()) + list(MANIFESTS['manifests_r6'].items())
+                          + list(MANIFESTS['manifests_r7'].items())):
+            for sig in doc['signatures']:
+                if (sig['algorithm'], sig['key_id']) in trust:
+                    self.assertTrue(verify(doc, sig, trust[(sig['algorithm'], sig['key_id'])]), name)
+
+    def test_abi(self):
+        self.assertEqual(cc.ABI, {'major': 1, 'minor': 5})
+        self.assertEqual(MEDIA['contract'], cc.ABI)
+        self.assertEqual(R8M['core']['contract'], cc.ABI)
+        self.assertEqual(WIRE['core']['contract'], cc.ABI)
+        self.assertEqual(cc.abi15_manifest_features(SESSION), [])
+        self.assertEqual(cc.abi15_manifest_features(TYPED), [])
+        self.assertEqual(cc.abi15_manifest_features(MEDIA),
+                         ['route hls forward content_types', 'route logs forward content_types'])
+        self.assertEqual(cc.negotiate(cc.ABI, cc.ABI_1_4), cc.ABI_1_4)
+
+    def test_manifest_cases(self):
+        for case in R8M['manifest_cases']:
+            with self.subTest(case['name']):
+                doc = patched(R8_DOCS[case['manifest']], case['patch'])
+                if case['expected'] == 'accept':
+                    cc.verify_manifest(doc)
+                elif case['reason'] == 'schema':
+                    self.assertRaises(ValidationError, cc.verify_manifest, doc)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_manifest(doc)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_reference_check_without_schema(self):
+        # A host that does not run the JSON Schema still refuses every malformed list.
+        base = MEDIA['routes'][0]
+        rows = [([], 'must be 1 to 16 distinct'),
+                ([f'video/x-t{i}' for i in range(17)], 'must be 1 to 16 distinct'),
+                (['video/mp2t', 'video/mp2t'], 'must be 1 to 16 distinct'),
+                (['Video/MP2T'], 'is not a lowercase type/subtype'),
+                (['text/plain; charset=utf-8'], 'is not a lowercase type/subtype'),
+                (['video/*'], 'is not a lowercase type/subtype'),
+                (['*/*'], 'is not a lowercase type/subtype'),
+                (['video'], 'is not a lowercase type/subtype'),
+                (['video/mp2t\n'], 'is not a lowercase type/subtype')]
+        for types, reason in rows:
+            route = copy.deepcopy(base)
+            route['forward']['content_types'] = types
+            with self.assertRaises(ValueError) as caught:
+                cc.check_forward_policy('example.media', route)
+            self.assertIn(reason, str(caught.exception))
+
+    def test_set_cases(self):
+        for case in R8M['set_cases']:
+            with self.subTest(case['name']):
+                docs, core = copy.deepcopy(R8_DOCS), R8M['core']
+                for patch in case['patch']:
+                    if patch.get('core'):
+                        core = patched(core, [patch])
+                    else:
+                        docs[patch['manifest']] = patched(docs[patch['manifest']], [patch])
+                policy = R7M['route_policy']
+                if case['expected'] == 'accept':
+                    self.assertEqual(sorted(cc.verify_set(list(docs.values()), core, policy)), sorted(docs))
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_set(list(docs.values()), core, policy)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+
+class Revision8Wire(unittest.TestCase):
+    def check_forward(self, routes, rows):
+        for row in rows:
+            with self.subTest(row['name']):
+                status, headers, body = cc.edge_forward(routes[row['route']], row['node'])
+                self.assertEqual([status, headers, body], row['expect'])
+                self.assertNotIn(status, (401, 403))
+                route = routes[row['route']]
+                types = route.get('forward', {}).get('content_types')
+                kinds = [v for n, v in headers if n == 'content-type']
+                if types is not None:
+                    # Every answer is nosniff, and a passed body has a listed type, the
+                    # edge's JSON or (204, 304) none.
+                    self.assertEqual(headers[-1], ['x-content-type-options', 'nosniff'])
+                    self.assertTrue(len(kinds) <= 1)
+                    if kinds:
+                        self.assertIn(kinds[0], types + ['application/json'])
+                    else:
+                        self.assertIn(status, (204, 304))
+                if body == 'node' and status >= 400 and route['forward'].get('errors', 'map') == 'map':
+                    # A passed typed document is always JSON.
+                    self.assertEqual(kinds, ['application/json'])
+
+    def test_forward(self):
+        self.check_forward({r['id']: r for r in MEDIA['routes']}, R8W['forward']['cases'])
+
+    def test_typed_documents_are_json_at_1_3(self):
+        self.check_forward({r['id']: r for r in TYPED['routes']}, R8W['typed_r6']['cases'])
+
+    def test_earlier_forward_vectors_unchanged(self):
+        for routes, rows in (({r['id']: r for r in CRED['routes']}, R5W['forward']['cases']),
+                             ({r['id']: r for r in TYPED['routes']}, R6W['forward']['cases'])):
+            for row in rows:
+                self.assertEqual(list(cc.edge_forward(routes[row['route']], padded(row['node']))), row['expect'])
+
+    def test_media_type(self):
+        rows = [([['Content-Type', 'video/MP2T; x=1']], 'video/mp2t'), ([['content-type', ' text/plain\t']], 'text/plain'),
+                ([], None), ([['content-type', '']], None), ([['content-type', ';charset=x']], None),
+                ([['content-type', 'a/b'], ['Content-Type', 'a/b']], None)]
+        for headers, expect in rows:
+            self.assertEqual(cc.node_media_type(headers), expect, headers)
+
+    def test_lease_grants(self):
+        spec = R8W['lease_grants']
+        manifest = BY_NAME[spec['manifest']]
+        for lease in manifest['resources']:
+            self.assertEqual(cc.lease_overlap(lease), spec['overlap'][lease['id']])
+        for case in spec['cases']:
+            with self.subTest(case['name']):
+                env = {'protocol_version': 1, 'request_id': 'life-8', 'operation': 'lifecycle',
+                       'payload': {'phase': 'register', 'generation': 7, 'timeout_ms': 5000, 'leases': case['leases']}}
+                self.assertEqual(cc.check_envelope(env), 'request')
+                run(self, lambda: cc.check_lease_grants(manifest, case['leases'], 5) or 'ok', case['expect'])
+
+    def test_hello(self):
+        spec = R8W['hello']
+        handles = {h: tuple(b) for h, b in WIRE['core']['handles'].items()}
+        for row in spec['cases']:
+            with self.subTest(row):
+                connection = cc.Connection(WIRE['core']['contract'], handles, manifest=BY_NAME[spec['manifest']])
+                env = {'protocol_version': 1, 'request_id': 'hello-8', 'operation': 'hello',
                        'payload': {'contract': row['offered'], 'launch_handle': 'lh-audio-7f3a9c2e'}}
                 body = json.dumps(env).encode()
                 try:

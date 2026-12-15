@@ -3,7 +3,7 @@
   "core": {
     "contract": {
       "major": 1,
-      "minor": 4
+      "minor": 5
     },
     "handles": {
       "lh-audio-7f3a9c2e": [
@@ -11,7 +11,7 @@
         7
       ]
     },
-    "$comment": "This core is at contract ABI 1.4 (revision 7). Draft-1 frames are checked on a connection that negotiated 1.0 unless a vector gives minor. Frames from the capability are checked against the audio manifest."
+    "$comment": "This core is at contract ABI 1.5 (revision 8). Draft-1 frames are checked on a connection that negotiated 1.0 unless a vector gives minor. Frames from the capability are checked against the audio manifest."
   },
   "http_status": {
     "invalid_request": 400,
@@ -64,7 +64,7 @@
     {
       "name": "ABI minor too new",
       "sender": "capability",
-      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":5},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":6},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
       "state": "fresh",
       "expected": "unsupported"
     },
@@ -5156,7 +5156,7 @@
     "hello": {
       "retry": [
         {
-          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":5},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":6},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
           "expect": "unsupported"
         },
         {
@@ -5199,11 +5199,11 @@
       ],
       "limit": [
         {
-          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":5},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":6},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
           "expect": "unsupported"
         },
         {
-          "text": "{\"protocol_version\":1,\"request_id\":\"hello-2\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":6},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-2\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":7},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
           "expect": "unsupported"
         },
         {
@@ -5211,7 +5211,7 @@
           "expect": "denied"
         },
         {
-          "text": "{\"protocol_version\":1,\"request_id\":\"hello-4\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":5},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-4\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":6},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
           "expect": "unsupported",
           "closed": true
         },
@@ -8307,7 +8307,7 @@
         {
           "offered": {
             "major": 1,
-            "minor": 5
+            "minor": 6
           },
           "expect": "unsupported"
         }
@@ -8648,7 +8648,916 @@
         {
           "offered": {
             "major": 1,
+            "minor": 6
+          },
+          "expect": "unsupported"
+        }
+      ]
+    }
+  },
+  "revision_8": {
+    "$comment": "Revision 8 (contract ABI 1.5). forward cases run edge_forward on the routes of example.media (manifests_r8 in the manifest vectors); typed_r6 on the routes of example.typed (manifests_r6), for the application/json rule at ABI 1.3. Headers are in the order the edge sends them: content-type first, then the kept node headers, then headers.add, then x-content-type-options. lease_grants are register grants for example.media and the overlap default of each lease. hello offers a minor for example.media.",
+    "forward": {
+      "cases": [
+        {
+          "name": "playlist with a listed type passes as listed",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "application/vnd.apple.mpegurl"
+              ],
+              [
+                "ETag",
+                "\"p1\""
+              ],
+              [
+                "Cache-Control",
+                "max-age=1"
+              ],
+              [
+                "X-Node",
+                "a"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "application/vnd.apple.mpegurl"
+              ],
+              [
+                "etag",
+                "\"p1\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "segment with a listed type passes",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "content-type",
+                "video/mp2t"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "video/mp2t"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "case and parameters: the listed value is sent",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                " Application/VND.Apple.MPEGURL ; charset=utf-8"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "application/vnd.apple.mpegurl"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "text/html from a node is refused",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ],
+            "body": "<script>alert(1)</script>"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "image/svg+xml from a node is refused",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "no content-type is refused (never sniffed)",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "ETag",
+                "\"p2\""
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "two content-type fields are refused even when both are listed",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "video/mp2t"
+              ],
+              [
+                "content-type",
+                "video/mp2t"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "a comma list in one field is not a listed type",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "video/mp2t, text/html"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "an empty content-type is refused",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                ""
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "a 206 range of a segment is checked like a 200",
+          "route": "hls",
+          "node": {
+            "status": 206,
+            "headers": [
+              [
+                "Content-Type",
+                "video/mp2t"
+              ],
+              [
+                "Content-Range",
+                "bytes 0-99/1000"
+              ]
+            ]
+          },
+          "expect": [
+            206,
+            [
+              [
+                "content-type",
+                "video/mp2t"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "304 passes without a content type",
+          "route": "hls",
+          "node": {
+            "status": 304,
+            "headers": [
+              [
+                "ETag",
+                "\"p1\""
+              ],
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "expect": [
+            304,
+            [
+              [
+                "etag",
+                "\"p1\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "204 passes without a content type",
+          "route": "hls",
+          "node": {
+            "status": 204,
+            "headers": []
+          },
+          "expect": [
+            204,
+            [
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a typed document passes as application/json whatever the node says",
+          "route": "hls",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "ETag",
+                "\"e\""
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"hls.missing\",\"error\":\"segment seg_00042.ts is gone\"}"
+          },
+          "expect": [
+            404,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "etag",
+                "\"e\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a detail document keeps its status",
+          "route": "hls",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "{\"detail\":\"encoder busy\"}"
+          },
+          "expect": [
+            409,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": "encoder busy"
+            }
+          ]
+        },
+        {
+          "name": "an untyped node error is 502 under map",
+          "route": "hls",
+          "node": {
+            "status": 500,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<h1>oops</h1>"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 500"
+            }
+          ]
+        },
+        {
+          "name": "a node 401 is the credential 502, with nosniff",
+          "route": "hls",
+          "node": {
+            "status": 401,
+            "headers": [
+              [
+                "WWW-Authenticate",
+                "Bearer"
+              ],
+              [
+                "Content-Type",
+                "video/mp2t"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "name": "an unreachable node, with nosniff",
+          "route": "hls",
+          "node": {
+            "unreachable": true
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": "Node unreachable"
+            }
+          ]
+        },
+        {
+          "name": "relay: a listed error type is relayed as listed",
+          "route": "logs",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain; charset=utf-8"
+              ],
+              [
+                "ETag",
+                "\"l\""
+              ]
+            ],
+            "body": "no such log"
+          },
+          "expect": [
+            404,
+            [
+              [
+                "content-type",
+                "text/plain"
+              ],
+              [
+                "etag",
+                "\"l\""
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "relay: an unlisted error type is refused",
+          "route": "logs",
+          "node": {
+            "status": 500,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<h1>oops</h1>"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "relay: a success with a listed type",
+          "route": "logs",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "TEXT/PLAIN"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "text/plain"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "relay: a node 403 is still the credential 502",
+          "route": "logs",
+          "node": {
+            "status": 403,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "name": "a typed document on a route whose headers.add fixes image/jpeg is application/json",
+          "route": "snapshot",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"hls.missing\",\"error\":\"segment seg_00042.ts is gone\"}"
+          },
+          "expect": [
+            404,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a snapshot success keeps the added type (revision 5 rule, no content_types)",
+          "route": "snapshot",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "image/jpeg"
+              ]
+            ],
+            "node"
+          ]
+        }
+      ]
+    },
+    "typed_r6": {
+      "cases": [
+        {
+          "name": "a typed document a node labels text/html is application/json (1.3 manifest)",
+          "route": "buses",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "ETag",
+                "\"e1\""
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"i2c.busy\",\"error\":\"busy\"}"
+          },
+          "expect": [
+            409,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "etag",
+                "\"e1\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a typed document without a node content-type is application/json (1.3 manifest)",
+          "route": "usb",
+          "node": {
+            "status": 400,
+            "headers": [],
+            "body": "{\"ok\":false,\"code\":\"usb.denied\",\"error\":\"not attached\"}"
+          },
+          "expect": [
+            400,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a success on a 1.3 route still keeps the node type (no content_types)",
+          "route": "status",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "text/html"
+              ]
+            ],
+            "node"
+          ]
+        }
+      ]
+    },
+    "lease_grants": {
+      "$comment": "Revision 8 read-only storage leases on example.media: models is a shared read storage lease (an operator-provisioned tree; path only, no epoch), state an exclusive read-write one.",
+      "manifest": "example.media",
+      "overlap": {
+        "models": "allow",
+        "state": "forbid"
+      },
+      "cases": [
+        {
+          "name": "both granted",
+          "leases": [
+            {
+              "id": "models",
+              "kind": "storage",
+              "path": "/opt/ozma/models"
+            },
+            {
+              "id": "state",
+              "kind": "storage",
+              "epoch": 3,
+              "path": "/var/lib/ozma/capabilities/example-media/state"
+            }
+          ],
+          "expect": "ok"
+        },
+        {
+          "name": "an epoch on the shared read lease",
+          "leases": [
+            {
+              "id": "models",
+              "kind": "storage",
+              "epoch": 1,
+              "path": "/opt/ozma/models"
+            },
+            {
+              "id": "state",
+              "kind": "storage",
+              "epoch": 3,
+              "path": "/var/lib/ozma/capabilities/example-media/state"
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "a handle instead of a path",
+          "leases": [
+            {
+              "id": "models",
+              "kind": "storage",
+              "handle": "st-0123456789abcdef"
+            },
+            {
+              "id": "state",
+              "kind": "storage",
+              "epoch": 3,
+              "path": "/var/lib/ozma/capabilities/example-media/state"
+            }
+          ],
+          "expect": "invalid_request"
+        }
+      ]
+    },
+    "hello": {
+      "manifest": "example.media",
+      "cases": [
+        {
+          "offered": {
+            "major": 1,
             "minor": 5
+          },
+          "expect": "accept"
+        },
+        {
+          "offered": {
+            "major": 1,
+            "minor": 4
+          },
+          "expect": "unsupported"
+        },
+        {
+          "offered": {
+            "major": 1,
+            "minor": 6
           },
           "expect": "unsupported"
         }

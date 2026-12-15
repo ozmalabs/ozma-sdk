@@ -54,7 +54,13 @@ ABI_1_2 = {'major': 1, 'minor': 2}
 ABI_1_3 = {'major': 1, 'minor': 3}
 # Revision 7 adds the 1.4 features (additive): route browser_session optional in
 # manifests, and context.auth_failed on such a route.
-ABI = {'major': 1, 'minor': 4}
+ABI_1_4 = {'major': 1, 'minor': 4}
+# Revision 8 adds the 1.5 feature (additive, manifest only): route
+# forward.content_types, the response content types an edge forward may pass.
+ABI = {'major': 1, 'minor': 5}
+# A media type in forward.content_types (revision 8): lowercase type/subtype of
+# RFC 9110 token characters, no parameters and no wildcard.
+MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}')
 # The browser session cookie the edge validates against the core's session store.
 SESSION_COOKIE = 'ozma_session'
 # A fault code (ABI 1.3): bounded, machine-readable, never user text.
@@ -866,6 +872,12 @@ def abi14_manifest_features(manifest):
     return [f'route {route["id"]} browser_session' for route in manifest['routes'] if 'browser_session' in route]
 
 
+def abi15_manifest_features(manifest):
+    """The ABI 1.5 manifest fields a manifest uses (revision 8): route forward.content_types."""
+    return [f'route {route["id"]} forward content_types' for route in manifest['routes']
+            if 'content_types' in route.get('forward', {})]
+
+
 def optional_session(route):
     """Whether the edge takes an optional browser session on route (ABI 1.4)."""
     return route.get('browser_session') == 'optional'
@@ -944,6 +956,19 @@ def check_forward_policy(capability, route):
     for name in list(headers.get('keep', [])) + list(headers.get('add', {})):
         if _forward_header_forbidden(name):
             raise ValueError(f'{where} header {name} is not allowed')
+    if 'content_types' in forward:
+        # Revision 8 (ABI 1.5): the edge sets the content type from this list, so
+        # headers.add may not fix one, and x-content-type-options is the edge's.
+        types = forward['content_types']
+        if not types or len(types) > 16 or len(set(types)) != len(types):
+            raise ValueError(f'{where} content_types must be 1 to 16 distinct media types')
+        for media_type in types:
+            if not isinstance(media_type, str) or not MEDIA_TYPE.fullmatch(media_type):
+                raise ValueError(f'{where} content_types {media_type!r} is not a lowercase type/subtype '
+                                 'without parameters')
+        for name in ('content-type', 'x-content-type-options'):
+            if name in headers.get('add', {}):
+                raise ValueError(f'{where} content_types sets {name}; headers.add may not')
     if 'pass_typed' not in forward:
         return
     if forward.get('errors', 'map') != 'map':
@@ -1207,6 +1232,9 @@ def verify_manifest(doc):
                          f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
     if m['contract']['minor'] < 4 and (used := abi14_manifest_features(m)):
         raise ValueError(f'{m["id"]}: uses ABI 1.4 ({"; ".join(used)}) but declares contract '
+                         f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
+    if m['contract']['minor'] < 5 and (used := abi15_manifest_features(m)):
+        raise ValueError(f'{m["id"]}: uses ABI 1.5 ({"; ".join(used)}) but declares contract '
                          f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
     for route in m['routes']:
         if 'browser_session' in route:
@@ -2921,6 +2949,24 @@ def forward_inspect(node, limit=FORWARD_INSPECT_BYTES):
         return None
 
 
+# Revision 8: a node answer whose content type the route does not allow.
+NODE_CONTENT_TYPE_REJECTED = {'detail': {'code': 'node_content_type_rejected',
+                                         'message': 'The node answered with a content type this route does not allow'}}
+# Statuses that carry no content: no content type is checked or passed (revision 8).
+NO_CONTENT_STATUSES = frozenset({204, 304})
+NOSNIFF = ['x-content-type-options', 'nosniff']
+
+
+def node_media_type(headers):
+    """The node response's media type for forward.content_types (revision 8): the
+    value of its one content-type field before the first ';', without surrounding
+    spaces and tabs, ASCII-lowercased. None when there is no such field or several."""
+    values = [v for n, v in headers if n.lower() == 'content-type']
+    if len(values) != 1:
+        return None
+    return values[0].split(';', 1)[0].strip(' \t').lower() or None
+
+
 def edge_forward(route, node):
     """What the edge sends the client when a capability answers with
     ozma-node-forward (ABI 1.2 route forward; the default policy for routes without
@@ -2933,11 +2979,25 @@ def edge_forward(route, node):
     Under errors map a node error whose status a pass_typed matcher lists and whose
     document its body predicate accepts (ABI 1.3) passes with its status and bytes
     and the kept and added headers; then a document with a detail member keeps
-    its status as {"detail": ...}; anything else is 502."""
+    its status as {"detail": ...}; anything else is 502.
+
+    Revision 8, every ABI: a passed typed document is strict JSON the edge has
+    read, so it is sent as content-type application/json; neither a kept node
+    content-type nor a headers.add content-type applies to it.
+
+    Revision 8, ABI 1.5 forward.content_types: every node body the edge passes
+    other than a typed document (a success, or a relayed error under errors
+    relay) must have one content-type whose media type is listed; the edge sends
+    the listed value, without the node's parameters, and answers anything else
+    502 node_content_type_rejected without the node's body. 204 and 304 carry no
+    content and pass without a content type. Every answer on such a route,
+    the edge's own included, carries x-content-type-options: nosniff."""
     policy = route.get('forward', {})
     keep = policy.get('headers', {}).get('keep', FORWARD_HEADERS_DEFAULT)
     add = policy.get('headers', {}).get('add', {})
-    json_type = [['content-type', 'application/json']]
+    types = policy.get('content_types')
+    tail = [NOSNIFF] if types is not None else []
+    json_type = [['content-type', 'application/json']] + tail
     if node.get('unreachable'):
         return 502, json_type, {'detail': 'Node unreachable'}
     status = node['status']
@@ -2950,11 +3010,20 @@ def edge_forward(route, node):
         document = forward_inspect(node)
         if document is not None and any(status_listed(status, m['status']) and typed_match(m['body'], document)
                                          for m in policy.get('pass_typed', [])):
-            return status, headers, 'node'
+            rest = [h for h in headers if h[0] != 'content-type']
+            return status, [['content-type', 'application/json']] + rest + tail, 'node'
         if isinstance(document, dict) and 'detail' in document:
             return status, json_type, {'detail': document['detail']}
         return 502, json_type, {'detail': f'Node returned HTTP {status}'}
-    return status, headers, 'node'
+    if types is None:
+        return status, headers, 'node'
+    rest = [h for h in headers if h[0] != 'content-type']
+    if status in NO_CONTENT_STATUSES:
+        return status, rest + tail, 'node'
+    media_type = node_media_type(node['headers'])
+    if media_type not in types:
+        return 502, json_type, NODE_CONTENT_TYPE_REJECTED
+    return status, [['content-type', media_type]] + rest + tail, 'node'
 
 
 def browser_session_origin(method, headers, origin):

@@ -8639,5 +8639,661 @@
         "receipt": false
       }
     ]
+  },
+  "manifests_r8": {
+    "example.media": {
+      "schema": "org.ozma.controller-capability/1",
+      "manifest": {
+        "id": "example.media",
+        "version": "0.1.0",
+        "contract": {
+          "major": 1,
+          "minor": 5
+        },
+        "implementation": "python-process",
+        "origin": {
+          "kind": "in-tree"
+        },
+        "entrypoint": "ozma_example_media:capability",
+        "worker_group": "examples",
+        "provides": [
+          {
+            "contract": "org.ozma.controller.example-media",
+            "major": 1,
+            "minor": 0
+          }
+        ],
+        "requires": [
+          {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "min_minor": 0,
+            "methods": [
+              "nodes.list"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "id": "hls",
+            "path": "/api/v1/example-media/nodes/{node_id}/hls/{filename:path}",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "map",
+              "content_types": [
+                "application/vnd.apple.mpegurl",
+                "video/mp2t"
+              ],
+              "pass_typed": [
+                {
+                  "status": [
+                    {
+                      "from": 400,
+                      "to": 499
+                    },
+                    501,
+                    503
+                  ],
+                  "body": {
+                    "type": "object",
+                    "required": [
+                      "code",
+                      "error"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "error": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "headers": {
+                "keep": [
+                  "content-type",
+                  "etag"
+                ],
+                "add": {
+                  "cache-control": "no-store"
+                }
+              }
+            }
+          },
+          {
+            "id": "snapshot",
+            "path": "/api/v1/example-media/nodes/{node_id}/snapshot",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "map",
+              "pass_typed": [
+                {
+                  "status": [
+                    {
+                      "from": 400,
+                      "to": 499
+                    },
+                    501,
+                    503
+                  ],
+                  "body": {
+                    "type": "object",
+                    "required": [
+                      "code",
+                      "error"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "error": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "headers": {
+                "keep": [],
+                "add": {
+                  "content-type": "image/jpeg"
+                }
+              }
+            }
+          },
+          {
+            "id": "logs",
+            "path": "/api/v1/example-media/nodes/{node_id}/logs",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "relay",
+              "content_types": [
+                "text/plain"
+              ]
+            }
+          }
+        ],
+        "events": {
+          "publish": [],
+          "subscribe": []
+        },
+        "resources": [
+          {
+            "id": "models",
+            "kind": "storage",
+            "name": "example-media/models",
+            "use": "shared",
+            "share_within": "mesh",
+            "access": "read"
+          },
+          {
+            "id": "state",
+            "kind": "storage",
+            "name": "example-media/state",
+            "use": "exclusive",
+            "access": "read-write"
+          }
+        ],
+        "dispatch": {
+          "template": {
+            "id": "controller.example-media",
+            "revision": "1"
+          },
+          "instance_key": "singleton"
+        },
+        "lifecycle": {
+          "health_timeout_ms": 5000,
+          "drain_timeout_ms": 10000
+        }
+      },
+      "signatures": [
+        {
+          "algorithm": "ml-dsa-65",
+          "key_id": "pq-2025",
+          "signature": "2fee4457a10c6a7788a829560d99d5075ed295799f4885dec69d5cdd15bcd28e68c970d11001f810945cc6910119b648bbd371233a181d7ca84b252c7c4fb48a6451bd3129bbd0925b305f635785f08c36a3492399948dba08b65481b24efa585c3e6900499156080a01ab73aea68e85eef2fcda96290961659c4a95d6d6a926e5d0b5b95bd8a460bcedcb912731c075b02b858efcf025ef52181ca442f71381a3f8a2c65c463a39739b4181dab7d1a6fd857ef394430e7f2a5197775b3714f6223fe09c63ec15e0af8805fcbd8fc6e582fff61360878751dbff0c6cc4790df68ffc998ccccc8c9489517c99f0a265df20b4bb5cf2fbd37ed13d620ab1889c35ecc883c18c230d2f67af833cd7e61d0b0f5c24dcc1ade42c5c3f562b09d1e76b75309d1ab98160933e8420e496c734986dc7111695ed7fe0d8b9189d6213308921fb0d055ebeab10dbd32a3f9f4706304ff6437507f050df804833701bdd2e879bb92993802bb733b9478537a7102a8eb99f705563ba483877304f991acb0005b636cc02aafee84ad626aedcc3e5d9138816cb157db03e2566b188e86eb819de81344d3dc2eaf06058a7fd02b86c93ca33fa614fb7cbcbf84c51102edc943ce399b88795320f02aa531f3b9bef4a8b250270a64a1659dff9747b512e0d98c245d300f75e976977aca2a3bb7bd85d299f59cd1bfa359c2bc7033459fe84d26844c35c0727bea0101e356f083c31e9fb810c8add9f6ccb8ae53f9a9d74a52fdb1a44994923223acecb4fb930bbf96d2402b6b1945d238e71678cad699e18155743132c1a9f08b241cd01a00eecaba20e8ba7dfb0b38fd0c9a74868a6e5e1410b9bf7464238c7e0d4c8039701724280ec69c8236a1efb44a73a0e74d5d712dd3bff8de0f7c60b750b34bbe412b95e9223cf0c91297ae9b4a0323c4873632efc01b02d80c749d945efa25e4d5276fc3bde997bd1efeb784cf94eb3dbfc48dc613c5e6c7d02b43b999a2cde8d508474b739082660334e6c0ba655b293f79a86dfa0e51fdeabff66b52e5e91ce74322aec0ae9c2537e970fa118fac146fe864bcb357b016ab9fbbde27d0a33cf3bf98864e8ba4dd72ee4e58067f13bb4fe74359b28a1446d2565481a175d7ea426b6c55d49b6c86eb5af0d8481657ea8eb672a73b30e33ced22a58365ec4a5138ff6fb2adf3be098424d75a84067e25175f266df8b0295bd59934dde935ab356f014b4b4d92dfbf73c71072a346dca6f0bb3149d01e53df8603bba0a958d3e2c346980e26f9212e443a75f34cf412e9486933a58a99bf860622397c799dad5dc0347ced6b96b83fc4d5b7ae21d81c46f55e73d4e30eb58de0c2f724f9f76fc8964cf19ca006b6b0707b22c024ff383fea735f3106011918925f4f9dee4db5de427f7426c5d8d52742d6802b8c3bcc6ac189e30db1eee144c7662fe81dcfebec80b772b12a347304b2c49c5eac45015199354c97ddf966e4149a128dd1689e650a00fdf6fc981b7a888d205894d0d00538fc16587ac18ecab8a3079d48a0effcec4c3f8f1e05edf1e85a29c246093895c8aa225958d72db5efda888707642a3a6b007ef9e07ebf49bde6c30a8fa4cf7b140b0cb71dd80d8bb0d02d9885b3b028c30b7227bf06d60e6c31e9d3b31781bfb5e906afbf77582f9ac824549b500dc21a83b97526a5f1b96bb07a4f6854882630614a107dc7df277d817ac5f4c0fb7a930f820d43f54c5c08387a39ce56d81ed8e1e716bf07daf069339ee905e18347da836d0a532ffab27a5ccca63b70716635a4951ed5d09d0e33a0ccda9b46a794390e08086bf628bd7233740af0429be54adc28e148945aca7383b5d161003b49095e378740bdff1a674098bec8302ccfef27b566fba006788b4d408eac11705a22e77755a6a8f6b54b5f317760be696c356f8975e3c252d09b2814d81bb744732c2732a2a43b7ca7b59304e4bf88e1e6ebf0affca2a5e0e3aaf7fbc78b595b62762d26965e7fe1b44a020765dbed3f4b9dc61a6d75206a8fb67692ce93b9f1bfeed576237c66d59dec6b9c3a6227c5cefe15a83cbd31bade70c7d1f4bc7a9489520e8889d8ce6b0196ba5982903f5a76a81e6a46604dc8adbeecd3e48aeff7f0706c489e6bd2e2f3ce488a9b4a57ea53d435e9b16b2dbf2eadbe387c9d72e0a43fc53293d41ade3e3efe7065ec0d7a08807f22197583d57a22cf43afd20d45056e6420ae729145fb13d2e6af6ead6c9cfbee01eebf3ae60bea196fc73c1a49f590de53d9b6d28056e1b04d6604f1cf1a4c07587b9f4e01e5c6bf0f1ad1f4463dd01291df0745d2a949715db8cf6f6d68f22a0465bec7fba03900547b37e6b2d9804e53ba4a39ccc13e18f96bcd648a84393403129d425a96cb7fd6bbac8128da0f9c91c7bfdc867510f3c60fbe0245e3368d7230a06edce37700ce6d4f69f2deaefe2deafa97addeeb8dd639196d736258619ce2041b75b4649e8644c89ceec5a4ce13804dab1ba0bca76db8217d5b8bf9f90c0f64c99062858fa16fef7898fdc6666fc248e11f36a4cbb979956a33ceabd54aa8acc64123fa9e6b36f9090f7182e80ac14b54d91a3bd26d1fa3170dbf2ecbd8568e02010c62fd3b2af2dd4015f69a631e486fc7a2743de2ef29ad12ca005f6033c05e0f94a767e4dff1b24361f648709803457fbdf351745e4a40c1ab1db2ac3e4b9714e78346e926b9213dc6112a0558e6a85e8640cc1d85f90d18206b6d6d8d32d0321a8b94bbb5be9b469571c246ed167974ba3fed022f059c91db630bf4c567cd08e479bebb2578db512252d2ba68c1b701f5bb920f9a0168a1266153ff37eac8bc8221237958b457ff3767e153dcffd6dfccc89f612552d8fc5428dd46bb69487c232b6135d0a9cc3200c30d588d9d8340a5d56b1358395244c7f04388b95aa330f09ed84b5e68215ace405cdef53e1131db37eeebd76ba7dad519198cd366b1ba8696410dfc6c7e28bdcba21566475e744d659a24c971c83658c758b8a813f4d7833b1727f338cd32e2fdf03a383ba235014526ccab3c072df55816ca8ef97e3370c748b2d175b3ec345d5263da173a5ef9470c9640417e10912befa4618a1c64d7cea54a2a957ca2a63ed2dc876861941fec8a5406d61d15289f9bd6517ab79aabcea746bcbf97fe0f776adfdd64272597a5a66dcbdec89fc7d34e0af52a47c18c92ee9b7d955adb4a5cd5b327865409abd23046ff65587a40975869564f00e4713351404cd2f41c159c0ae2525d5febb110e7efcb6abdf79a5455d0414b9ac09a5fabdb2b951a41f9e2fde98a76da63dfd7b6e78d949f545183f243c8b6dff8501c10d279afe6823caff79793bab5c9ce8b48da8622946df74c04898b8c7dc85f28461e40c34869e6301c83aee4f041f0470bd5f5bf0a5e18bb2c4ff223978efe0c1029457b3f2b1fb8e21ff00e477aa8b184e3f8f962f992e271390b1f304f8c0cee083c72f7d236f686fd7da31e831cb8646faf6ed606c001ca24c229d89b225f128fbcaa0314f09e4c06093bcaa6b4b1777f7d4af356164011ec86435205a8c158e045653824542f6d9066d0674b66c9961d1b622e80c4949061780f0b43d170a9e503be1a5ea10e32f60af9af6f1c23b24e6c75139a604a12a1e77e7ea79eefad4b00cf56cb9775cac94c5a333671d9213e68b06cb30e90c64faafaee9349fc41ba4efee17cf3aff6206b82e2099a9f2a4ac19c9f695fc5a0ab3f45e7b8b716f789e8bc96102ce2cd4ea4a6eed413ffd5df62ead5f966d7cc649d32849a334febc584af2dc8a783cc370cc4f1af64f7d7a43439e3cf830fa492b628319ad6737693ec580d10ba092d1a03e0d7934da211aa3e76717e2050809d1d27e5f304dd616ef3aad4a1deb21467670439319cd163a8ef565d674442d2a4ab96e51be2fd11fc6ba6cba3ace636c78e98557a3e26e468e536f546a61eec818f984c844f23e81b02ded4c60ca8db28ad3114e931d47cb9772c51e8c03ba45b2018f8606644b92f0654de039dd1e19aac34eb66f6a351115a018e54bc00664220ecaa30b1a177f2067c6d296b5343dfd1a215ca5aa83b13fa9b2972ec2064676cad3d8049a9a6f11e8226e1760627e5f5ad3d828b319d2c2bd9e5d8f939d3fcc0659a674351ab06ea9fb7977da27ac846fc7b5da3f83541bdc099f877ebca2c8674e7059de39f66aad7b3d7ec98282f40ae7e70c4bfd2b977e839e683a610d8138f587814bc53caca35330866b34b76e64f2e6ad374b6f166856d625dad3e31919ea673ef0d5db29f3f3c90d54c26271527b37d3f827b8e0eea8aaa23466c5693245f42241246cc558b2e3897e599cc3745de1c096bb14bff20950f9b5709653637f419484268b0cc8bf40ee40efbd1098b2f9ce3f875455a9bb6644ab708c280fed4f31b175312f16d155a60a961060549237869a4b74f9afde091e000f801cc0381af80d187bf41ab66fd3ebe1c07521b2b4bcb2c56b3c197b6d8a66ae3b2e1380c4f5ba91adb8d4dd42453ba71ec57fb0ff9898295930b1a554c4da0d1ad501d64aeb58eeb00f1c4d9589c0be5c621181eb7c9498af11276300021f3c7a7fc6313e6c84b0c5373b5891a7b9c3e600000000000000000000000000000000000000000000000000000004070e0f141c"
+        }
+      ]
+    }
+  },
+  "revision_8": {
+    "$comment": "Revision 8 (contract ABI 1.5). example.media in manifests_r8 is signed with ML-DSA-65 (pq-2025): an HLS route with forward.content_types, a snapshot route that fixes its type with headers.add, a relay route with content_types, a shared read storage lease (an operator tree) and an exclusive read-write one. Sets are the revision 7 set plus example.media, against core (ABI 1.5) and the revision 7 route_policy.",
+    "core": {
+      "contract": {
+        "major": 1,
+        "minor": 5
+      },
+      "contracts": [
+        {
+          "contract": "org.ozma.controller.core",
+          "major": 1,
+          "minor": 5
+        }
+      ],
+      "topics": [
+        {
+          "topic": "org.ozma.controller.core.node.online",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.core.focus.changed",
+          "major": 1
+        }
+      ],
+      "reserved_routes": [
+        {
+          "id": "auth",
+          "path": "/api/v1/auth/{rest:path}"
+        },
+        {
+          "id": "nodes",
+          "path": "/api/v1/nodes",
+          "methods": [
+            "GET",
+            "POST"
+          ]
+        },
+        {
+          "id": "node",
+          "path": "/api/v1/nodes/{node_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "users-me",
+          "path": "/api/v1/users/me",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "user",
+          "path": "/api/v1/users/{user_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "capabilities",
+          "path": "/api/v1/capabilities",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "events",
+          "path": "/api/v1/events",
+          "methods": [
+            "GET"
+          ]
+        }
+      ],
+      "hosts": [
+        "controller.home.arpa"
+      ]
+    },
+    "manifest_cases": [
+      {
+        "name": "the revision 8 example manifest",
+        "manifest": "example.media",
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "content_types needs ABI 1.5",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 4
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.5"
+      },
+      {
+        "name": "without content_types the same routes are ABI 1.4",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 4
+          },
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types"
+            ],
+            "remove": true
+          },
+          {
+            "path": [
+              "manifest",
+              "routes",
+              2,
+              "forward",
+              "content_types"
+            ],
+            "remove": true
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "content_types without headers",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "headers"
+            ],
+            "remove": true
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "no content types",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types"
+            ],
+            "value": []
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "seventeen content types",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types"
+            ],
+            "value": [
+              "video/x-t0",
+              "video/x-t1",
+              "video/x-t2",
+              "video/x-t3",
+              "video/x-t4",
+              "video/x-t5",
+              "video/x-t6",
+              "video/x-t7",
+              "video/x-t8",
+              "video/x-t9",
+              "video/x-t10",
+              "video/x-t11",
+              "video/x-t12",
+              "video/x-t13",
+              "video/x-t14",
+              "video/x-t15",
+              "video/x-t16"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "sixteen content types",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types"
+            ],
+            "value": [
+              "video/x-t0",
+              "video/x-t1",
+              "video/x-t2",
+              "video/x-t3",
+              "video/x-t4",
+              "video/x-t5",
+              "video/x-t6",
+              "video/x-t7",
+              "video/x-t8",
+              "video/x-t9",
+              "video/x-t10",
+              "video/x-t11",
+              "video/x-t12",
+              "video/x-t13",
+              "video/x-t14",
+              "video/x-t15"
+            ]
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "a repeated content type",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types"
+            ],
+            "value": [
+              "video/mp2t",
+              "video/mp2t"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a content type with parameters",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              2,
+              "forward",
+              "content_types"
+            ],
+            "value": [
+              "text/plain; charset=utf-8"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "an uppercase content type",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types",
+              1
+            ],
+            "value": "Video/MP2T"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a wildcard content type",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types",
+              1
+            ],
+            "value": "video/*"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a content type without a subtype",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types",
+              1
+            ],
+            "value": "video"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "content_types with headers.add content-type",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "headers",
+              "add",
+              "content-type"
+            ],
+            "value": "video/mp2t"
+          }
+        ],
+        "expected": "reject",
+        "reason": "headers.add may not"
+      },
+      {
+        "name": "content_types with headers.add x-content-type-options",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "headers",
+              "add",
+              "x-content-type-options"
+            ],
+            "value": "nosniff"
+          }
+        ],
+        "expected": "reject",
+        "reason": "headers.add may not"
+      },
+      {
+        "name": "headers.add x-content-type-options without content_types",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "forward",
+              "headers",
+              "add",
+              "x-content-type-options"
+            ],
+            "value": "nosniff"
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "an exclusive read storage lease",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "use"
+            ],
+            "value": "exclusive"
+          },
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "share_within"
+            ],
+            "remove": true
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "a shared read storage lease without share_within",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "share_within"
+            ],
+            "remove": true
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      }
+    ],
+    "set_cases": [
+      {
+        "name": "the revision 8 set",
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "a core serving ABI 1.4 does not admit example.media",
+        "patch": [
+          {
+            "core": true,
+            "path": [
+              "contract",
+              "minor"
+            ],
+            "value": 4
+          }
+        ],
+        "expected": "reject",
+        "reason": "example.media"
+      }
+    ]
   }
 }

@@ -1,4 +1,4 @@
-# Controller capabilities — draft 1, revision 7
+# Controller capabilities — draft 1, revision 8
 
 A controller capability is one separately packaged part of the Ozma
 controller: audio, media, a terminal service and so on. The controller core
@@ -39,7 +39,11 @@ raised against revision 4; see [Revision 5](#revision-5) and
 matcher for edge-forwarded node errors and a machine-readable code beside a
 fault; see [Revision 6](#revision-6) and [ABI 1.3](#abi-13). Revision 7
 defines contract ABI 1.4: an optional browser session on unauthenticated
-routes; see [Revision 7](#revision-7) and [ABI 1.4](#abi-14).
+routes; see [Revision 7](#revision-7) and [ABI 1.4](#abi-14). Revision 8
+defines contract ABI 1.5: the response content types an edge forward may
+pass; it also fixes the content type of passed typed node errors at every
+ABI and says how read-only storage leases name operator-provisioned trees;
+see [Revision 8](#revision-8) and [ABI 1.5](#abi-15).
 
 ## Manifest
 
@@ -868,6 +872,22 @@ minor 4 and is not admitted by a core serving less. The 1.4 fields are:
 
 A capability below 1.4 cannot declare a `browser_session` route, so the core
 never sends it a principal or `auth_failed` on an `auth: none` route.
+
+### ABI 1.5
+
+Revision 8 defines 1.5, additive in the same way: a core that implements
+revision 8 serves 1.5, the negotiated minor is the one the capability
+offered, and a manifest that uses a 1.5 field declares `contract` minor 5
+and is not admitted by a core serving less. The 1.5 fields are:
+
+| Where | Field |
+|---|---|
+| manifest | route `forward.content_types` |
+
+1.5 adds no frame field. `content_types` is evaluated only by the edge, so
+a 1.5 connection carries the same frames as a 1.4 one; the minor exists so
+that a core that cannot restrict a node's content type refuses the manifest
+instead of passing the node's type unchecked.
 
 ### http and stream
 
@@ -2132,6 +2152,108 @@ own token.
 | 5 | Receipts | — | By method, as `auth: none`: read, no receipt |
 | — | ABI | 1.3 | 1.4, negotiated; `auth_failed` below 1.4 is `invalid_request` |
 
+## Revision 8
+
+Revision 8 changes revision 7 as follows. It defines contract ABI 1.5
+([ABI 1.5](#abi-15)); the schema identifiers do not change, the manifest
+schema gains one optional member, and every document valid under revision 7
+stays valid. Manifests that verified under revision 7 verify byte for byte:
+signing is unchanged. The wire schema changes only its description.
+
+### Forward content types
+
+An edge forward passes the node's bytes to the client under the
+controller's origin. Under revision 7 the node's `content-type` is kept by
+default (`headers.keep`), so a node that is compromised or faulty can answer
+`text/html` or `image/svg+xml` on a controller-origin `GET` and a browser
+renders it as a controller page (R-video-streams S7: the HLS proxy kept the
+node's type, where legacy set the type from the file name). A route that
+fixes one type uses `headers.add`; a route that passes several types, such
+as an HLS playlist and its segments on one template, had no way to limit
+them. With ABI 1.5 a route lists the types it passes:
+
+```json
+{"forward": {"errors": "map",
+             "content_types": ["application/vnd.apple.mpegurl", "video/mp2t"],
+             "headers": {"add": {"cache-control": "no-store"}}}}
+```
+
+- `content_types` holds one to sixteen distinct media types, each
+  `type/subtype` in lowercase RFC 9110 token characters
+  (`[a-z0-9][a-z0-9!#$&^_.+-]{0,63}` on each side), without parameters or
+  wildcards. A route with `content_types` may not set `content-type` or
+  `x-content-type-options` in `headers.add`; it may list `content-type` in
+  `headers.keep`, which then has no further effect.
+- It applies to every node body the edge passes other than a typed document:
+  a success (status below 400), and under `errors: relay` a relayed error.
+  The node must send exactly one `content-type` field. Its media type is the
+  value before the first `;`, without surrounding spaces and tabs, compared
+  ASCII case-insensitively. When it is listed, the response passes as
+  before, except that the edge sends `content-type` with the listed value
+  and drops the node's parameters. When there is no such field, several,
+  or the type is not listed, the edge answers 502
+  `{"detail": {"code": "node_content_type_rejected", "message": "The node
+  answered with a content type this route does not allow"}}` and does not
+  pass the node's body.
+- 204 and 304 carry no content: they pass without a `content-type`, whatever
+  the node sent.
+- Node 401 and 403, an unreachable node, typed documents, `detail`
+  documents and the other mapped errors are rendered as revisions 5 and 6
+  say. These are documents the edge has read and writes as JSON.
+- Every answer on such a route, the edge's own included, carries
+  `x-content-type-options: nosniff`, so a browser does not second-guess the
+  type.
+
+The edge applies the rule in this order: unreachable, node 401 or 403,
+mapped errors (`errors: map`), then the content type. The node's type is
+never sniffed from its bytes.
+
+### Typed documents are JSON
+
+Revision 6 passes a typed node error with "headers as for a successful
+response": the kept node headers, then `headers.add`. A route that fixes
+its success type with `headers.add` (`{"content-type": "image/jpeg"}` on a
+snapshot route) therefore sent a typed JSON 404 as `image/jpeg`, and a
+route that keeps the node's type sent whatever type the node gave its error
+(found by R-video-streams' replay). From revision 8, at every ABI that has
+`pass_typed` (1.3 and later), a passed typed document is sent with
+`content-type: application/json`: the edge has read it and it is strict
+JSON. Neither a kept node `content-type` nor a `content-type` in
+`headers.add` applies to it; the other kept and added headers do, and the
+body is still the node's bytes. This corrects revision 6 for every
+manifest; no field changes and no manifest needs a new minor.
+
+### Read-only storage leases
+
+Some capabilities read a tree they do not own: whisper.cpp models for voice
+(VOICE-MODELS), the tree a DLP scan may read for security-filtering
+(SF-DLP-SCAN-ROOT), the roots of a storage index. These are `storage`
+leases with `access: read`, and no new kind is needed:
+
+- `name` labels the tree (`voice/models`), as for any storage lease. Which
+  directory backs it is the provider's choice from local configuration, and
+  may be an existing tree the operator provisions rather than an area the
+  provider creates. The capability learns the path only from the grant.
+- The provider makes the tree read-only to the holder (a read-only bind
+  mount, or opening it read-only on a conventional host). The holder never
+  writes it, so a read lease has no fence record to check.
+- A tree several capabilities or generations read is `use: shared` with a
+  `share_within`, so its grant has no `epoch` and overlap defaults to
+  `allow`; an exclusive read lease keeps the exclusive rules (an epoch, and
+  `overlap: forbid` by default).
+
+This adds no rule: it says how the existing lease kinds express these
+trees. The vectors pin the manifest and grant forms.
+
+### Revision 8 summary
+
+| # | Area | Revision 7 | Revision 8 |
+|---|---|---|---|
+| 1 | Node content type on an edge forward | Kept by default; any type a node sends reaches the client | ABI 1.5 route `forward.content_types`: listed types only, sent as listed; anything else 502 `node_content_type_rejected`; `nosniff` on every answer |
+| 2 | Content type of a passed typed document | Kept and added headers, so `headers.add` could make a JSON error `image/jpeg` | Always `application/json`, at every ABI with `pass_typed` |
+| 3 | Models, scan roots and other operator trees | Not described | `storage` leases with `access: read`; the provider chooses the tree and makes it read-only; `shared` for trees several holders read |
+| — | ABI | 1.4 | 1.5, negotiated; no new frame field |
+
 ## Pending joint review
 
 These parts of draft 1 are known to change. They wait for the joint review
@@ -2271,7 +2393,13 @@ in manifests (ABI 1.4 gating, `optional` only, `auth: none`, `http` and
 safe methods only), its local policy listing, the edge's session outcomes
 (absent, valid, invalid, split and repeated cookies, `authorization`
 beside the cookie), the recheck of browser-session principals and
-`auth_failed`, `auth_failed` below 1.4, and the receipt class.
+`auth_failed`, `auth_failed` below 1.4, and the receipt class. For revision 8
+it checks `content_types` in manifests (ABI 1.5 gating, media type grammar,
+count and uniqueness, no `content-type` or `x-content-type-options` in
+`headers.add`), the edge's content-type outcomes (listed, parameters and
+case, missing, repeated, unlisted, 204 and 304, relayed errors, `nosniff`),
+the `application/json` type of passed typed documents on 1.3 and 1.5 routes,
+and read-only storage lease manifests and grants.
 
 The [conformance suite](../../../conformance/suites/core/test_controller_capability.py)
 runs the [manifest vectors](../../../conformance/golden/controller-capability-v1.json)
@@ -2284,7 +2412,9 @@ sections, with the ABI 1.2 example manifest `example.credential` in
 `revision_6` sections, with the ABI 1.3 example manifest `example.typed` in
 `manifests_r6`, signed with ML-DSA-65. The revision 7 vectors are in the
 `revision_7` sections, with the ABI 1.4 example manifest `example.session`
-in `manifests_r7`, signed with ML-DSA-65. The
+in `manifests_r7`, signed with ML-DSA-65. The revision 8 vectors are in the
+`revision_8` sections, with the ABI 1.5 example manifest `example.media` in
+`manifests_r8`, signed with ML-DSA-65. The
 vectors carry real ML-DSA-65, ML-DSA-87, Ed25519 and composite signatures from
 test-only keys. They are verified when the `cryptography` package provides
 ML-DSA; otherwise policy is checked with any well-formed signature from a
