@@ -111,7 +111,7 @@
     {
       "name": "capability supplies its own context",
       "sender": "capability",
-      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"audio\",\"generation\":7},\"principal\":{\"kind\":\"user\",\"id\":\"root\"},\"scopes\":[\"admin\"]}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000,\"context\":{\"caller\":{\"capability\":\"audio\",\"generation\":7},\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"root\"}},\"scopes\":[\"admin\"]}}}",
       "expected": "denied"
     },
     {
@@ -297,7 +297,7 @@
     {
       "name": "capability may not send http",
       "sender": "capability",
-      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
       "expected": "invalid_request"
     },
     {
@@ -560,7 +560,7 @@
     {
       "name": "forwarded http request",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
       "expected": "accept"
     },
     {
@@ -572,13 +572,13 @@
     {
       "name": "http with inline and streamed body",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"streamed\":true}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}},\"streamed\":true}}",
       "expected": "invalid_request"
     },
     {
       "name": "inline body over 32 KiB",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
       "pad": {
         "path": [
           "payload",
@@ -592,7 +592,7 @@
     {
       "name": "inline body of 32 KiB",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
       "pad": {
         "path": [
           "payload",
@@ -606,7 +606,7 @@
     {
       "name": "anonymous principal",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"anonymous\",\"id\":\"-\"},\"scopes\":[\"read\"]}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-41\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"anonymous\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"-\"}},\"scopes\":[\"read\"]}}}",
       "expected": "invalid_request"
     },
     {
@@ -648,31 +648,31 @@
     {
       "name": "raw percent-encoded path",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"channel-volume\",\"method\":\"PUT\",\"path\":\"/api/v1/audio/channels/front%2Fleft/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"channel-volume\",\"method\":\"PUT\",\"path\":\"/api/v1/audio/channels/front%2Fleft/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
       "expected": "accept"
     },
     {
       "name": "path with a raw space",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume main\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume main\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
       "expected": "invalid_request"
     },
     {
       "name": "path with a broken percent escape",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume%2\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume%2\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
       "expected": "invalid_request"
     },
     {
       "name": "http to a route the capability does not serve",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"media-read\",\"method\":\"GET\",\"path\":\"/api/v1/media\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"media-read\",\"method\":\"GET\",\"path\":\"/api/v1/media\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
       "expected": "not_found"
     },
     {
       "name": "http without the route scope",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"]},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-42\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\"]},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
       "expected": "denied"
     },
     {
@@ -702,19 +702,19 @@
     {
       "name": "admin caller on a read route",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-70\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"admin\"]}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-70\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"admin\"]}}}",
       "expected": "accept"
     },
     {
       "name": "write caller on a read route",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-71\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"write\"]}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-71\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"write\"]}}}",
       "expected": "accept"
     },
     {
       "name": "path that does not match the route template",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-72\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume/main\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-72\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume/main\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}},\"body_b64\":\"eyJsZXZlbCI6NDB9\"}}",
       "expected": "not_found"
     },
     {
@@ -732,7 +732,7 @@
     {
       "name": "unauthenticated route with a principal",
       "sender": "core",
-      "text": "{\"protocol_version\":1,\"request_id\":\"http-75\",\"operation\":\"http\",\"payload\":{\"route\":\"discovery\",\"method\":\"GET\",\"path\":\"/.well-known/ozma-audio\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"]}}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"http-75\",\"operation\":\"http\",\"payload\":{\"route\":\"discovery\",\"method\":\"GET\",\"path\":\"/.well-known/ozma-audio\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\"]}}}",
       "expected": "invalid_request"
     },
     {
@@ -851,7 +851,7 @@
       {
         "name": "write route executes once",
         "at": 400,
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-51\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-51\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
         "executed": true,
         "result": {
           "Ok": {
@@ -863,7 +863,7 @@
       {
         "name": "write route retry replays again",
         "at": 500,
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-51\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-51\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"body_b64\":\"eyJsZXZlbCI6NDB9\",\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
         "executed": false,
         "result": {
           "Ok": {
@@ -875,7 +875,7 @@
       {
         "name": "read route has no receipt",
         "at": 600,
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-50\",\"operation\":\"http\",\"payload\":{\"route\":\"audio-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-50\",\"operation\":\"http\",\"payload\":{\"route\":\"audio-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
         "executed": true,
         "result": {
           "Ok": {
@@ -887,7 +887,7 @@
       {
         "name": "read route retry executes again",
         "at": 700,
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-50\",\"operation\":\"http\",\"payload\":{\"route\":\"audio-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-50\",\"operation\":\"http\",\"payload\":{\"route\":\"audio-read\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
         "executed": true,
         "result": {
           "Ok": {
@@ -1055,7 +1055,7 @@
         "name": "write-scope websocket upgrade runs",
         "at": 60,
         "connection": "c1",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-60\",\"operation\":\"http\",\"payload\":{\"route\":\"attach\",\"method\":\"GET\",\"path\":\"/api/v1/terminal/s1/attach\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-60\",\"operation\":\"http\",\"payload\":{\"route\":\"attach\",\"method\":\"GET\",\"path\":\"/api/v1/terminal/s1/attach\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
         "executed": true,
         "result": {
           "Ok": {
@@ -1068,7 +1068,7 @@
         "name": "websocket upgrade retry runs again",
         "at": 70,
         "connection": "c1",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-60\",\"operation\":\"http\",\"payload\":{\"route\":\"attach\",\"method\":\"GET\",\"path\":\"/api/v1/terminal/s1/attach\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-60\",\"operation\":\"http\",\"payload\":{\"route\":\"attach\",\"method\":\"GET\",\"path\":\"/api/v1/terminal/s1/attach\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
         "executed": true,
         "result": {
           "Ok": {
@@ -1316,7 +1316,7 @@
         "name": "unknown route while draining is not_found",
         "state": "draining",
         "at": 0,
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-100\",\"operation\":\"http\",\"payload\":{\"route\":\"no-such-route\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-100\",\"operation\":\"http\",\"payload\":{\"route\":\"no-such-route\",\"method\":\"GET\",\"path\":\"/api/v1/audio\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
         "expect": {
           "Err": "not_found"
         }
@@ -1325,7 +1325,7 @@
         "name": "unlisted method while registered is invalid_request",
         "state": "registered",
         "at": 0,
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-101\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\",\"write\"],\"session\":\"sess-1\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-101\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-read\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\",\"write\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-1\"}}}}",
         "expect": {
           "Err": "invalid_request"
         }
@@ -1334,7 +1334,7 @@
         "name": "missing scope while draining is denied",
         "state": "draining",
         "at": 0,
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"bob\"},\"scopes\":[\"read\"],\"session\":\"sess-2\"},\"body_b64\":\"e30=\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"bob\"}},\"scopes\":[\"read\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-2\"}},\"body_b64\":\"e30=\"}}",
         "expect": {
           "Err": "denied"
         }
@@ -1352,7 +1352,7 @@
         "name": "refused request kept no receipt: retry while serving is refused again",
         "state": "serving",
         "at": 10,
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"bob\"},\"scopes\":[\"read\"],\"session\":\"sess-2\"},\"body_b64\":\"e30=\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-type\",\"application/json\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"bob\"}},\"scopes\":[\"read\"],\"session\":{\"mesh\":\"mesh-local\",\"id\":\"sess-2\"}},\"body_b64\":\"e30=\"}}",
         "expect": {
           "Err": "denied"
         }
@@ -1938,20 +1938,29 @@
         "generation": 7,
         "principal": {
           "kind": "user",
-          "id": "alice"
+          "ref": {
+            "mesh": "mesh-local",
+            "id": "alice"
+          }
         },
         "scopes": [
           "read",
           "write"
         ],
-        "session": "sess-1"
+        "session": {
+          "mesh": "mesh-local",
+          "id": "sess-1"
+        }
       },
       "rpc-media-9": {
         "operation": "rpc",
         "generation": 7,
         "principal": {
           "kind": "user",
-          "id": "bob"
+          "ref": {
+            "mesh": "mesh-local",
+            "id": "bob"
+          }
         },
         "scopes": [
           "read"
@@ -1970,7 +1979,10 @@
         "generation": 6,
         "principal": {
           "kind": "user",
-          "id": "alice"
+          "ref": {
+            "mesh": "mesh-local",
+            "id": "alice"
+          }
         },
         "scopes": [
           "read"
@@ -1986,12 +1998,18 @@
         "websocket": "open",
         "principal": {
           "kind": "user",
-          "id": "carol"
+          "ref": {
+            "mesh": "mesh-local",
+            "id": "carol"
+          }
         },
         "scopes": [
           "read"
         ],
-        "session": "sess-3"
+        "session": {
+          "mesh": "mesh-local",
+          "id": "sess-3"
+        }
       },
       "ws-6": {
         "operation": "http",
@@ -1999,12 +2017,18 @@
         "websocket": "closed",
         "principal": {
           "kind": "user",
-          "id": "carol"
+          "ref": {
+            "mesh": "mesh-local",
+            "id": "carol"
+          }
         },
         "scopes": [
           "read"
         ],
-        "session": "sess-3"
+        "session": {
+          "mesh": "mesh-local",
+          "id": "sess-3"
+        }
       },
       "ws-7": {
         "operation": "http",
@@ -2017,7 +2041,10 @@
         "websocket": "open",
         "principal": {
           "kind": "user",
-          "id": "carol"
+          "ref": {
+            "mesh": "mesh-local",
+            "id": "carol"
+          }
         },
         "scopes": [
           "read"
@@ -2029,7 +2056,10 @@
         "answered": true,
         "principal": {
           "kind": "user",
-          "id": "alice"
+          "ref": {
+            "mesh": "mesh-local",
+            "id": "alice"
+          }
         },
         "scopes": [
           "read",
@@ -2043,13 +2073,19 @@
         "expect": {
           "principal": {
             "kind": "user",
-            "id": "alice"
+            "ref": {
+              "mesh": "mesh-local",
+              "id": "alice"
+            }
           },
           "scopes": [
             "read",
             "write"
           ],
-          "session": "sess-1"
+          "session": {
+            "mesh": "mesh-local",
+            "id": "sess-1"
+          }
         }
       },
       {
@@ -2057,7 +2093,10 @@
         "expect": {
           "principal": {
             "kind": "user",
-            "id": "bob"
+            "ref": {
+              "mesh": "mesh-local",
+              "id": "bob"
+            }
           },
           "scopes": [
             "read"
@@ -2089,12 +2128,18 @@
         "expect": {
           "principal": {
             "kind": "user",
-            "id": "carol"
+            "ref": {
+              "mesh": "mesh-local",
+              "id": "carol"
+            }
           },
           "scopes": [
             "read"
           ],
-          "session": "sess-3"
+          "session": {
+            "mesh": "mesh-local",
+            "id": "sess-3"
+          }
         }
       },
       {
@@ -2378,7 +2423,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-100\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-100\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
         "expected": "accept"
       },
       {
@@ -2386,7 +2431,7 @@
         "sender": "core",
         "minor": 0,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-101\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-101\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
         "expected": "invalid_request"
       },
       {
@@ -2394,15 +2439,15 @@
         "sender": "core",
         "minor": 0,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"]}}}",
-        "expected": "accept"
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\"]}}}",
+        "expected": "invalid_request"
       },
       {
         "name": "unknown auth_method",
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-103\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"kerberos\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-103\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\"],\"auth_method\":\"kerberos\"}}}",
         "expected": "invalid_request"
       },
       {
@@ -2418,7 +2463,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-105\",\"operation\":\"http\",\"payload\":{\"route\":\"node-status\",\"method\":\"POST\",\"path\":\"/api/v1/edge/nodes/node-1/status\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-105\",\"operation\":\"http\",\"payload\":{\"route\":\"node-status\",\"method\":\"POST\",\"path\":\"/api/v1/edge/nodes/node-1/status\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
         "expected": "accept"
       },
       {
@@ -2490,7 +2535,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-203\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3},\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-203\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3},\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
         "expected": "accept"
       },
       {
@@ -2506,7 +2551,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-110\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-110\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
         "expected": "accept"
       },
       {
@@ -2514,7 +2559,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-111\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"007\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-111\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"007\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
         "expected": "accept"
       },
       {
@@ -2522,7 +2567,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-112\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"8\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-112\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"8\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
         "expected": "invalid_request"
       },
       {
@@ -2530,7 +2575,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-113\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"],[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-113\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"],[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
         "expected": "invalid_request"
       },
       {
@@ -2538,7 +2583,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-114\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7, 7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-114\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7, 7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
         "expected": "invalid_request"
       },
       {
@@ -2546,7 +2591,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-115\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"+7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-115\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"+7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
         "expected": "invalid_request"
       },
       {
@@ -2554,7 +2599,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-116\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"10000000000000000\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-116\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"10000000000000000\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
         "expected": "invalid_request"
       },
       {
@@ -2562,7 +2607,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-117\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-117\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
         "expected": "invalid_request"
       },
       {
@@ -2570,7 +2615,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-118\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"0\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-118\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"0\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
         "expected": "accept"
       },
       {
@@ -2578,7 +2623,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-119\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"60000\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-119\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"60000\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
         "expected": "accept"
       },
       {
@@ -2586,7 +2631,7 @@
         "sender": "core",
         "minor": 1,
         "manifest": "example.edge",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-120\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"transfer-encoding\",\"chunked\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-120\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"transfer-encoding\",\"chunked\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"node-1\"}},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
         "expected": "invalid_request"
       },
       {
@@ -2594,7 +2639,7 @@
         "sender": "core",
         "minor": 0,
         "manifest": "audio",
-        "text": "{\"protocol_version\":1,\"request_id\":\"http-121\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-length\",\"9\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"write\"]},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-121\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-length\",\"9\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"ref\":{\"mesh\":\"mesh-local\",\"id\":\"alice\"}},\"scopes\":[\"write\"]},\"body_b64\":\"eyJhIjoxfQ==\"}}",
         "expected": "invalid_request"
       },
       {
@@ -3196,7 +3241,10 @@
             "operation": "http",
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             }
           },
           "expect": {
@@ -3210,7 +3258,10 @@
             "operation": "http",
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "answered": true
           },
@@ -3223,7 +3274,10 @@
             "operation": "http",
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "fenced": true
           },
@@ -3236,7 +3290,10 @@
             "operation": "http",
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "answered": true,
             "websocket": "open"
@@ -3252,7 +3309,10 @@
             "operation": "http",
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "answered": true,
             "websocket": "closed"
@@ -3266,7 +3326,10 @@
             "operation": "http",
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "answered": true,
             "websocket": "abandoned"
@@ -3280,7 +3343,10 @@
             "operation": "rpc",
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "answered": true
           },
@@ -3332,12 +3398,18 @@
           "authority": {
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "scopes": [
               "read"
             ],
-            "session": "s-3"
+            "session": {
+              "mesh": "mesh-local",
+              "id": "s-3"
+            }
           }
         },
         {
@@ -3346,12 +3418,18 @@
           "expect": {
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "scopes": [
               "read"
             ],
-            "session": "s-3"
+            "session": {
+              "mesh": "mesh-local",
+              "id": "s-3"
+            }
           }
         },
         {
@@ -3366,12 +3444,18 @@
           "expect": {
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "scopes": [
               "read"
             ],
-            "session": "s-3"
+            "session": {
+              "mesh": "mesh-local",
+              "id": "s-3"
+            }
           }
         },
         {
@@ -3391,7 +3475,10 @@
           "authority": {
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "scopes": [
               "read"
@@ -3415,7 +3502,10 @@
           "authority": {
             "principal": {
               "kind": "user",
-              "id": "alice"
+              "ref": {
+                "mesh": "mesh-local",
+                "id": "alice"
+              }
             },
             "scopes": [
               "read"
@@ -4875,7 +4965,7 @@
       "values": [
         "{\"z\":1,\"a\":2,\"m\":{\"y\":true,\"b\":null}}",
         "{\"big\":9007199254740993,\"neg\":-9007199254740993,\"huge\":123456789012345678901234567890}",
-        "[3,1,2,{\"b\":\"\u00e9\",\"a\":\"\\u0000\"}]"
+        "[3,1,2,{\"b\":\"é\",\"a\":\"\\u0000\"}]"
       ],
       "canonical": [
         {
@@ -4891,6 +4981,125 @@
         "{\"v\":NaN}",
         "{\"v\":Infinity}",
         "{\"v\":-Infinity}"
+      ]
+    },
+    "identity_cases": {
+      "valid": [
+        {
+          "name": "local principal and session",
+          "context": {
+            "principal": {
+              "kind": "user",
+              "ref": {
+                "mesh": "mesh-east",
+                "id": "alice"
+              }
+            },
+            "scopes": [
+              "read"
+            ],
+            "session": {
+              "mesh": "mesh-east",
+              "id": "session-7"
+            }
+          }
+        },
+        {
+          "name": "cross-mesh principal and local session",
+          "context": {
+            "principal": {
+              "kind": "node",
+              "ref": {
+                "mesh": "mesh-west",
+                "id": "node-3"
+              }
+            },
+            "scopes": [
+              "read"
+            ],
+            "session": {
+              "mesh": "mesh-east",
+              "id": "session-8"
+            }
+          }
+        },
+        {
+          "name": "equal local IDs on different meshes are distinct",
+          "distinct_principals": [
+            {
+              "kind": "user",
+              "ref": {
+                "mesh": "mesh-east",
+                "id": "alice"
+              }
+            },
+            {
+              "kind": "user",
+              "ref": {
+                "mesh": "mesh-west",
+                "id": "alice"
+              }
+            }
+          ]
+        }
+      ],
+      "invalid": [
+        {
+          "name": "unqualified principal text",
+          "context": {
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          }
+        },
+        {
+          "name": "unqualified session text",
+          "context": {
+            "session": "session-7"
+          }
+        },
+        {
+          "name": "missing mesh",
+          "context": {
+            "principal": {
+              "kind": "user",
+              "ref": {
+                "id": "alice"
+              }
+            },
+            "scopes": [
+              "read"
+            ]
+          }
+        },
+        {
+          "name": "empty reference component",
+          "context": {
+            "session": {
+              "mesh": "mesh-east",
+              "id": ""
+            }
+          }
+        },
+        {
+          "name": "ambiguous separator in identity component",
+          "context": {
+            "principal": {
+              "kind": "user",
+              "ref": {
+                "mesh": "mesh-east",
+                "id": "alice@other"
+              }
+            },
+            "scopes": [
+              "read"
+            ]
+          }
+        }
       ]
     }
   }

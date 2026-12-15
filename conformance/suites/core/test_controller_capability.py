@@ -773,6 +773,25 @@ class Revision4Manifest(unittest.TestCase):
         self.assertEqual(cc.abi_manifest_features(DOCS['audio']['manifest']), [])
         self.assertTrue(cc.abi_manifest_features(EDGE))
 
+
+class Revision4QualifiedIdentity(unittest.TestCase):
+    def test_normative_qualified_identity_vectors(self):
+        schema = json.loads((ROOT / 'spec/schemas/core/capability-wire-v1.schema.json').read_text())
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema).evolve(schema=schema['$defs']['httpContext'])
+        vectors = WIRE['revision_4']['identity_cases']
+        for case in vectors['valid']:
+            if 'distinct_principals' in case:
+                left, right = case['distinct_principals']
+                self.assertEqual(left['ref']['id'], right['ref']['id'])
+                self.assertNotEqual(left['ref']['mesh'], right['ref']['mesh'])
+                continue
+            with self.subTest(case=case['name']):
+                self.assertTrue(validator.is_valid(case['context']))
+        for case in vectors['invalid']:
+            with self.subTest(case=case['name']):
+                self.assertFalse(validator.is_valid(case['context']))
+
     def test_manifest_cases(self):
         for case in R4M['manifest_cases']:
             with self.subTest(case['name']):

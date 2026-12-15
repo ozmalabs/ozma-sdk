@@ -1152,13 +1152,16 @@ def negotiate(core_abi, offered):
 def abi_features(env):
     """The ABI 1.1 fields a request frame uses. A connection that negotiated 1.0
     never carries one: the sender leaves them out and the receiver answers one
-    with invalid_request (check_abi)."""
+    with invalid_request (check_abi). User identity is unavailable on ABI 1.0;
+    there is no unqualified principal/session fallback."""
     op, p = env['operation'], env['payload']
     used = []
     if op == 'hello' and 'readmit' in p:
         used.append('hello readmit')
     if op in ('http', 'rpc'):
         used += [f'{op} context {k}' for k in ('auth_method', 'client_cert') if k in p.get('context', {})]
+        if any(k in p.get('context', {}) for k in ('principal', 'session')):
+            used.append(f'{op} context qualified identity')
     if op == 'rpc':
         used += [f'rpc {k}' for k in ('streamed', 'response_stream') if k in p]
     if op == 'stream' and 'continues' in p:

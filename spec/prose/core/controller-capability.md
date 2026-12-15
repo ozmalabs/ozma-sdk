@@ -745,15 +745,19 @@ With ABI 1.1 the hello may also carry `readmit` and the result `readmitted`,
 
 ### ABI 1.1
 
-Draft 1 defined contract ABI 1.0. Revision 4 defines 1.1, whose features are
-additive: every 1.0 frame and manifest keeps its meaning. A core that
+Draft 1 defined contract ABI 1.0. Revision 4 defines 1.1. A core that
 implements revision 4 serves 1.1; a capability SDK offers the minor it
 implements. The negotiated minor is the one the capability offered, and the
 core answers `unsupported` when it is lower than the `contract` minor of the
-capability's manifest, since the manifest then relies on 1.1 features.
+capability's manifest, since the manifest then relies on 1.1 features. The A4
+contract is unpublished, so revision 4 adopts qualified principal/session
+references directly; no deployed-wire compatibility fallback is required.
 
 On a connection that negotiated 1.0, neither side sends a 1.1 field, so a 1.0
-capability never receives a 1.1 frame. The core leaves out `auth_method` and
+capability never receives a 1.1 frame. A 1.0 connection cannot carry an
+end-user principal or session: the core does not translate qualified identity
+back to unqualified text, and a request that requires identity is rejected
+before dispatch. The core leaves out `auth_method` and
 `client_cert` from contexts, sends `health` instead of `ping`, never sends
 `register` `leases` (delivery is then core-local), answers a caller's streamed
 `rpc` to that provider `unsupported` before dispatch and removes
@@ -765,7 +769,7 @@ The 1.1 fields are:
 | Where | Field |
 |---|---|
 | `hello` | `readmit`; result `readmitted`, `phase`, `core_receipts` |
-| `http` context, `rpc` context | `auth_method`; `http` also `client_cert` |
+| `http` context, `rpc` context | qualified `principal.ref` and `session`; `auth_method`; `http` also `client_cert` |
 | `rpc` | `streamed`, `response_stream`; a streamed result |
 | `stream` | `continues` |
 | `lifecycle` | phase `ping`; `leases` in `register` |
@@ -773,6 +777,17 @@ The 1.1 fields are:
 
 A manifest that uses a 1.1 manifest field declares `contract` minor 1 or
 later and is not admitted by a core that serves only 1.0.
+
+**Qualified identity (ABI 1.1).** In HTTP and RPC contexts, `principal` uses
+`{kind, ref: {mesh, id}}`; `session` uses `{mesh, id}`. Both reference
+components are nonempty ASCII alphanumeric plus `._-`, at most 128 bytes.
+Equality requires both `mesh` and `id`. `mesh` is the stable mesh ID of the
+authority that authenticated the principal. `on_behalf_of` remains a request
+ID; the core resolves it to the in-flight request and copies its qualified
+principal/session from trusted context. Event envelopes identify their
+publisher, not an end-user principal; if a future effect-capable event carries
+end-user identity, it must use the same qualified shape. Cross-mesh node
+principal issuance remains for joint review.
 
 ### http and stream
 
@@ -1348,87 +1363,21 @@ still verify byte for byte.
 
 ## Pending joint review
 
-These parts of draft 1 are known to change. They wait for the joint review
-with OzmaOS and are not changed by this revision. (The crypto items formerly
-listed here are settled by revision 3.) The proposed direction is recorded so implementations avoid
-depending on the current form.
+The provider grant proposal still needs joint review with OzmaOS. The A4
+contract is unpublished, so the historical SDK pins are evidence and not
+compatibility targets.
 
-| Topic | Draft 1 now | Proposed direction |
-|---|---|---|
-| Principal and session identity | `context.principal.id` and `context.session` are unqualified text. | Qualified `{mesh, id}` references as in `org.ozma.service-dispatch/1` at `549db9b`, so equal local IDs on two meshes do not collide; ambiguous legacy text is rejected before effects. |
-| Provider grants | `context.scopes` from the core is the only grant. | `context` gains provider grants. Under `ozmad` an effect needs both the controller scope and the provider grant. |
-
-Revision 4 records precise proposals for both (A44-QREF, A44-PROVIDER-GRANT).
-They are not normative, are not in the schemas, and no 1.1 frame carries
-them.
-
-**A44-QREF proposal.** `principal.id`, `session`, `on_behalf_of` principals
-and event and rpc callers' principals become qualified references
-`{mesh, id}`, as `org.ozma.service-dispatch/1` scopes at `549db9b`. `mesh` is
-the mesh ID of the authority that authenticated the principal (the local
-controller's mesh for local users and nodes); `id` is the unqualified local
-ID, unchanged. Two principals are equal only when both members are. The
-negotiation is a new minor: on a connection at that minor the core sends only
-qualified forms; on older connections it sends the unqualified `id` of
-principals from the local mesh and refuses (`denied`, before dispatch)
-requests whose principal is from another mesh, so an older capability never
-confuses two meshes. Capability state keyed by unqualified IDs migrates by
-qualifying with the local mesh. Ambiguous legacy text (`legacy:<sub>`, an ID
-containing `@` or `/`) is rejected before effects. Open for the joint review:
-whether `mesh` is a mesh ID or a key fingerprint, and the qualified form of
-`node` principals that cross meshes.
-
-**A44-PROVIDER-GRANT proposal.** Under `ozmad`, an effect needs the
-controller's scope and the provider's grant. The core asks the provider
-(`ozmad` on OzmaOS, nothing on a conventional host) before dispatch and puts
-the outcome in `context.provider_grant`: the provider, the grant ID, the
-operations it permits and its expiry. A capability performing an effect that
-names an object (an ESPHome action on one entity) checks that the object is
-within `provider_grant.objects`, and the provider checks the same grant when
-the effect reaches it. Absent `provider_grant` means no provider is involved,
-not "allowed". A capability-local allow-list (home-iot's ESPHome grants)
-stays the interim form. Open for the joint review: whether the grant is
-evaluated per request or per session, how revocation reaches an in-flight
-request, and the object naming syntax.
-
-**Draft schemas (not normative).** These fragments show the proposed shape
-for review only. They are not part of `org.ozma.capability-wire/1` or
-`org.ozma.controller-capability/1`, validators must not accept them, and
-they may change in any way.
-
-```json
-{
-  "$comment": "DRAFT, not normative: A44-QREF and A44-PROVIDER-GRANT",
-  "qualifiedRef": {
-    "type": "object", "additionalProperties": false, "required": ["mesh", "id"],
-    "properties": {
-      "mesh": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
-      "id": {"type": "string", "minLength": 1, "maxLength": 256}
-    }
-  },
-  "principal": {
-    "type": "object", "additionalProperties": false, "required": ["kind", "ref"],
-    "properties": {
-      "kind": {"enum": ["user", "node", "service"]},
-      "ref": {"$ref": "#/qualifiedRef"}
-    }
-  },
-  "session": {"$ref": "#/qualifiedRef"},
-  "providerGrant": {
-    "type": "object", "additionalProperties": false,
-    "required": ["provider", "grant", "operations", "expires_at"],
-    "properties": {
-      "provider": {"$ref": "#/qualifiedRef"},
-      "grant": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$"},
-      "operations": {"type": "array", "minItems": 1, "uniqueItems": true,
-                     "items": {"type": "string", "maxLength": 128}},
-      "objects": {"type": "array", "uniqueItems": true, "maxItems": 256,
-                  "items": {"type": "string", "maxLength": 256}},
-      "expires_at": {"type": "integer", "minimum": 0}
-    }
-  }
-}
-```
+**A44-PROVIDER-GRANT.** A provider effect requires both controller scope and a
+provider grant, independently verified at the provider effect boundary. Grant
+issuer/integrity, binding to principal/session, dispatch/instance/generation
+and request/effect, operation/object naming, expiry, revocation linearization,
+and in-flight uncertain outcomes remain unresolved. Until this contract is
+specified, a provider-backed effect with no verified grant is unsupported or
+denied; absence of `context.provider_grant` must never be interpreted as
+authorization. The current ABI 1.1 schema intentionally has no provider-grant
+field yet, so effectful provider integrations remain blocked pending joint
+review. Preserve SDK pins `549db9b` and `cb78be1` as historical evidence; their
+lease-identity difference is not a wire-compatibility requirement.
 
 ## Reference checks
 

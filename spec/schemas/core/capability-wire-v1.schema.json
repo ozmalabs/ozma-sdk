@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ozma.dev/schemas/core/capability-wire-v1.schema.json",
   "title": "Controller capability wire frame (draft)",
-  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind. Contract ABI 1.0 and 1.1 (revision 4); a 1.1 field is never sent on a connection that negotiated 1.0.",
+  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind. ABI 1.1 uses qualified principal and session references; ABI 1.0 cannot carry user identity and has no unqualified identity fallback.",
   "oneOf": [
     {
       "$ref": "#/$defs/request"
@@ -27,6 +27,21 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256
+    },
+    "qualifiedRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mesh", "id"],
+      "properties": {
+        "mesh": {"$ref": "#/$defs/refPart"},
+        "id": {"$ref": "#/$defs/refPart"}
+      }
+    },
+    "refPart": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._-]+$"
     },
     "name": {
       "type": "string",
@@ -108,11 +123,9 @@
     },
     "principal": {
       "type": "object",
+      "description": "ABI 1.1 principal. Identity is always qualified; there is no unqualified id field.",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "id"
-      ],
+      "required": ["kind", "ref"],
       "properties": {
         "kind": {
           "enum": [
@@ -121,8 +134,8 @@
             "service"
           ]
         },
-        "id": {
-          "$ref": "#/$defs/text"
+        "ref": {
+          "$ref": "#/$defs/qualifiedRef"
         }
       }
     },
@@ -157,6 +170,7 @@
     "httpContext": {
       "type": "object",
       "additionalProperties": false,
+      "description": "ABI 1.1 identity is qualified. Controller scopes authorize the forwarded route only; provider-backed effects require a separately defined and verified provider grant.",
       "properties": {
         "principal": {
           "$ref": "#/$defs/principal"
@@ -165,7 +179,8 @@
           "$ref": "#/$defs/scopes"
         },
         "session": {
-          "$ref": "#/$defs/text"
+          "$ref": "#/$defs/qualifiedRef",
+          "description": "ABI 1.1 qualified session identity."
         },
         "auth_method": {
           "$ref": "#/$defs/authMethod"
@@ -193,6 +208,7 @@
     "rpcContext": {
       "type": "object",
       "additionalProperties": false,
+      "description": "ABI 1.1 identity is qualified. Controller scopes do not authorize provider-backed effects; those remain unavailable until provider-grant semantics are defined and verified.",
       "required": [
         "caller"
       ],
@@ -207,7 +223,8 @@
           "$ref": "#/$defs/scopes"
         },
         "session": {
-          "$ref": "#/$defs/text"
+          "$ref": "#/$defs/qualifiedRef",
+          "description": "ABI 1.1 qualified session identity."
         },
         "auth_method": {
           "$ref": "#/$defs/authMethod"
