@@ -11,7 +11,7 @@
         7
       ]
     },
-    "$comment": "Draft 1 defines contract ABI 1.0. This core is at 1.1 only to exercise negotiation. Frames from the capability are checked against the audio manifest."
+    "$comment": "This core is at contract ABI 1.1 (revision 4). Draft-1 frames are checked on a connection that negotiated 1.0 unless a vector gives minor. Frames from the capability are checked against the audio manifest."
   },
   "http_status": {
     "invalid_request": 400,
@@ -2368,6 +2368,2530 @@
         "OZMA_CAPABILITY_SOCKET": "/run/ozma/capabilities.sock"
       },
       "expect": "unavailable"
+    }
+  },
+  "revision_4": {
+    "$comment": "Revision 4 (contract ABI 1.1). frames: minor is the negotiated minor; core frames are checked against manifest (example.edge from the manifest vectors unless named), capability frames on a connection bound to audio generation 7 with the given streams, stream kinds and outstanding requests.",
+    "frames": [
+      {
+        "name": "auth_method on a 1.1 connection",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-100\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
+        "expected": "accept"
+      },
+      {
+        "name": "auth_method on a 1.0 connection",
+        "sender": "core",
+        "minor": 0,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-101\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "the same request without auth_method on a 1.0 connection",
+        "sender": "core",
+        "minor": 0,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-102\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"]}}}",
+        "expected": "accept"
+      },
+      {
+        "name": "unknown auth_method",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-103\",\"operation\":\"http\",\"payload\":{\"route\":\"items\",\"method\":\"GET\",\"path\":\"/api/v1/edge/items\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"kerberos\"}}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "auth_method without a principal",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-104\",\"operation\":\"http\",\"payload\":{\"route\":\"root\",\"method\":\"GET\",\"path\":\"/\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"auth_method\":\"none\"}}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "node principal on a node route",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-105\",\"operation\":\"http\",\"payload\":{\"route\":\"node-status\",\"method\":\"POST\",\"path\":\"/api/v1/edge/nodes/node-1/status\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
+        "expected": "accept"
+      },
+      {
+        "name": "client certificate in the context",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-106\",\"operation\":\"http\",\"payload\":{\"route\":\"renew\",\"method\":\"POST\",\"path\":\"/api/v1/edge/renew\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"client_cert\":{\"der_b64\":\"MIIBszCCAVmgAwIBAgIUQ2VydA==\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "accept"
+      },
+      {
+        "name": "client certificate on a 1.0 connection",
+        "sender": "core",
+        "minor": 0,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-107\",\"operation\":\"http\",\"payload\":{\"route\":\"renew\",\"method\":\"POST\",\"path\":\"/api/v1/edge/renew\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"client_cert\":{\"der_b64\":\"MIIBszCCAVmgAwIBAgIUQ2VydA==\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "client certificate with a short digest",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-108\",\"operation\":\"http\",\"payload\":{\"route\":\"renew\",\"method\":\"POST\",\"path\":\"/api/v1/edge/renew\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"client_cert\":{\"der_b64\":\"MIIBszCCAVmgAwIBAgIUQ2VydA==\",\"sha256\":\"ab\"}}}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "ping on a 1.1 connection",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-9\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"ping\",\"generation\":7,\"timeout_ms\":2000}}",
+        "expected": "accept"
+      },
+      {
+        "name": "ping on a 1.0 connection",
+        "sender": "core",
+        "minor": 0,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-9\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"ping\",\"generation\":7,\"timeout_ms\":2000}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "streamed rpc to a 1.1 provider",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-200\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}},\"streamed\":true}}",
+        "expected": "accept"
+      },
+      {
+        "name": "streamed rpc on a 1.0 connection",
+        "sender": "core",
+        "minor": 0,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-201\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}},\"streamed\":true}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "response_stream on a 1.0 connection",
+        "sender": "core",
+        "minor": 0,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-202\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}},\"response_stream\":true}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "auth_method in an on_behalf_of rpc context",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-203\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3},\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
+        "expected": "accept"
+      },
+      {
+        "name": "rpc context with auth_method and no principal",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-204\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3},\"auth_method\":\"jwt\"}}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "inline body matching content-length",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-110\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "accept"
+      },
+      {
+        "name": "content-length with leading zeros",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-111\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"007\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "accept"
+      },
+      {
+        "name": "inline body shorter than content-length",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-112\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"8\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "repeated content-length with equal values",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-113\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"],[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "content-length as a list",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-114\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7, 7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "signed content-length",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-115\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"+7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "content-length of 17 digits",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-116\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"10000000000000000\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "content-length without a body",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-117\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"7\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "content-length 0 without a body",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-118\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"0\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"}}}",
+        "expected": "accept"
+      },
+      {
+        "name": "streamed body with content-length",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-119\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"content-length\",\"60000\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
+        "expected": "accept"
+      },
+      {
+        "name": "transfer-encoding is never forwarded",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-120\",\"operation\":\"http\",\"payload\":{\"route\":\"clipboard\",\"method\":\"POST\",\"path\":\"/api/v1/edge/clipboard/node-1\",\"query\":\"\",\"headers\":[[\"transfer-encoding\",\"chunked\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"node\",\"id\":\"node-1\"},\"scopes\":[\"write\"],\"auth_method\":\"node_credential\"},\"streamed\":true}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "content-length checks apply on a 1.0 connection too",
+        "sender": "core",
+        "minor": 0,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-121\",\"operation\":\"http\",\"payload\":{\"route\":\"volume-set\",\"method\":\"POST\",\"path\":\"/api/v1/audio/volume\",\"query\":\"\",\"headers\":[[\"content-length\",\"9\"]],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"write\"]},\"body_b64\":\"eyJhIjoxfQ==\"}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "message fragment on a WebSocket",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"s-50-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-50\",\"seq\":0,\"chunk\":\"text\",\"data_b64\":\"AAEC\",\"continues\":true}}",
+        "expected": "accept",
+        "streams": {
+          "http-50": 0
+        },
+        "stream_kinds": {
+          "http-50": "websocket"
+        }
+      },
+      {
+        "name": "message fragment on a 1.0 connection",
+        "sender": "capability",
+        "minor": 0,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"s-50-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-50\",\"seq\":0,\"chunk\":\"text\",\"data_b64\":\"AAEC\",\"continues\":true}}",
+        "expected": "invalid_request",
+        "streams": {
+          "http-50": 0
+        },
+        "stream_kinds": {
+          "http-50": "websocket"
+        }
+      },
+      {
+        "name": "continues on a data chunk",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"s-51-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-51\",\"seq\":0,\"chunk\":\"data\",\"data_b64\":\"AAEC\",\"continues\":true}}",
+        "expected": "invalid_request",
+        "streams": {
+          "http-51": 0
+        },
+        "stream_kinds": {
+          "http-51": "http"
+        }
+      },
+      {
+        "name": "continues on a close chunk",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"s-50-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-50\",\"seq\":0,\"chunk\":\"close\",\"continues\":true}}",
+        "expected": "invalid_request",
+        "streams": {
+          "http-50": 0
+        },
+        "stream_kinds": {
+          "http-50": "websocket"
+        }
+      },
+      {
+        "name": "data chunk on a WebSocket",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"s-50-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"http-50\",\"seq\":0,\"chunk\":\"data\",\"data_b64\":\"AAEC\"}}",
+        "expected": "invalid_request",
+        "streams": {
+          "http-50": 0
+        },
+        "stream_kinds": {
+          "http-50": "websocket"
+        }
+      },
+      {
+        "name": "streamed rpc from a 1.1 capability",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"req-60\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000,\"streamed\":true}}",
+        "expected": "accept"
+      },
+      {
+        "name": "streamed rpc from a 1.0 capability",
+        "sender": "capability",
+        "minor": 0,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"req-61\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000,\"streamed\":true}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "rpc body chunk",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"s-60-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"req-60\",\"seq\":0,\"chunk\":\"data\",\"data_b64\":\"AAEC\"}}",
+        "expected": "accept",
+        "streams": {
+          "req-60": 0
+        },
+        "stream_kinds": {
+          "req-60": "rpc"
+        }
+      },
+      {
+        "name": "text chunk on an rpc stream",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"s-60-0\",\"operation\":\"stream\",\"payload\":{\"stream\":\"req-60\",\"seq\":0,\"chunk\":\"text\",\"data_b64\":\"AAEC\"}}",
+        "expected": "invalid_request",
+        "streams": {
+          "req-60": 0
+        },
+        "stream_kinds": {
+          "req-60": "rpc"
+        }
+      },
+      {
+        "name": "streamed rpc response to a request that accepts one",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-300\",\"result\":{\"Ok\":{\"streamed\":true,\"size\":70000}}}",
+        "expected": "accept",
+        "outstanding": {
+          "rpc-300": "rpc:stream"
+        }
+      },
+      {
+        "name": "streamed rpc response to a request that does not accept one",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-301\",\"result\":{\"Ok\":{\"streamed\":true}}}",
+        "expected": "backend_unavailable",
+        "outstanding": {
+          "rpc-301": "rpc"
+        }
+      },
+      {
+        "name": "http result with a matching content-length",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-130\",\"result\":{\"Ok\":{\"status\":200,\"headers\":[[\"content-length\",\"7\"]],\"body_b64\":\"eyJhIjoxfQ==\"}}}",
+        "expected": "accept",
+        "outstanding": {
+          "http-130": "http:http"
+        }
+      },
+      {
+        "name": "http result whose content-length disagrees with its body",
+        "sender": "capability",
+        "minor": 1,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-131\",\"result\":{\"Ok\":{\"status\":200,\"headers\":[[\"content-length\",\"70\"]],\"body_b64\":\"eyJhIjoxfQ==\"}}}",
+        "expected": "backend_unavailable",
+        "outstanding": {
+          "http-131": "http:http"
+        }
+      },
+      {
+        "name": "http result with a repeated content-length",
+        "sender": "capability",
+        "minor": 0,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-132\",\"result\":{\"Ok\":{\"status\":200,\"headers\":[[\"content-length\",\"7\"],[\"content-length\",\"7\"]],\"body_b64\":\"eyJhIjoxfQ==\"}}}",
+        "expected": "backend_unavailable",
+        "outstanding": {
+          "http-132": "http:http"
+        }
+      },
+      {
+        "name": "streamed http result with a content-length",
+        "sender": "capability",
+        "minor": 0,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-133\",\"result\":{\"Ok\":{\"status\":200,\"headers\":[[\"content-length\",\"900000\"]],\"streamed\":true}}}",
+        "expected": "accept",
+        "outstanding": {
+          "http-133": "http:http"
+        }
+      },
+      {
+        "name": "leases in register on a 1.1 connection",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-1\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"register\",\"generation\":7,\"timeout_ms\":5000,\"leases\":[{\"id\":\"listener\",\"kind\":\"port\",\"epoch\":4,\"address\":\"127.0.0.1:8443\"},{\"id\":\"nft\",\"kind\":\"host-network\",\"epoch\":2,\"handle\":\"hn-0123456789abcdef\"},{\"id\":\"smb\",\"kind\":\"host-service\",\"handle\":\"hs-0123456789abcdef\"}]}}",
+        "expected": "accept"
+      },
+      {
+        "name": "leases in register on a 1.0 connection",
+        "sender": "core",
+        "minor": 0,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-1\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"register\",\"generation\":7,\"timeout_ms\":5000,\"leases\":[{\"id\":\"listener\",\"kind\":\"port\",\"epoch\":4,\"address\":\"127.0.0.1:8443\"},{\"id\":\"nft\",\"kind\":\"host-network\",\"epoch\":2,\"handle\":\"hn-0123456789abcdef\"},{\"id\":\"smb\",\"kind\":\"host-service\",\"handle\":\"hs-0123456789abcdef\"}]}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "leases outside register",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-1\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"health\",\"generation\":7,\"timeout_ms\":5000,\"leases\":[{\"id\":\"listener\",\"kind\":\"port\",\"epoch\":4,\"address\":\"127.0.0.1:8443\"},{\"id\":\"nft\",\"kind\":\"host-network\",\"epoch\":2,\"handle\":\"hn-0123456789abcdef\"},{\"id\":\"smb\",\"kind\":\"host-service\",\"handle\":\"hs-0123456789abcdef\"}]}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "lease grant of an unknown kind",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.edge",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-1\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"register\",\"generation\":7,\"timeout_ms\":5000,\"leases\":[{\"id\":\"listener\",\"kind\":\"socket\",\"epoch\":4,\"address\":\"127.0.0.1:8443\"},{\"id\":\"nft\",\"kind\":\"host-network\",\"epoch\":2,\"handle\":\"hn-0123456789abcdef\"},{\"id\":\"smb\",\"kind\":\"host-service\",\"handle\":\"hs-0123456789abcdef\"}]}}",
+        "expected": "invalid_request"
+      }
+    ],
+    "readmit": {
+      "$comment": "Controller restart and readmit (ABI 1.1). The workload backend keeps the launch handles and the registered generations across the restart; the core keeps nothing else unless it persisted its receipts. One open connection per generation. A registered generation reconnects only with readmit and starts in registered; a plain hello for it is conflict.",
+      "steps": [
+        {
+          "op": "connect",
+          "connection": "a"
+        },
+        {
+          "op": "frame",
+          "connection": "a",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "accept",
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 1
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8
+          }
+        },
+        {
+          "op": "register",
+          "capability": "audio",
+          "generation": 7
+        },
+        {
+          "op": "connect",
+          "connection": "b"
+        },
+        {
+          "op": "frame",
+          "connection": "b",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "conflict"
+        },
+        {
+          "op": "restart",
+          "receipts_persisted": false
+        },
+        {
+          "op": "frame",
+          "connection": "a",
+          "text": "{\"protocol_version\":1,\"request_id\":\"req-1\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"secret_handle\",\"args\":{\"name\":\"pipewire\"},\"timeout_ms\":2000}}",
+          "expect": "close"
+        },
+        {
+          "op": "connect",
+          "connection": "c"
+        },
+        {
+          "op": "frame",
+          "connection": "c",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "conflict"
+        },
+        {
+          "op": "frame",
+          "connection": "c",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":0},\"launch_handle\":\"lh-audio-7f3a9c2e\",\"readmit\":{\"generation\":7,\"phase\":\"serving\"}}}",
+          "expect": "invalid_request"
+        },
+        {
+          "op": "frame",
+          "connection": "c",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\",\"readmit\":{\"generation\":8,\"phase\":\"serving\"}}}",
+          "expect": "denied"
+        },
+        {
+          "op": "frame",
+          "connection": "c",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\",\"readmit\":{\"generation\":7,\"phase\":\"serving\"}}}",
+          "expect": "accept",
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 1
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8,
+            "readmitted": true,
+            "phase": "registered",
+            "core_receipts": "lost"
+          }
+        },
+        {
+          "op": "connect",
+          "connection": "d"
+        },
+        {
+          "op": "frame",
+          "connection": "d",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\",\"readmit\":{\"generation\":7,\"phase\":\"serving\"}}}",
+          "expect": "conflict"
+        },
+        {
+          "op": "issue",
+          "handle": "lh-audio-8f3a9c2e",
+          "capability": "audio",
+          "generation": 8
+        },
+        {
+          "op": "frame",
+          "connection": "d",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-8f3a9c2e\",\"readmit\":{\"generation\":8,\"phase\":\"registered\"}}}",
+          "expect": "conflict"
+        },
+        {
+          "op": "restart",
+          "receipts_persisted": true
+        },
+        {
+          "op": "connect",
+          "connection": "e"
+        },
+        {
+          "op": "frame",
+          "connection": "e",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\",\"readmit\":{\"generation\":7,\"phase\":\"registered\"}}}",
+          "expect": "accept",
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 1
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8,
+            "readmitted": true,
+            "phase": "registered",
+            "core_receipts": "kept"
+          }
+        },
+        {
+          "op": "unregister",
+          "capability": "audio",
+          "generation": 7
+        },
+        {
+          "op": "connect",
+          "connection": "f"
+        },
+        {
+          "op": "frame",
+          "connection": "f",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\",\"readmit\":{\"generation\":7,\"phase\":\"serving\"}}}",
+          "expect": "denied"
+        }
+      ],
+      "lifecycle": [
+        {
+          "op": "phase",
+          "phase": "readmit",
+          "expect": "conflict"
+        },
+        {
+          "op": "phase",
+          "phase": "register",
+          "expect": "ok",
+          "state": "registered"
+        },
+        {
+          "op": "phase",
+          "phase": "serve",
+          "expect": "ok",
+          "state": "serving"
+        },
+        {
+          "op": "phase",
+          "phase": "readmit",
+          "expect": "ok",
+          "state": "registered"
+        },
+        {
+          "op": "request",
+          "operation": "http",
+          "expect": "unavailable"
+        },
+        {
+          "op": "phase",
+          "phase": "health",
+          "expect": "ok",
+          "state": "registered"
+        },
+        {
+          "op": "phase",
+          "phase": "serve",
+          "expect": "ok",
+          "state": "serving"
+        },
+        {
+          "op": "phase",
+          "phase": "drain",
+          "expect": "ok",
+          "state": "draining"
+        },
+        {
+          "op": "phase",
+          "phase": "readmit",
+          "expect": "ok",
+          "state": "registered"
+        },
+        {
+          "op": "phase",
+          "phase": "unregister",
+          "expect": "ok",
+          "state": "unregistered"
+        },
+        {
+          "op": "phase",
+          "phase": "readmit",
+          "expect": "conflict"
+        }
+      ],
+      "receipts": {
+        "$comment": "Instance receipts survive the reconnect: work that committed while the connection was down replays.",
+        "ttl_ms": 600000,
+        "requests": {
+          "rpc-90": "{\"protocol_version\":1,\"request_id\":\"rpc-90\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"set_level\",\"args\":{\"level\":3},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}"
+        },
+        "steps": [
+          {
+            "name": "runs on the old connection",
+            "op": "begin",
+            "request": "rpc-90",
+            "at": 0,
+            "expect": [
+              "run",
+              null
+            ]
+          },
+          {
+            "name": "commits while the core restarts",
+            "op": "commit",
+            "request": "rpc-90",
+            "at": 400,
+            "result": {
+              "Ok": {
+                "level": 3
+              }
+            }
+          },
+          {
+            "name": "retry after readmit replays",
+            "op": "begin",
+            "request": "rpc-90",
+            "at": 5000,
+            "expect": [
+              "replay",
+              {
+                "Ok": {
+                  "level": 3
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "liveness": {
+      "$comment": "The core probes every interval_ms with lifecycle ping (health on a 1.0 connection) and timeout_ms; two consecutive misses make the connection hung. Ping keeps no receipt and is accepted in every state after hello.",
+      "misses": 2,
+      "probes": [
+        {
+          "minor": 1,
+          "expect": {
+            "phase": "ping",
+            "timeout_ms": 2000
+          }
+        },
+        {
+          "minor": 0,
+          "expect": {
+            "phase": "health",
+            "timeout_ms": 2000
+          }
+        }
+      ],
+      "interval_ms": 10000,
+      "timeout_ms": 2000,
+      "steps": [
+        {
+          "op": "send",
+          "at": 0
+        },
+        {
+          "op": "reply",
+          "at": 500
+        },
+        {
+          "op": "check",
+          "at": 1000,
+          "expect": "ok"
+        },
+        {
+          "op": "send",
+          "at": 10000
+        },
+        {
+          "op": "check",
+          "at": 11999,
+          "expect": "ok"
+        },
+        {
+          "op": "check",
+          "at": 12000,
+          "expect": "miss"
+        },
+        {
+          "op": "send",
+          "at": 20000
+        },
+        {
+          "op": "reply",
+          "at": 21000
+        },
+        {
+          "op": "check",
+          "at": 22000,
+          "expect": "ok"
+        },
+        {
+          "op": "send",
+          "at": 30000
+        },
+        {
+          "op": "check",
+          "at": 32000,
+          "expect": "miss"
+        },
+        {
+          "op": "send",
+          "at": 40000
+        },
+        {
+          "op": "reply",
+          "at": 42000
+        },
+        {
+          "op": "check",
+          "at": 42000,
+          "expect": "hung"
+        }
+      ],
+      "phases": [
+        {
+          "state": "bound",
+          "expect": "ok"
+        },
+        {
+          "state": "registered",
+          "expect": "ok"
+        },
+        {
+          "state": "serving",
+          "expect": "ok"
+        },
+        {
+          "state": "draining",
+          "expect": "ok"
+        },
+        {
+          "state": "unregistered",
+          "expect": "conflict"
+        }
+      ],
+      "request": "{\"protocol_version\":1,\"request_id\":\"life-9\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"ping\",\"generation\":7,\"timeout_ms\":2000}}"
+    },
+    "exchange_call": {
+      "$comment": "exchange.call() in a capability SDK. A request with a principal calls on its behalf while it can be named and is refused with denied afterwards; it never falls back to the capability's own authority. A request without a principal calls with the capability's own authority ({}).",
+      "cases": [
+        {
+          "name": "open http request",
+          "exchange": {
+            "request_id": "http-41",
+            "operation": "http",
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            }
+          },
+          "expect": {
+            "on_behalf_of": "http-41"
+          }
+        },
+        {
+          "name": "answered http request",
+          "exchange": {
+            "request_id": "http-41",
+            "operation": "http",
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "answered": true
+          },
+          "expect": "denied"
+        },
+        {
+          "name": "fenced request",
+          "exchange": {
+            "request_id": "http-41",
+            "operation": "http",
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "fenced": true
+          },
+          "expect": "denied"
+        },
+        {
+          "name": "open socket",
+          "exchange": {
+            "request_id": "ws-5",
+            "operation": "http",
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "answered": true,
+            "websocket": "open"
+          },
+          "expect": {
+            "on_behalf_of": "ws-5"
+          }
+        },
+        {
+          "name": "closed socket",
+          "exchange": {
+            "request_id": "ws-5",
+            "operation": "http",
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "answered": true,
+            "websocket": "closed"
+          },
+          "expect": "denied"
+        },
+        {
+          "name": "abandoned socket",
+          "exchange": {
+            "request_id": "ws-5",
+            "operation": "http",
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "answered": true,
+            "websocket": "abandoned"
+          },
+          "expect": "denied"
+        },
+        {
+          "name": "rpc with a principal, answered",
+          "exchange": {
+            "request_id": "rpc-9",
+            "operation": "rpc",
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "answered": true
+          },
+          "expect": "denied"
+        },
+        {
+          "name": "rpc without a principal",
+          "exchange": {
+            "request_id": "rpc-10",
+            "operation": "rpc",
+            "answered": true
+          },
+          "expect": {}
+        },
+        {
+          "name": "auth none http request",
+          "exchange": {
+            "request_id": "http-77",
+            "operation": "http"
+          },
+          "expect": {}
+        },
+        {
+          "name": "auth none socket after close",
+          "exchange": {
+            "request_id": "ws-7",
+            "operation": "http",
+            "answered": true,
+            "websocket": "closed"
+          },
+          "expect": {}
+        },
+        {
+          "name": "event delivery",
+          "exchange": {
+            "request_id": "ev-12",
+            "operation": "event"
+          },
+          "expect": {}
+        }
+      ]
+    },
+    "websocket_authority": {
+      "$comment": "Authority of a WebSocket upgrade ends when the first close chunk of either direction arrives: at the core from the client or the capability, at the capability when the core's close frame is read. A call that arrived first keeps its authority.",
+      "steps": [
+        {
+          "op": "upgrade",
+          "stream": "ws-5",
+          "authority": {
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "scopes": [
+              "read"
+            ],
+            "session": "s-3"
+          }
+        },
+        {
+          "op": "call",
+          "stream": "ws-5",
+          "expect": {
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "scopes": [
+              "read"
+            ],
+            "session": "s-3"
+          }
+        },
+        {
+          "op": "arrive",
+          "stream": "ws-5",
+          "from": "capability",
+          "chunk": "text"
+        },
+        {
+          "op": "call",
+          "stream": "ws-5",
+          "expect": {
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "scopes": [
+              "read"
+            ],
+            "session": "s-3"
+          }
+        },
+        {
+          "op": "arrive",
+          "stream": "ws-5",
+          "from": "capability",
+          "chunk": "close"
+        },
+        {
+          "op": "call",
+          "stream": "ws-5",
+          "expect": "denied"
+        },
+        {
+          "op": "upgrade",
+          "stream": "ws-6",
+          "authority": {
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          }
+        },
+        {
+          "op": "arrive",
+          "stream": "ws-6",
+          "from": "client",
+          "chunk": "close"
+        },
+        {
+          "op": "call",
+          "stream": "ws-6",
+          "expect": "denied"
+        },
+        {
+          "op": "upgrade",
+          "stream": "ws-7",
+          "authority": {
+            "principal": {
+              "kind": "user",
+              "id": "alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          }
+        },
+        {
+          "op": "end",
+          "stream": "ws-7"
+        },
+        {
+          "op": "call",
+          "stream": "ws-7",
+          "expect": "denied"
+        }
+      ]
+    },
+    "late": {
+      "$comment": "Streamed responses still running after the answer stop at the request's late-work limit (deadline + drain_timeout_ms): close 1011, receipt uncertain. WebSockets are not capped. A handler that returns after the receiver cancelled it at the cap does not change the receipt.",
+      "requests": {
+        "download": "{\"protocol_version\":1,\"request_id\":\"http-140\",\"operation\":\"http\",\"payload\":{\"route\":\"proxy\",\"method\":\"GET\",\"path\":\"/api/v1/edge/proxy/a\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"principal\":{\"kind\":\"user\",\"id\":\"alice\"},\"scopes\":[\"read\"],\"auth_method\":\"jwt\"}}}",
+        "upload": "{\"protocol_version\":1,\"request_id\":\"rpc-141\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\"},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}},\"response_stream\":true}}",
+        "rpc-90": "{\"protocol_version\":1,\"request_id\":\"rpc-90\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"set_level\",\"args\":{\"level\":3},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "rpc-91": "{\"protocol_version\":1,\"request_id\":\"rpc-91\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"set_level\",\"args\":{\"level\":4},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}",
+        "rpc-92": "{\"protocol_version\":1,\"request_id\":\"rpc-92\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"set_level\",\"args\":{\"level\":5},\"timeout_ms\":1000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}}}}"
+      },
+      "streams": [
+        {
+          "request": "download",
+          "received_at": 0,
+          "at": 59999,
+          "drain_timeout_ms": 30000,
+          "kind": "http",
+          "expect": "stream"
+        },
+        {
+          "request": "download",
+          "received_at": 0,
+          "at": 60000,
+          "drain_timeout_ms": 30000,
+          "kind": "http",
+          "expect": "cancel"
+        },
+        {
+          "request": "download",
+          "received_at": 0,
+          "at": 999999999,
+          "drain_timeout_ms": 30000,
+          "kind": "websocket",
+          "expect": "stream"
+        },
+        {
+          "request": "upload",
+          "received_at": 100,
+          "at": 11099,
+          "drain_timeout_ms": 10000,
+          "kind": "rpc",
+          "expect": "stream"
+        },
+        {
+          "request": "upload",
+          "received_at": 100,
+          "at": 11100,
+          "drain_timeout_ms": 10000,
+          "kind": "rpc",
+          "expect": "cancel"
+        }
+      ],
+      "ttl_ms": 600000,
+      "steps": [
+        {
+          "name": "late work runs",
+          "op": "begin",
+          "request": "rpc-90",
+          "at": 0,
+          "expect": [
+            "run",
+            null
+          ]
+        },
+        {
+          "name": "cancelled at the cap after an effect",
+          "op": "cancel",
+          "request": "rpc-90",
+          "at": 31000,
+          "effect_started": true
+        },
+        {
+          "name": "the handler returns later",
+          "op": "finish",
+          "request": "rpc-90",
+          "at": 40000,
+          "result": {
+            "Ok": {
+              "level": 3
+            }
+          },
+          "expect": "discarded"
+        },
+        {
+          "name": "a retry still learns uncertain",
+          "op": "begin",
+          "request": "rpc-90",
+          "at": 40100,
+          "expect": [
+            "replay",
+            {
+              "Err": "uncertain"
+            }
+          ]
+        },
+        {
+          "name": "second request runs",
+          "op": "begin",
+          "request": "rpc-91",
+          "at": 0,
+          "expect": [
+            "run",
+            null
+          ]
+        },
+        {
+          "name": "cancelled at the cap before any effect",
+          "op": "cancel",
+          "request": "rpc-91",
+          "at": 31000,
+          "effect_started": false
+        },
+        {
+          "name": "its late return creates no receipt",
+          "op": "finish",
+          "request": "rpc-91",
+          "at": 32000,
+          "result": {
+            "Ok": {
+              "level": 4
+            }
+          },
+          "expect": "discarded"
+        },
+        {
+          "name": "a retry runs it",
+          "op": "begin",
+          "request": "rpc-91",
+          "at": 32100,
+          "expect": [
+            "run",
+            null
+          ]
+        },
+        {
+          "name": "third request runs",
+          "op": "begin",
+          "request": "rpc-92",
+          "at": 0,
+          "expect": [
+            "run",
+            null
+          ]
+        },
+        {
+          "name": "a return before the cap is recorded",
+          "op": "finish",
+          "request": "rpc-92",
+          "at": 20000,
+          "result": {
+            "Ok": {
+              "level": 5
+            }
+          },
+          "expect": "recorded"
+        },
+        {
+          "name": "and replayed",
+          "op": "begin",
+          "request": "rpc-92",
+          "at": 20100,
+          "expect": [
+            "replay",
+            {
+              "Ok": {
+                "level": 5
+              }
+            }
+          ]
+        }
+      ],
+      "effect_signal": [
+        {
+          "calls": [
+            "invoke",
+            "no_effect_yet",
+            "cancel",
+            "effect_starting"
+          ],
+          "started": false,
+          "refused": "effect_starting"
+        },
+        {
+          "calls": [
+            "invoke",
+            "cancel"
+          ],
+          "started": true
+        },
+        {
+          "calls": [
+            "invoke",
+            "no_effect_yet",
+            "cancel",
+            "no_effect_yet"
+          ],
+          "started": false,
+          "refused": "no_effect_yet"
+        }
+      ]
+    },
+    "streamed_rpc": {
+      "$comment": "Streamed rpc (ABI 1.1). A request with streamed: true is followed by data chunks and a close with stream = its request ID; response_stream lets the provider answer {\"Ok\": {\"streamed\": true, ...}} and stream the response. The core answers a streamed call to a 1.0 provider unsupported before dispatch and removes response_stream toward one.",
+      "caller": "audio",
+      "cases": [
+        {
+          "name": "streamed call to a 1.1 provider",
+          "payload": {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "method": "secret_handle",
+            "args": {
+              "name": "pipewire"
+            },
+            "timeout_ms": 2000,
+            "streamed": true
+          },
+          "providers": {
+            "org.ozma.controller.core/1": {
+              "capability": "core",
+              "state": "serving",
+              "minor": 1
+            }
+          },
+          "expect": "core"
+        },
+        {
+          "name": "streamed call to a 1.0 provider",
+          "payload": {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "method": "secret_handle",
+            "args": {
+              "name": "pipewire"
+            },
+            "timeout_ms": 2000,
+            "streamed": true
+          },
+          "providers": {
+            "org.ozma.controller.core/1": {
+              "capability": "core",
+              "state": "serving",
+              "minor": 0
+            }
+          },
+          "expect": "unsupported"
+        },
+        {
+          "name": "response_stream to a 1.0 provider",
+          "payload": {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "method": "secret_handle",
+            "args": {
+              "name": "pipewire"
+            },
+            "timeout_ms": 2000,
+            "response_stream": true
+          },
+          "providers": {
+            "org.ozma.controller.core/1": {
+              "capability": "core",
+              "state": "serving",
+              "minor": 0
+            }
+          },
+          "expect": "core",
+          "forwarded": {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "method": "secret_handle",
+            "args": {
+              "name": "pipewire"
+            },
+            "timeout_ms": 2000
+          }
+        },
+        {
+          "name": "response_stream to a 1.1 provider",
+          "payload": {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "method": "secret_handle",
+            "args": {
+              "name": "pipewire"
+            },
+            "timeout_ms": 2000,
+            "response_stream": true
+          },
+          "providers": {
+            "org.ozma.controller.core/1": {
+              "capability": "core",
+              "state": "serving",
+              "minor": 1
+            }
+          },
+          "expect": "core",
+          "forwarded": {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "method": "secret_handle",
+            "args": {
+              "name": "pipewire"
+            },
+            "timeout_ms": 2000,
+            "response_stream": true
+          }
+        }
+      ],
+      "body_close": [
+        {
+          "close_code": null,
+          "expect": "complete"
+        },
+        {
+          "close_code": 1011,
+          "expect": "aborted"
+        },
+        {
+          "close_code": 1000,
+          "expect": "aborted"
+        },
+        {
+          "close_code": 1009,
+          "expect": "too_large"
+        }
+      ],
+      "receipts": {
+        "ttl_ms": 600000,
+        "requests": {
+          "a": "{\"protocol_version\":1,\"request_id\":\"rpc-150\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\",\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}},\"streamed\":true}}",
+          "b": "{\"protocol_version\":1,\"request_id\":\"rpc-150\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-edge\",\"major\":1,\"method\":\"upload\",\"args\":{\"name\":\"a.bin\",\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"timeout_ms\":5000,\"context\":{\"caller\":{\"capability\":\"media\",\"generation\":3}},\"streamed\":true}}"
+        },
+        "steps": [
+          {
+            "name": "streamed call runs",
+            "op": "begin",
+            "request": "a",
+            "at": 0,
+            "expect": [
+              "run",
+              null
+            ]
+          },
+          {
+            "name": "answered with a streamed response",
+            "op": "commit",
+            "request": "a",
+            "at": 10,
+            "result": {
+              "Ok": {
+                "streamed": true
+              }
+            }
+          },
+          {
+            "name": "retry learns only that it ran",
+            "op": "begin",
+            "request": "a",
+            "at": 20,
+            "expect": [
+              "replay",
+              {
+                "Err": "uncertain"
+              }
+            ]
+          },
+          {
+            "name": "another body digest in args is a conflict",
+            "op": "begin",
+            "request": "b",
+            "at": 30,
+            "expect": [
+              "replay",
+              {
+                "Err": "conflict"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fragments": {
+      "$comment": "WebSocket messages over 32 KiB (ABI 1.1): fragments of at most 32 KiB, all but the last with continues, up to the route's max_message_bytes; over it, close 1009. A 1.0 connection keeps the 32 KiB limit.",
+      "messages": [
+        {
+          "size": 32768,
+          "max_message_bytes": 1048576,
+          "minor": 1,
+          "expect": "send"
+        },
+        {
+          "size": 32769,
+          "max_message_bytes": 1048576,
+          "minor": 1,
+          "expect": {
+            "fragments": 2
+          }
+        },
+        {
+          "size": 1048576,
+          "max_message_bytes": 1048576,
+          "minor": 1,
+          "expect": {
+            "fragments": 32
+          }
+        },
+        {
+          "size": 1048577,
+          "max_message_bytes": 1048576,
+          "minor": 1,
+          "expect": {
+            "chunk": "close",
+            "close_code": 1009
+          }
+        },
+        {
+          "size": 32769,
+          "max_message_bytes": 1048576,
+          "minor": 0,
+          "expect": {
+            "chunk": "close",
+            "close_code": 1009
+          }
+        },
+        {
+          "size": 40000,
+          "max_message_bytes": 32768,
+          "minor": 1,
+          "expect": {
+            "chunk": "close",
+            "close_code": 1009
+          }
+        }
+      ],
+      "max_message_bytes": 65536,
+      "steps": [
+        {
+          "chunk": "text",
+          "size": 32768,
+          "continues": true,
+          "expect": "fragment"
+        },
+        {
+          "chunk": "text",
+          "size": 32768,
+          "expect": "message"
+        },
+        {
+          "chunk": "binary",
+          "size": 10,
+          "continues": true,
+          "expect": "fragment"
+        },
+        {
+          "chunk": "text",
+          "size": 5,
+          "expect": "invalid_request"
+        },
+        {
+          "chunk": "binary",
+          "size": 40000,
+          "continues": true,
+          "expect": "fragment"
+        },
+        {
+          "chunk": "binary",
+          "size": 30000,
+          "expect": {
+            "chunk": "close",
+            "close_code": 1009
+          }
+        },
+        {
+          "chunk": "text",
+          "size": 10,
+          "continues": true,
+          "expect": "fragment"
+        },
+        {
+          "chunk": "close",
+          "expect": "discarded"
+        },
+        {
+          "chunk": "close",
+          "expect": "closed"
+        }
+      ]
+    },
+    "edge": {
+      "$comment": "The HTTP edge. Requests: credential, hop-by-hop and ozma- headers removed on every route; a websocket upgrade may authenticate by the token query parameter, which is removed; content-length repeated, malformed or with transfer-encoding is 400, over max_body_bytes 413. Responses: hop-by-hop, ozma- and content-length removed; set-cookie only on set_cookie routes for set_cookie_names with Secure, HttpOnly, SameSite Lax or Strict and no Domain. browser_session write methods need the controller Origin (or Referer).",
+      "request_headers": {
+        "in": [
+          [
+            "Authorization",
+            "Bearer x"
+          ],
+          [
+            "Cookie",
+            "ozma_session=s"
+          ],
+          [
+            "X-Ozma-Client-Cert",
+            "forged"
+          ],
+          [
+            "ozma-node-forward",
+            "n1"
+          ],
+          [
+            "Connection",
+            "keep-alive"
+          ],
+          [
+            "Transfer-Encoding",
+            "chunked"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Accept",
+            "*/*"
+          ]
+        ],
+        "expect": [
+          [
+            "content-type",
+            "application/json"
+          ],
+          [
+            "accept",
+            "*/*"
+          ]
+        ]
+      },
+      "queries": [
+        {
+          "route": "live-socket",
+          "query": "token=eyJ.x.y&since=5",
+          "expect": "since=5"
+        },
+        {
+          "route": "live-socket",
+          "query": "since=5&token=eyJ.x.y&token=z",
+          "expect": "since=5"
+        },
+        {
+          "route": "live-socket",
+          "query": "tokens=1",
+          "expect": "tokens=1"
+        },
+        {
+          "route": "live",
+          "query": "token=eyJ.x.y&since=5",
+          "expect": "token=eyJ.x.y&since=5"
+        }
+      ],
+      "bodies": [
+        {
+          "route": "clipboard",
+          "headers": [
+            [
+              "Content-Length",
+              "10"
+            ],
+            [
+              "Transfer-Encoding",
+              "chunked"
+            ]
+          ],
+          "expect": 400
+        },
+        {
+          "route": "clipboard",
+          "headers": [
+            [
+              "Content-Length",
+              "10"
+            ],
+            [
+              "content-length",
+              "10"
+            ]
+          ],
+          "expect": 400
+        },
+        {
+          "route": "clipboard",
+          "headers": [
+            [
+              "Content-Length",
+              "1e3"
+            ]
+          ],
+          "expect": 400
+        },
+        {
+          "route": "clipboard",
+          "headers": [
+            [
+              "Content-Length",
+              "-1"
+            ]
+          ],
+          "expect": 400
+        },
+        {
+          "route": "clipboard",
+          "headers": [
+            [
+              "Content-Length",
+              "65537"
+            ]
+          ],
+          "expect": 413
+        },
+        {
+          "route": "clipboard",
+          "headers": [
+            [
+              "Content-Length",
+              "65536"
+            ]
+          ],
+          "expect": null
+        },
+        {
+          "route": "clipboard",
+          "headers": [
+            [
+              "Transfer-Encoding",
+              "chunked"
+            ]
+          ],
+          "expect": null
+        },
+        {
+          "route": "clipboard",
+          "headers": [],
+          "expect": null
+        }
+      ],
+      "response_policy": {
+        "set_cookie": {
+          "identity-services": [
+            "auth.login.public"
+          ]
+        },
+        "set_cookie_names": {
+          "identity-services": [
+            "ozma_session"
+          ]
+        }
+      },
+      "responses": [
+        {
+          "capability": "identity-services",
+          "route": "auth.login.public",
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ],
+            [
+              "set-cookie",
+              "ozma_session=abc; Path=/; Secure; HttpOnly; SameSite=Lax"
+            ],
+            [
+              "set-cookie",
+              "ozma_session=abc; Path=/; Secure; HttpOnly; SameSite=Lax; Domain=home.arpa"
+            ],
+            [
+              "set-cookie",
+              "tracker=1; Secure; HttpOnly; SameSite=Strict"
+            ],
+            [
+              "set-cookie",
+              "ozma_session=abc; Secure; SameSite=Lax"
+            ],
+            [
+              "set-cookie",
+              "ozma_session=abc; Secure; HttpOnly; SameSite=None"
+            ],
+            [
+              "ozma-node-forward",
+              "n1"
+            ],
+            [
+              "content-length",
+              "12"
+            ],
+            [
+              "transfer-encoding",
+              "chunked"
+            ]
+          ],
+          "expect": [
+            [
+              "content-type",
+              "application/json"
+            ],
+            [
+              "set-cookie",
+              "ozma_session=abc; Path=/; Secure; HttpOnly; SameSite=Lax"
+            ]
+          ]
+        },
+        {
+          "capability": "identity-services",
+          "route": "auth.userinfo",
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ],
+            [
+              "set-cookie",
+              "ozma_session=abc; Path=/; Secure; HttpOnly; SameSite=Lax"
+            ]
+          ],
+          "expect": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ]
+        },
+        {
+          "capability": "media",
+          "route": "auth.login.public",
+          "headers": [
+            [
+              "set-cookie",
+              "ozma_session=abc; Path=/; Secure; HttpOnly; SameSite=Lax"
+            ]
+          ],
+          "expect": []
+        }
+      ],
+      "origin": "https://controller.home.arpa",
+      "browser_session": [
+        {
+          "method": "POST",
+          "headers": [
+            [
+              "Origin",
+              "https://controller.home.arpa"
+            ]
+          ],
+          "expect": null
+        },
+        {
+          "method": "POST",
+          "headers": [
+            [
+              "Origin",
+              "https://evil.example"
+            ]
+          ],
+          "expect": 403
+        },
+        {
+          "method": "POST",
+          "headers": [
+            [
+              "Origin",
+              "https://controller.home.arpa.evil.example"
+            ]
+          ],
+          "expect": 403
+        },
+        {
+          "method": "DELETE",
+          "headers": [
+            [
+              "Referer",
+              "https://controller.home.arpa/ui/settings"
+            ]
+          ],
+          "expect": null
+        },
+        {
+          "method": "DELETE",
+          "headers": [
+            [
+              "Referer",
+              "https://controller.home.arpa.evil.example/"
+            ]
+          ],
+          "expect": 403
+        },
+        {
+          "method": "POST",
+          "headers": [],
+          "expect": 403
+        },
+        {
+          "method": "GET",
+          "headers": [
+            [
+              "Origin",
+              "https://evil.example"
+            ]
+          ],
+          "expect": null
+        }
+      ],
+      "head": [
+        {
+          "method": "HEAD",
+          "path": "/api/v1/audio/volume",
+          "expect": [
+            "audio",
+            "volume-read",
+            "GET"
+          ]
+        },
+        {
+          "method": "HEAD",
+          "path": "/api/v1/media",
+          "expect": [
+            "media",
+            "media-read",
+            "HEAD"
+          ]
+        },
+        {
+          "method": "HEAD",
+          "path": "/api/v1/audio/levels",
+          "expect": "method"
+        },
+        {
+          "method": "HEAD",
+          "path": "/api/v1/edge/live",
+          "expect": [
+            "example.edge",
+            "live",
+            "GET"
+          ]
+        },
+        {
+          "method": "HEAD",
+          "path": "/api/v1/media/files/index",
+          "expect": [
+            "media",
+            "files-index",
+            "GET"
+          ]
+        },
+        {
+          "method": "HEAD",
+          "path": "/api/v1/nope",
+          "expect": null
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/audio/volume",
+          "expect": [
+            "audio",
+            "volume-read",
+            "GET"
+          ]
+        }
+      ],
+      "cors": {
+        "origins": [
+          "https://ui.home.arpa"
+        ],
+        "credentials": true,
+        "max_age": 600
+      },
+      "preflight": [
+        {
+          "path": "/api/v1/audio/volume",
+          "headers": [
+            [
+              "Origin",
+              "https://ui.home.arpa"
+            ],
+            [
+              "Access-Control-Request-Method",
+              "PUT"
+            ],
+            [
+              "Access-Control-Request-Headers",
+              "Content-Type, Authorization"
+            ]
+          ],
+          "expect": [
+            204,
+            [
+              [
+                "access-control-allow-origin",
+                "https://ui.home.arpa"
+              ],
+              [
+                "vary",
+                "origin"
+              ],
+              [
+                "access-control-allow-methods",
+                "GET, HEAD, POST, PUT"
+              ],
+              [
+                "access-control-max-age",
+                "600"
+              ],
+              [
+                "access-control-allow-headers",
+                "content-type, authorization"
+              ],
+              [
+                "access-control-allow-credentials",
+                "true"
+              ]
+            ]
+          ]
+        },
+        {
+          "path": "/api/v1/audio/volume",
+          "headers": [
+            [
+              "Origin",
+              "https://evil.example"
+            ],
+            [
+              "Access-Control-Request-Method",
+              "PUT"
+            ]
+          ],
+          "expect": [
+            403,
+            []
+          ]
+        },
+        {
+          "path": "/api/v1/audio/volume",
+          "headers": [
+            [
+              "Origin",
+              "https://ui.home.arpa"
+            ],
+            [
+              "Access-Control-Request-Method",
+              "DELETE"
+            ]
+          ],
+          "expect": [
+            403,
+            []
+          ]
+        },
+        {
+          "path": "/api/v1/nope",
+          "headers": [
+            [
+              "Origin",
+              "https://ui.home.arpa"
+            ],
+            [
+              "Access-Control-Request-Method",
+              "GET"
+            ]
+          ],
+          "expect": [
+            404,
+            []
+          ]
+        }
+      ],
+      "cors_responses": [
+        {
+          "request": [
+            [
+              "Origin",
+              "https://ui.home.arpa"
+            ]
+          ],
+          "response": [
+            [
+              "content-type",
+              "application/json"
+            ],
+            [
+              "access-control-allow-origin",
+              "*"
+            ]
+          ],
+          "expect": [
+            [
+              "content-type",
+              "application/json"
+            ],
+            [
+              "access-control-allow-origin",
+              "https://ui.home.arpa"
+            ],
+            [
+              "vary",
+              "origin"
+            ],
+            [
+              "access-control-allow-credentials",
+              "true"
+            ]
+          ]
+        },
+        {
+          "request": [
+            [
+              "Origin",
+              "https://evil.example"
+            ]
+          ],
+          "response": [
+            [
+              "content-type",
+              "application/json"
+            ],
+            [
+              "access-control-allow-origin",
+              "*"
+            ]
+          ],
+          "expect": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ]
+        }
+      ],
+      "error_profiles": {
+        "scopes": [
+          {
+            "granted": [
+              "write"
+            ],
+            "required": "read",
+            "legacy": false,
+            "a4": true
+          },
+          {
+            "granted": [
+              "read",
+              "write"
+            ],
+            "required": "read",
+            "legacy": true,
+            "a4": true
+          },
+          {
+            "granted": [
+              "admin"
+            ],
+            "required": "write",
+            "legacy": true,
+            "a4": true
+          },
+          {
+            "granted": [
+              "read"
+            ],
+            "required": "write",
+            "legacy": false,
+            "a4": false
+          }
+        ],
+        "bodies": [
+          {
+            "status": 401,
+            "legacy": {
+              "error": "Authentication required",
+              "auth_enabled": true
+            },
+            "a4": {
+              "detail": "unauthenticated"
+            }
+          },
+          {
+            "status": 403,
+            "scope": "write",
+            "legacy": {
+              "detail": {
+                "code": "insufficient_scope",
+                "message": "Scope 'write' required"
+              }
+            },
+            "a4": {
+              "detail": "denied"
+            }
+          },
+          {
+            "status": 404,
+            "legacy": {
+              "detail": "Not Found"
+            },
+            "a4": {
+              "detail": "not_found"
+            }
+          },
+          {
+            "status": 405,
+            "legacy": {
+              "detail": "Method Not Allowed"
+            },
+            "a4": {
+              "detail": "method_not_allowed"
+            }
+          },
+          {
+            "status": 503,
+            "legacy": {
+              "detail": "unavailable"
+            },
+            "a4": {
+              "detail": "unavailable"
+            }
+          },
+          {
+            "status": 504,
+            "legacy": {
+              "detail": "uncertain"
+            },
+            "a4": {
+              "detail": "uncertain"
+            }
+          }
+        ]
+      }
+    },
+    "lease_grants": {
+      "$comment": "The capability checks register leases against its manifest before the register handler runs (example.edge: listener port and nft host-network exclusive, smb host-service shared).",
+      "manifest": "example.edge",
+      "cases": [
+        {
+          "name": "every lease granted",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4,
+              "address": "127.0.0.1:8443"
+            },
+            {
+              "id": "nft",
+              "kind": "host-network",
+              "epoch": 2,
+              "handle": "hn-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef"
+            }
+          ],
+          "expect": "ok"
+        },
+        {
+          "name": "a lease missing",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4,
+              "address": "127.0.0.1:8443"
+            },
+            {
+              "id": "nft",
+              "kind": "host-network",
+              "epoch": 2,
+              "handle": "hn-0123456789abcdef"
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "a lease the manifest does not request",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4,
+              "address": "127.0.0.1:8443"
+            },
+            {
+              "id": "nft",
+              "kind": "host-network",
+              "epoch": 2,
+              "handle": "hn-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef"
+            },
+            {
+              "id": "extra",
+              "kind": "setting",
+              "name": "x"
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "a lease granted twice",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4,
+              "address": "127.0.0.1:8443"
+            },
+            {
+              "id": "nft",
+              "kind": "host-network",
+              "epoch": 2,
+              "handle": "hn-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef"
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "another kind than requested",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4,
+              "address": "127.0.0.1:8443"
+            },
+            {
+              "id": "nft",
+              "kind": "host-service",
+              "epoch": 2,
+              "handle": "hn-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef"
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "the kind field missing",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4
+            },
+            {
+              "id": "nft",
+              "kind": "host-network",
+              "epoch": 2,
+              "handle": "hn-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef"
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "a field of another kind",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4,
+              "address": "127.0.0.1:8443",
+              "path": "/srv"
+            },
+            {
+              "id": "nft",
+              "kind": "host-network",
+              "epoch": 2,
+              "handle": "hn-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef"
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "exclusive lease without an epoch",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4,
+              "address": "127.0.0.1:8443"
+            },
+            {
+              "id": "nft",
+              "kind": "host-network",
+              "handle": "hn-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef"
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "shared lease with an epoch",
+          "leases": [
+            {
+              "id": "listener",
+              "kind": "port",
+              "epoch": 4,
+              "address": "127.0.0.1:8443"
+            },
+            {
+              "id": "nft",
+              "kind": "host-network",
+              "epoch": 2,
+              "handle": "hn-0123456789abcdef"
+            },
+            {
+              "id": "smb",
+              "kind": "host-service",
+              "handle": "hs-0123456789abcdef",
+              "epoch": 1
+            }
+          ],
+          "expect": "invalid_request"
+        }
+      ]
+    },
+    "lease_epochs": {
+      "$comment": "A provider's fencing epochs for exclusive storage across a hand-off: the epoch increases at every grant; a write with a stale epoch or by a former holder is conflict.",
+      "steps": [
+        {
+          "op": "grant",
+          "resource": "grid-state",
+          "holder": "grid/2",
+          "expect": 1
+        },
+        {
+          "op": "write",
+          "resource": "grid-state",
+          "holder": "grid/2",
+          "epoch": 1,
+          "expect": "ok"
+        },
+        {
+          "op": "grant",
+          "resource": "grid-state",
+          "holder": "grid/3",
+          "expect": "conflict"
+        },
+        {
+          "op": "release",
+          "resource": "grid-state",
+          "holder": "grid/2"
+        },
+        {
+          "op": "grant",
+          "resource": "grid-state",
+          "holder": "grid/3",
+          "expect": 2
+        },
+        {
+          "op": "write",
+          "resource": "grid-state",
+          "holder": "grid/2",
+          "epoch": 1,
+          "expect": "conflict"
+        },
+        {
+          "op": "write",
+          "resource": "grid-state",
+          "holder": "grid/3",
+          "epoch": 1,
+          "expect": "conflict"
+        },
+        {
+          "op": "write",
+          "resource": "grid-state",
+          "holder": "grid/3",
+          "epoch": 2,
+          "expect": "ok"
+        },
+        {
+          "op": "fence",
+          "resource": "grid-state"
+        },
+        {
+          "op": "write",
+          "resource": "grid-state",
+          "holder": "grid/3",
+          "epoch": 2,
+          "expect": "conflict"
+        },
+        {
+          "op": "grant",
+          "resource": "grid-state",
+          "holder": "grid/4",
+          "expect": 3
+        },
+        {
+          "op": "grant",
+          "resource": "shared-cache",
+          "holder": "a/1",
+          "overlap": "allow",
+          "expect": 1
+        },
+        {
+          "op": "grant",
+          "resource": "shared-cache",
+          "holder": "a/2",
+          "overlap": "allow",
+          "expect": 2
+        }
+      ]
+    },
+    "json_fidelity": {
+      "$comment": "rpc args and results and event data keep member order and exact integers on the wire; the canonical form used for digests and signatures is separate and maps integers beyond 2^53 - 1 to doubles. NaN and Infinity stay rejected (the legacy controller stored NaN).",
+      "values": [
+        "{\"z\":1,\"a\":2,\"m\":{\"y\":true,\"b\":null}}",
+        "{\"big\":9007199254740993,\"neg\":-9007199254740993,\"huge\":123456789012345678901234567890}",
+        "[3,1,2,{\"b\":\"\u00e9\",\"a\":\"\\u0000\"}]"
+      ],
+      "canonical": [
+        {
+          "input": "{\"big\":9007199254740993}",
+          "canonical": "{\"big\":9007199254740992}"
+        },
+        {
+          "input": "{\"z\":1,\"a\":2}",
+          "canonical": "{\"a\":2,\"z\":1}"
+        }
+      ],
+      "rejected": [
+        "{\"v\":NaN}",
+        "{\"v\":Infinity}",
+        "{\"v\":-Infinity}"
+      ]
     }
   }
 }

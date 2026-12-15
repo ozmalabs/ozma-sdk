@@ -1469,7 +1469,7 @@
       "reason": "schema"
     },
     {
-      "name": "trailing slash",
+      "name": "trailing slash in a 1.0 manifest",
       "manifest": "audio",
       "patch": [
         {
@@ -1483,7 +1483,7 @@
         }
       ],
       "expected": "reject",
-      "reason": "schema"
+      "reason": "uses ABI 1.1"
     },
     {
       "name": "wildcard segment",
@@ -3523,5 +3523,1838 @@
         ]
       }
     ]
+  },
+  "manifests_r4": {
+    "example.edge": {
+      "schema": "org.ozma.controller-capability/1",
+      "manifest": {
+        "id": "example.edge",
+        "version": "0.1.0",
+        "contract": {
+          "major": 1,
+          "minor": 1
+        },
+        "implementation": "python-process",
+        "origin": {
+          "kind": "in-tree"
+        },
+        "entrypoint": "ozma_example_edge:capability",
+        "worker_group": "examples",
+        "provides": [
+          {
+            "contract": "org.ozma.controller.example-edge",
+            "major": 1,
+            "minor": 0
+          }
+        ],
+        "requires": [
+          {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "min_minor": 0,
+            "methods": [
+              "nodes.list"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "id": "root",
+            "path": "/",
+            "methods": [
+              "GET"
+            ],
+            "auth": "none",
+            "kind": "http"
+          },
+          {
+            "id": "items",
+            "path": "/api/v1/edge/items",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http"
+          },
+          {
+            "id": "items-slash",
+            "path": "/api/v1/edge/items/",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http"
+          },
+          {
+            "id": "clipboard",
+            "path": "/api/v1/edge/clipboard/{node_id}",
+            "methods": [
+              "GET",
+              "POST"
+            ],
+            "scope": "write",
+            "principals": [
+              "user",
+              "node"
+            ],
+            "max_body_bytes": 65536,
+            "kind": "http"
+          },
+          {
+            "id": "node-status",
+            "path": "/api/v1/edge/nodes/{node_id}/status",
+            "methods": [
+              "POST"
+            ],
+            "scope": "write",
+            "principals": [
+              "node"
+            ],
+            "kind": "http"
+          },
+          {
+            "id": "live",
+            "path": "/api/v1/edge/live",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http"
+          },
+          {
+            "id": "live-socket",
+            "path": "/api/v1/edge/live",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "max_message_bytes": 1048576,
+            "kind": "websocket"
+          },
+          {
+            "id": "renew",
+            "path": "/api/v1/edge/renew",
+            "methods": [
+              "POST"
+            ],
+            "auth": "none",
+            "client_cert": "required",
+            "max_body_bytes": 16384,
+            "kind": "http"
+          },
+          {
+            "id": "proxy",
+            "path": "/api/v1/edge/proxy/{rest:path}",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http"
+          },
+          {
+            "id": "proxy-dir",
+            "path": "/api/v1/edge/proxy/{rest:path}/",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http"
+          }
+        ],
+        "events": {
+          "publish": [],
+          "subscribe": []
+        },
+        "resources": [
+          {
+            "id": "listener",
+            "kind": "port",
+            "name": "tcp:8443",
+            "use": "exclusive",
+            "access": "read-write"
+          },
+          {
+            "id": "nft",
+            "kind": "host-network",
+            "name": "nftables",
+            "use": "exclusive",
+            "access": "read-write"
+          },
+          {
+            "id": "smb",
+            "kind": "host-service",
+            "name": "samba",
+            "use": "shared",
+            "share_within": "mesh",
+            "access": "read-write"
+          }
+        ],
+        "host_routes": [
+          {
+            "id": "services",
+            "host": "*.svc.home.arpa",
+            "listener": "listener",
+            "mode": "forward",
+            "require_session": true
+          }
+        ],
+        "dispatch": {
+          "template": {
+            "id": "controller.example-edge",
+            "revision": "1"
+          },
+          "instance_key": "singleton"
+        },
+        "lifecycle": {
+          "health_timeout_ms": 5000,
+          "drain_timeout_ms": 10000,
+          "ping_interval_ms": 10000,
+          "ping_timeout_ms": 2000
+        }
+      },
+      "signatures": [
+        {
+          "algorithm": "ml-dsa-65",
+          "key_id": "pq-2025",
+          "signature": "a1d094a8c9fc0eba4a72fcb688bbd9622e42637f94ffc81d4fc4c050829669db9b2f1b82fc8beb5e62279b98dd788a435b523ccdcc50c5132a7d430b76132e9941c5a1c81518a2bc1406b547f4dece8ae747f7770fca93c41d89f6182b0167021edc2722848d88604a4111485bdfcea5b45639f3e7649e2bcee0571b3ea31751b8ad0992be77d017b5bfd2798573627b8a5f957599b7bbe91fabf02f23b1023e7e9a4c77ab3b51025d22314e9610f816c5ee989bdda9aea7ff22336b4a3f9b135cc301ed77ddf29153cca4fbc344778341b3984163693d20bf283fbbfecd08e030e29dd5afa4bc85f71c4d0069edc99dbff81c93dde55efddd7162178bd36c02cbc547e2b4a1f691f78bb160db9c55912a25d98d28d2471ed5b733f11ce7c655df87df504d2b28aafd0d2a3aac22ff56100e8094d0955ffd2fc51c2e0a5e7509327767c4c963c3fec9e1b7d7672a2cfd8b87f5dddfee28e0519eabe982e5282138be920fac6ce840f49b582dd9efc73b561a1963e3cda306f7546b72417995128bdb1ce338f1931a2b5cef0c8968be898aa5130865015a7700facd0bb3a99a9cef760704de7f1c3ad9542cab3838062919199d4480ba719a280fa8f0fd237dc3284f36cbb62f675db4de64ec47f47c6c1b3d1bc80d60e37f7148706c9061dbbaedab6d41a46a645b4725c72bbdb8d58ad196f03c2c43210a4170edc0e6a2175ca487c899b0d7cb5b7c3b3fbf2a98304a4a366fbc72150e070c5fea9a3307c68cd1edef3e80085dcabf4baa1321d209f4030beddb0d5c0b54a5ddd9f92c7fa487438b8ff5944c9f5c6b9ca40919046f06e02cb2712630d1d61e1fcd9c0c6ca96fbefc5244aa1bf54e55ed69ea52ffc8ac22644fe26bf7bec4dbff0113ceae8a22a7e35193a9c42805384c7d16517b5bb24a05a07e11e7a48c2fa5fbc78243142931427be08c955dd4cbc570a9849eedf4c023fee414aea5a4bfbaa98830eb4e299590cb8083a6d76e1a5c9d577bb0ce3bcc8fb86d5a0b80cdb6fb21255b6573ebb5589558a2ce99919f6142e44d43f07c7aeecfca4ba3e72a18c0d4bec46db61a3e4ff2be7bcfc7b332cdba65db7cf746012c7f9f4faef6c16cbe7956a741d6fe515e3599d98d11641a43d414350540a791bb6550ea39be05ee18a6b2a5186d2c7b6057f95da58e1c015ddbc3a296117f37cd41c66447437280e8fce42311088019bab70e3db0172c06e42d5899e8bd85d5a8056225a9fe74a4dcd27fd2ef527e4d359e697db88c8071c71e69a4848d12f6af4531f26d2f19cfc8d10b638700240c1afe6b061b8693ec27094fd45a8ddd784dc38a3881ad489a0a72eacbb5cc16f97cf41744915c39f33e2439273cb921ebbf427d2e4a0c60f8641d879bb91a3a1c206d528f02e54d526e00b6bbdc599de8a7b05922a662a1c19401237539385345288f557e5b1d9726b6bd77e0703d92d96fb818793b0530cff3c20f7ebec029b389ea730e8322f3e1959a1509d3eaeabce1b1bf53dd8fc749b7c77624dfec923c5685bf12b7efa51c6e38f8c8ded4c1c28079100febe865f46a06c381b8186a835c4889df8c379d368739cabdb0729cafa107818a07e9095695035a1d1634bbcea078b292d38fa6846d05252ff2a9e3cb31788f2657dcfc87ddb7591b3a226e94073f4b2253b51ec0ace4c7db19c1df2b40a5e651decf9da735a5d87001eb5cfa1ba7b536282d038238267ce26c60143a04ae5862adea040be96f8f4f018b0204a96e508b915bcf6b81a2ca9297d7f5f0c174f93f4c1c979184f07161bbbe215d68c75cbaeb9d03ed6c2ab1f9b6f98ce373265119a334db8d14fd9b1cd670565eae373661648a8d033a3ce0c41db5f02b97c920e00a63a16492cee254a4c101421d51310a7617d97ab374c5f4136cd0471c7e43b1f26f5cb7e8241a988a3e63c51578f339297a0dc428aa85c2d4c62e379b0001857991d431463ddf37bceab63bd14ce72954300dec8fe292d49a6bac221fb1514838f92df77695d901344bd7ec51a3314b4f000f7d1fb627e9f5575bf27944f764f7e23ed2c48d546b7d028569d1200f76afdf29edbbce22a6e131b533a73da6d6b2de58f51205e648314167b770a9150124f7974d2ebf6aa4f1d7b66bbc6811efe8a546929dbe216d242989decc788fc8a810ebb4e48c9bf1996733d252a068ac0b4c02667b6e513a0f164cf6565b1bf22a7423613aca2305331589562185fc2f0abbb9dbd8a8828166c44869e16259bfbcc2bce44fdd31a7bf932ec2af6c9cd63df965efb7cdf32ca87eb3efc4b3cb161ea17315a979e5871624232ef8c3efc90b289d86c2748e034b39720e54d836458709116a0c63a2c96695eb1946794a55c5316b725b9673ce89147aa564f1816ffe97b94e5804d1fb2fc5a46dc423e602c1b0a822a17b3487a3ee782e5b00d01b18ae96d4d5b294e9d21c8506fc16686874af94938bfa987b937e7dbdbe245360b5aa686744871b64349aed66fb60188af90a95a989ed9a0520c1eaa436a2c57df36c45951c03ec48b08cb153396b50de1f84ad923654f7d09a4b78d5fdc0dc416c0a10b73b498f7e489c2136137769e511d3b0fb63f6d5701697e756ff9ac1da8edc424ab4b3dc5b75e7842da3a64fb47b92f680335766178628ccf0753ab8e0327c5d2178c3e6980a56e504ad55ac78c8ac362cba5522c747b913bc0568ac0857a20e05003e05aeaed8ed7f021de1c9abbd0141eab1dba1c1617a05057b2096be468bb4d9f5455addac96e698d2b5bd129ee6bd2eb71871dafe636111d4b1fd9ee6feb102afbf9b3e4c9325baf0c38ef87f3f5f64e88bbd885458569dd5c88bfc5940be39244e53d3f236133f541d9d878c0773d7685259ab9803c0140bc7f21086cbb2b2845417d2b303461eba96e0072014a868f30edcfb69238f23cf09dc63ac065f62aee1296e739141260e39e5d4352b6db884bde11d5cbc8eae5c4c0c286e30bdbdd9466d3b7420d4286b68606b5bb31f6d99d2e049bc69ec9d75697a68121b0489735946199ccfd2817f7827bd750431db562e01d4114b87c42995618082ddb2b9e458831be6700aed4183a3a0b417c19d0375ec2ac42ceafeacf865440befad05061972a6b87465a5125f49de3b0e738a806c44226124d874e87a675bab6b0490deb11e9bf5eb3a0a8b11b95e93602c2e2fe77aa21d5584755bb7e1b7ae4d4dba635e7081a6e09ad7830c47e7b91e4ba1ce8ee5120e02f82f9d3b5f935b6c4fef2712c31d70a7c32c44f0bd88aa37813717b5d5127863baf3c8727e9712ddc336979aa4684ad7316af96ec7b5a414aa67dc97d42c53dcbc472c38298a5ae8e9935852c28cba880876f379a7585656fe14a23b86df0d1506978e676cadaf20549ce6d7cace0e81bebec956bfaca9f54731a76a8b4eef0f0ca19f4a551e3e2bdff13fd348ac7fab205225118afac08d62cce893eb8e6687f544f95e5583666b899c161dd0d57bfed98afa20b7430695dd54ccabd5bfa2794c33ef4033d8ae09bf55345663279e4427f0696e036c6bb9936b9b544c9ccaeed6403fdbc11e3e0a9a644d555441bed018e9e2c4eb18f1272b3088fd25f62a293244a50b6ec38658a896c246fe611ea1ca8606d91ea46761a4da1270310ea88145775dba1e61c1f9053a78c3dfe2095d5db0a564ecb15173be7bb0bb8c21904220d51c76a91841e016b4067d074ff267befc8172913ae8a15eda752b7f38baf20705b4d931fa76b32ec54afbb4914963e5bc33240055088835b387f15b0a724708127082024cb26b79b848886aea577acdb463f1679776867567d1e6e9c5d5dd6017cff7dc91c411647a70300992ed74e9a5c3d8548857f025fcec0b20be030ba38df7291085b0654fc948bc9bee7ca77de0b547fa58063051dbdc0a0749438b085c506605b596f456afb4c00bbd9e487586ab00fbba8e882d1dd219afe86a85af4db7c1f4e5134e6ea05d367866ee86899243c5241f02a6b32f611639ea0ff77ea25d057bca85ae502663c886f51aee774ee9495054f838276967693f3356bf4a17f355ef1d19639328564960b1194e93ca55bf3b4dbaf461f87831334bdf3dea97d94fff4289d7607e527fcb0409a854b70766dc0e7176d3f3135511b4828f5e03b08a451094266f87f56bdbccf5bf37230d88866a981e8289b84d759e133808a23f0e5cb4c0d64f0b9e86f4fe018c8b2ea289b75d80065853423e02339dc9ed3569864b76162ff03896d7cdf8eafc684486c08b2218e5e25e7f2238df297bd8eabe7cbf2f572aafe92f4f15eb632ffc1195d666202b01d811ebeacb5e92d3c71907a5ba095e02ec51f1a5f3be3b8ce73c123f42d09d9a0a61a1964f42964d950ae051fe9853607836f02e53b65336849e6b9f77a5c3562d245e7b8a3af48e8576403de3c366910f110217c1305503704fdeb9e7783d487ada6f3a8ee89df86610faf5189bce524d564140d4e5cccb3aee3609254a37fb5d5e27fc15aa5867cb40bdd3d4e54b5188f5eff3540b97a0213dd4c2fa1dd52e6071214c214cec1117ee16e322041e6bcb7a6adf49516392355b637b9cdc1e2e6b84c50b43464f5a7d9d9fb0b3b8cfd9e2042b404f7e91042d8cb4e5424d667fbad000000000000000000000000000060b191f242a"
+        },
+        {
+          "algorithm": "ml-dsa-65+ed25519",
+          "key_id": "hybrid-1",
+          "signature": "24e99b86ff565cb9f6b5d204ed98e5078758c1927070053d42233287df37b97cff8614372d2eb82ad52c4961d75ae9ea16ec3464eccea75569829ab3a93a6a4326dcb11e0f5bfec7f947069a33c395f91d38dafd1854ba5d608b6f318f4710f3fcb2b4109b92dd4287f6a90966d199a06ca2cd96df38db14a88e7a9e7883afecf89b315743c124da27139f2d3f2ddb623f1e98b11ae944dcf835d97e934cc46d6de2bede3fa50c6dfa0ef4ac4b587e9290062042fdfb741bbe869b16bab777285ed30bea9dea00267367d43dda47a8d21b93719ac75fa4b1b1c1289a87fda5bbd9b8031080225af2180f04d5aa1d9c4b452a03260f9e1192392d0150a723bac276523421849629555e7be92e22b79d1285147eea9695159149e3948c5039341704be2dfa90d2c00a037c1488511179bee4a1a28eb1c62a0e93fe799aaa7d7f30ee2d4ad7b537c4628f77308d29d76ac1394c14a48017359317ea3874c777de06736bbc6ab110b3f8cdbeaba87e58d07a97f92d48dfc0d279215eec3da8bf3dd6ecbec46af925914b9069728c7092de7c106c84828ca5f0c4aa2b6e04aa72561a67f512e92561dd834b0d2a87fe53a668cdfc9063cf5bddded0f8b2cbb26209f14b14e20a6a62930f73010b96b9c3f450741a97b7c62e6dd0700d33fb95d3a642c83a62db8221a01b6c3f71860ab910e08c07c1fdc4b69013e8fd32625e9d969dca2c204e726ec302534e24cfa3f6784bf140801ff6d7db85c424ade084b78d970265610764a1c4c4c069f67036917cbf82d746f5e9761f37066b65dd680287f25bf67e5b8d1c7bab543de22c2e1a567565e02b2128d9b3ce0254676cb77b2518021ceebc8102aa7e6804b29f2a86d6f5465805c34617cffd493e859c45fd7355df9ca743721e5b034ab7355299bf2e93365de42859ea3d2059433230a862cd32d53994cea9f6d3d1cd15fe1c1de39742744bfdabf4d1fef79efed5b7cd24c41466c739cb113f9d88f8d17fcb1ef3049699fe428c6f2bf22192e13bbf7640072cb1cb721f821b6f78e16ea1fb63b3b5749152804f8be6c2027ad7ae23c5b3143351fef5c7b6a9873ef52fb100379a104302e1e21d278df421ed8b89c24560d69cb92fda58490f49aa9e8129944954f8e14718eb46d3b3733a248a39c258545208cc1776139c8d6fdb15cf5c6630c2b512edbc2bf93d46197de2fc9ae05b7cb6b3f4487a32544132ae5ac9fc728804d639867b8a2bd736548f097f77501dd6c889077cb98142792a0133aef580886143a6fa49000b7a97586cc9f8b566ef003ac21d53a03911edd4678aac0f3572a26027296f0a73d8d21747997294745e5e773b42470e1a136a764347a7835c626deed5dd40f052ce6e06b0769882b1ac3d0407b72c3129f223e382c2059c095ee43d1d6553815da7c4a60ce94aa385454abcd66f2b969e9ff0417bbd8c20b7bc72f2335f5b9e10d4d46260f9bdfd002e13682040423299aa33e73ad06840aa264a096c125275ee396fc4b0792913abb4e315668bf61e34627aa26c8cf33329ca9cd87f3272a2cf0fb3804a54a13dd4567c4f221fa88858326ba860084cb0ea9bd7097d5b7b0cc33a84ffa7e03cd02a252262c968445fd4fa46d27f1f6573691d66c9016207f418954161d27e21f0efe29c906a5574312400b383e611bdfd8c26e5b07627173a21a99934f96a3986ca8d8348066779c888f10fb04529013797c812af60e307afc0fc6d8cd638def1d4af8a2177ef901f6af3dd373bf8f0f92dd778c66682ccfabcf790cf151f4dfba5576acd5b29d73d71d80a2394a3cfcce2287aeb422788393474f3fb97b700874b2e2a2857d61823b45bcf2a7a03c58b49bebc1e1ca6a5ad88a4ea37c6ba54fe5e824a409558a0c288e70d77bdc672adea5b2c53d0c1e5d3ab80b47d6cd231787a848b68067b9ec22aa6852eed33bcc00f3d09c6aaa67b05fd4eb692d21c45f56e29f6d3d40ed5e153484f48f2a00fe346c9b6af77b8514fdea47df0128e3c8e7ae43c89749bff2d1f449a051672c78aabc4fc5d2f8b06ac75a46fb15309b8e0624bb86f5a8f1dd74fea4ca031ab02f294d03747df880a994034837d8048a73d48ce42a68dcefea2b4fcec5820a702795000ba59b0f236120ecea599b80bfdd6cf2b647e7b9894151d57077f9f9395a7a91e3fedfcf6d2c1049029d2d68350330b89aa80bfcc3da48b45f3af1276b034f13c469187b6ef49b164de8a5441de04011c3890e7faf082eed98bde44c932c4d24b035de91b6cd8807564e646db760464d4f5dc1afee280f304f9cf6813ab9e581b7c791364c5e8200caf5d87f4998526be11f055bed45a1ea3da40024e1e0d9cc52031eaba9ec641e81c6d99be35c39b12b5d31bc614cd4e20c85e086661f2f54a998a50374a05934692001505f268cf0db755dfa632e39bb4e1576235d0746cf56ceaa13a53b04bfc60812ebdaec67e57df557dfb6febc8c1ba5667265aa781abfdf95310540c807b5b8c8ec2a72bab67222ee8e2d2394bd82f8c415837b1a055f9f0364de7c38ec51bb234c9dfa1d47630c2706c8366a62294e234d7d228667838cadc22ad76dac6ecc66d8e056c4ff3f6d27bb45540c721f6f331c10b1686d5dd7794db09d3b4a19857b6914e5918e7e1f174f26f85f3bda4806f49987d35f335327638902e452944b036981687a5e752afc1d664f4e863446318bd3efa686b847663bf6eff1480990b376d2ac5db04997f17d16e9c72091e1905a24e00ad0e4da3da9ea6419e3b2120596e28475ffb9c342a4db346b8f3a8ced3a2a25559a3448a2268ce828919964f800ed8ef5b88028478b74e29e48218a93086cadffcb1b62cc42c178f63719f2709b4caa841d8a7a7370aaf20255ed48f7ac5287d74e2ae2a4f7c15495113e675f0a7fee2d4e80564417f45d4f90878efad365f23b22e41edcf2214bc5335edec7fbad298e9c839a088840fb2d55c5507e6c6e10707689528161f7351b59d8d57f3d9c1be49ed336a341c8998eabc33f120bc6d5c5540f8ab8cba4c31b38ed1cfc7f06c1caab74e3da0c40136fb20983f7c6fef8e4300110741faeddf6185c196f4675fa556ac4028322d9b973ca916f055ca50adab9fb66d8a7f77dbec81a916e360b7902dcb6518814ad95c2516bb15a67f6f717ab75d87c654884ffc2b458df6bfb433b7186a2ed03e88aec9ca42620d28aedf35adcd3e7142a07c2af18392ef8f2e3e98b624cb88584d42fcc7b0283d309083db9aece1d31a44c949bb79e79e76abaf2c95ccbd1ed2230784ec9b7b2ffb6ad6d7b9aabaf7dd16fb38ea4659553565027676aa19e6b7acd5076f704a0891388c712b8448153023697c5b317de11e37ebd120b50faee2ff6dbbc04d1feb4085162cb3cea203fef101a3c30c14e8f5f03d1f6a51906c35aeabb07518aa61e1026a3bead3c27ffcc07742a4391cf4a12d7a91573dae0256873ff45ddc9e89a777f755ecbe15addf1a1ef33cdeed20e928dcba0c8bd8b0e55ad813c60f8cd5d4e03812e0453ac40662239be1166fc6eb9978fad911ebc942a793ed7db39c7aa1ebf01f7aeeff3cbe80f0649ae5a83b2d61b94cd63c8ad4e768859986e65fe8cacd4f30f03905bc2d5da8924d9fda8307d8ad5bdb77f05049eb3fad14acb03de44fe456ed453597173d82b212407249f4b993e97c2626c1d3885defbba788d174234c21ca785e9c9db3689e62ca039535641f10eadf7ab73c294d6b3ecedd928c4d534bcfd878bd6ed5949321182ec589237dd8230d1757642fa9342fd5c458034d7d5b065f1da44b2e2eae1d8d847cd6648fba7d77493a14cce9dbddb0e5233588255f9cd1717de17751474aa9ac929ad9fd6d795f0fcfd8407165cb9887b66d2d22b272d9ae4696b2e0e8f800403e1bc687c52727a5563f27e383602a7f32817394c11b80e302fcb29591137e4eeed124ad175d0fca480cebe3df6fa16e090100ea69bff0e9f654208695d63cd4cc6e17b6da515b99155414b92911e83a7f22210404e2016ede6b2d7b95f3d1053caf366cdb2d1d48a365241776f2c11125945c36f9b326772a949a815a823b088283995abeacce988bcc111749ebe05b4ae87e35f496f77173b89545182758f4e64de394789431a7f8f3d4564f127afc2882a5e044b7e664b1134f4957715cd1ece3f61b06a21c5d64c467243fe42da6c671f5ebab90d5215feccf862bbd28d588636d6206ae1e45e7d50b6e4a8c80d84125a52257b92b2567d640eb4afd4e9a8e7007f41190220cc35ce3e509aa0291fa81738a7bf4166231adacb04f4521034533cd4898c72e21d53ccaf76ddbda0314b3a944d977ea807a3b5977b06b5386036a325e1e113f1dc162c3d950000d591d8d450f58f445bd80033ca76c663d9e4f1bf059fe865326b10c76624e977ab0a6342e68d6d36973df3afcdf2025a54196eb85484cdcb46aa86ac4b018a12d16e43ca5b9f0dff2f1844c1f6e34991ece1665a81fa739948945e4431fdbd1271acd956ad81e84572f7f2a1d49f34fe49dba47f10c948148ed95e9e467ea8006e2a23266548a1323796734369499d1d5f91e878d9ba5b7befbfe1a3e494c5b5c8eb3c938798999c4cfddfafc223f5359b9c9d80d93c6000000000000000000000007101922292c7c82fc03eae00c13fdeb781950f07553bcb9397b525243b81a3310da28a50cf1b3c892253b0ba60dcd2caf9a157bf1d42da5c118343fa0d6128733d75a58b807"
+        }
+      ]
+    }
+  },
+  "revision_4": {
+    "$comment": "Revision 4 (contract ABI 1.1). manifests_r4 holds example.edge, signed with the pq-2025 and hybrid-1 test keys; set cases check it with the three draft-1 manifests against core (the vector core with controller hosts) under route_policy, unless a case gives its own. manifest_cases patch example.edge unless they name another manifest. routes resolve with core; upgrade marks a WebSocket upgrade request.",
+    "core": {
+      "contract": {
+        "major": 1,
+        "minor": 1
+      },
+      "contracts": [
+        {
+          "contract": "org.ozma.controller.core",
+          "major": 1,
+          "minor": 3
+        }
+      ],
+      "topics": [
+        {
+          "topic": "org.ozma.controller.core.node.online",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.core.focus.changed",
+          "major": 1
+        }
+      ],
+      "reserved_routes": [
+        {
+          "id": "auth",
+          "path": "/api/v1/auth/{rest:path}"
+        },
+        {
+          "id": "nodes",
+          "path": "/api/v1/nodes",
+          "methods": [
+            "GET",
+            "POST"
+          ]
+        },
+        {
+          "id": "node",
+          "path": "/api/v1/nodes/{node_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "users-me",
+          "path": "/api/v1/users/me",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "user",
+          "path": "/api/v1/users/{user_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "capabilities",
+          "path": "/api/v1/capabilities",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "events",
+          "path": "/api/v1/events",
+          "methods": [
+            "GET"
+          ]
+        }
+      ],
+      "hosts": [
+        "controller.home.arpa"
+      ]
+    },
+    "route_policy": {
+      "unauthenticated": {
+        "audio": {},
+        "media": {
+          "write_routes": [
+            "pair"
+          ]
+        },
+        "example.edge": {
+          "write_routes": [
+            "renew"
+          ]
+        }
+      },
+      "host_routes": {
+        "example.edge": [
+          "*.svc.home.arpa"
+        ]
+      },
+      "host_leases": {
+        "example.edge": [
+          "nft",
+          "smb"
+        ]
+      }
+    },
+    "manifest_cases": [
+      {
+        "name": "the revision 4 example manifest",
+        "manifest": "example.edge",
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "principals on an auth none route",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "principals"
+            ],
+            "value": [
+              "user"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "service is not a route principal",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              3,
+              "principals"
+            ],
+            "value": [
+              "user",
+              "service"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "empty principals",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              3,
+              "principals"
+            ],
+            "value": []
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "repeated principal",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              3,
+              "principals"
+            ],
+            "value": [
+              "node",
+              "node"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "max_message_bytes on an http route",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              5,
+              "max_message_bytes"
+            ],
+            "value": 65536
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "max_message_bytes over 16 MiB",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              6,
+              "max_message_bytes"
+            ],
+            "value": 16777217
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "unknown client_cert value",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              7,
+              "client_cert"
+            ],
+            "value": "forward"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "empty segment inside a template",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "path"
+            ],
+            "value": "/api/v1//edge"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "double trailing slash",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              2,
+              "path"
+            ],
+            "value": "/api/v1/edge/items//"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "1.0 manifest with route principals",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 0
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.1"
+      },
+      {
+        "name": "1.0 manifest with a host-service lease",
+        "manifest": "audio",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              2
+            ],
+            "value": {
+              "id": "smb",
+              "kind": "host-service",
+              "name": "samba",
+              "use": "exclusive",
+              "access": "read-write"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.1 (host-service lease smb)"
+      },
+      {
+        "name": "1.0 manifest with http and websocket on one template",
+        "manifest": "audio",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              7
+            ],
+            "value": {
+              "id": "levels-http",
+              "path": "/api/v1/audio/levels",
+              "methods": [
+                "GET"
+              ],
+              "scope": "read",
+              "kind": "http"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.1 (routes levels and levels-http share a template"
+      },
+      {
+        "name": "1.1 manifest with http and websocket on one template",
+        "manifest": "audio",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 1
+          },
+          {
+            "path": [
+              "manifest",
+              "routes",
+              7
+            ],
+            "value": {
+              "id": "levels-http",
+              "path": "/api/v1/audio/levels",
+              "methods": [
+                "GET"
+              ],
+              "scope": "read",
+              "kind": "http"
+            }
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "two websocket routes on one template",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              10
+            ],
+            "value": {
+              "id": "live-socket-2",
+              "path": "/api/v1/edge/live",
+              "methods": [
+                "GET"
+              ],
+              "scope": "read",
+              "kind": "websocket"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "routes live-socket and live-socket-2 conflict"
+      },
+      {
+        "name": "host route listener is not a port lease",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "host_routes",
+              0,
+              "listener"
+            ],
+            "value": "nft"
+          }
+        ],
+        "expected": "reject",
+        "reason": "is not a port lease"
+      },
+      {
+        "name": "duplicate host claim",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "host_routes",
+              1
+            ],
+            "value": {
+              "id": "services-2",
+              "host": "*.svc.home.arpa",
+              "listener": "listener",
+              "mode": "redirect"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "duplicate host route"
+      },
+      {
+        "name": "wildcard over a single label",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "host_routes",
+              0,
+              "host"
+            ],
+            "value": "*.arpa"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "uppercase host claim",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "host_routes",
+              0,
+              "host"
+            ],
+            "value": "Grafana.svc.home.arpa"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "unknown host route mode",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "host_routes",
+              0,
+              "mode"
+            ],
+            "value": "proxy"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "ping timeout not below the interval",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "lifecycle",
+              "ping_timeout_ms"
+            ],
+            "value": 10000
+          }
+        ],
+        "expected": "reject",
+        "reason": "ping_timeout_ms must be less than ping_interval_ms"
+      },
+      {
+        "name": "ping interval below one second",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "lifecycle",
+              "ping_interval_ms"
+            ],
+            "value": 999
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "host-network lease with egress",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              1,
+              "egress"
+            ],
+            "value": {
+              "profile": "lan"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "1.0 manifest with a lease overlap",
+        "manifest": "audio",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "overlap"
+            ],
+            "value": "allow"
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.1 (lease pipewire overlap)"
+      },
+      {
+        "name": "unknown lease overlap",
+        "manifest": "example.edge",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "overlap"
+            ],
+            "value": "sometimes"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      }
+    ],
+    "set_cases": [
+      {
+        "name": "revision 4 set",
+        "patch": [],
+        "expected": "accept",
+        "route_classes": {
+          "renew": "write",
+          "root": "read",
+          "clipboard": "write"
+        },
+        "receipts": {
+          "live-socket": false,
+          "renew": true,
+          "clipboard": true,
+          "items-slash": false
+        }
+      },
+      {
+        "name": "host claim outside local policy",
+        "patch": [],
+        "expected": "reject",
+        "reason": "which local policy does not allow",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            }
+          },
+          "host_routes": {
+            "example.edge": [
+              "*.apps.home.arpa"
+            ]
+          },
+          "host_leases": {
+            "example.edge": [
+              "nft",
+              "smb"
+            ]
+          }
+        }
+      },
+      {
+        "name": "host claim with no policy entry",
+        "patch": [],
+        "expected": "reject",
+        "reason": "which local policy does not allow",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            }
+          },
+          "host_routes": {},
+          "host_leases": {
+            "example.edge": [
+              "nft",
+              "smb"
+            ]
+          }
+        }
+      },
+      {
+        "name": "narrower claim inside a policy wildcard",
+        "patch": [
+          {
+            "manifest": "example.edge",
+            "path": [
+              "manifest",
+              "host_routes",
+              0,
+              "host"
+            ],
+            "value": "grafana.svc.home.arpa"
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "host lease not admitted by local policy",
+        "patch": [],
+        "expected": "reject",
+        "reason": "host-service lease smb is not admitted by local policy",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            }
+          },
+          "host_routes": {
+            "example.edge": [
+              "*.svc.home.arpa"
+            ]
+          },
+          "host_leases": {
+            "example.edge": [
+              "nft"
+            ]
+          }
+        }
+      },
+      {
+        "name": "claim covering a controller host",
+        "patch": [
+          {
+            "manifest": "example.edge",
+            "path": [
+              "manifest",
+              "host_routes",
+              0,
+              "host"
+            ],
+            "value": "*.home.arpa"
+          }
+        ],
+        "expected": "reject",
+        "reason": "claims controller host controller.home.arpa",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            }
+          },
+          "host_routes": {
+            "example.edge": [
+              "*.home.arpa"
+            ]
+          },
+          "host_leases": {
+            "example.edge": [
+              "nft",
+              "smb"
+            ]
+          }
+        }
+      },
+      {
+        "name": "two capabilities claim one host",
+        "patch": [
+          {
+            "manifest": "media",
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 1
+          },
+          {
+            "manifest": "media",
+            "path": [
+              "manifest",
+              "resources",
+              3
+            ],
+            "value": {
+              "id": "web",
+              "kind": "port",
+              "name": "tcp:9443",
+              "use": "exclusive",
+              "access": "read-write"
+            }
+          },
+          {
+            "manifest": "media",
+            "path": [
+              "manifest",
+              "host_routes"
+            ],
+            "value": [
+              {
+                "id": "svc",
+                "host": "*.svc.home.arpa",
+                "listener": "web",
+                "mode": "redirect"
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "host route services *.svc.home.arpa is also claimed by media",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            }
+          },
+          "host_routes": {
+            "example.edge": [
+              "*.svc.home.arpa"
+            ],
+            "media": [
+              "*.svc.home.arpa"
+            ]
+          },
+          "host_leases": {
+            "example.edge": [
+              "nft",
+              "smb"
+            ]
+          }
+        }
+      },
+      {
+        "name": "node_credentials listing for a 1.1 route",
+        "patch": [],
+        "expected": "reject",
+        "reason": "declares route principals instead",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            }
+          },
+          "host_routes": {
+            "example.edge": [
+              "*.svc.home.arpa"
+            ]
+          },
+          "host_leases": {
+            "example.edge": [
+              "nft",
+              "smb"
+            ]
+          },
+          "node_credentials": {
+            "example.edge": [
+              "clipboard"
+            ]
+          }
+        }
+      },
+      {
+        "name": "client_certificates listing for a 1.1 route",
+        "patch": [],
+        "expected": "reject",
+        "reason": "declares route client_cert instead",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            }
+          },
+          "host_routes": {
+            "example.edge": [
+              "*.svc.home.arpa"
+            ]
+          },
+          "host_leases": {
+            "example.edge": [
+              "nft",
+              "smb"
+            ]
+          },
+          "client_certificates": {
+            "example.edge": [
+              "renew"
+            ]
+          }
+        }
+      },
+      {
+        "name": "node_credentials listing stays core-local policy for a 1.0 manifest",
+        "patch": [],
+        "expected": "accept",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            }
+          },
+          "host_routes": {
+            "example.edge": [
+              "*.svc.home.arpa"
+            ]
+          },
+          "host_leases": {
+            "example.edge": [
+              "nft",
+              "smb"
+            ]
+          },
+          "node_credentials": {
+            "audio": [
+              "node-audio"
+            ]
+          }
+        }
+      },
+      {
+        "name": "http and websocket on one template across capabilities",
+        "patch": [
+          {
+            "manifest": "media",
+            "path": [
+              "manifest",
+              "routes",
+              10
+            ],
+            "value": {
+              "id": "levels-http",
+              "path": "/api/v1/audio/levels",
+              "methods": [
+                "GET"
+              ],
+              "scope": "read",
+              "kind": "http"
+            }
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "two websocket routes on one template across capabilities",
+        "patch": [
+          {
+            "manifest": "media",
+            "path": [
+              "manifest",
+              "routes",
+              10
+            ],
+            "value": {
+              "id": "levels-ws",
+              "path": "/api/v1/audio/levels",
+              "methods": [
+                "GET"
+              ],
+              "scope": "read",
+              "kind": "websocket"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "conflicts with route levels of audio"
+      },
+      {
+        "name": "trailing-slash path inside a core tail",
+        "patch": [
+          {
+            "manifest": "example.edge",
+            "path": [
+              "manifest",
+              "routes",
+              10
+            ],
+            "value": {
+              "id": "auth-dir",
+              "path": "/api/v1/auth/x/",
+              "methods": [
+                "GET"
+              ],
+              "scope": "read",
+              "kind": "http"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "conflicts with reserved core route /api/v1/auth/{rest:path}"
+      },
+      {
+        "name": "root route without unauthenticated policy",
+        "patch": [],
+        "expected": "reject",
+        "reason": "unauthenticated route root is not allowed by local policy",
+        "route_policy": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            }
+          },
+          "host_routes": {
+            "example.edge": [
+              "*.svc.home.arpa"
+            ]
+          },
+          "host_leases": {
+            "example.edge": [
+              "nft",
+              "smb"
+            ]
+          }
+        }
+      },
+      {
+        "name": "1.1 manifest against a 1.0 core",
+        "patch": [
+          {
+            "core": true,
+            "path": [
+              "contract",
+              "minor"
+            ],
+            "value": 0
+          }
+        ],
+        "expected": "reject",
+        "reason": "is not served by core"
+      }
+    ],
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/",
+        "expected": [
+          "example.edge",
+          "root"
+        ],
+        "params": {}
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/items",
+        "expected": [
+          "example.edge",
+          "items"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/items/",
+        "expected": [
+          "example.edge",
+          "items-slash"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/items//",
+        "expected": null
+      },
+      {
+        "method": "GET",
+        "path": "//",
+        "expected": null
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1//edge/items",
+        "expected": null
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/live",
+        "expected": [
+          "example.edge",
+          "live"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/live",
+        "upgrade": true,
+        "expected": [
+          "example.edge",
+          "live-socket"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/edge/live",
+        "expected": "method"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/audio/levels",
+        "expected": [
+          "audio",
+          "levels"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/audio/levels",
+        "upgrade": true,
+        "expected": [
+          "audio",
+          "levels"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/audio/volume",
+        "upgrade": true,
+        "expected": [
+          "audio",
+          "volume-read"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/proxy/a/b",
+        "expected": [
+          "example.edge",
+          "proxy"
+        ],
+        "params": {
+          "rest": "a/b"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/proxy/a/b/",
+        "expected": [
+          "example.edge",
+          "proxy-dir"
+        ],
+        "params": {
+          "rest": "a/b"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/proxy/",
+        "expected": null
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/edge/proxy/a//b",
+        "expected": null
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/audio/",
+        "expected": null
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/media/files/a/b/",
+        "expected": null
+      }
+    ],
+    "authorization": [
+      {
+        "name": "node principal on a user-and-node route",
+        "capability": "example.edge",
+        "route": "clipboard",
+        "method": "POST",
+        "path": "/api/v1/edge/clipboard/node-1",
+        "context": {
+          "principal": {
+            "kind": "node",
+            "id": "node-1"
+          },
+          "scopes": [
+            "write"
+          ],
+          "auth_method": "node_credential"
+        },
+        "expect": "ok",
+        "receipt": true
+      },
+      {
+        "name": "user principal on a user-and-node route",
+        "capability": "example.edge",
+        "route": "clipboard",
+        "method": "GET",
+        "path": "/api/v1/edge/clipboard/node-1",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "admin"
+          ],
+          "session": "s-1",
+          "auth_method": "jwt"
+        },
+        "expect": "ok",
+        "receipt": true
+      },
+      {
+        "name": "node principal on a default (user) route",
+        "capability": "example.edge",
+        "route": "items",
+        "method": "GET",
+        "path": "/api/v1/edge/items",
+        "context": {
+          "principal": {
+            "kind": "node",
+            "id": "node-1"
+          },
+          "scopes": [
+            "read"
+          ],
+          "auth_method": "node_credential"
+        },
+        "expect": "denied",
+        "receipt": false
+      },
+      {
+        "name": "user principal on a node-only route",
+        "capability": "example.edge",
+        "route": "node-status",
+        "method": "POST",
+        "path": "/api/v1/edge/nodes/node-1/status",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "admin"
+          ],
+          "auth_method": "jwt"
+        },
+        "expect": "denied",
+        "receipt": true
+      },
+      {
+        "name": "service principal on an http route",
+        "capability": "example.edge",
+        "route": "items",
+        "method": "GET",
+        "path": "/api/v1/edge/items",
+        "context": {
+          "principal": {
+            "kind": "service",
+            "id": "cron"
+          },
+          "scopes": [
+            "read"
+          ]
+        },
+        "expect": "denied",
+        "receipt": false
+      },
+      {
+        "name": "node_credential with a user principal",
+        "capability": "example.edge",
+        "route": "clipboard",
+        "method": "POST",
+        "path": "/api/v1/edge/clipboard/node-1",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "write"
+          ],
+          "auth_method": "node_credential"
+        },
+        "expect": "invalid_request",
+        "receipt": true
+      },
+      {
+        "name": "client certificate on an auth none route",
+        "capability": "example.edge",
+        "route": "renew",
+        "method": "POST",
+        "path": "/api/v1/edge/renew",
+        "context": {
+          "client_cert": {
+            "der_b64": "MIIBszCCAVmgAwIBAgIUQ2VydA==",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "expect": "ok",
+        "receipt": true
+      },
+      {
+        "name": "required client certificate missing",
+        "capability": "example.edge",
+        "route": "renew",
+        "method": "POST",
+        "path": "/api/v1/edge/renew",
+        "context": {},
+        "expect": "denied",
+        "receipt": true
+      },
+      {
+        "name": "client certificate on a route that takes none",
+        "capability": "example.edge",
+        "route": "items",
+        "method": "GET",
+        "path": "/api/v1/edge/items",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "auth_method": "jwt",
+          "client_cert": {
+            "der_b64": "MIIBszCCAVmgAwIBAgIUQ2VydA==",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "principal on a client certificate auth none route",
+        "capability": "example.edge",
+        "route": "renew",
+        "method": "POST",
+        "path": "/api/v1/edge/renew",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "write"
+          ],
+          "client_cert": {
+            "der_b64": "MIIBszCCAVmgAwIBAgIUQ2VydA==",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "expect": "invalid_request",
+        "receipt": true
+      },
+      {
+        "name": "websocket route on a shared template",
+        "capability": "example.edge",
+        "route": "live-socket",
+        "method": "GET",
+        "path": "/api/v1/edge/live",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "auth_method": "jwt"
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "http route on a shared template",
+        "capability": "example.edge",
+        "route": "live",
+        "method": "GET",
+        "path": "/api/v1/edge/live",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "auth_method": "browser_session",
+          "session": "s-2"
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "root route",
+        "capability": "example.edge",
+        "route": "root",
+        "method": "GET",
+        "path": "/",
+        "context": {},
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "trailing-slash route",
+        "capability": "example.edge",
+        "route": "items-slash",
+        "method": "GET",
+        "path": "/api/v1/edge/items/",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "auth_method": "jwt"
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "trailing slash names the route without it",
+        "capability": "example.edge",
+        "route": "items",
+        "method": "GET",
+        "path": "/api/v1/edge/items/",
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "auth_method": "jwt"
+        },
+        "expect": "not_found",
+        "receipt": false
+      }
+    ],
+    "hosts": {
+      "claims": [
+        [
+          "example.edge",
+          {
+            "id": "services",
+            "host": "*.svc.home.arpa",
+            "listener": "listener",
+            "mode": "forward"
+          }
+        ],
+        [
+          "grafana",
+          {
+            "id": "ui",
+            "host": "grafana.svc.home.arpa",
+            "listener": "web",
+            "mode": "redirect"
+          }
+        ],
+        [
+          "deep",
+          {
+            "id": "lab",
+            "host": "*.lab.svc.home.arpa",
+            "listener": "web",
+            "mode": "forward"
+          }
+        ]
+      ],
+      "cases": [
+        {
+          "host": "grafana.svc.home.arpa",
+          "expect": [
+            "grafana",
+            "ui"
+          ]
+        },
+        {
+          "host": "GRAFANA.svc.home.arpa:443",
+          "expect": [
+            "grafana",
+            "ui"
+          ]
+        },
+        {
+          "host": "jellyfin.svc.home.arpa",
+          "expect": [
+            "example.edge",
+            "services"
+          ]
+        },
+        {
+          "host": "a.b.svc.home.arpa",
+          "expect": [
+            "example.edge",
+            "services"
+          ]
+        },
+        {
+          "host": "x.lab.svc.home.arpa",
+          "expect": [
+            "deep",
+            "lab"
+          ]
+        },
+        {
+          "host": "svc.home.arpa",
+          "expect": null
+        },
+        {
+          "host": "controller.home.arpa",
+          "expect": null
+        },
+        {
+          "host": "evilsvc.home.arpa",
+          "expect": null
+        }
+      ]
+    },
+    "verifier_only": {
+      "$comment": "Registry status and policy forbidden lists depend on a clock and a policy, so only a verifier applies them. The stateless check (verify_manifest: schema, shape and set rules a publisher, generator or SDK can run) accepts these sets at any time; evaluate_signatures at now with the policy decides.",
+      "cases": [
+        {
+          "name": "Ed25519 beside ML-DSA-65 before 2036",
+          "signatures": [
+            "pq-2025",
+            "classic-1"
+          ],
+          "policy": "default",
+          "now": 1798761600,
+          "stateless": "accept",
+          "verifier": "accept"
+        },
+        {
+          "name": "Ed25519 beside ML-DSA-65 once the registry forbids it",
+          "signatures": [
+            "pq-2025",
+            "classic-1"
+          ],
+          "policy": "default",
+          "now": 2082758400,
+          "stateless": "accept",
+          "verifier": "forbidden signature algorithm ed25519"
+        },
+        {
+          "name": "policy forbids Ed25519",
+          "signatures": [
+            "pq-2025",
+            "classic-1"
+          ],
+          "policy": "forbid-ed25519",
+          "now": 1798761600,
+          "stateless": "accept",
+          "verifier": "forbidden signature algorithm ed25519"
+        },
+        {
+          "name": "a malformed set is rejected without a clock",
+          "signatures": [
+            "pq-2025",
+            "alias-ml-dsa-65-v1"
+          ],
+          "policy": "default",
+          "now": 1798761600,
+          "stateless": "is an alias of ml-dsa-65",
+          "verifier": "is an alias of ml-dsa-65"
+        }
+      ]
+    },
+    "update_plans": {
+      "$comment": "Hot update: overlap (A4) unless a lease forbids overlap, then the hand-off. Exclusive storage, device, port and host leases forbid overlap by default.",
+      "cases": [
+        {
+          "manifest": "audio",
+          "patch": [],
+          "expect": "handoff"
+        },
+        {
+          "manifest": "media",
+          "patch": [],
+          "expect": "overlap"
+        },
+        {
+          "manifest": "example.terminal",
+          "patch": [],
+          "expect": "handoff"
+        },
+        {
+          "manifest": "audio",
+          "patch": [
+            {
+              "path": [
+                "manifest",
+                "contract",
+                "minor"
+              ],
+              "value": 1
+            },
+            {
+              "path": [
+                "manifest",
+                "resources",
+                0,
+                "overlap"
+              ],
+              "value": "allow"
+            }
+          ],
+          "expect": "overlap"
+        },
+        {
+          "manifest": "media",
+          "patch": [
+            {
+              "path": [
+                "manifest",
+                "resources",
+                0,
+                "overlap"
+              ],
+              "value": "forbid"
+            }
+          ],
+          "expect": "handoff"
+        },
+        {
+          "manifest": "example.edge",
+          "patch": [],
+          "expect": "handoff"
+        }
+      ]
+    }
   }
 }

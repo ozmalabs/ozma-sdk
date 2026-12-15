@@ -209,30 +209,94 @@
           "minimum": 0,
           "maximum": 1073741824,
           "description": "Larger bodies are answered with HTTP 413: by the edge before dispatch, or in an Ok result once a streamed body passes it."
+        },
+        "principals": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "user",
+              "node"
+            ]
+          },
+          "description": "ABI 1.1. Principal kinds the edge authenticates on this route. Default [\"user\"]. \"node\" admits a per-node or the controller-wide node credential and forwards a node principal. Not with auth none."
+        },
+        "client_cert": {
+          "enum": [
+            "optional",
+            "required"
+          ],
+          "description": "ABI 1.1. The edge puts the TLS client certificate it verified into context.client_cert. required: a request without one is answered 401 by the edge. Allowed with auth none."
+        },
+        "max_message_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216,
+          "description": "ABI 1.1, websocket routes only. Largest WebSocket message in either direction, sent as fragments of at most 32 KiB (stream continues). Default 32768; a larger message closes the socket with 1009."
         }
       },
-      "if": {
-        "required": [
-          "auth"
-        ],
-        "properties": {
-          "auth": {
-            "const": "none"
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "auth"
+            ],
+            "properties": {
+              "auth": {
+                "const": "none"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "scope"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "scope"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "auth"
+            ],
+            "properties": {
+              "auth": {
+                "const": "none"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "principals"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "websocket"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "max_message_bytes"
+              ]
+            }
           }
         }
-      },
-      "then": {
-        "not": {
-          "required": [
-            "scope"
-          ]
-        }
-      },
-      "else": {
-        "required": [
-          "scope"
-        ]
-      }
+      ]
     },
     "lease": {
       "type": "object",
@@ -255,8 +319,11 @@
             "storage",
             "secret",
             "setting",
-            "network"
-          ]
+            "network",
+            "host-network",
+            "host-service"
+          ],
+          "description": "host-network and host-service (ABI 1.1) are placeholder kinds for typed operations of a privileged host provider; they are admitted only when local policy lists the lease, and grant no raw privilege."
         },
         "name": {
           "$ref": "#/$defs/text",
@@ -283,6 +350,13 @@
         },
         "egress": {
           "$ref": "#/$defs/egress"
+        },
+        "overlap": {
+          "enum": [
+            "forbid",
+            "allow"
+          ],
+          "description": "ABI 1.1. Whether two generations may hold the lease at once during a hot update. Default forbid for exclusive storage, device, port, host-network and host-service leases, allow otherwise. forbid makes the update a hand-off: the old generation drains and releases, the epoch increments, then the new generation is granted the lease."
         }
       },
       "allOf": [
@@ -393,7 +467,7 @@
         },
         "contract": {
           "$ref": "#/$defs/abi",
-          "description": "Capability contract ABI the capability was built against. Draft 1 defines ABI 1.0."
+          "description": "Capability contract ABI the capability was built against. Draft 1 defines ABI 1.0; revision 4 defines 1.1. A manifest using a 1.1 field declares minor 1 or later."
         },
         "implementation": {
           "enum": [
@@ -514,7 +588,26 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 600000
+            },
+            "ping_interval_ms": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000,
+              "description": "ABI 1.1. Interval of the liveness ping. Default 10000."
+            },
+            "ping_timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 60000,
+              "description": "ABI 1.1. Deadline of one ping; less than ping_interval_ms. Default 5000."
             }
+          }
+        },
+        "host_routes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/hostRoute"
           }
         }
       },
@@ -615,8 +708,8 @@
     "path": {
       "type": "string",
       "maxLength": 512,
-      "pattern": "^(/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}))*/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}|\\{[a-z_][a-z0-9_]*:path\\})$",
-      "description": "Path template matched exactly against the raw path. A {name} segment matches one non-empty segment; a final {name:path} segment matches one or more non-empty segments."
+      "pattern": "^(/|(/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}))*/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}|\\{[a-z_][a-z0-9_]*:path\\})/?)$",
+      "description": "Path template matched exactly against the raw path. A {name} segment matches one non-empty segment; a final {name:path} segment matches one or more non-empty segments. ABI 1.1: the root template \"/\" and a template ending in \"/\" (trailing slash, also after a tail) match only raw paths ending in \"/\". No template has an empty segment elsewhere."
     },
     "egress": {
       "oneOf": [
@@ -666,6 +759,47 @@
         }
       ],
       "description": "Outbound destination of a network lease."
+    },
+    "hostPattern": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$",
+      "description": "Lowercase DNS name with at least two labels, or *. followed by one: the wildcard matches one or more further labels, never the suffix itself."
+    },
+    "hostRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "host",
+        "listener",
+        "mode"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "host": {
+          "$ref": "#/$defs/hostPattern"
+        },
+        "listener": {
+          "$ref": "#/$defs/id",
+          "description": "ID of one of this manifest's port leases."
+        },
+        "mode": {
+          "enum": [
+            "redirect",
+            "forward"
+          ]
+        },
+        "require_session": {
+          "type": "boolean",
+          "default": false,
+          "description": "Validate the browser session (auth.browser_session) before the hand-off."
+        }
+      },
+      "description": "ABI 1.1. A Host name the capability claims at the edge, admitted only by local policy host_routes."
     }
   }
 }

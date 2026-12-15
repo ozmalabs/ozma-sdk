@@ -482,6 +482,7 @@ class CapabilityWire(unittest.TestCase):
 
     def test_draft_abi(self):
         self.assertEqual(cc.DRAFT_ABI, {'major': 1, 'minor': 0})
+        self.assertEqual(cc.ABI, WIRE['core']['contract'])
         self.assertEqual(cc.negotiate(WIRE['core']['contract'], cc.DRAFT_ABI), cc.DRAFT_ABI)
 
     def test_receipt_scopes(self):
@@ -712,6 +713,381 @@ class CapabilityWire(unittest.TestCase):
         with self.assertRaises(cc.Fault) as caught:
             cc.read_launch_environment(dict(spec['missing']['environment']))
         self.assertEqual(caught.exception.fault, spec['missing']['expect'])
+
+
+R4M = MANIFESTS['revision_4']
+R4W = WIRE['revision_4']
+EDGE_DOC = MANIFESTS['manifests_r4']['example.edge']
+EDGE = EDGE_DOC['manifest']
+R4_DOCS = dict(DOCS, **{'example.edge': EDGE_DOC})
+BY_NAME = {name: doc['manifest'] for name, doc in R4_DOCS.items()}
+
+
+def classify_r4(row):
+    """Outcome of a revision 4 frame vector on a connection that negotiated row['minor']."""
+    data = frame_bytes(row)
+    try:
+        if row['sender'] == 'core':
+            env, rest = cc.read_frame(data)
+            assert not rest
+            if cc.check_envelope(env) == 'request':
+                cc.check_request(env, 'core')
+                cc.check_inbound(BY_NAME[row['manifest']], env, row['minor'])
+            return 'accept', env
+        connection = cc.Connection(WIRE['core']['contract'],
+                                   {h: tuple(b) for h, b in WIRE['core']['handles'].items()},
+                                   manifest=BY_NAME[row['manifest']])
+        connection.bound, connection.minor = ('audio', 7), row['minor']
+        connection.outstanding.update(row.get('outstanding', {}))
+        connection.streams.update(row.get('streams', {}))
+        connection.stream_kinds.update(row.get('stream_kinds', {}))
+        return connection.receive(data)
+    except cc.Close:
+        return 'close', None
+    except cc.Discard:
+        return 'discard', None
+    except cc.Fault as fault:
+        return fault.fault, None
+
+
+class Revision4Manifest(unittest.TestCase):
+    def test_example_manifest_signatures(self):
+        verify = crypto_verify()
+        if verify is cc.shape_verify:
+            self.skipTest('cryptography with ML-DSA is not installed')
+        trust = trust_table(MANIFESTS['trust'])
+        self.assertEqual([s['algorithm'] for s in EDGE_DOC['signatures']], ['ml-dsa-65', 'ml-dsa-65+ed25519'])
+        for signature in EDGE_DOC['signatures']:
+            key = trust[(signature['algorithm'], signature['key_id'])]
+            self.assertTrue(verify(EDGE_DOC, signature, key))
+            self.assertFalse(verify(patched(EDGE_DOC, [{'path': ['manifest', 'routes', 3, 'principals'],
+                                                        'value': ['user']}]), signature, key))
+        self.assertEqual(cc.admit(EDGE_DOC, trust, verify=verify), [EDGE_DOC['signatures'][0]])
+        counted, _ = cc.evaluate_signatures(EDGE_DOC, trust, MANIFESTS['policies']['hybrid-composite'], verify)
+        self.assertEqual(counted, [EDGE_DOC['signatures'][1]])
+
+    def test_abi(self):
+        self.assertEqual(cc.ABI, {'major': 1, 'minor': 1})
+        self.assertEqual(EDGE['contract'], cc.ABI)
+        self.assertEqual(cc.negotiate(cc.ABI, cc.DRAFT_ABI), cc.DRAFT_ABI)
+        self.assertEqual(cc.abi_manifest_features(DOCS['audio']['manifest']), [])
+        self.assertTrue(cc.abi_manifest_features(EDGE))
+
+    def test_manifest_cases(self):
+        for case in R4M['manifest_cases']:
+            with self.subTest(case['name']):
+                doc = patched(R4_DOCS[case['manifest']], case['patch'])
+                if case['expected'] == 'accept':
+                    cc.verify_manifest(doc)
+                elif case['reason'] == 'schema':
+                    self.assertRaises(ValidationError, cc.verify_manifest, doc)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_manifest(doc)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_set_cases(self):
+        for case in R4M['set_cases']:
+            with self.subTest(case['name']):
+                docs, core = copy.deepcopy(R4_DOCS), R4M['core']
+                for patch in case['patch']:
+                    if patch.get('core'):
+                        core = patched(core, [patch])
+                    else:
+                        docs[patch['manifest']] = patched(docs[patch['manifest']], [patch])
+                policy = case.get('route_policy', R4M['route_policy'])
+                if case['expected'] == 'accept':
+                    order = cc.verify_set(list(docs.values()), core, policy)
+                    self.assertEqual(sorted(order), sorted(docs))
+                    routes = {r['id']: r for r in docs['example.edge']['manifest']['routes']}
+                    for route_id, kind in case.get('route_classes', {}).items():
+                        self.assertEqual(cc.route_class(routes[route_id]), kind)
+                    for route_id, receipt in case.get('receipts', {}).items():
+                        self.assertEqual(cc.route_needs_receipt(routes[route_id]), receipt)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_set(list(docs.values()), core, policy)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_routes(self):
+        docs = list(R4_DOCS.values())
+        for row in R4M['routes']:
+            with self.subTest(method=row['method'], path=row['path'], upgrade=row.get('upgrade')):
+                found = cc.resolve_route(docs, row['method'], row['path'], R4M['core'], row.get('upgrade', False))
+                got = None if found is None else 'method' if found[1] is None else [found[0], found[1]['id']]
+                self.assertEqual(got, row['expected'])
+                if 'params' in row:
+                    self.assertEqual(cc.match(found[1]['path'], row['path']), row['params'])
+        paths = [r['path'] for d in docs for r in d['manifest']['routes']] + [r['path'] for r in CORE['reserved_routes']]
+        for a in paths:
+            for b in paths:
+                if cc.shape(a) != cc.shape(b) and cc.overlaps(a, b):
+                    self.assertNotEqual(cc.precedence(a), cc.precedence(b), (a, b))
+
+    def test_authorization(self):
+        docs = list(R4_DOCS.values())
+        for case in R4M['authorization']:
+            with self.subTest(case['name']):
+                payload = {'route': case['route'], 'method': case['method'], 'path': case['path'], 'query': '',
+                           'headers': [], 'timeout_ms': 30000, 'context': case['context']}
+                env = {'protocol_version': 1, 'request_id': 'az-1', 'operation': 'http', 'payload': payload}
+                if case['expect'] != 'invalid_request' or 'auth_method' not in case['context']:
+                    self.assertEqual(cc.check_envelope(env), 'request')
+                run(self, lambda: cc.authorize_http(docs, payload, R4M['core']) and 'ok', case['expect'])
+                run(self, lambda: cc.check_inbound(BY_NAME[case['capability']], env, 1) or 'ok', case['expect'])
+                self.assertEqual(cc.needs_receipt(env, docs), case['receipt'])
+
+    def test_hosts(self):
+        claims = [tuple(row) for row in R4M['hosts']['claims']]
+        for case in R4M['hosts']['cases']:
+            with self.subTest(case['host']):
+                found = cc.resolve_host(claims, case['host'])
+                self.assertEqual(None if found is None else [found[0], found[1]['id']], case['expect'])
+
+    def test_verifier_only(self):
+        verify = crypto_verify()
+        trust = trust_table(MANIFESTS['trust'])
+        for case in R4M['verifier_only']['cases']:
+            with self.subTest(case['name']):
+                doc = dict(DOCS['audio'], signatures=[MANIFESTS['signature_pool'][s] for s in case['signatures']])
+                for expect, check in ((case['stateless'], lambda: cc.verify_manifest(doc)),
+                                      (case['verifier'], lambda: cc.evaluate_signatures(
+                                          doc, trust, MANIFESTS['policies'][case['policy']], verify, case['now']))):
+                    if expect == 'accept':
+                        check()
+                    else:
+                        with self.assertRaises(ValueError) as caught:
+                            check()
+                        self.assertIn(expect, str(caught.exception))
+
+    def test_update_plans(self):
+        for case in R4M['update_plans']['cases']:
+            with self.subTest(case):
+                doc = patched(R4_DOCS[case['manifest']], case['patch'])
+                cc.verify_manifest(doc)
+                self.assertEqual(cc.update_plan(doc['manifest'])[0], case['expect'])
+
+
+class Revision4Wire(unittest.TestCase):
+    def test_frames(self):
+        for row in R4W['frames']:
+            with self.subTest(row['name']):
+                outcome, value = classify_r4(row)
+                self.assertEqual(outcome, row['expected'])
+
+    def test_abi_gating_is_total(self):
+        # Every 1.1 frame vector that is accepted at minor 1 names a field abi_features knows.
+        for row in R4W['frames']:
+            if row['sender'] == 'core' and row['minor'] == 0 and row['expected'] == 'invalid_request':
+                env = parse(row['text'])
+                if cc.abi_features(env):
+                    run(self, lambda: cc.check_abi(env, 0), 'invalid_request')
+                    self.assertIsNone(cc.check_abi(env, 1))
+
+    def test_readmit(self):
+        spec = R4W['readmit']
+        host = cc.Host(WIRE['core']['contract'], {h: tuple(b) for h, b in WIRE['core']['handles'].items()},
+                       manifest=AUDIO)
+        connections = {}
+        for i, step in enumerate(spec['steps']):
+            with self.subTest(i=i, step=step['op']):
+                if step['op'] == 'connect':
+                    connections[step['connection']] = host.connect()
+                elif step['op'] == 'register':
+                    host.register(step['capability'], step['generation'])
+                elif step['op'] == 'restart':
+                    host.restart(step['receipts_persisted'])
+                elif step['op'] == 'issue':
+                    host.issue(step['handle'], step['capability'], step['generation'])
+                elif step['op'] == 'unregister':
+                    host.unregister(step['capability'], step['generation'])
+                else:
+                    body = step['text'].encode()
+                    try:
+                        outcome, value = connections[step['connection']].receive(struct.pack('>I', len(body)) + body)
+                    except cc.Close:
+                        outcome, value = 'close', None
+                    except cc.Fault as fault:
+                        outcome, value = fault.fault, None
+                    self.assertEqual(outcome, step['expect'])
+                    if 'result' in step:
+                        self.assertEqual(value, step['result'])
+                        cc._results['helloResult'].validate(value)
+        machine = cc.Lifecycle(7)
+        for i, step in enumerate(spec['lifecycle']):
+            with self.subTest(lifecycle=i):
+                if step['op'] == 'request':
+                    run(self, lambda: machine.admit(step['operation']) or 'ok', step['expect'])
+                elif step['phase'] == 'readmit':
+                    run(self, lambda: machine.readmit() or 'ok', step['expect'])
+                else:
+                    run(self, lambda: machine.apply(step['phase'], 7) or 'ok', step['expect'])
+                if 'state' in step:
+                    self.assertEqual(machine.state, step['state'])
+        CapabilityWire._receipt_steps(self, spec['receipts'])
+
+    def test_liveness(self):
+        spec = R4W['liveness']
+        self.assertEqual((cc.PING_MISSES, cc.PING_INTERVAL_MS, cc.PING_TIMEOUT_MS), (spec['misses'], 10000, 5000))
+        for probe in spec['probes']:
+            self.assertEqual(cc.Liveness(probe['minor'], spec['interval_ms'], spec['timeout_ms']).send(0), probe['expect'])
+        live = cc.Liveness(1, spec['interval_ms'], spec['timeout_ms'])
+        for step in spec['steps']:
+            with self.subTest(step):
+                if step['op'] == 'send':
+                    live.send(step['at'])
+                elif step['op'] == 'reply':
+                    live.reply(step['at'])
+                else:
+                    self.assertEqual(live.check(step['at']), step['expect'])
+        ping = parse(spec['request'])
+        self.assertFalse(cc.needs_receipt(ping, []))
+        for row in spec['phases']:
+            machine = cc.Lifecycle(7)
+            machine.state = row['state']
+            run(self, lambda: machine.apply('ping', 7) or 'ok', row['expect'])
+            if row['expect'] == 'ok':
+                self.assertEqual(machine.state, row['state'])
+
+    def test_exchange_call(self):
+        for case in R4W['exchange_call']['cases']:
+            with self.subTest(case['name']):
+                run(self, lambda: cc.exchange_call(case['exchange']), case['expect'])
+
+    def test_websocket_authority(self):
+        authority = cc.WebSocketAuthority()
+        for i, step in enumerate(R4W['websocket_authority']['steps']):
+            with self.subTest(i=i):
+                if step['op'] == 'upgrade':
+                    authority.upgrade(step['stream'], step['authority'])
+                elif step['op'] == 'arrive':
+                    authority.arrive(step['stream'], step['chunk'])
+                elif step['op'] == 'end':
+                    authority.end(step['stream'])
+                else:
+                    run(self, lambda: authority.name(step['stream']), step['expect'])
+
+    def test_late(self):
+        spec = R4W['late']
+        for check in spec['streams']:
+            with self.subTest(check):
+                env = parse(spec['requests'][check['request']])
+                self.assertEqual(cc.response_stream(env, check['received_at'], check['at'], check['drain_timeout_ms'],
+                                                    check['kind']), check['expect'])
+        receipts = cc.Receipts(spec['ttl_ms'])
+        for step in spec['steps']:
+            with self.subTest(step['name']):
+                env = parse(spec['requests'][step['request']])
+                if step['op'] == 'begin':
+                    self.assertEqual(list(receipts.begin(env, step['at'])), step['expect'])
+                elif step['op'] == 'cancel':
+                    receipts.cancel(env, step['at'], step['effect_started'])
+                else:
+                    self.assertEqual(receipts.finish(env, step['result'], step['at']), step['expect'])
+        for case in spec['effect_signal']:
+            with self.subTest(case['calls']):
+                signal, refused = cc.EffectSignal(), None
+                for call in case['calls']:
+                    try:
+                        getattr(signal, call)()
+                    except ValueError:
+                        refused = call
+                self.assertEqual((signal.started, refused), (case['started'], case.get('refused')))
+
+    def test_streamed_rpc(self):
+        spec = R4W['streamed_rpc']
+        caller = DOCS[spec['caller']]['manifest']
+        for case in spec['cases']:
+            with self.subTest(case['name']):
+                run(self, lambda: cc.route_rpc(caller, case['payload'], case['providers']), case['expect'])
+                if 'forwarded' in case:
+                    minor = next(iter(case['providers'].values()))['minor']
+                    self.assertEqual(cc.forwarded_rpc(case['payload'], minor), case['forwarded'])
+        for case in spec['body_close']:
+            self.assertEqual(cc.request_body_end(case['close_code']), case['expect'])
+        CapabilityWire._receipt_steps(self, spec['receipts'])
+
+    def test_fragments(self):
+        spec = R4W['fragments']
+        for row in spec['messages']:
+            with self.subTest(row):
+                self.assertEqual(cc.websocket_message(row['size'], row['max_message_bytes'], row['minor']), row['expect'])
+        assembler = cc.MessageAssembler(spec['max_message_bytes'])
+        for i, step in enumerate(spec['steps']):
+            with self.subTest(i=i):
+                run(self, lambda: assembler.feed(step['chunk'], step.get('size', 0), step.get('continues', False)),
+                    step['expect'])
+
+    def test_edge(self):
+        spec = R4W['edge']
+        self.assertEqual(cc.edge_request_headers(spec['request_headers']['in']), spec['request_headers']['expect'])
+        routes = {r['id']: r for r in EDGE['routes']}
+        for row in spec['queries']:
+            self.assertEqual(cc.edge_query(row['query'], routes[row['route']]), row['expect'], row)
+        for row in spec['bodies']:
+            self.assertEqual(cc.edge_request_body(row['headers'], routes[row['route']]), row['expect'], row)
+        for row in spec['responses']:
+            self.assertEqual(cc.edge_response_headers(row['capability'], row['route'], row['headers'],
+                                                      spec['response_policy']), row['expect'], row['route'])
+        for row in spec['browser_session']:
+            self.assertEqual(cc.browser_session_origin(row['method'], row['headers'], spec['origin']), row['expect'], row)
+        docs = list(R4_DOCS.values())
+        for row in spec['head']:
+            with self.subTest(head=row['path']):
+                found = cc.edge_method(docs, row['method'], row['path'], CORE)
+                got = None if found is None else 'method' if found[1] is None else [found[0], found[1]['id'], found[2]]
+                self.assertEqual(got, row['expect'])
+        for row in spec['preflight']:
+            with self.subTest(preflight=row['headers']):
+                self.assertEqual(list(cc.edge_preflight(docs, row['path'], row['headers'], spec['cors'], CORE)),
+                                 row['expect'])
+        for row in spec['cors_responses']:
+            self.assertEqual(cc.edge_cors_headers(row['request'], row['response'], spec['cors']), row['expect'])
+        profiles = spec['error_profiles']
+        for row in profiles['scopes']:
+            for profile in cc.ERROR_PROFILES:
+                self.assertEqual(cc.edge_scope_allows(profile, row['granted'], row['required']), row[profile], row)
+                # The legacy rule never allows more than the hierarchy the capability rechecks.
+                if cc.edge_scope_allows('legacy', row['granted'], row['required']):
+                    self.assertTrue(cc.satisfies(row['granted'], row['required']))
+        for row in profiles['bodies']:
+            for profile in cc.ERROR_PROFILES:
+                self.assertEqual(cc.edge_error(profile, row['status'], row.get('scope')), row[profile], row)
+
+    def test_lease_grants(self):
+        spec = R4W['lease_grants']
+        manifest = BY_NAME[spec['manifest']]
+        for case in spec['cases']:
+            with self.subTest(case['name']):
+                env = {'protocol_version': 1, 'request_id': 'life-1', 'operation': 'lifecycle',
+                       'payload': {'phase': 'register', 'generation': 7, 'timeout_ms': 5000, 'leases': case['leases']}}
+                self.assertEqual(cc.check_envelope(env), 'request')
+                run(self, lambda: cc.check_lease_grants(manifest, case['leases']) or 'ok', case['expect'])
+
+    def test_lease_epochs(self):
+        table = cc.LeaseTable()
+        for i, step in enumerate(R4W['lease_epochs']['steps']):
+            with self.subTest(i=i, step=step):
+                if step['op'] == 'grant':
+                    run(self, lambda: table.grant(step['resource'], step['holder'], step.get('overlap', 'forbid')),
+                        step['expect'])
+                elif step['op'] == 'release':
+                    table.release(step['resource'], step['holder'])
+                elif step['op'] == 'fence':
+                    table.fence(step['resource'])
+                else:
+                    run(self, lambda: table.write(step['resource'], step['holder'], step['epoch']), step['expect'])
+
+    def test_json_fidelity(self):
+        spec = R4W['json_fidelity']
+        for text in spec['values']:
+            self.assertEqual(cc.wire_json(text), text)
+        for row in spec['canonical']:
+            self.assertEqual(cc.canonical(json.loads(row['input'])).decode(), row['canonical'])
+        for text in spec['rejected']:
+            self.assertRaises(cc.Close, cc.wire_json, text)
 
 
 if __name__ == '__main__':

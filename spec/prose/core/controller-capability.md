@@ -1,4 +1,4 @@
-# Controller capabilities — draft 1, revision 3
+# Controller capabilities — draft 1, revision 4
 
 A controller capability is one separately packaged part of the Ozma
 controller: audio, media, a terminal service and so on. The controller core
@@ -27,7 +27,10 @@ subscriptions, per-method requirements and network leases. The changes are
 listed under [Revision 2](#revision-2). Revision 3 aligns signatures with the
 [crypto suite](crypto-suite.md) and settles request-body, late-work,
 answer-order, WebSocket authority and effect-signal rules; see
-[Revision 3](#revision-3).
+[Revision 3](#revision-3). Revision 4 defines contract ABI 1.1, a set of
+additive wire and manifest features, and settles rules found while
+generating the capability contracts and running the grid pilot; see
+[Revision 4](#revision-4) and [ABI 1.1](#abi-11).
 
 ## Manifest
 
@@ -38,7 +41,7 @@ The document has three fields: `schema`, `manifest` and `signatures`. The
 |---|---|
 | `id` | Capability ID, `^[a-z0-9][a-z0-9._-]{0,63}$`, as for components. |
 | `version` | Semantic version of this build. |
-| `contract` | Capability contract ABI `{major, minor}` the capability was built against. It replaces the component `core_abi` and core version bounds. |
+| `contract` | Capability contract ABI `{major, minor}` the capability was built against. It replaces the component `core_abi` and core version bounds. A manifest that uses an ABI 1.1 field declares minor 1 or later ([ABI 1.1](#abi-11)). |
 | `implementation` | `rust-inproc` (linked into the core, or a third-party `cdylib`), `rust-process` or `python-process`. |
 | `origin` | `{"kind": "in-tree"}` or `{"kind": "third-party", "publisher": ...}`. Whether a publisher is verified is local policy, not manifest data. |
 | `entrypoint` | Crate registration, executable or Python `module:callable`. |
@@ -49,8 +52,9 @@ The document has three fields: `schema`, `manifest` and `signatures`. The
 | `routes` | HTTP and WebSocket routes it serves, as path templates. |
 | `events` | Topics it publishes and subscribes to; subscriptions may end in a wildcard. |
 | `resources` | Lease requests, including outbound network access. |
+| `host_routes` | ABI 1.1, optional. Host names the capability claims at the edge ([Host claims](#host-claims)). |
 | `dispatch` | Service-dispatch template reference. |
-| `lifecycle` | Optional `health_timeout_ms` (default 5000) and `drain_timeout_ms` (default 30000). |
+| `lifecycle` | Optional `health_timeout_ms` (default 5000), `drain_timeout_ms` (default 30000) and, ABI 1.1, `ping_interval_ms` (default 10000) and `ping_timeout_ms` (default 5000, less than the interval). |
 
 ### Signatures
 
@@ -148,6 +152,19 @@ verifiers require B (`all-of`, `hybrid-required`, or B alone in `allowed`);
 publishers stop signing with A. Key rotation follows the same order with a
 second key of the same algorithm.
 
+**Verifier-only rules.** Rule 1's registry status at a time and a policy's
+`forbidden` list need a clock and a loaded policy, so only a verifier applies
+them: the host at admission and when it reopens a stored manifest. A
+stateless check, one without a clock or policy (a publisher's lint, the
+generator, a capability SDK checking its own manifest, the reference
+`verify_manifest`), applies only the time-independent parts of rule 1
+(malformed entries, repeated pairs, aliases, non-signature algorithms, wrong
+lengths), must not reject a set for an algorithm that is or will be
+forbidden, and must not report a manifest as admitted. A manifest carrying an
+Ed25519 signature beside ML-DSA-65 passes the stateless check at any time and
+is rejected by the verifier from the registry's `forbidden` date
+(2082758400).
+
 The host checks the signatures against its policy and trust store before it
 acts on any other field, re-evaluates them when it reopens a stored manifest
 (the evaluation result does not survive a policy, registry or trust change),
@@ -210,7 +227,9 @@ topic.
 Each route is `{id, path, methods, kind}` with a `scope`, or with
 `auth: none` and no scope, and optional `auth` (default `required`),
 `timeout_ms` (default 30000) and `max_body_bytes`. `kind` is `http`
-or `websocket`; a WebSocket route lists only `GET`.
+or `websocket`; a WebSocket route lists only `GET`. ABI 1.1 adds the
+optional `principals`, `client_cert` and, on WebSocket routes only,
+`max_message_bytes` (1 to 16 MiB, default 32768; see WebSocket below).
 
 **Templates.** `path` is a template of segments separated by `/`:
 
@@ -220,11 +239,25 @@ or `websocket`; a WebSocket route lists only `GET`.
   non-empty raw segments (the rest of the path), for proxies and file trees.
 
 Parameter names are `[a-z_][a-z0-9_]*` and unique within a template. A
-template matches a path exactly: it has no trailing slash and does not match
-longer paths, so `/api/v1/audio` matches neither `/api/v1/audio/volume` nor
-`/api/v1/audio/`. Matching uses the raw, still percent-encoded path, and
-parameter values are raw: `{item}` against `/api/v1/media/items/a%2Fb` is
-`a%2Fb`. The query string is not part of the match.
+template matches a path exactly and does not match longer paths, so
+`/api/v1/audio` matches neither `/api/v1/audio/volume` nor `/api/v1/audio/`.
+Matching uses the raw, still percent-encoded path, and parameter values are
+raw: `{item}` against `/api/v1/media/items/a%2Fb` is `a%2Fb`. The query
+string is not part of the match.
+
+**Root, trailing slashes and empty segments (ABI 1.1).** A template may end
+in `/`: the root template `/`, `/api/v1/items/`, or a tail followed by a
+slash, `/proxy/{rest:path}/`. A template ending in `/` matches only raw paths
+ending in `/`, and a template without one only raw paths without one, so
+`/api/v1/items` and `/api/v1/items/` are two routes of different shapes and
+never conflict. The edge does not redirect between them or normalise the
+path; a capability that serves both declares both. No template has an empty
+segment anywhere else, and no `{name}`, static segment or tail matches an
+empty raw segment, so a raw path with `//` (or `//` before a trailing slash)
+matches no template and is answered 404. A tail followed by `/` matches one
+or more non-empty segments and then the trailing slash: `/proxy/{rest:path}/`
+against `/proxy/a/b/` gives `rest` = `a/b`, and matches neither `/proxy/` nor
+`/proxy/a//b/`.
 
 **Precedence.** Among the routes whose template matches the path and that list
 the method, the core dispatches to the one of highest precedence. Two
@@ -235,10 +268,22 @@ tail. `/api/v1/users/me` therefore beats `/api/v1/users/{user_id}` for
 `/api/v1/media/files/{file_path:path}`. A path that some template matches but
 no route for that method answers 405; a path no template matches answers 404.
 
+**HTTP and WebSocket on one path (ABI 1.1).** An `http` route and a
+`websocket` route may share a template and a method (`GET`). Among the routes
+of the winning template, the edge takes the `websocket` route for a WebSocket
+upgrade (HTTP/1.1 `GET` with `upgrade: websocket`, or an RFC 8441 extended
+`CONNECT`) and the `http` route for any other request. When the winning
+template has a route of one kind only, that route takes the request either
+way, as in 1.0: an upgrade sent to an `http` route reaches it as a `GET`, and
+a plain `GET` to a `websocket` route is an upgrade request the capability
+refuses with an ordinary status. A manifest that pairs the two kinds on one
+template declares ABI 1.1.
+
 **Conflicts.** Two templates have the same shape when they are equal after
 dropping parameter names. Precedence orders any two templates of different
 shapes that match a common path, so two routes conflict exactly when their
-templates have the same shape and their method sets share a method. Routes
+templates have the same shape, their method sets share a method and they
+have the same kind. Routes
 that conflict cannot be loaded together, whether they belong to one
 capability, two capabilities, or a capability and the core. Ownership is per
 template: the core may own `/api/v1/nodes/{node_id}` while audio owns
@@ -249,9 +294,10 @@ The core states its own routes as a list of `reserved_routes`, each
 `{path, methods}` with an optional `id`; without `methods` an entry reserves
 every method. The list is explicit; there are no reserved prefixes. The same
 conflict rule applies against it, with one addition: a core route ending in a
-tail reserves its whole subtree for its methods, so a capability template that
-can match any path the tail matches conflicts with it even where it would win
-on precedence. The core's own routes must not conflict with each other.
+tail reserves its whole subtree for its methods, paths with a trailing slash
+included, so a capability template that can match any path the tail matches,
+or that path with a trailing slash, conflicts with it even where it would win
+on precedence. Core reserved routes have no kind and reserve both kinds. The core's own routes must not conflict with each other.
 
 **Scopes.** `scope` is `read`, `write` or `admin`, the lowest scope the
 caller needs, and is required unless `auth` is `none`. The scopes are ordered:
@@ -266,11 +312,44 @@ rather than ignoring them). The core checks this before it forwards a request, a
 checks it again the same way. The scope tables that live in controller code
 today become manifest data.
 
+**Principals (ABI 1.1).** `principals` lists the principal kinds the edge
+authenticates on a route: `["user"]` (the default), `["node"]` or
+`["user", "node"]`. It is not allowed with `auth: none`. On a route that
+lists `node`, the edge accepts a per-node or the controller-wide node
+credential (bearer token, compared in constant time against the core's token
+store), removes it, and forwards `principal = {kind: "node", id: <node ID or
+"controller">}` with `scopes` equal to the route's scope and `auth_method`
+`node_credential`. A credential of a kind the route does not list is answered
+401 by the edge. The capability rechecks: a principal whose kind the route
+does not list gets `denied`, and `auth_method` `node_credential` with a
+principal that is not a node gets `invalid_request`. The route compares
+`principal.id` with the node in its path itself. `service` principals arise
+only on `rpc` and are never accepted on an `http` route. This replaces the
+core-local `node_credentials` listing: a set check rejects a
+`node_credentials` (or `client_certificates`) entry that names a route of a
+1.1 manifest, which declares `principals` (or `client_cert`) instead. For 1.0
+manifests the core-local listings remain transitional local policy until
+those manifests move to 1.1.
+
+**Client certificates (ABI 1.1).** TLS ends at the edge. On a route with
+`client_cert`, the edge puts the certificate the client proved possession of
+in the TLS handshake, if it is within its validity period, into
+`context.client_cert` as `{der_b64, sha256}` (the DER leaf and its SHA-256 in
+lowercase hex). The edge verifies the handshake and the validity period, not
+the trust chain: the CA belongs to the capability, which decides. With
+`client_cert: required` a request without a verified certificate is answered
+401 by the edge, and the capability answers one that arrives without it
+`denied`. `client_cert` is allowed on an `auth: none` route, whose context
+then holds only `client_cert`. On a route without `client_cert` the context
+never carries one (`invalid_request`), and the edge removes any
+client-supplied `x-ozma-client-cert` header on every route, so legacy code
+that read that header cannot be fooled.
+
 **Unauthenticated routes.** `auth` is `required` (the default) or `none`. A
 route with `auth: none` has no `scope`. The core forwards requests on it
 without authenticating them: it does not answer 401, it still removes
 credential headers, and the forwarded `context` is empty, with no principal,
-scopes or session. A capability may declare such routes only where local
+scopes or session (on a `client_cert` route it holds only `client_cert`). A capability may declare such routes only where local
 policy lets that capability expose unauthenticated routes, and an
 unauthenticated write route must also be listed by its route ID. A write
 route is a WebSocket route or one that lists a method other than `GET`,
@@ -290,6 +369,35 @@ route by the rule above, with one exception that is checked first: a
 WebSocket route never keeps a receipt (see WebSocket below). An `auth: none`
 WebSocket route is therefore a write route for local policy, and must be
 listed by ID, yet its upgrade keeps no receipt.
+
+### Host claims
+
+`host_routes` (ABI 1.1, optional) lets a manifest declare the Host names it
+serves on its own listener, as an alternative to registering them at run
+time through the core extension point `edge.host_route`. Each entry is
+`{id, host, listener, mode}` with optional `require_session` (default
+false). `host` is a lowercase DNS name of at least two labels, or `*.`
+followed by one, which matches one or more further labels and never the
+suffix itself. `listener` is the ID of one of the manifest's `port` leases.
+`mode` is `redirect` (307 to the same path and query on the listener's
+public origin) or `forward` (the edge streams request and response,
+WebSocket upgrades included, between the client and the listener; the bytes
+never cross the capability socket). With `require_session` the edge first
+validates the browser session as on a browser-session route and answers 302
+to the login page without one.
+
+Claims are admitted like `auth: none` routes, by local policy:
+`{"host_routes": {"<capability>": ["<host or *.suffix>", ...]}}`. A claim is
+admitted when a policy entry equals it or is a wildcard that covers it. A set
+is rejected when a claim matches one of the controller's own host names (the
+core's `hosts`) or two capabilities make the same claim. The edge matches the
+request's Host, lowercased with the port removed, before path routing: an
+exact claim beats a wildcard, and a longer wildcard suffix beats a shorter
+one. In `forward` mode the edge removes the controller's own credentials
+(`authorization` carrying a controller credential, the browser session
+cookie) and passes other headers and cookies, which belong to the proxied
+service. Claims made through `edge.host_route` are checked against the same
+policy.
 
 ### Events
 
@@ -312,9 +420,23 @@ controller modules today become declared topics or `rpc` calls.
 `resources` are lease requests in the terms of
 [service dispatch](service-dispatch.md): `{id, kind, name, use, access}`, with
 `share_within` exactly when `use` is `shared`. `kind` is `device`, `port`,
-`storage`, `secret`, `setting` or `network`, and `name` says which one. A
-secret lease yields a scoped handle from the core's key store, not key
-material.
+`storage`, `secret`, `setting` or `network`, or with ABI 1.1 `host-network`
+or `host-service`, and `name` says which one. A secret lease yields a scoped
+handle from the core's key store, not key material.
+
+**Host provider leases (ABI 1.1, placeholder).** `host-network` (nftables
+rulesets, DHCP scopes, DNS block lists, Wi-Fi SSIDs, VLAN interfaces) and
+`host-service` (configure, start, stop and reload a named host service such
+as Samba, NFS or the ZFS tools; host power actions) reserve the kinds for a
+privileged host provider: `ozmad` on OzmaOS, a privileged helper elsewhere.
+`name` names the provider's operation family (`nftables`, `samba`). A grant
+is an opaque handle for typed operations of that provider, defined by the
+provider's own contract and not by this one; it never grants raw privileges
+such as `CAP_NET_ADMIN`. These leases carry no `egress`. A set is admitted
+only when local policy lists each one,
+`{"host_leases": {"<capability>": ["<lease id>", ...]}}`, and a host without
+a provider for the kind refuses to register the capability. Until a provider
+exists, capabilities that need one stay in the legacy worker group.
 
 A `network` lease declares outbound connections the capability makes. It
 carries `egress`, either a destination `{protocol, host, port}` with
@@ -325,6 +447,42 @@ profile that local policy defines for destinations known only at run time
 `read-write`; `name` labels the use. Whether the destination is enforced
 depends on the host: under OzmaOS the provider applies it, and a conventional
 host may only be able to review it. Listening ports stay `port` leases.
+
+**Overlap (ABI 1.1).** `overlap` is `forbid` or `allow`: whether two
+generations may hold the lease at the same time during a hot update. The
+default is `forbid` for exclusive `storage`, `device`, `port`, `host-network`
+and `host-service` leases and `allow` for every other lease; the default
+applies to 1.0 manifests too, and only a 1.1 manifest may set the field. A
+capability sets `allow` on an exclusive lease only when it tolerates two
+holders, for example because it locks the resource itself.
+
+**Delivery (ABI 1.1).** The core hands a worker its grants in the `register`
+frame's `leases`: one entry per lease request of the manifest, none missing
+and none added, each `{id, kind}` with the field of its kind and nothing
+else: `path` (storage directory, device node), `name` (settings key),
+`handle` (secret, `host-network`, `host-service`), `address` (port: `host:port`,
+`[v6]:port`, or `fd:N` for an inherited socket) or `egress` (network: the
+resolved destinations of the lease or of its egress profile). An exclusive
+lease also carries `epoch`. The capability checks the list against its
+manifest before its register handler runs and answers a mismatch
+`invalid_request`, which fails the register. `leases` appears only in
+`register`. On a 1.0 connection delivery is core-local (environment or
+files) and outside this contract.
+
+**Fencing epochs (ABI 1.1).** Each exclusive lease has an `epoch`, an integer
+that the provider increases every time it grants the resource to a holder and
+never decreases. A holder presents its epoch on every write to the resource,
+and a provider refuses a write whose epoch is not current or whose holder no
+longer holds the lease with `conflict`, changing nothing. A provider whose
+writes go through its own interface (a provider rpc, an `ozmad` handle)
+checks the epoch on each call. For a storage directory written directly, the
+provider keeps the current epoch in a fence record it alone writes, read-only
+to the holder, at the root of the area (`.ozma-lease-epoch`, decimal); the
+holder compares its epoch with the record before each write and before each
+commit (rename, fsync), and stops writing on a mismatch. That check is
+cooperative on a conventional host; under OzmaOS the provider also revokes
+the old holder's access. A provider may fence a holder without its
+cooperation (it is hung or gone); a later grant still increases the epoch.
 
 `dispatch` names a template in an `org.ozma.service-dispatch/1` document by
 `{id, revision}` and states its `instance_key`: `singleton` for most
@@ -341,7 +499,8 @@ and `unregister`. The core assigns generations; they increase and are never
 reused.
 
 1. **Register.** The core verifies the manifest, checks the set rules above,
-   grants leases and starts the generation. A process capability connects and
+   grants leases and starts the generation; with ABI 1.1 it delivers the
+   grants in the `register` frame (see Resources). A process capability connects and
    sends `hello`.
 2. **Health.** The core sends `lifecycle` `health` and waits up to
    `health_timeout_ms`. A healthy reply is `{"healthy": true}`; anything else
@@ -359,6 +518,77 @@ serving. If N+1 fails either step, the core unregisters it and N keeps serving
 then drains and unregisters N. Returning to an older version is another
 update with a new generation number.
 
+**Hand-off for leases that forbid overlap.** The overlapping update above
+would give an exclusive lease two holders. When any lease of the capability
+forbids overlap (see Resources), the update is a hand-off instead:
+
+1. N+1 starts and sends `hello`; it holds no leases yet.
+2. The core stops dispatching to N: it removes N from its tables, and new
+   requests for the capability's routes, contracts and topics are answered
+   `unavailable` (HTTP 503) at the edge, or held up to their own deadline.
+3. The core sends `drain` to N and, after the drain reply or deadline,
+   `unregister`; it releases N's leases (or fences N if it does not answer).
+4. The provider grants the leases to N+1 with increased epochs, and the core
+   sends N+1 `register` with them, then `health`, then `serve`.
+
+If N+1 fails `register` or `health`, the core unregisters it, releases its
+leases and starts a new generation of the previous version, which receives
+the leases with the next epochs; generations are never reused. The
+capability is unavailable from step 2 until `serve`, typically the drain time
+plus the start of N+1: this window is expected behaviour, not a failure. The
+grid pilot measured 1.3 to 1.7 s. Capabilities whose leases all allow
+overlap keep the overlapping update without a window.
+
+**Liveness (ABI 1.1).** A connected but hung worker answers nothing, so the
+core probes each connection every `ping_interval_ms` (default 10000) with
+`lifecycle` `ping`, whose `timeout_ms` is `ping_timeout_ms` (default 5000).
+`ping` is accepted in every state after `hello` (`bound`, `registered`,
+`serving`, `draining`), changes no state and keeps no receipt. A capability
+SDK answers it `{"Ok": {}}` from the same dispatcher that runs handlers, so a
+blocked event loop or a full handler pool fails it, without calling capability
+code. A ping without a reply by its deadline is a miss; a reply clears the
+count. After two consecutive misses the connection is hung: the core stops
+dispatching to the generation, resolves its outstanding requests as
+`uncertain`, closes the connection and has the workload backend fence the
+worker before any replacement starts. On a 1.0 connection the core sends
+`health` instead, with the same interval, deadline and miss rule.
+
+**Readmit after a controller restart (ABI 1.1).** The workload backend keeps
+a durable record of each running generation: capability, generation, launch
+handle, process and whether it reached `register`, readable only by the
+core's account. After the controller restarts it rebinds the socket at the
+same path and re-issues the recorded launch handles. A worker whose
+connection was lost reconnects (with backoff) and sends `hello` with
+`readmit: {generation, phase}`, the generation its handle is bound to and the
+state it was in (`registered`, `serving` or `draining`). The core answers:
+
+- `denied` for an unknown or revoked handle, or a `generation` other than
+  the handle's;
+- `conflict` when the generation already has an open connection (one
+  connection per generation), or when the core holds no registration record
+  for it (the worker then exits and the backend fences it);
+- `invalid_request` for `readmit` in a hello that offers contract minor 0;
+- otherwise the hello result with `readmitted: true`, `phase: "registered"`
+  and `core_receipts`, `kept` or `lost`.
+
+A plain `hello` (without `readmit`) for a generation that the core recorded
+as registered gets `conflict`: a reconnect must say so. The readmitted
+connection starts in `registered` whatever phase the worker reports; the
+core sends `health` and then `serve`, or `drain` and `unregister` if it
+retires the generation (for example because the stored manifest no longer
+passes its re-evaluated signatures). The capability keeps its instance
+receipts, so a retry of work that committed while it was disconnected
+replays. Replies are never sent on a new connection: work that finishes
+after the connection was lost goes only to its receipt. Leases stay as
+granted and are not delivered again. Streams (request and response bodies,
+WebSockets) of the old connection have ended. Requests the capability had
+outstanding at the loss are `uncertain` as for any lost connection; when
+`core_receipts` is `lost`, the core no longer knows them, and the capability
+must not resend them with the same request ID, which would run them again; it
+reconciles by reading state. When it is `kept`, an exact retry is replayed as
+usual. A 1.0 worker has no reconnect: it exits on connection loss and the
+backend fences it before starting a new generation.
+
 **Phase order.** On the capability end a connection starts `bound` after
 `hello`. A `lifecycle` frame is accepted only in these states:
 
@@ -369,6 +599,8 @@ update with a new generation number.
 | `serve` | `registered` | `serving` |
 | `drain` | `registered`, `serving` | `draining` |
 | `unregister` | `bound`, `registered`, `serving`, `draining` | `unregistered` |
+| `ping` (ABI 1.1) | `bound`, `registered`, `serving`, `draining` | unchanged |
+| readmit (ABI 1.1, `hello`) | `registered`, `serving`, `draining` | `registered` |
 
 A `lifecycle` frame whose `generation` is not the one the connection is bound
 to, or whose phase is not accepted in the current state, gets `conflict`. A
@@ -425,6 +657,19 @@ A frame is a 4-byte big-endian length followed by that many bytes of UTF-8
 JSON holding one object. The length is 1 to 65536 (64 KiB), the same bound as
 the OzmaOS broker. Duplicate object keys are rejected at every depth, and so
 are `NaN`, `Infinity` and invalid UTF-8.
+
+**JSON fidelity.** JSON values on the wire (`args`, `rpc` results, `event`
+`data`) keep their object member order and their integers exactly, however
+large: a receiver must not reorder members or round integers outside
+±(2^53 − 1) when it hands a value to a handler or forwards it, so a Rust
+capability decodes them with order preserved and arbitrary-precision numbers
+(for serde, `preserve_order` and `arbitrary_precision`), and a Python one with
+the standard library. HTTP bodies travel as bytes in `body_b64` and stream
+chunks and are never re-serialised. The canonical form of the receipt
+digest and of manifest signing (RFC 8785, integers beyond 2^53 − 1 as
+doubles) is a separate, lossy form used only for those bytes and never
+replaces the value. Rejecting `NaN` and `Infinity` is an intended difference
+from the legacy controller, which stored `NaN`.
 
 A receiver closes the connection, without a reply, when a frame's length is
 out of bounds, its bytes are not strict JSON, or it is not an envelope: unknown
@@ -495,9 +740,39 @@ minor), the capability ID and generation bound to the handle,
 `max_frame_bytes` (65536), `receipt_ttl_ms` and `stream_window`. Identity
 comes from the handle, never from a claim in the payload.
 
-Draft 1 defines contract ABI 1.0. A core or SDK that implements this draft
-serves and offers 1.0. The vectors use a core at 1.1 only to exercise
-negotiation; no minor 1 feature is defined.
+With ABI 1.1 the hello may also carry `readmit` and the result `readmitted`,
+`phase` and `core_receipts` ([Lifecycle](#lifecycle)).
+
+### ABI 1.1
+
+Draft 1 defined contract ABI 1.0. Revision 4 defines 1.1, whose features are
+additive: every 1.0 frame and manifest keeps its meaning. A core that
+implements revision 4 serves 1.1; a capability SDK offers the minor it
+implements. The negotiated minor is the one the capability offered, and the
+core answers `unsupported` when it is lower than the `contract` minor of the
+capability's manifest, since the manifest then relies on 1.1 features.
+
+On a connection that negotiated 1.0, neither side sends a 1.1 field, so a 1.0
+capability never receives a 1.1 frame. The core leaves out `auth_method` and
+`client_cert` from contexts, sends `health` instead of `ping`, never sends
+`register` `leases` (delivery is then core-local), answers a caller's streamed
+`rpc` to that provider `unsupported` before dispatch and removes
+`response_stream` from calls to it (it answers inline), and limits WebSocket
+messages to one chunk of 32 KiB. A 1.0 worker cannot be readmitted. A
+receiver that gets a 1.1 field on a 1.0 connection answers `invalid_request`.
+The 1.1 fields are:
+
+| Where | Field |
+|---|---|
+| `hello` | `readmit`; result `readmitted`, `phase`, `core_receipts` |
+| `http` context, `rpc` context | `auth_method`; `http` also `client_cert` |
+| `rpc` | `streamed`, `response_stream`; a streamed result |
+| `stream` | `continues` |
+| `lifecycle` | phase `ping`; `leases` in `register` |
+| manifest | route `principals`, `client_cert`, `max_message_bytes`; templates ending in `/`; an `http` and a `websocket` route on one template; `host_routes`; lease kinds `host-network`, `host-service`; lease `overlap`; `lifecycle.ping_interval_ms`, `ping_timeout_ms` |
+
+A manifest that uses a 1.1 manifest field declares `contract` minor 1 or
+later and is not admitted by a core that serves only 1.0.
 
 ### http and stream
 
@@ -510,15 +785,121 @@ A capability adapter that needs a decoded path decodes it; an ASGI adapter
 sets `path` to the decoded form and `raw_path` to the forwarded bytes. A body
 of up to 32 KiB travels inline as `body_b64`. A larger body sets
 `streamed: true` instead and follows as `stream` frames. The core removes
-`authorization`, `cookie` and `proxy-authorization` headers before
-forwarding. The edge itself answers 401 for missing credentials on a route
-that requires authentication, 404 for no route, 405 for a method no matching
-route lists and 413 for a declared `content-length` over `max_body_bytes`,
-all before dispatch.
+`authorization`, `cookie`, `proxy-authorization` and `x-ozma-client-cert`,
+hop-by-hop headers (`connection`, `keep-alive`, `proxy-connection`, `te`,
+`trailer`, `transfer-encoding`, `upgrade`) and every header whose name
+starts with `ozma-` before forwarding, on every route. Credentials reach a
+capability only as `context`. The edge itself answers 401 for missing
+credentials on a route that requires authentication, 404 for no route, 405
+for a method no matching route lists, 400 for bad body framing (below) and
+413 for a declared `content-length` over `max_body_bytes`, all before
+dispatch.
 
-`context` is empty on an `auth: none` route. On any other route it holds the
-principal and the scopes granted to it; `scopes` appears exactly when
-`principal` does, and `session` only with a principal.
+**Content-length.** The edge answers 400, before dispatch, for a request
+with more than one `content-length` field, a list value (`7, 7`, even with
+equal members), a value that is not 1 to 16 ASCII digits, or both
+`content-length` and `transfer-encoding`. Leading zeros are allowed. The
+core never forwards `transfer-encoding`: body framing is the wire's. A
+forwarded request therefore carries at most one `content-length`, and the
+capability answers `invalid_request` (an inbound check, no receipt) for a
+`transfer-encoding` header, a repeated or malformed `content-length`, an
+inline body whose decoded length differs from it, or a non-zero length with
+neither an inline nor a streamed body. A streamed body completes only with
+exactly the declared length (below). The same rules apply to an `http`
+result: a repeated or malformed `content-length`, or one that differs from
+the length of `body_b64`, is an invalid response (`backend_unavailable`); a
+streamed result that ends short of its declared length is aborted to the
+client. These checks hold on 1.0 connections too: a conforming core never
+sent such frames.
+
+`context` is empty on an `auth: none` route, except for `client_cert` on a
+`client_cert` route. On any other route it holds the principal and the
+scopes granted to it; `scopes` appears exactly when `principal` does, and
+`session` only with a principal. On a 1.1 connection the core also sends
+`auth_method` with every principal, one of:
+
+| `auth_method` | The principal authenticated with |
+|---|---|
+| `password` | Credentials checked by the core on the request itself (reserved; no route does this today). |
+| `jwt` | A controller bearer JWT, from `authorization` or, on a WebSocket upgrade, the `token` query parameter. |
+| `browser_session` | The browser session cookie, validated through the core's browser-session extension. |
+| `node_credential` | A per-node or the controller-wide node token, on a route whose `principals` list `node`. |
+| `client_cert` | A verified TLS client certificate that the core maps to a principal. |
+| `wireguard` | The trusted WireGuard source address. |
+| `share_grant` | A share grant token. |
+| `none` | Controller authentication is disabled (development mode). |
+
+A capability treats a missing `auth_method` (a 1.0 connection, or a core
+that did not send it) as unknown and denies a rule that depends on it; for
+example a JWT-only rule checks `auth_method == "jwt"`. `on_behalf_of` copies
+`auth_method` with the principal.
+
+**Edge authentication rules.** On a `websocket` route the edge also accepts
+a JWT in the `token` query parameter (browsers cannot set `authorization` on
+an upgrade) and removes every `token` parameter from the forwarded `query`.
+On an `http` route `token` is an ordinary parameter and never a credential.
+The `scope` of a WebSocket route is checked at the upgrade, so it is answered
+401 or 403 instead of being closed after the 101.
+
+**Cookies.** The edge removes `cookie` from every request, `auth: none`
+routes included; a capability never receives a cookie and cannot
+authenticate by one. On a route that local policy lists under
+`browser_session`, a request without `authorization` that carries the
+browser session cookie (`ozma_session`) is authenticated by the core's
+browser-session extension; the edge forwards the resulting user principal
+with `session` and `auth_method: browser_session`, scopes from the core's own
+user record, and still no cookie. On such a route a write method (any but
+`GET`, `HEAD`, `OPTIONS`) also needs an `Origin` equal to the controller's
+origin, or without `Origin` a `Referer` under it, and is answered 403
+otherwise, because a browser sends the cookie cross-site. A listed route
+must require authentication.
+
+**Response headers.** From an `http` result the edge removes hop-by-hop
+headers, `content-length` (it sets its own) and every header whose name
+starts with `ozma-`: those are instructions to the edge, such as the core's
+node forward (`ozma-node-forward`), which it acts on and never forwards. It
+removes `set-cookie` except on routes that local policy lists under
+`set_cookie` for the capability, and there forwards a `set-cookie` only when
+its cookie name is one the capability may set (local policy
+`set_cookie_names`; by default `ozma_session` for the browser-session
+contributor and none for others), it has `Secure`, `HttpOnly` and `SameSite`
+`Lax` or `Strict`, and no `Domain` (host-only). Others are dropped and logged
+by capability and route ID.
+
+**HEAD.** The edge answers `HEAD` from manifest data. A `HEAD` request goes
+to a route that lists `HEAD`. Otherwise an `http` route that lists `GET`
+serves it: the edge forwards the request with method `GET`, so the
+capability's own method check passes and the request keeps no receipt, then
+returns the status and headers and drops the body. In precedence a `GET`
+route counts as listing `HEAD`, and among the routes of the winning template
+one that lists `HEAD` wins. WebSocket routes never serve `HEAD`.
+
+**CORS.** CORS is core-local policy (`cors`: allowed origins, whether
+credentials are allowed, the preflight `max_age`), applied only at the edge.
+The edge answers a preflight (`OPTIONS` with `Origin` and
+`access-control-request-method`) itself and never forwards it, even to a
+route that lists `OPTIONS`: 404 when no route matches the path, 403 without
+CORS headers for an origin the policy does not list or a method no matching
+route serves, otherwise 204 with the methods the matching routes serve
+(implicit `HEAD` included). On other responses it removes capability
+`access-control-*` headers and, for an allowed `Origin`, adds its own
+`access-control-allow-origin`, `vary: origin` and, if the policy allows
+credentials, `access-control-allow-credentials`. An `OPTIONS` request that is
+not a preflight goes to a route that lists `OPTIONS`.
+
+**Error profile.** The edge's own answers (401, 403, 404, 405, 413 and the
+fault mapping) use one of two core-local profiles, `error_profile`, applied
+only at the edge. `a4` uses the bodies under [Faults](#faults) and the scope
+hierarchy. `legacy` (the default until the public contract changes) keeps
+what legacy clients see: 401 `{"error": "Authentication required",
+"auth_enabled": true}`, 403 `{"detail": {"code": "insufficient_scope",
+"message": "Scope '<scope>' required"}}`, 404 `{"detail": "Not Found"}`, 405
+`{"detail": "Method Not Allowed"}`, other statuses as `a4`; and the legacy
+scope rule, under which `admin` implies every scope and otherwise the scope
+must be granted exactly (`write` does not imply `read`). The legacy rule
+never allows more than the hierarchy, so the capability's recheck never
+refuses what the edge let through. Capabilities always see A4 semantics:
+faults, contexts and the hierarchy.
 
 Route IDs are unique within one capability only; two capabilities may both
 have a `discovery` route. A forwarded request is identified by the capability
@@ -558,10 +939,22 @@ HTTP response. A 101 on a route that is not a `websocket` route, or a 101 with
 a body, is an invalid response and fails the request with
 `backend_unavailable`. After a 101 both sides exchange `stream` frames.
 
-One WebSocket message is one `text` or `binary` chunk of at most 32 KiB. There
-is no fragmentation across frames. A side that has to forward a larger message
-(the edge from its client, the capability from its application) closes the
-socket with `close_code` 1009 instead.
+One WebSocket message is one `text` or `binary` chunk of at most 32 KiB. On
+a 1.0 connection there is no fragmentation across frames, and a side that
+has to forward a larger message (the edge from its client, the capability
+from its application) closes the socket with `close_code` 1009 instead.
+
+**Fragments (ABI 1.1).** A route's `max_message_bytes` (default 32768, at most
+16 MiB) bounds a message in either direction. A message over 32 KiB is sent
+as consecutive chunks of the same kind, each of at most 32 KiB, every one but
+the last with `continues: true`. Fragments need not match the client's
+WebSocket frames; the edge reassembles or re-fragments freely. `continues`
+appears only on `text` and `binary` chunks of a WebSocket stream; a chunk of
+the other kind before the message ends is `invalid_request`. A receiver that
+counts a message past `max_message_bytes` (and a sender before sending one)
+closes the socket with 1009. A `close` while a message is incomplete
+discards the partial message. Each fragment is a frame for the window and
+acknowledgements. The growing event snapshot is the motivating case.
 
 A WebSocket upgrade keeps no receipt, whatever the route's scope: a retried
 upgrade opens a new socket. So the upgrade itself must have no effect beyond
@@ -602,6 +995,17 @@ while `stream_window` frames of its stream are unacknowledged gets
 `resource_exhausted`. A `close` chunk is exempt and may exceed a full window by
 one, so a stalled stream can still be ended.
 
+**Streamed responses after the answer.** An `http` request answered with
+`streamed: true` (and, with ABI 1.1, an `rpc` answered with a streamed
+result) is still running while its response body streams. That stream is
+work of the request and is capped like late work: it must end by the
+request's deadline plus the capability's `drain_timeout_ms`. At that point
+the sender ends it with `close` 1011, the core aborts the client response,
+and the receipt, if the request keeps one, is `uncertain`. This holds for
+read and write routes alike; a route that serves long transfers sets its
+`timeout_ms` (up to 300000) to cover them. A WebSocket is not capped: it
+lasts until a close, abandonment or connection loss.
+
 A frame must be acknowledged within its route's `timeout_ms` (default 30000)
 of being sent. When that passes, the sender abandons the stream: it sends no
 more `data`, `text` or `binary` chunks, sends `close` with 1011, and treats the
@@ -624,6 +1028,29 @@ contract it does not provide, or a method it does not implement, with
 Capabilities never connect to each other; every call goes through the core so
 that scope, lease and generation checks apply.
 
+**Streamed rpc (ABI 1.1).** Inline `args` and results are bounded by the
+64 KiB frame, and bulk data such as `nodes.http` bodies or storage blobs
+needs more. A call with `streamed: true` is followed by `stream` frames
+whose `stream` is the call's request ID, carrying `data` chunks and ending
+with `close`; `text`, `binary` and `continues` are `invalid_request` there.
+`close` without a code completes the body; any code aborts it, as for an
+HTTP request body; a receiver that stops a body over its own limit closes
+with 1009 and answers `resource_exhausted`. A call with `response_stream:
+true` lets the provider answer `{"Ok": {"streamed": true, ...}}`, with
+metadata beside `streamed`, followed by `data` chunks and `close` in the
+other direction. With `response_stream` the top-level `streamed` member of
+the result is the wire's marker; a streamed result to a call without
+`response_stream` is an invalid response (`backend_unavailable`). The core
+relays the frames between the two connections with its own request ID
+toward the provider, so stream IDs are per connection; window and
+acknowledgements apply per hop, with the call's `timeout_ms` as the
+acknowledgement deadline. Receipts follow the streamed-exchange rules: the
+digest covers the call without the body bytes, so a caller that needs the
+body bound to the request ID puts a digest of it in `args`, and a retry of a
+call answered with a streamed result gets `uncertain`. The response stream is
+capped as above. A streamed call to a provider that negotiated 1.0 is
+answered `unsupported` by the core before dispatch.
+
 A call made while handling a request may set `on_behalf_of` to that request's
 ID. The core decides. It accepts an `http` or `rpc` request whose context
 carries a principal, that it has in flight to the caller on the caller's
@@ -640,7 +1067,32 @@ session, as for any other `http` request, so the call acts for the user who
 opened the socket and for no one else. From the first `close` chunk in either
 direction, abandonment of the stream, or loss of the connection, the upgrade
 can no longer be named and a call naming it gets `denied`. An upgrade on an
-`auth: none` route has no principal and cannot be named. When the core ends
+`auth: none` route has no principal and cannot be named.
+
+**Close ends authority on arrival.** "From the first `close` chunk" means
+the moment the close arrives at the side that checks. At the core, the
+upgrade stops being nameable when a close from the client reaches the edge
+or a close frame from the capability is read from its socket, before it is
+forwarded or acknowledged; a call read after that gets `denied`, even if the
+capability has not yet seen the client's close. A call read before it keeps
+the authority it was given, and calls already forwarded are not recalled.
+Frames on one connection are processed in order, so a call the capability
+sent before its own close is accepted. At the capability, the SDK treats the
+upgrade as closed when the core's close frame is read, not when the
+application consumes it.
+
+**No fallback to the capability's own authority.** A capability SDK's
+call through a request it is handling (an `exchange.call()`) uses
+`on_behalf_of` exactly when that request carries a principal. Once such a
+request can no longer be named (answered, fenced, its socket closed or
+abandoned, its connection lost), the SDK refuses the call with `denied`
+before sending it, and the core denies it if sent. The SDK never retries or
+sends the call without `on_behalf_of`, which would run it with the
+capability's own authority instead of the user's. A request without a
+principal (an `event`, a request on an `auth: none` route, an `rpc` without
+one) calls with the capability's own authority, before and after it is
+answered. A capability that means to act on its own authority makes the call
+outside the exchange. When the core ends
 the principal's session or revokes the credential the upgrade was authorized
 with, it closes the socket with 1008, which ends the authority with it.
 
@@ -676,7 +1128,7 @@ every request outstanding on it is `uncertain`, and its streams end.
 A lost reply is not evidence that a request failed. The receiver keeps a
 receipt for each `rpc`, `event`, `lifecycle` and write- or admin-scope `http`
 request (for an `auth: none` route, a write route as defined above), keyed by
-request ID. WebSocket upgrades keep none (see above). The
+request ID. WebSocket upgrades and the `ping` liveness probe keep none. The
 receipt holds the SHA-256 of the canonical JSON of `{operation, payload}`
 without `timeout_ms`. A retry with the same request ID and the same digest
 gets the original result without running again; key order and a shorter
@@ -715,6 +1167,16 @@ follows the rules above: `uncertain` if an effect may have started. Late work
 therefore never outlives its deadline by more than a drain would allow.
 Unreceipted work (read-scope `http`) past its deadline may be cancelled at
 once.
+
+**A handler that returns after the cap.** Some handlers cannot be stopped (a
+thread, a blocking call) and return after the receiver cancelled them at the
+limit. Their result is discarded and logged: it does not replace the
+`uncertain` receipt, and where the cancellation dropped the receipt because
+no effect had started, it does not create one. A retry that already learned
+`uncertain` and a later retry therefore get the same answer, and a request
+whose receipt was dropped runs again on retry. After cancellation the effect
+signal is closed: `effect_starting()` and `no_effect_yet()` are refused, so an
+SDK stops a late handler from beginning an effect it can still see.
 
 **When an effect may have started.** Before the handler is invoked, no effect
 has started. Once it is invoked, an effect counts as started, unless the SDK
@@ -788,7 +1250,9 @@ The result is recorded in the receipt like any other.
 
 Authority comes only from the core. The core sets `context` on `http`, `rpc`
 and `event` frames it sends: the principal (`user`, `node` or `service`), its
-granted scopes and session for `http` (nothing on an `auth: none` route); the
+granted scopes and session for `http`, with ABI 1.1 also `auth_method` and, on
+a client-certificate route, `client_cert` (nothing else on an `auth: none`
+route); the
 caller for `rpc`; the publisher for
 `event`. A frame from a capability that carries `context` is refused with
 `denied`, and so is a call to a contract the capability did not declare in
@@ -847,6 +1311,41 @@ revision 2 with non-composite signatures still verify byte for byte.
 | Scope values | Schema enum | Stated: exactly `read`, `write`, `admin` |
 | Publish checks | Unstated | Schema, then declaration |
 
+## Revision 4
+
+Revision 4 changes revision 3 as follows. It defines contract ABI 1.1; every
+change is additive except where the table says otherwise. The schema
+identifiers do not change; both schemas gain optional fields, and documents
+valid under revision 3 stay valid. Manifests that verified under revision 3
+still verify byte for byte.
+
+| # | Area | Revision 3 | Revision 4 |
+|---|---|---|---|
+| 1 | `exchange.call()` after the exchange ends | Unstated; an SDK fell back to the capability's own authority | Refused with `denied`, never sent without `on_behalf_of`; requests without a principal still call with the capability's authority |
+| 2 | Streamed response after the answer | Unbounded while acknowledged | Capped at deadline + `drain_timeout_ms`: close 1011, receipt `uncertain`; WebSockets not capped |
+| 3 | Handler returning after the late-work cap | Unstated | Result discarded; the `uncertain` receipt stays, a dropped receipt is not recreated; effect signal closed |
+| 4 | `content-length` | Unstated | Repeated, list or malformed, or with `transfer-encoding`: edge 400, wire `invalid_request`; inline body must equal it; same for results (`backend_unavailable`); `transfer-encoding` never forwarded (applies to 1.0) |
+| 5 | Forbidden-at-time signature checks | In rule 1 | Verifier only; a stateless check must not apply them or report admission |
+| 6 | WebSocket close | Ends authority "from the first close" | On arrival at the checking side, before forwarding or acknowledgement |
+| 7 | Controller restart | Workers exit | ABI 1.1 `hello` `readmit`, one connection per generation, restart in `registered`, `core_receipts` kept or lost |
+| 8 | Hung worker | Undetected | `lifecycle` `ping` every `ping_interval_ms` (10000) with `ping_timeout_ms` (5000); two misses: fence; `health` on 1.0 |
+| 9 | Node principals | Core-local `node_credentials` | Route `principals` (`user`, `node`); core-local listing rejected for 1.1 manifests, transitional for 1.0 |
+| 10 | Bulk rpc | 32 KiB inline | `streamed` and `response_stream` rpc with `data` stream frames |
+| 11 | mTLS and WebSocket credentials | Core-local `client_certificates`, header | Route `client_cert`, `context.client_cert`; `?token=` on WebSocket upgrades only, removed |
+| 12 | Templates | No root, trailing slash or shared HTTP/WebSocket path | `/` and trailing-slash templates; empty segments match nothing; `http` and `websocket` routes may share a template |
+| 13 | WebSocket messages | One chunk ≤ 32 KiB | Fragments with `continues` up to route `max_message_bytes` (≤ 16 MiB) |
+| 14 | `auth_method` | Core extension | `httpContext` and `rpcContext` field, eight values, on 1.1 connections |
+| 15 | Host providers | No lease kind | Placeholder kinds `host-network`, `host-service`, admitted by local policy `host_leases` |
+| 16 | Cookies | `cookie` removed | Also browser-session authentication with the Origin check, and the `set-cookie` filter; response `ozma-*`, hop-by-hop and `content-length` removed |
+| — | Host names | `edge.host_route` only | Optional manifest `host_routes` under local policy `host_routes` |
+| 17 | Lease delivery | Not in the contract | `register` `leases` with kind fields and epochs |
+| 18 | Fencing | None | Monotonic `epoch` per exclusive lease, checked by the provider on every write; fence record for storage |
+| 19 | Hot update with exclusive leases | Overlapping generations | Lease `overlap`; hand-off (drain, release, epoch, grant) with an expected unavailability window. Changes the update procedure for 1.0 manifests with such leases |
+| 20 | HEAD and CORS | Unstated | Edge answers both; implicit `HEAD` from `GET`; CORS from core-local policy |
+| 21 | Error bodies | `{"detail": "<fault>"}` | Core-local `error_profile` `legacy` (default) or `a4` at the edge only |
+| 22 | JSON values | Unstated | Member order and exact integers preserved; canonical form only for digests and signatures; `NaN` still rejected |
+| — | ABI | 1.0 | 1.1, negotiated; no 1.1 field on a 1.0 connection; hello minor below the manifest's is `unsupported` |
+
 ## Pending joint review
 
 These parts of draft 1 are known to change. They wait for the joint review
@@ -858,6 +1357,78 @@ depending on the current form.
 |---|---|---|
 | Principal and session identity | `context.principal.id` and `context.session` are unqualified text. | Qualified `{mesh, id}` references as in `org.ozma.service-dispatch/1` at `549db9b`, so equal local IDs on two meshes do not collide; ambiguous legacy text is rejected before effects. |
 | Provider grants | `context.scopes` from the core is the only grant. | `context` gains provider grants. Under `ozmad` an effect needs both the controller scope and the provider grant. |
+
+Revision 4 records precise proposals for both (A44-QREF, A44-PROVIDER-GRANT).
+They are not normative, are not in the schemas, and no 1.1 frame carries
+them.
+
+**A44-QREF proposal.** `principal.id`, `session`, `on_behalf_of` principals
+and event and rpc callers' principals become qualified references
+`{mesh, id}`, as `org.ozma.service-dispatch/1` scopes at `549db9b`. `mesh` is
+the mesh ID of the authority that authenticated the principal (the local
+controller's mesh for local users and nodes); `id` is the unqualified local
+ID, unchanged. Two principals are equal only when both members are. The
+negotiation is a new minor: on a connection at that minor the core sends only
+qualified forms; on older connections it sends the unqualified `id` of
+principals from the local mesh and refuses (`denied`, before dispatch)
+requests whose principal is from another mesh, so an older capability never
+confuses two meshes. Capability state keyed by unqualified IDs migrates by
+qualifying with the local mesh. Ambiguous legacy text (`legacy:<sub>`, an ID
+containing `@` or `/`) is rejected before effects. Open for the joint review:
+whether `mesh` is a mesh ID or a key fingerprint, and the qualified form of
+`node` principals that cross meshes.
+
+**A44-PROVIDER-GRANT proposal.** Under `ozmad`, an effect needs the
+controller's scope and the provider's grant. The core asks the provider
+(`ozmad` on OzmaOS, nothing on a conventional host) before dispatch and puts
+the outcome in `context.provider_grant`: the provider, the grant ID, the
+operations it permits and its expiry. A capability performing an effect that
+names an object (an ESPHome action on one entity) checks that the object is
+within `provider_grant.objects`, and the provider checks the same grant when
+the effect reaches it. Absent `provider_grant` means no provider is involved,
+not "allowed". A capability-local allow-list (home-iot's ESPHome grants)
+stays the interim form. Open for the joint review: whether the grant is
+evaluated per request or per session, how revocation reaches an in-flight
+request, and the object naming syntax.
+
+**Draft schemas (not normative).** These fragments show the proposed shape
+for review only. They are not part of `org.ozma.capability-wire/1` or
+`org.ozma.controller-capability/1`, validators must not accept them, and
+they may change in any way.
+
+```json
+{
+  "$comment": "DRAFT, not normative: A44-QREF and A44-PROVIDER-GRANT",
+  "qualifiedRef": {
+    "type": "object", "additionalProperties": false, "required": ["mesh", "id"],
+    "properties": {
+      "mesh": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
+      "id": {"type": "string", "minLength": 1, "maxLength": 256}
+    }
+  },
+  "principal": {
+    "type": "object", "additionalProperties": false, "required": ["kind", "ref"],
+    "properties": {
+      "kind": {"enum": ["user", "node", "service"]},
+      "ref": {"$ref": "#/qualifiedRef"}
+    }
+  },
+  "session": {"$ref": "#/qualifiedRef"},
+  "providerGrant": {
+    "type": "object", "additionalProperties": false,
+    "required": ["provider", "grant", "operations", "expires_at"],
+    "properties": {
+      "provider": {"$ref": "#/qualifiedRef"},
+      "grant": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$"},
+      "operations": {"type": "array", "minItems": 1, "uniqueItems": true,
+                     "items": {"type": "string", "maxLength": 128}},
+      "objects": {"type": "array", "uniqueItems": true, "maxItems": 256,
+                  "items": {"type": "string", "maxLength": 256}},
+      "expires_at": {"type": "integer", "minimum": 0}
+    }
+  }
+}
+```
 
 ## Reference checks
 
@@ -884,11 +1455,24 @@ unavailable providers, receipt replay, conflict and scope, deadline and
 cancellation outcomes, the late-work limit, the order of answers, the effect
 signal, request-body endings, WebSocket `on_behalf_of`, capability-side
 precedence, streamed receipts, launch environment, generation
-fencing, and that the fault mapping is total.
+fencing, and that the fault mapping is total. For revision 4 it checks ABI
+1.1 gating of frames and manifests, route principals and client
+certificates in the recheck, root and trailing-slash templates and shared
+HTTP and WebSocket templates in resolution and conflicts, Host claims and
+host leases against local policy, content-length on requests and results,
+the edge's request, query, response, `set-cookie`, browser-session origin,
+implicit `HEAD`, CORS and error-profile rules, the exchange-call rule,
+WebSocket authority on close arrival, the cap on streamed responses and on
+late handler returns, readmit, the liveness probe, streamed rpc routing,
+WebSocket fragments, lease grants, fencing epochs, the hot-update plan and
+JSON fidelity.
 
 The [conformance suite](../../../conformance/suites/core/test_controller_capability.py)
 runs the [manifest vectors](../../../conformance/golden/controller-capability-v1.json)
-and [wire vectors](../../../conformance/golden/capability-wire-v1.json). The
+and [wire vectors](../../../conformance/golden/capability-wire-v1.json); the
+revision 4 vectors are in their `revision_4` sections, with the ABI 1.1
+example manifest `example.edge` in `manifests_r4`, signed with ML-DSA-65 and
+the ML-DSA-65+Ed25519 composite. The
 vectors carry real ML-DSA-65, ML-DSA-87, Ed25519 and composite signatures from
 test-only keys. They are verified when the `cryptography` package provides
 ML-DSA; otherwise policy is checked with any well-formed signature from a

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ozma.dev/schemas/core/capability-wire-v1.schema.json",
   "title": "Controller capability wire frame (draft)",
-  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind.",
+  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind. Contract ABI 1.0 and 1.1 (revision 4); a 1.1 field is never sent on a connection that negotiated 1.0.",
   "oneOf": [
     {
       "$ref": "#/$defs/request"
@@ -166,9 +166,15 @@
         },
         "session": {
           "$ref": "#/$defs/text"
+        },
+        "auth_method": {
+          "$ref": "#/$defs/authMethod"
+        },
+        "client_cert": {
+          "$ref": "#/$defs/clientCert"
         }
       },
-      "description": "Set by the core. The only source of authority for a forwarded request. Empty for a route with auth none; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read.",
+      "description": "Set by the core. The only source of authority for a forwarded request. On a route with auth none it is empty, except for client_cert on a client_cert route; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read, and on ABI 1.1 auth_method.",
       "dependentRequired": {
         "principal": [
           "scopes"
@@ -177,6 +183,9 @@
           "principal"
         ],
         "session": [
+          "principal"
+        ],
+        "auth_method": [
           "principal"
         ]
       }
@@ -199,9 +208,26 @@
         },
         "session": {
           "$ref": "#/$defs/text"
+        },
+        "auth_method": {
+          "$ref": "#/$defs/authMethod"
         }
       },
-      "description": "Set by the core when it routes a call. principal and scopes appear only for a verified on_behalf_of."
+      "description": "Set by the core when it routes a call. principal and scopes appear only for a verified on_behalf_of.",
+      "dependentRequired": {
+        "auth_method": [
+          "principal"
+        ],
+        "scopes": [
+          "principal"
+        ],
+        "principal": [
+          "scopes"
+        ],
+        "session": [
+          "principal"
+        ]
+      }
     },
     "eventContext": {
       "type": "object",
@@ -245,6 +271,27 @@
         "launch_handle": {
           "type": "string",
           "pattern": "^[A-Za-z0-9._-]{16,256}$"
+        },
+        "readmit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "generation",
+            "phase"
+          ],
+          "properties": {
+            "generation": {
+              "$ref": "#/$defs/generation"
+            },
+            "phase": {
+              "enum": [
+                "registered",
+                "serving",
+                "draining"
+              ]
+            }
+          },
+          "description": "ABI 1.1. Reconnect of a generation that is still running after its connection was lost (controller restart). generation must be the launch handle's; phase is the state the worker was in."
         }
       }
     },
@@ -318,7 +365,8 @@
       ],
       "properties": {
         "stream": {
-          "$ref": "#/$defs/requestId"
+          "$ref": "#/$defs/requestId",
+          "description": "Request ID of the http exchange or (ABI 1.1) streamed rpc the frame belongs to."
         },
         "seq": {
           "type": "integer",
@@ -341,6 +389,10 @@
           "minimum": 1000,
           "maximum": 4999,
           "description": "WebSocket close code. On an HTTP body stream a close without a code ends the body, 1011 marks an aborted body and 1009 a body the core stopped forwarding past max_body_bytes."
+        },
+        "continues": {
+          "const": true,
+          "description": "ABI 1.1. A WebSocket message fragment: the message continues in the next chunk of the same kind."
         }
       },
       "if": {
@@ -366,7 +418,26 @@
             "close_code"
           ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "continues"
+            ]
+          },
+          "then": {
+            "properties": {
+              "chunk": {
+                "enum": [
+                  "text",
+                  "binary"
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "rpc": {
       "type": "object",
@@ -402,6 +473,14 @@
         },
         "context": {
           "$ref": "#/$defs/rpcContext"
+        },
+        "streamed": {
+          "const": true,
+          "description": "ABI 1.1. The request body follows as stream frames (data, close) with stream = this request ID."
+        },
+        "response_stream": {
+          "const": true,
+          "description": "ABI 1.1. The caller accepts a streamed response: an Ok value whose top-level streamed is true, followed by stream frames."
         }
       }
     },
@@ -447,16 +526,46 @@
             "health",
             "serve",
             "drain",
-            "unregister"
-          ]
+            "unregister",
+            "ping"
+          ],
+          "description": "ping (ABI 1.1) is the liveness probe: accepted in every state after hello, no state change, no receipt."
         },
         "generation": {
           "$ref": "#/$defs/generation"
         },
         "timeout_ms": {
           "$ref": "#/$defs/timeout"
+        },
+        "leases": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/leaseGrant"
+          },
+          "description": "ABI 1.1, register only: every lease of the manifest, granted."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "phase": {
+                "not": {
+                  "const": "register"
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "leases"
+              ]
+            }
+          }
+        }
+      ]
     },
     "helloResult": {
       "type": "object",
@@ -490,7 +599,33 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 64
+        },
+        "readmitted": {
+          "const": true,
+          "description": "ABI 1.1. The generation was re-adopted; the connection starts in registered."
+        },
+        "phase": {
+          "const": "registered"
+        },
+        "core_receipts": {
+          "enum": [
+            "kept",
+            "lost"
+          ],
+          "description": "Whether the core still holds the receipts of requests this generation sent before the reconnect."
         }
+      },
+      "dependentRequired": {
+        "readmitted": [
+          "phase",
+          "core_receipts"
+        ],
+        "phase": [
+          "readmitted"
+        ],
+        "core_receipts": [
+          "readmitted"
+        ]
       }
     },
     "httpResult": {
@@ -754,6 +889,125 @@
           ]
         }
       }
+    },
+    "authMethod": {
+      "enum": [
+        "password",
+        "jwt",
+        "browser_session",
+        "node_credential",
+        "client_cert",
+        "wireguard",
+        "share_grant",
+        "none"
+      ],
+      "description": "ABI 1.1. How the edge authenticated the principal. Sent with every principal on a 1.1 connection, never on 1.0."
+    },
+    "clientCert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "der_b64",
+        "sha256"
+      ],
+      "properties": {
+        "der_b64": {
+          "$ref": "#/$defs/base64"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "description": "ABI 1.1. The leaf certificate the client proved possession of in the TLS handshake at the edge, within its validity period. Its trust chain is the capability's decision."
+    },
+    "leaseGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id",
+          "description": "The lease request ID in the manifest."
+        },
+        "kind": {
+          "enum": [
+            "device",
+            "port",
+            "storage",
+            "secret",
+            "setting",
+            "network",
+            "host-network",
+            "host-service"
+          ]
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Fencing epoch of an exclusive lease: increases at every grant to a new holder; the holder presents it on every write to the resource."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "storage: the directory granted; device: the device node."
+        },
+        "name": {
+          "$ref": "#/$defs/text",
+          "description": "setting: the settings key."
+        },
+        "handle": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{16,256}$",
+          "description": "secret, host-network, host-service: an opaque handle for the provider."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "port: the address to listen on (host:port, [v6]:port, or fd:N for an inherited socket)."
+        },
+        "egress": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "protocol",
+              "host",
+              "port"
+            ],
+            "properties": {
+              "protocol": {
+                "enum": [
+                  "tcp",
+                  "udp",
+                  "http",
+                  "https"
+                ]
+              },
+              "host": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          },
+          "description": "network: the destinations the lease (or its resolved egress profile) allows."
+        }
+      },
+      "description": "ABI 1.1. One granted lease, delivered in lifecycle register."
     }
   }
 }
