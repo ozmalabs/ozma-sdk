@@ -1797,6 +1797,79 @@ class Revision8Manifest(unittest.TestCase):
                     self.assertIn(case['reason'], str(caught.exception))
 
 
+class Revision8Objects(unittest.TestCase):
+    def test_abi(self):
+        doc = patched(MEDIA_DOC, [{'path': ['manifest', 'objects'], 'value': [R8M['objects']['type']]}])
+        self.assertIn('objects', cc.abi15_manifest_features(doc['manifest']))
+        for name in ('objectType', 'objectGrantee', 'objectGrant', 'objectAcl'):
+            self.assertIn(name, json.loads(cc.MANIFEST_SCHEMA.read_text())['$defs'])
+
+    def test_acl_shapes_are_schema_valid(self):
+        schema = json.loads(cc.MANIFEST_SCHEMA.read_text())
+        spec = R8M['objects']
+        for acl in (spec['acl'], spec['limit']['acl']):
+            validator = Draft202012Validator({'$ref': '#/$defs/objectAcl', '$defs': schema['$defs']})
+            self.assertEqual(list(validator.iter_errors(acl)), [])
+        too_many = copy.deepcopy(spec['limit']['acl'])
+        too_many['grants'].append({'grantee': {'kind': 'user', 'id': 'u-64'}, 'actions': ['read']})
+        self.assertFalse(Draft202012Validator({'$ref': '#/$defs/objectAcl', '$defs': schema['$defs']})
+                         .is_valid(too_many))
+
+    def test_checks(self):
+        spec = R8M['objects']
+        declared = spec['type']['actions']
+        for row in spec['checks']:
+            with self.subTest(row['name']):
+                try:
+                    got = cc.object_allows(declared, spec['acl'], row['who'], row['action'], spec['now_ms'])
+                except cc.Fault as fault:
+                    got = fault.fault
+                self.assertEqual(got, row['expect'])
+
+    def test_changes(self):
+        spec = R8M['objects']
+        declared = spec['type']['actions']
+        for row in spec['changes']:
+            with self.subTest(row['name']):
+                try:
+                    after = cc.object_change_grant(declared, copy.deepcopy(spec['acl']), row['who'], row['grantee'],
+                                                   row['actions'], spec['now_ms'], row.get('expires_at_ms'))
+                except cc.Fault as fault:
+                    self.assertEqual(fault.fault, row['expect'])
+                    continue
+                self.assertNotIn('expect', row)
+                mine = [g for g in after['grants'] if g['grantee'] == row['grantee']]
+                self.assertEqual(mine, [row['expect_grant']] if row['expect_grant'] else [])
+                self.assertEqual([g for g in after['grants'] if g['grantee'] != row['grantee']],
+                                 [g for g in spec['acl']['grants'] if g['grantee'] != row['grantee']])
+                self.assertEqual(after['owner'], spec['acl']['owner'])
+
+    def test_limit(self):
+        spec = R8M['objects']
+        limit = spec['limit']
+        owner = {'principal': limit['acl']['owner'], 'scopes': ['read']}
+        for row in limit['cases']:
+            with self.subTest(row['name']):
+                try:
+                    cc.object_change_grant(spec['type']['actions'], copy.deepcopy(limit['acl']), owner,
+                                           row['grantee'], limit['actions'], spec['now_ms'])
+                    got = 'ok'
+                except cc.Fault as fault:
+                    got = fault.fault
+                self.assertEqual(got, row['expect'])
+
+    def test_reference_check_without_schema(self):
+        rows = [([], 'must declare 1 to 32'),
+                ([{'type': 'Bad', 'actions': ['read']}], 'is not an object type name'),
+                ([{'type': 'a', 'actions': ['read', 'X']}], 'is not an action name'),
+                ([{'type': 'a', 'actions': ['stop']}], 'must have the read action'),
+                ([{'type': 'a', 'actions': ['read', 'read']}], 'distinct actions')]
+        for objects, reason in rows:
+            with self.assertRaises(ValueError) as caught:
+                cc.check_objects('example.media', objects)
+            self.assertIn(reason, str(caught.exception))
+
+
 class Revision8Wire(unittest.TestCase):
     def check_forward(self, routes, rows):
         for row in rows:

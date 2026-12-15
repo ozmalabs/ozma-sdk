@@ -55,9 +55,19 @@ ABI_1_3 = {'major': 1, 'minor': 3}
 # Revision 7 adds the 1.4 features (additive): route browser_session optional in
 # manifests, and context.auth_failed on such a route.
 ABI_1_4 = {'major': 1, 'minor': 4}
-# Revision 8 adds the 1.5 feature (additive, manifest only): route
-# forward.content_types, the response content types an edge forward may pass.
+# Revision 8 adds the 1.5 features (additive, manifest only): route
+# forward.content_types, the response content types an edge forward may pass, and
+# objects, the object types whose per-object permissions the core keeps.
 ABI = {'major': 1, 'minor': 5}
+# Object permissions (revision 8): type and action grammar, the action that lets a
+# grantee manage grants, and the bounds of one object's grant list.
+OBJECT_TYPE = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}')
+OBJECT_ACTION = re.compile(r'[a-z][a-z0-9_]{0,31}')
+SHARE_ACTION = 'share'
+MAX_OBJECT_TYPES = 32
+MAX_OBJECT_ACTIONS = 16
+MAX_OBJECT_GRANTS = 64
+GRANTEE_KINDS = ('user', 'node', 'service', 'role')
 # A media type in forward.content_types (revision 8): lowercase type/subtype of
 # RFC 9110 token characters, no parameters and no wildcard.
 MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}')
@@ -873,9 +883,37 @@ def abi14_manifest_features(manifest):
 
 
 def abi15_manifest_features(manifest):
-    """The ABI 1.5 manifest fields a manifest uses (revision 8): route forward.content_types."""
-    return [f'route {route["id"]} forward content_types' for route in manifest['routes']
+    """The ABI 1.5 manifest fields a manifest uses (revision 8): route
+    forward.content_types and objects."""
+    used = [f'route {route["id"]} forward content_types' for route in manifest['routes']
             if 'content_types' in route.get('forward', {})]
+    if 'objects' in manifest:
+        used.append('objects')
+    return used
+
+
+def check_objects(capability, objects):
+    """manifest objects (ABI 1.5, revision 8 *Object permissions*): 1 to 32 object
+    types, each named once, with 1 to 16 distinct actions; read is required, since
+    lists are filtered by it."""
+    where = f'{capability}: objects'
+    if not 1 <= len(objects) <= MAX_OBJECT_TYPES:
+        raise ValueError(f'{where} must declare 1 to {MAX_OBJECT_TYPES} object types')
+    seen = set()
+    for obj in objects:
+        kind, actions = obj['type'], obj['actions']
+        if not OBJECT_TYPE.fullmatch(kind):
+            raise ValueError(f'{where} type {kind!r} is not an object type name')
+        if kind in seen:
+            raise ValueError(f'{where} type {kind} is declared twice')
+        seen.add(kind)
+        if not 1 <= len(actions) <= MAX_OBJECT_ACTIONS or len(set(actions)) != len(actions):
+            raise ValueError(f'{where} type {kind} needs 1 to {MAX_OBJECT_ACTIONS} distinct actions')
+        for action in actions:
+            if not OBJECT_ACTION.fullmatch(action):
+                raise ValueError(f'{where} type {kind} action {action!r} is not an action name')
+        if 'read' not in actions:
+            raise ValueError(f'{where} type {kind} must have the read action')
 
 
 def optional_session(route):
@@ -1246,6 +1284,8 @@ def verify_manifest(doc):
     for lease in m['resources']:
         if 'cidr' in lease.get('egress', {}):
             check_egress_range(f'{m["id"]}: lease {lease["id"]}', lease['egress'])
+    if 'objects' in m:
+        check_objects(m['id'], m['objects'])
     lifecycle = m.get('lifecycle', {})
     if lifecycle.get('ping_timeout_ms', PING_TIMEOUT_MS) >= lifecycle.get('ping_interval_ms', PING_INTERVAL_MS):
         raise ValueError(f'{m["id"]}: ping_timeout_ms must be less than ping_interval_ms')
@@ -1303,6 +1343,14 @@ def verify_set(docs, core, route_policy=DEFAULT_ROUTE_POLICY):
                 raise ValueError(f'{p["contract"]}/{p["major"]} is provided by both '
                                  f'{providers[key][0]} and {m["id"]}')
             providers[key] = (m['id'], p['minor'])
+    # Revision 8: one provider per object type in a set, as for contracts.
+    object_types = {}
+    for m in manifests:
+        for obj in m.get('objects', []):
+            if obj['type'] in object_types:
+                raise ValueError(f'object type {obj["type"]} is declared by both {object_types[obj["type"]]} '
+                                 f'and {m["id"]}')
+            object_types[obj['type']] = m['id']
     graph = {m['id']: set() for m in manifests}
     for m in manifests:
         for r in m['requires']:
@@ -2903,6 +2951,81 @@ def edge_optional_session(route, headers, sessions):
         return {'auth_failed': True}
     return {'principal': {'kind': 'user', 'id': record['user']}, 'scopes': list(record['scopes']),
             'session': record['session'], 'auth_method': 'browser_session'}
+
+
+# Object permissions (revision 8): the core's evaluation of one object's
+# permissions. acl is {owner, grants: [{grantee: {kind, id}, actions, expires_at_ms?}]};
+# who is {principal: {kind, id}, scopes, role?}, the caller of the request the
+# capability checks for (role is the core's user role, for user principals).
+
+def _grantee_matches(grantee, who):
+    principal = who['principal']
+    if grantee['kind'] == 'role':
+        return principal['kind'] == 'user' and who.get('role') == grantee['id']
+    return grantee == {'kind': principal['kind'], 'id': principal['id']}
+
+
+def object_allows(declared, acl, who, action, now_ms):
+    """Why who may perform action on the object, or None (denied).
+
+    declared is the actions the provider's manifest declares for the object's type;
+    an undeclared action is invalid_request, never a denial. An admin may do
+    everything ('admin'); the owner may do everything ('owner'); otherwise a grant
+    matching the principal, or a role grant matching a user's role, that lists
+    the action and has not expired ('grant'). Read scope alone gives nothing: a
+    read principal without a grant does not see another principal's object. The
+    route scope is the floor and is checked by the edge before this."""
+    if action not in declared:
+        raise Fault('invalid_request', f'action {action} is not declared for this object type')
+    if 'admin' in who.get('scopes', []):
+        return 'admin'
+    principal = who['principal']
+    if acl['owner'] == {'kind': principal['kind'], 'id': principal['id']}:
+        return 'owner'
+    for grant in acl['grants']:
+        if (_grantee_matches(grant['grantee'], who) and action in grant['actions']
+                and grant.get('expires_at_ms', now_ms + 1) > now_ms):
+            return 'grant'
+    return None
+
+
+def object_change_grant(declared, acl, who, grantee, actions, now_ms, expires_at_ms=None):
+    """The object's acl after who sets grantee's actions (an empty list revokes the
+    grantee's grant), or Fault. Owner and admins may grant any declared action,
+    share included. A grantee holding share may grant or revoke only actions it
+    holds itself, never share, and never change a grant that holds share. Nobody
+    grants to the owner. At most 64 grants: resource_exhausted beyond."""
+    for action in actions:
+        if action not in declared:
+            raise Fault('invalid_request', f'action {action} is not declared for this object type')
+    if len(set(actions)) != len(actions):
+        raise Fault('invalid_request', 'actions are repeated')
+    if grantee['kind'] not in GRANTEE_KINDS:
+        raise Fault('invalid_request', f'grantee kind {grantee["kind"]} is not one of {GRANTEE_KINDS}')
+    if grantee == acl['owner']:
+        raise Fault('invalid_request', 'the owner holds every action already')
+    if expires_at_ms is not None and expires_at_ms <= now_ms:
+        raise Fault('invalid_request', 'expires_at_ms is in the past')
+    how = object_allows(declared, acl, who, SHARE_ACTION, now_ms) if SHARE_ACTION in declared else (
+        'admin' if 'admin' in who.get('scopes', []) else
+        'owner' if acl['owner'] == {'kind': who['principal']['kind'], 'id': who['principal']['id']} else None)
+    if how is None:
+        raise Fault('denied', 'only the owner, an admin or a holder of share may change grants')
+    current = next((g for g in acl['grants'] if g['grantee'] == grantee), None)
+    if how == 'grant':
+        held = {a for a in declared if object_allows(declared, acl, who, a, now_ms)}
+        touched = set(actions) | set(current['actions'] if current else [])
+        if SHARE_ACTION in touched or set(actions) - held or (current and set(current['actions']) - held):
+            raise Fault('denied', 'a share holder changes only grants of actions it holds, never share')
+    grants = [g for g in acl['grants'] if g['grantee'] != grantee]
+    if actions:
+        grant = {'grantee': dict(grantee), 'actions': sorted(actions)}
+        if expires_at_ms is not None:
+            grant['expires_at_ms'] = expires_at_ms
+        grants.append(grant)
+        if len(grants) > MAX_OBJECT_GRANTS:
+            raise Fault('resource_exhausted', f'an object has at most {MAX_OBJECT_GRANTS} grants')
+    return {'owner': acl['owner'], 'grants': grants}
 
 
 def log_view(env):

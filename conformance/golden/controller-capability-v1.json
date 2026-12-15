@@ -8830,7 +8830,7 @@
     }
   },
   "revision_8": {
-    "$comment": "Revision 8 (contract ABI 1.5). example.media in manifests_r8 is signed with ML-DSA-65 (pq-2025): an HLS route with forward.content_types, a snapshot route that fixes its type with headers.add, a relay route with content_types, a shared read storage lease (an operator tree) and an exclusive read-write one. Sets are the revision 7 set plus example.media, against core (ABI 1.5) and the revision 7 route_policy.",
+    "$comment": "Revision 8 (contract ABI 1.5). example.media in manifests_r8 is signed with ML-DSA-65 (pq-2025): an HLS route with forward.content_types, a snapshot route that fixes its type with headers.add, a relay route with content_types, a shared read storage lease (an operator tree) and an exclusive read-write one. Sets are the revision 7 set plus example.media, against core (ABI 1.5) and the revision 7 route_policy. Object-permission manifest and set cases patch an objects list into example.media (and example.session); objects holds the permission vectors.",
     "core": {
       "contract": {
         "major": 1,
@@ -9271,6 +9271,292 @@
         ],
         "expected": "reject",
         "reason": "schema"
+      },
+      {
+        "name": "objects with read, stop, delete and share",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "stop",
+                  "delete",
+                  "share"
+                ],
+                "description": "A clip one principal recorded"
+              }
+            ]
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "objects need ABI 1.5",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 4
+          },
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "content_types"
+            ],
+            "remove": true
+          },
+          {
+            "path": [
+              "manifest",
+              "routes",
+              2,
+              "forward",
+              "content_types"
+            ],
+            "remove": true
+          },
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "stop",
+                  "delete",
+                  "share"
+                ],
+                "description": "A clip one principal recorded"
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.5 (objects)"
+      },
+      {
+        "name": "an object type without read",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "stop",
+                  "share"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "an empty objects list",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": []
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a repeated action",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "read"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "seventeen actions",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "a0",
+                  "a1",
+                  "a2",
+                  "a3",
+                  "a4",
+                  "a5",
+                  "a6",
+                  "a7",
+                  "a8",
+                  "a9",
+                  "a10",
+                  "a11",
+                  "a12",
+                  "a13",
+                  "a14",
+                  "a15"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "an uppercase action",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "Stop"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "an object type with a slash",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media/clip",
+                "actions": [
+                  "read"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a type declared twice",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "stop",
+                  "delete",
+                  "share"
+                ],
+                "description": "A clip one principal recorded"
+              },
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "stop",
+                  "delete",
+                  "share"
+                ],
+                "description": "A clip one principal recorded"
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "is declared twice"
+      },
+      {
+        "name": "an unknown member",
+        "manifest": "example.media",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "stop",
+                  "delete",
+                  "share"
+                ],
+                "description": "A clip one principal recorded",
+                "owner_only": true
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
       }
     ],
     "set_cases": [
@@ -9293,7 +9579,1245 @@
         ],
         "expected": "reject",
         "reason": "example.media"
+      },
+      {
+        "name": "two capabilities declare one object type",
+        "patch": [
+          {
+            "manifest": "example.media",
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "stop",
+                  "delete",
+                  "share"
+                ],
+                "description": "A clip one principal recorded"
+              }
+            ]
+          },
+          {
+            "manifest": "example.session",
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 5
+          },
+          {
+            "manifest": "example.session",
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "stop",
+                  "delete",
+                  "share"
+                ],
+                "description": "A clip one principal recorded"
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "object type example-media.clip is declared by both"
+      },
+      {
+        "name": "objects in a set",
+        "patch": [
+          {
+            "manifest": "example.media",
+            "path": [
+              "manifest",
+              "objects"
+            ],
+            "value": [
+              {
+                "type": "example-media.clip",
+                "actions": [
+                  "read",
+                  "stop",
+                  "delete",
+                  "share"
+                ],
+                "description": "A clip one principal recorded"
+              }
+            ]
+          }
+        ],
+        "expected": "accept"
       }
-    ]
+    ],
+    "objects": {
+      "$comment": "Object permissions (revision 8, ABI 1.5). type declares the actions of the object type; acl is one object's permission record (objectAcl); now_ms is the core clock. checks: why who may perform action (admin, owner, grant), null when denied, or the fault. changes: who sets grantee's actions (empty revokes); expect_grant is the grantee's grant afterwards (null: none) and the other grants are unchanged, or expect is the fault. limit: changes by the owner on an object that already has 64 grants.",
+      "type": {
+        "type": "example-media.clip",
+        "actions": [
+          "read",
+          "stop",
+          "delete",
+          "share"
+        ],
+        "description": "A clip one principal recorded"
+      },
+      "acl": {
+        "owner": {
+          "kind": "user",
+          "id": "u-alice"
+        },
+        "grants": [
+          {
+            "grantee": {
+              "kind": "user",
+              "id": "u-bob"
+            },
+            "actions": [
+              "read",
+              "share",
+              "stop"
+            ]
+          },
+          {
+            "grantee": {
+              "kind": "role",
+              "id": "member"
+            },
+            "actions": [
+              "read"
+            ]
+          },
+          {
+            "grantee": {
+              "kind": "node",
+              "id": "desk-1"
+            },
+            "actions": [
+              "read"
+            ],
+            "expires_at_ms": 1800000000000
+          },
+          {
+            "grantee": {
+              "kind": "user",
+              "id": "u-carol"
+            },
+            "actions": [
+              "delete"
+            ],
+            "expires_at_ms": 1800000060000
+          }
+        ]
+      },
+      "now_ms": 1800000000000,
+      "checks": [
+        {
+          "name": "the owner may delete",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-alice"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "action": "delete",
+          "expect": "owner"
+        },
+        {
+          "name": "an admin may read any object",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-root"
+            },
+            "scopes": [
+              "read",
+              "write",
+              "admin"
+            ]
+          },
+          "action": "read",
+          "expect": "admin"
+        },
+        {
+          "name": "a read principal without a grant sees nothing",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-dave"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ],
+            "role": "guest"
+          },
+          "action": "read",
+          "expect": null
+        },
+        {
+          "name": "a grant allows a listed action",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-bob"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "action": "stop",
+          "expect": "grant"
+        },
+        {
+          "name": "a grant does not allow an unlisted action",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-bob"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "action": "delete",
+          "expect": null
+        },
+        {
+          "name": "a role grant matches a user of that role",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-erin"
+            },
+            "scopes": [
+              "read"
+            ],
+            "role": "member"
+          },
+          "action": "read",
+          "expect": "grant"
+        },
+        {
+          "name": "a role grant does not match a node",
+          "who": {
+            "principal": {
+              "kind": "node",
+              "id": "member"
+            },
+            "scopes": [
+              "read"
+            ],
+            "role": "member"
+          },
+          "action": "read",
+          "expect": null
+        },
+        {
+          "name": "an expired grant allows nothing (expiry equal to now)",
+          "who": {
+            "principal": {
+              "kind": "node",
+              "id": "desk-1"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "action": "read",
+          "expect": null
+        },
+        {
+          "name": "an unexpired grant allows",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-carol"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "action": "delete",
+          "expect": "grant"
+        },
+        {
+          "name": "a grant is per principal kind",
+          "who": {
+            "principal": {
+              "kind": "service",
+              "id": "u-bob"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "action": "read",
+          "expect": null
+        },
+        {
+          "name": "an undeclared action is invalid_request",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "action": "rename",
+          "expect": "invalid_request"
+        }
+      ],
+      "changes": [
+        {
+          "name": "the owner grants read to a user",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-alice"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-frank"
+          },
+          "actions": [
+            "read"
+          ],
+          "expect_grant": {
+            "grantee": {
+              "kind": "user",
+              "id": "u-frank"
+            },
+            "actions": [
+              "read"
+            ]
+          }
+        },
+        {
+          "name": "the owner grants share",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-carol"
+          },
+          "actions": [
+            "share",
+            "read"
+          ],
+          "expect_grant": {
+            "grantee": {
+              "kind": "user",
+              "id": "u-carol"
+            },
+            "actions": [
+              "read",
+              "share"
+            ]
+          }
+        },
+        {
+          "name": "an admin grants with an expiry",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-root"
+            },
+            "scopes": [
+              "admin"
+            ]
+          },
+          "grantee": {
+            "kind": "role",
+            "id": "guest"
+          },
+          "actions": [
+            "read"
+          ],
+          "expires_at_ms": 1800000001000,
+          "expect_grant": {
+            "grantee": {
+              "kind": "role",
+              "id": "guest"
+            },
+            "actions": [
+              "read"
+            ],
+            "expires_at_ms": 1800000001000
+          }
+        },
+        {
+          "name": "an empty list revokes",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-bob"
+          },
+          "actions": [],
+          "expect_grant": null
+        },
+        {
+          "name": "a share holder grants an action it holds",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-bob"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-frank"
+          },
+          "actions": [
+            "read",
+            "stop"
+          ],
+          "expect_grant": {
+            "grantee": {
+              "kind": "user",
+              "id": "u-frank"
+            },
+            "actions": [
+              "read",
+              "stop"
+            ]
+          }
+        },
+        {
+          "name": "a share holder may not grant an action it lacks",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-bob"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-frank"
+          },
+          "actions": [
+            "delete"
+          ],
+          "expect": "denied"
+        },
+        {
+          "name": "a share holder may not grant share",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-bob"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-frank"
+          },
+          "actions": [
+            "read",
+            "share"
+          ],
+          "expect": "denied"
+        },
+        {
+          "name": "a share holder may not change a grant of an action it lacks",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-bob"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-carol"
+          },
+          "actions": [],
+          "expect": "denied"
+        },
+        {
+          "name": "a grantee without share may not grant",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-carol"
+            },
+            "scopes": [
+              "read",
+              "write"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-frank"
+          },
+          "actions": [
+            "read"
+          ],
+          "expect": "denied"
+        },
+        {
+          "name": "a read principal may not grant",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-dave"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-dave"
+          },
+          "actions": [
+            "read"
+          ],
+          "expect": "denied"
+        },
+        {
+          "name": "nobody grants to the owner",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-root"
+            },
+            "scopes": [
+              "admin"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-alice"
+          },
+          "actions": [
+            "read"
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "an undeclared action",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-bob"
+          },
+          "actions": [
+            "rename"
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "an unknown grantee kind",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "grantee": {
+            "kind": "group",
+            "id": "g1"
+          },
+          "actions": [
+            "read"
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "an expiry in the past",
+          "who": {
+            "principal": {
+              "kind": "user",
+              "id": "u-alice"
+            },
+            "scopes": [
+              "read"
+            ]
+          },
+          "grantee": {
+            "kind": "user",
+            "id": "u-bob"
+          },
+          "actions": [
+            "read"
+          ],
+          "expires_at_ms": 1800000000000,
+          "expect": "invalid_request"
+        }
+      ],
+      "limit": {
+        "acl": {
+          "owner": {
+            "kind": "user",
+            "id": "u-alice"
+          },
+          "grants": [
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-0"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-1"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-2"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-3"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-4"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-5"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-6"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-7"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-8"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-9"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-10"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-11"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-12"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-13"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-14"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-15"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-16"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-17"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-18"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-19"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-20"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-21"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-22"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-23"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-24"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-25"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-26"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-27"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-28"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-29"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-30"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-31"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-32"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-33"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-34"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-35"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-36"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-37"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-38"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-39"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-40"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-41"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-42"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-43"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-44"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-45"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-46"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-47"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-48"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-49"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-50"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-51"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-52"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-53"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-54"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-55"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-56"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-57"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-58"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-59"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-60"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-61"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-62"
+              },
+              "actions": [
+                "read"
+              ]
+            },
+            {
+              "grantee": {
+                "kind": "user",
+                "id": "u-63"
+              },
+              "actions": [
+                "read"
+              ]
+            }
+          ]
+        },
+        "actions": [
+          "read"
+        ],
+        "cases": [
+          {
+            "name": "a 65th grant",
+            "grantee": {
+              "kind": "user",
+              "id": "u-64"
+            },
+            "expect": "resource_exhausted"
+          },
+          {
+            "name": "replacing one of 64 grants",
+            "grantee": {
+              "kind": "user",
+              "id": "u-0"
+            },
+            "expect": "ok"
+          }
+        ]
+      }
+    }
   }
 }

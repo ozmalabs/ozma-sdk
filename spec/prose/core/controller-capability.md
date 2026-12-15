@@ -41,7 +41,7 @@ fault; see [Revision 6](#revision-6) and [ABI 1.3](#abi-13). Revision 7
 defines contract ABI 1.4: an optional browser session on unauthenticated
 routes; see [Revision 7](#revision-7) and [ABI 1.4](#abi-14). Revision 8
 defines contract ABI 1.5: the response content types an edge forward may
-pass; it also fixes the content type of passed typed node errors at every
+pass and per-object permissions for objects a capability provides; it also fixes the content type of passed typed node errors at every
 ABI and says how read-only storage leases name operator-provisioned trees;
 see [Revision 8](#revision-8) and [ABI 1.5](#abi-15).
 
@@ -882,12 +882,13 @@ and is not admitted by a core serving less. The 1.5 fields are:
 
 | Where | Field |
 |---|---|
-| manifest | route `forward.content_types` |
+| manifest | route `forward.content_types`; `objects` |
 
-1.5 adds no frame field. `content_types` is evaluated only by the edge, so
-a 1.5 connection carries the same frames as a 1.4 one; the minor exists so
-that a core that cannot restrict a node's content type refuses the manifest
-instead of passing the node's type unchecked.
+1.5 adds no frame field. `content_types` is evaluated only by the edge and
+`objects` only by the core, so a 1.5 connection carries the same frames as a
+1.4 one; the minor exists so that a core that cannot restrict a node's
+content type or keep object permissions refuses the manifest instead of
+passing the node's type unchecked or leaving objects open to every reader.
 
 ### http and stream
 
@@ -2223,6 +2224,62 @@ JSON. Neither a kept node `content-type` nor a `content-type` in
 body is still the node's bytes. This corrects revision 6 for every
 manifest; no field changes and no manifest needs a new minor.
 
+### Object permissions
+
+Scopes say what a principal may do on a route, for every object the route
+reaches. Capabilities that hold objects created by one principal need more:
+R-voice's transcription sessions are readable by every read principal and
+stoppable by every write principal (V1), and DLP incidents, recordings and
+camera clips have the same gap. The core already registers who owns a
+resource (`resources.set_owner`, RES-10, for share checks); revision 8 adds
+permissions to that record, as one primitive any capability reuses.
+
+A manifest declares the object types it provides (ABI 1.5):
+
+```json
+{"objects": [{"type": "transcription-session",
+              "actions": ["read", "stop", "delete", "share"]}]}
+```
+
+- `type` names the `type` of the core's resource reference `{type, id}`,
+  `[a-z0-9][a-z0-9._-]{0,63}`. A set has one provider per type, as for
+  contracts. One to thirty-two types.
+- `actions` are one to sixteen distinct names `[a-z][a-z0-9_]{0,31}` that the
+  capability checks. `read` is required: lists show only objects the caller
+  may read. `share` is the one action with a meaning here: it lets a grantee
+  manage grants.
+
+The core keeps one permission record per object, the `objectAcl` shape of
+the manifest schema: an `owner` (a principal) and at most 64 `grants`, each
+a `grantee` (a principal `{kind, id}` of kind `user`, `node` or `service`,
+or `{"kind": "role", "id": ...}` for every user whose core role is `id`),
+its `actions` and an optional `expires_at_ms`. The capability creates the
+record when it creates the object, with the creating request's principal as
+owner, and removes it when the object goes. How the core exposes this is
+the core contract's (operations to set the owner, change and list grants,
+check one action and list the objects a principal may read).
+
+A caller may perform an action on an object when:
+
+1. it holds `admin` scope (admin), or
+2. it is the owner (owner), or
+3. a grant names it, or names its role, lists the action and has not
+   expired (grant).
+
+Otherwise it may not, whatever its scope: a `read` principal without a
+grant no longer sees another principal's object. The route scope stays the
+floor and the edge checks it first; an undeclared action is
+`invalid_request`, never a silent denial.
+
+Grants change as follows. The owner and admins may grant and revoke any
+declared action, `share` included. A grantee holding `share` may grant or
+revoke only actions it holds itself, never `share`, and never touch a grant
+that holds `share`. Setting a grantee's actions replaces its grant, and an
+empty list revokes it. Nobody grants to the owner. A 65th grant is
+`resource_exhausted`; an expiry in the past is `invalid_request`. Ownership
+transfer is not part of this revision. The core has no groups: roles are
+the only set of principals a grant can name.
+
 ### Read-only storage leases
 
 Some capabilities read a tree they do not own: whisper.cpp models for voice
@@ -2252,6 +2309,7 @@ trees. The vectors pin the manifest and grant forms.
 | 1 | Node content type on an edge forward | Kept by default; any type a node sends reaches the client | ABI 1.5 route `forward.content_types`: listed types only, sent as listed; anything else 502 `node_content_type_rejected`; `nosniff` on every answer |
 | 2 | Content type of a passed typed document | Kept and added headers, so `headers.add` could make a JSON error `image/jpeg` | Always `application/json`, at every ABI with `pass_typed` |
 | 3 | Models, scan roots and other operator trees | Not described | `storage` leases with `access: read`; the provider chooses the tree and makes it read-only; `shared` for trees several holders read |
+| 4 | Permissions on one object | Route scope only; every reader sees every object | ABI 1.5 manifest `objects` (types and actions); the core keeps an owner and grants per object; admin, owner or an unexpired grant (principal or role) allows; `share` holders delegate only what they hold |
 | — | ABI | 1.4 | 1.5, negotiated; no new frame field |
 
 ## Pending joint review
@@ -2399,7 +2457,10 @@ count and uniqueness, no `content-type` or `x-content-type-options` in
 `headers.add`), the edge's content-type outcomes (listed, parameters and
 case, missing, repeated, unlisted, 204 and 304, relayed errors, `nosniff`),
 the `application/json` type of passed typed documents on 1.3 and 1.5 routes,
-and read-only storage lease manifests and grants.
+read-only storage lease manifests and grants, `objects` in manifests and
+sets (ABI 1.5 gating, grammar, `read` required, one provider per type), the
+permission outcomes (admin, owner, principal and role grants, expiry,
+undeclared actions) and grant changes (owner, admin, `share` holders, limits).
 
 The [conformance suite](../../../conformance/suites/core/test_controller_capability.py)
 runs the [manifest vectors](../../../conformance/golden/controller-capability-v1.json)

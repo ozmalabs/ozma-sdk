@@ -28,6 +28,129 @@
     }
   },
   "$defs": {
+    "objectType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "actions"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Object type, the type of a core resourceRef {type, id}."
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "contains": {
+            "const": "read"
+          },
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "description": "Actions the capability checks on objects of this type. read is required (lists are filtered by it); share lets a grantee manage grants of the actions it holds."
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "objectGrantee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "user",
+            "node",
+            "service",
+            "role"
+          ],
+          "description": "A principal kind, or role: every user whose core role is id."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "objectGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grantee",
+        "actions"
+      ],
+      "properties": {
+        "grantee": {
+          "$ref": "#/$defs/objectGrantee"
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
+        },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "objectAcl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "grants"
+      ],
+      "properties": {
+        "owner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "user",
+                "node",
+                "service"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "grants": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/objectGrant"
+          }
+        }
+      },
+      "description": "Revision 8. The permissions of one object as the core keeps them; core contract payloads reference this shape."
+    },
     "text": {
       "type": "string",
       "minLength": 1,
@@ -770,6 +893,15 @@
           "items": {
             "$ref": "#/$defs/hostRoute"
           }
+        },
+        "objects": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/objectType"
+          },
+          "description": "ABI 1.5. Object types this capability provides whose per-object permissions the core keeps (revision 8, Object permissions): an owner and grants of declared actions to principals or roles. One provider per type in a set."
         }
       },
       "allOf": [
