@@ -189,6 +189,12 @@ pub enum DistributionError {
     UnsupportedAlgorithm(String),
     #[error("signature set does not satisfy the trust policy: {0}")]
     PolicyRejected(String),
+    #[error("unsupported signing profile '{profile}' version {version} for domain '{domain}'")]
+    UnsupportedProfile {
+        domain: String,
+        version: u32,
+        profile: String,
+    },
     #[error("trust store belongs to signing domain '{actual}', expected '{expected}'")]
     WrongTrustDomain { expected: String, actual: String },
 }
@@ -792,13 +798,19 @@ fn verify_v2(
         signature,
     });
     entries.extend_from_slice(additional);
-    match trust.verify_set(domain_string, payload_bytes, &entries, now_unix) {
-        Ok(_) => Ok(()),
-        Err(SetRejection::RuleNotMet { rule, verdict }) => {
+    trust
+        .verify_set(domain_string, payload_bytes, &entries, now_unix)
+        .map(|_| ())
+        .map_err(map_set_rejection)
+}
+
+fn map_set_rejection(error: SetRejection) -> DistributionError {
+    match error {
+        SetRejection::RuleNotMet { rule, verdict } => {
             if let [(algorithm, key_id, EntryOutcome::Ignored(reason))] =
                 verdict.outcomes.as_slice()
             {
-                return Err(match reason {
+                match reason {
                     IgnoredReason::InvalidSignature => {
                         DistributionError::SignatureVerificationFailed
                     }
@@ -811,31 +823,39 @@ fn verify_v2(
                         algorithm: algorithm.clone(),
                         reason: format!("{other:?}"),
                     },
-                });
+                }
+            } else {
+                DistributionError::PolicyRejected(format!(
+                    "rule {rule:?} not met; counted {:?}; outcomes {:?}",
+                    verdict.counted, verdict.outcomes
+                ))
             }
-            Err(DistributionError::PolicyRejected(format!(
-                "rule {rule:?} not met; counted {:?}; outcomes {:?}",
-                verdict.counted, verdict.outcomes
-            )))
         }
-        Err(SetRejection::Forbidden(algorithm)) => Err(DistributionError::AlgorithmRejected {
+        SetRejection::Forbidden(algorithm) => DistributionError::AlgorithmRejected {
             algorithm: algorithm.to_string(),
             reason: "forbidden".into(),
-        }),
-        Err(SetRejection::Malformed { .. }) => Err(DistributionError::InvalidSignatureEncoding),
-        Err(SetRejection::Duplicate { .. }) => {
-            Err(DistributionError::InvalidField("duplicate signature"))
+        },
+        SetRejection::Malformed { .. } => DistributionError::InvalidSignatureEncoding,
+        SetRejection::Duplicate { .. } => DistributionError::InvalidField("duplicate signature"),
+        SetRejection::TooMany(_) | SetRejection::Empty => {
+            DistributionError::InvalidField("signature set size")
         }
-        Err(SetRejection::TooMany(_)) | Err(SetRejection::Empty) => {
-            Err(DistributionError::InvalidField("signature set size"))
-        }
-        Err(SetRejection::WrongDomain(actual)) => Err(DistributionError::WrongTrustDomain {
+        SetRejection::WrongDomain(actual) => DistributionError::WrongTrustDomain {
             expected: COMPONENT_DISTRIBUTION_DOMAIN.to_owned(),
             actual,
-        }),
-        Err(SetRejection::UnsupportedFraming(framing)) => Err(DistributionError::Serialization(
-            format!("unsupported framing {framing:?}"),
-        )),
+        },
+        SetRejection::WrongProfile {
+            domain,
+            version,
+            profile,
+        } => DistributionError::UnsupportedProfile {
+            domain,
+            version,
+            profile,
+        },
+        SetRejection::UnsupportedFraming(framing) => {
+            DistributionError::Serialization(format!("unsupported framing {framing:?}"))
+        }
     }
 }
 
@@ -871,6 +891,22 @@ mod contract_vectors {
 
     fn test_key() -> SigningKey {
         SigningKey::from_bytes(&[7; 32])
+    }
+
+    #[test]
+    fn profile_specific_signature_is_rejected_by_generic_component_verifier() {
+        assert_eq!(
+            map_set_rejection(SetRejection::WrongProfile {
+                domain: "portable-app-publisher".into(),
+                version: 3,
+                profile: "portable-app-manifest-v3".into(),
+            }),
+            DistributionError::UnsupportedProfile {
+                domain: "portable-app-publisher".into(),
+                version: 3,
+                profile: "portable-app-manifest-v3".into(),
+            }
+        );
     }
 
     fn payload(bytes: &[u8]) -> ComponentReleasePayload {
