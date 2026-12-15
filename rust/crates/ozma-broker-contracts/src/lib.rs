@@ -420,9 +420,14 @@ mod strict_json_numbers {
                 assert_eq!(v.to_string(), text, "exact text kept");
             }
         }
-        let big = serde_json::from_str::<StrictJson>("1180591620717411303424").unwrap().0;
+        let big = serde_json::from_str::<StrictJson>("1180591620717411303424")
+            .unwrap()
+            .0;
         assert!(big.is_number());
         assert!(serde_json::from_str::<StrictJson>(r#"{"a":1,"a":2}"#).is_err());
-        assert!(serde_json::from_str::<StrictJson>(r#"{"$serde_json::private::Number":1}"#).is_err() || !exact);
+        assert!(
+            serde_json::from_str::<StrictJson>(r#"{"$serde_json::private::Number":1}"#).is_err()
+                || !exact
+        );
     }
 }
