@@ -144,6 +144,7 @@ fn rejection(r: &SetRejection) -> &'static str {
         SetRejection::Duplicate { .. } => "duplicate",
         SetRejection::Forbidden(_) => "forbidden",
         SetRejection::WrongDomain(_) => "wrong-domain",
+        SetRejection::WrongProfile { .. } => "wrong-profile",
         SetRejection::UnsupportedFraming(_) => "unsupported-framing",
         SetRejection::RuleNotMet { .. } => "rule-not-met",
     }
