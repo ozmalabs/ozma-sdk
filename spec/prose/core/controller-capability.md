@@ -1,4 +1,4 @@
-# Controller capabilities — draft 1, revision 6
+# Controller capabilities — draft 1, revision 7
 
 A controller capability is one separately packaged part of the Ozma
 controller: audio, media, a terminal service and so on. The controller core
@@ -37,7 +37,9 @@ edge-forward response policy, egress ranges with an enforcement report,
 raised against revision 4; see [Revision 5](#revision-5) and
 [ABI 1.2](#abi-12). Revision 6 defines contract ABI 1.3: a typed-error
 matcher for edge-forwarded node errors and a machine-readable code beside a
-fault; see [Revision 6](#revision-6) and [ABI 1.3](#abi-13).
+fault; see [Revision 6](#revision-6) and [ABI 1.3](#abi-13). Revision 7
+defines contract ABI 1.4: an optional browser session on unauthenticated
+routes; see [Revision 7](#revision-7) and [ABI 1.4](#abi-14).
 
 ## Manifest
 
@@ -240,6 +242,8 @@ optional `principals`, `client_cert` and, on WebSocket routes only,
 ABI 1.2 adds the optional `credential` and, on `http` routes, `forward`
 ([Revision 5](#credential-routes), [edge forward](#edge-forward-responses)).
 ABI 1.3 adds `forward.pass_typed` ([typed node errors](#typed-node-errors)).
+ABI 1.4 adds `browser_session` on `auth: none` routes
+([optional browser session](#optional-browser-session)).
 
 **Templates.** `path` is a template of segments separated by `/`:
 
@@ -365,7 +369,9 @@ hand the response to a node, how the edge renders it (`forward`); see
 route with `auth: none` has no `scope`. The core forwards requests on it
 without authenticating them: it does not answer 401, it still removes
 credential headers, and the forwarded `context` is empty, with no principal,
-scopes or session (on a `client_cert` route it holds only `client_cert`). A capability may declare such routes only where local
+scopes or session (on a `client_cert` route it holds only `client_cert`;
+a credential route adds `credential`, and a `browser_session` route, ABI
+1.4, an optional browser-session principal or `auth_failed`). A capability may declare such routes only where local
 policy lets that capability expose unauthenticated routes, and an
 unauthenticated write route must also be listed by its route ID. A write
 route is a WebSocket route or one that lists a method other than `GET`,
@@ -847,6 +853,22 @@ when it relays a result or replays a receipt to such a connection
 so it changes no frame; a 1.2 capability's routes are rendered as revision
 5 says.
 
+### ABI 1.4
+
+Revision 7 defines 1.4, additive in the same way: a core that implements
+revision 7 serves 1.4, the negotiated minor is the one the capability
+offered, a receiver that gets a 1.4 field on a connection below 1.4 answers
+`invalid_request`, and a manifest that uses a 1.4 field declares `contract`
+minor 4 and is not admitted by a core serving less. The 1.4 fields are:
+
+| Where | Field |
+|---|---|
+| `http` context | `auth_failed`; a browser-session principal on an `auth: none` route |
+| manifest | route `browser_session` |
+
+A capability below 1.4 cannot declare a `browser_session` route, so the core
+never sends it a principal or `auth_failed` on an `auth: none` route.
+
 ### http and stream
 
 An `http` payload carries `route` (the route ID the core matched), `method`,
@@ -886,7 +908,9 @@ client. These checks hold on 1.0 connections too: a conforming core never
 sent such frames.
 
 `context` is empty on an `auth: none` route, except for `client_cert` on a
-`client_cert` route. On any other route it holds the principal and the
+`client_cert` route, `credential` on a credential route (ABI 1.2) and the
+optional browser session on a `browser_session` route (ABI 1.4,
+[optional browser session](#optional-browser-session)). On any other route it holds the principal and the
 scopes granted to it; `scopes` appears exactly when `principal` does, and
 `session` only with a principal. On a 1.1 connection the core also sends
 `auth_method` with every principal, one of:
@@ -987,7 +1011,8 @@ request naming `files` (`/api/v1/media/files/{file_path:path}`) for
 `/api/v1/media/files/index`, because its own `files-index` route takes
 precedence there; a method the route does not list gets `invalid_request`; on an
 `auth: none` route, a context with a principal or scopes gets
-`invalid_request`; on any other route, a context without a principal, or
+`invalid_request`, except for a browser-session principal on a
+`browser_session` route (ABI 1.4); on any other route, a context without a principal, or
 whose granted scopes do not meet the route's scope, gets `denied`.
 
 **Body limit.** A streamed body with no declared length may pass
@@ -1971,6 +1996,142 @@ to this contract: it is an `rpc` method like any other.
 | 5 | `secrets.close` | — | No contract change (core contract K-core.4) |
 | — | ABI | 1.2 | 1.3, negotiated; a code below 1.3 closes the connection |
 
+## Revision 7
+
+Revision 7 changes revision 6 as follows. It defines contract ABI 1.4
+([ABI 1.4](#abi-14)); the schema identifiers do not change, both schemas
+gain optional members, and every document valid under revision 6 stays
+valid. Manifests that verified under revision 6 verify byte for byte:
+signing is unchanged.
+
+### Optional browser session
+
+Some unauthenticated routes need the caller's browser session when there is
+one, without requiring it. The OIDC authorization endpoint (`GET
+/auth/authorize`) must tell a signed-in browser, which gets a code, from a
+signed-out one, which is sent to the login page or answered
+`login_required`. `GET /auth/userinfo` serves relying parties, which send an
+OIDC access token, and browsers, which send the session cookie. Under
+revision 6 neither works: an `auth: none` route never sees a principal (the
+recheck refuses one), and an authenticated route is answered 401 by the edge
+when the credential is missing. A route now declares the optional session
+with `browser_session` (ABI 1.4):
+
+```json
+{"id": "auth.userinfo.public", "path": "/auth/userinfo", "methods": ["GET"],
+ "auth": "none", "kind": "http", "browser_session": "optional",
+ "credential": {"kind": "oidc_access_token",
+                "sources": [{"in": "header", "name": "authorization", "scheme": "bearer"}]}}
+```
+
+**Declaration.** `browser_session` has the one value `optional`. It is
+allowed only on an `http` route with `auth: none` whose methods are all
+`GET`, `HEAD` or `OPTIONS`. Everything an `auth: none` route has stays: no
+`scope`, no `principals`, no 401 from the edge, and the local policy for
+unauthenticated routes. The safe-methods rule replaces the Origin check of
+`browser_session` routes: a browser sends the cookie on cross-site
+navigations, so a write method or a WebSocket upgrade could act for the user
+on a forged request. An authenticated route that also takes the cookie keeps
+local policy `browser_session` ([Cookies](#http-and-stream)).
+
+**Edge.** On such a route the edge reads `ozma_session` from the request's
+`cookie` fields (all of them; HTTP/2 may split the cookie) before it removes
+the cookie, which is still never forwarded. It validates the value against
+the core's session store and adds to the context:
+
+| Request | Context | Edge answer |
+|---|---|---|
+| No `ozma_session`, or only empty values | nothing | none; forwarded |
+| One value, or several equal ones, naming a valid session whose user holds at least one scope | `principal` (`kind: user`), `scopes` (the user's current grant), `session`, `auth_method: browser_session` | none; forwarded |
+| A value naming no valid session (unknown, expired, revoked, or its user deleted or without scopes), or several different values | `auth_failed: true`, no principal | none; forwarded |
+
+The edge never answers 401 or 403 on the route for a missing or invalid
+session; the handler decides, for example a login redirect for
+`auth_failed`. `session` is the core's reference to the session, as on a
+`browser_session` route. The cookie name is exact (`ozma_session`). Unlike a
+`browser_session` route, `authorization` does not take precedence over the
+cookie: on an `auth: none` route it is never a controller credential, so a
+controller JWT there authenticates nothing, and the session is validated
+whether or not the request has `authorization`. A cross-origin read is
+governed by the `cors` policy as on any route, and the session cookie is
+`SameSite` `Lax` or `Strict` (the `set-cookie` filter), so a cross-site
+subrequest does not carry it.
+
+**Scopes.** The route has no scope. The principal arrives with the scopes
+of the user's current grant, and the handler applies any rule of its own on
+them. A scope that applied only when a principal is present would serve an
+anonymous caller and refuse a signed-in one with too little scope, so it
+would protect nothing; the edge does not check one.
+
+**Recheck.** On a `browser_session` route the capability admits a context
+with no principal, or exactly a browser-session principal: `kind` `user`,
+`auth_method` `browser_session`, `scopes` and `session` all present.
+Any other principal (a node, `auth_method` `jwt`, a missing `session` or
+`auth_method`) is `invalid_request`, as is any principal on an `auth: none`
+route without the field. `auth_failed` is `true` or absent, never beside a
+principal, `scopes`, `session` or `auth_method`, and only on a
+`browser_session` route; otherwise, and on a connection below 1.4, it is
+`invalid_request`.
+
+**Receipts.** As for any `auth: none` route, the class comes from the
+methods. Only safe methods are allowed, so such a route is a read route and
+its requests keep no receipt.
+
+**Local policy.** The capability must be listed under `unauthenticated`, as
+for any `auth: none` route, and each `browser_session` route by ID under
+`browser_session_optional`:
+
+```json
+{"browser_session_optional": {"identity-services": ["auth.authorize.public", "auth.userinfo.public"]}}
+```
+
+A set check rejects a `browser_session` route that is not listed, and, for a
+1.4 manifest, a listing that names a route without the field. For a
+manifest below 1.4 a listing is the inert interim form
+(EDGE-BROWSER-SESSION-OPTIONAL): the edge forwards no principal on such a
+route.
+
+**Credential routes (ABI 1.2).** `credential` and `browser_session` may be
+combined; the route is then listed under both `credential_routes` and
+`browser_session_optional`. The edge takes the credential from its declared
+sources and the session from the cookie independently, so the context may
+hold both, either or neither; the handler chooses which counts (for
+`/auth/userinfo`, the access token when present). `cookie` remains forbidden
+as a credential source. `client_cert` may be combined as well.
+
+**Principals (ABI 1.1).** `principals` stays forbidden with `auth: none`.
+The optional session yields only a user principal, and node credentials,
+controller JWTs and client-certificate principals are not taken on these
+routes. A later minor could add other optional principal kinds; this one
+has no use for them.
+
+**Calls on behalf of the request.** An `rpc` with `on_behalf_of` the request
+carries its principal, scopes, session and `auth_method` like any other
+`http` request with a principal. Without a principal there is nothing to
+act for. `auth_failed` is not copied: `rpcContext` has no such member.
+
+**Logs.** The edge, the core and SDKs never log the cookie value. They may
+log `auth_failed` and the principal as for other routes.
+
+Why a field on `auth: none` and not a third `auth` value: every existing
+rule for `auth: none` (no scope, no 401, the unauthenticated listing, the
+method-based receipt class, `authorization` allowed as a credential source)
+applies unchanged, and the one addition is visible where it is declared. An
+`auth: optional` would have to restate each of these rules and would make
+`authorization` ambiguous between a controller credential and the route's
+own token.
+
+### Revision 7 summary
+
+| # | Area | Revision 6 | Revision 7 |
+|---|---|---|---|
+| 1 | Browser session on an `auth: none` route | Never; a principal there is `invalid_request` | ABI 1.4 route `browser_session: optional` (safe methods, `http`): valid session adds the user principal with `scopes`, `session` and `auth_method: browser_session` |
+| 2 | Invalid session cookie on such a route | — | No principal, `context.auth_failed: true` (ABI 1.4); never 401 or 403 from the edge |
+| 3 | Scope on such a route | — | None; the handler sees the current grant |
+| 4 | Local policy | `browser_session_optional` without effect | Each route listed by ID beside `unauthenticated`; for 1.4 manifests a listing must name such a route |
+| 5 | Receipts | — | By method, as `auth: none`: read, no receipt |
+| — | ABI | 1.3 | 1.4, negotiated; `auth_failed` below 1.4 is `invalid_request` |
+
 ## Pending joint review
 
 These parts of draft 1 are known to change. They wait for the joint review
@@ -2105,7 +2266,12 @@ and call deadlines. For revision 6 it checks `pass_typed` in manifests (ABI
 subset and patterns), the edge's evaluation order, the 64 KiB inspection
 bound, encodings and strict JSON, that the body predicate agrees with a
 JSON Schema 2020-12 validator, and fault codes in responses, SDK sends,
-relays, replays and edge bodies.
+relays, replays and edge bodies. For revision 7 it checks `browser_session`
+in manifests (ABI 1.4 gating, `optional` only, `auth: none`, `http` and
+safe methods only), its local policy listing, the edge's session outcomes
+(absent, valid, invalid, split and repeated cookies, `authorization`
+beside the cookie), the recheck of browser-session principals and
+`auth_failed`, `auth_failed` below 1.4, and the receipt class.
 
 The [conformance suite](../../../conformance/suites/core/test_controller_capability.py)
 runs the [manifest vectors](../../../conformance/golden/controller-capability-v1.json)
@@ -2116,7 +2282,9 @@ the ML-DSA-65+Ed25519 composite. The revision 5 vectors are in the `revision_5`
 sections, with the ABI 1.2 example manifest `example.credential` in
 `manifests_r5`, signed with ML-DSA-65. The revision 6 vectors are in the
 `revision_6` sections, with the ABI 1.3 example manifest `example.typed` in
-`manifests_r6`, signed with ML-DSA-65. The
+`manifests_r6`, signed with ML-DSA-65. The revision 7 vectors are in the
+`revision_7` sections, with the ABI 1.4 example manifest `example.session`
+in `manifests_r7`, signed with ML-DSA-65. The
 vectors carry real ML-DSA-65, ML-DSA-87, Ed25519 and composite signatures from
 test-only keys. They are verified when the `cryptography` package provides
 ML-DSA; otherwise policy is checked with any well-formed signature from a

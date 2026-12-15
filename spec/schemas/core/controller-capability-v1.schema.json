@@ -181,7 +181,7 @@
             "none"
           ],
           "default": "required",
-          "description": "none: the core forwards the request without authenticating it and the context has no principal. Admitted only when local policy allows it."
+          "description": "none: the core forwards the request without authenticating it and the context has no principal, except an optional browser-session principal on a browser_session route (ABI 1.4). Admitted only when local policy allows it."
         },
         "scope": {
           "enum": [
@@ -351,6 +351,10 @@
             }
           },
           "description": "ABI 1.2. Edge-forward response policy for answers that carry ozma-node-forward: how the edge turns the node's response into the client's without the bytes crossing the capability. pass_typed is ABI 1.3."
+        },
+        "browser_session": {
+          "const": "optional",
+          "description": "ABI 1.4. Only on an auth none http route whose methods are all GET, HEAD or OPTIONS, and admitted only when local policy browser_session_optional lists the route. The edge validates the ozma_session cookie against the core's session store when the request carries it: a valid session adds the user principal, its current scopes, session and auth_method browser_session to the context; an invalid one adds auth_failed true and no principal; without the cookie the context has neither. The edge never answers 401 or 403 for the session, the cookie is never forwarded, and the route has no scope."
         }
       },
       "allOf": [
@@ -410,6 +414,35 @@
               "required": [
                 "max_message_bytes"
               ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "browser_session"
+            ]
+          },
+          "then": {
+            "required": [
+              "auth"
+            ],
+            "properties": {
+              "auth": {
+                "const": "none"
+              },
+              "kind": {
+                "const": "http"
+              },
+              "methods": {
+                "items": {
+                  "enum": [
+                    "GET",
+                    "HEAD",
+                    "OPTIONS"
+                  ]
+                }
+              }
             }
           }
         }

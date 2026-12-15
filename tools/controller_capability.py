@@ -51,7 +51,12 @@ ABI_1_1 = {'major': 1, 'minor': 1}
 ABI_1_2 = {'major': 1, 'minor': 2}
 # Revision 6 adds the 1.3 features (additive): a fault code beside Err, and the
 # typed-error matcher forward.pass_typed in manifests.
-ABI = {'major': 1, 'minor': 3}
+ABI_1_3 = {'major': 1, 'minor': 3}
+# Revision 7 adds the 1.4 features (additive): route browser_session optional in
+# manifests, and context.auth_failed on such a route.
+ABI = {'major': 1, 'minor': 4}
+# The browser session cookie the edge validates against the core's session store.
+SESSION_COOKIE = 'ozma_session'
 # A fault code (ABI 1.3): bounded, machine-readable, never user text.
 FAULT_CODE = re.compile(r'[a-z0-9_.]{1,64}')
 # The most node error body bytes the edge buffers to decide how to render a
@@ -806,6 +811,20 @@ def check_route_policy(manifest, policy=DEFAULT_ROUTE_POLICY):
         if 'credential' in route and route['id'] not in listed:
             raise ValueError(f'{manifest["id"]}: credential route {route["id"]} is not listed by local policy '
                              'credential_routes')
+    # Revision 7: a browser_session optional route must be listed by ID. For a 1.4
+    # manifest a listing must name such a route; for older manifests the listing is
+    # the inert interim form (EDGE-BROWSER-SESSION-OPTIONAL): the edge forwards no
+    # principal on a route without the field.
+    listed = set(policy.get('browser_session_optional', {}).get(manifest['id'], []))
+    for route in manifest['routes']:
+        if optional_session(route) and route['id'] not in listed:
+            raise ValueError(f'{manifest["id"]}: browser_session optional route {route["id"]} is not listed by '
+                             'local policy browser_session_optional')
+    if manifest['contract']['minor'] >= 4:
+        fields = {r['id'] for r in manifest['routes'] if optional_session(r)}
+        if stray := listed - fields:
+            raise ValueError(f'{manifest["id"]}: local policy browser_session_optional lists '
+                             f'{", ".join(sorted(stray))}; an ABI 1.4 manifest declares route browser_session instead')
     if 'egress_profiles' in policy:
         for lease in manifest['resources']:
             if lease['kind'] == 'network':
@@ -840,6 +859,32 @@ def abi13_manifest_features(manifest):
     """The ABI 1.3 manifest fields a manifest uses (revision 6): route forward.pass_typed."""
     return [f'route {route["id"]} forward pass_typed' for route in manifest['routes']
             if 'pass_typed' in route.get('forward', {})]
+
+
+def abi14_manifest_features(manifest):
+    """The ABI 1.4 manifest fields a manifest uses (revision 7): route browser_session."""
+    return [f'route {route["id"]} browser_session' for route in manifest['routes'] if 'browser_session' in route]
+
+
+def optional_session(route):
+    """Whether the edge takes an optional browser session on route (ABI 1.4)."""
+    return route.get('browser_session') == 'optional'
+
+
+def check_optional_session(capability, route):
+    """route browser_session (ABI 1.4): only optional, only on auth none http routes
+    whose methods are all safe (GET, HEAD, OPTIONS). A browser sends the cookie
+    cross-site, and these routes have no Origin check, so a write method or a
+    WebSocket upgrade would act for the user on a forged request."""
+    where = f'{capability}: route {route["id"]} browser_session'
+    if route['browser_session'] != 'optional':
+        raise ValueError(f'{where} must be optional')
+    if route.get('auth') != 'none':
+        raise ValueError(f'{where} needs auth none; an authenticated route uses local policy browser_session')
+    if route['kind'] != 'http':
+        raise ValueError(f'{where} is for http routes')
+    if set(route['methods']) - SAFE_METHODS:
+        raise ValueError(f'{where} allows only GET, HEAD and OPTIONS')
 
 
 # Header names that can never be a credential source: the controller's own
@@ -1160,7 +1205,12 @@ def verify_manifest(doc):
     if m['contract']['minor'] < 3 and (used := abi13_manifest_features(m)):
         raise ValueError(f'{m["id"]}: uses ABI 1.3 ({"; ".join(used)}) but declares contract '
                          f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
+    if m['contract']['minor'] < 4 and (used := abi14_manifest_features(m)):
+        raise ValueError(f'{m["id"]}: uses ABI 1.4 ({"; ".join(used)}) but declares contract '
+                         f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
     for route in m['routes']:
+        if 'browser_session' in route:
+            check_optional_session(m['id'], route)
         if 'credential' in route:
             check_credential_route(m['id'], route)
         if 'forward' in route:
@@ -1347,7 +1397,12 @@ def check_context(route, context):
     """The core's context against the route's auth. An auth none route gets no
     principal; any other route needs a principal of a kind the route accepts
     (principals, default user) granted the route's scope or a higher one.
-    context.client_cert appears only on a client_cert route, auth none included."""
+    context.client_cert appears only on a client_cert route, auth none included.
+
+    Revision 7: an auth none route with browser_session optional admits exactly a
+    browser-session user principal (auth_method browser_session, with session and
+    scopes; no scope check, the route has none), or none; context.auth_failed
+    (true) only there and only without a principal."""
     if 'client_cert' in context and 'client_cert' not in route:
         raise Fault('invalid_request', f'route {route["id"]} does not take a client certificate')
     if 'credential' in context:
@@ -1358,6 +1413,21 @@ def check_context(route, context):
         if got['kind'] != declared['kind'] or not any(
                 (src['in'], src['name']) == (got['in'], got['name']) for src in declared['sources']):
             raise Fault('invalid_request', f'route {route["id"]} credential does not match its declaration')
+    if 'auth_failed' in context:
+        if not optional_session(route):
+            raise Fault('invalid_request', f'route {route["id"]} takes no optional browser session')
+        if context['auth_failed'] is not True or 'principal' in context:
+            raise Fault('invalid_request', 'auth_failed is true and only without a principal')
+    if route.get('auth') == 'none' and optional_session(route) and 'principal' in context:
+        principal = context['principal']
+        if (principal.get('kind') != 'user' or context.get('auth_method') != 'browser_session'
+                or 'session' not in context or not context.get('scopes')):
+            raise Fault('invalid_request', f'route {route["id"]} admits only a browser-session user principal')
+        if set(context['scopes']) - set(SCOPE_RANK):
+            raise Fault('invalid_request', 'scopes are read, write and admin')
+        if route.get('client_cert') == 'required' and 'client_cert' not in context:
+            raise Fault('denied', f'route {route["id"]} needs a client certificate')
+        return
     if route.get('auth') == 'none':
         if 'principal' in context or 'scopes' in context:
             raise Fault('invalid_request', f'route {route["id"]} is unauthenticated but the context has a principal')
@@ -1594,13 +1664,23 @@ def abi12_features(env):
     return used
 
 
+def abi14_features(env):
+    """The ABI 1.4 fields a request frame uses (revision 7): http context auth_failed."""
+    if env['operation'] == 'http' and 'auth_failed' in env['payload'].get('context', {}):
+        return ['http context auth_failed']
+    return []
+
+
 def check_abi(env, minor):
-    """invalid_request for a 1.1 field on a connection that negotiated minor 0,
-    or a 1.2 field on one that negotiated minor 0 or 1."""
+    """invalid_request for a field of a minor above the connection's: 1.1 at
+    minor 0, 1.2 below minor 2, 1.4 below minor 4. (The 1.3 field, a fault code,
+    is in responses; envelope_kind closes on it below 1.3.)"""
     if minor < 1 and (used := abi_features(env)):
         raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.1')
     if minor < 2 and (used := abi12_features(env)):
         raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.2')
+    if minor < 4 and (used := abi14_features(env)):
+        raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.4')
 
 
 def check_hello_result(result, minor):
@@ -2754,6 +2834,47 @@ def edge_credential(route, headers, query):
     out_headers = [[n.lower(), v] for n, v in headers if n.lower() not in names]
     out_query = '&'.join(p for p in pairs if p.partition('=')[0] not in params)
     return found, out_headers, out_query
+
+
+def _cookie_values(headers, name):
+    """The values of cookie name across every cookie header, in order (HTTP/2
+    may split the cookie into several fields). An empty value counts as absent."""
+    values = []
+    for header, value in headers:
+        if header.lower() != 'cookie':
+            continue
+        for pair in value.split(';'):
+            key, sep, v = pair.strip().partition('=')
+            if sep and key == name and v.strip():
+                values.append(v.strip())
+    return values
+
+
+def edge_optional_session(route, headers, sessions):
+    """The context members the edge adds on a route with browser_session optional
+    (ABI 1.4), from the request headers before it removes the cookie; {} on any
+    other route. Never an edge status: the route is not answered 401 or 403 for a
+    missing or invalid session.
+
+    sessions is the core's session store: cookie value -> {user, scopes, session},
+    scopes being the user's current grant and session the core's reference to the
+    session, as on a browser_session route. No ozma_session: {}. One value (or several
+    equal ones) naming a session with at least one scope: the user principal,
+    scopes, session and auth_method browser_session. Otherwise (unknown, expired
+    or revoked session, a user without scopes, or several different values):
+    {"auth_failed": true}. authorization neither suppresses nor replaces the
+    session: on an auth none route it is never a controller credential, and a
+    declared credential source is taken separately (edge_credential)."""
+    if not optional_session(route):
+        return {}
+    values = _cookie_values(headers, SESSION_COOKIE)
+    if not values:
+        return {}
+    record = sessions.get(values[0]) if len(set(values)) == 1 else None
+    if record is None or not record.get('scopes'):
+        return {'auth_failed': True}
+    return {'principal': {'kind': 'user', 'id': record['user']}, 'scopes': list(record['scopes']),
+            'session': record['session'], 'auth_method': 'browser_session'}
 
 
 def log_view(env):

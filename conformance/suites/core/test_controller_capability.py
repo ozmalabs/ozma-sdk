@@ -1422,8 +1422,8 @@ class Revision6Manifest(unittest.TestCase):
                     self.assertTrue(verify(doc, sig, trust[(sig['algorithm'], sig['key_id'])]), name)
 
     def test_abi(self):
-        self.assertEqual(cc.ABI, {'major': 1, 'minor': 3})
-        self.assertEqual(TYPED['contract'], cc.ABI)
+        self.assertEqual(cc.ABI_1_3, {'major': 1, 'minor': 3})
+        self.assertEqual(TYPED['contract'], cc.ABI_1_3)
         self.assertEqual(cc.abi13_manifest_features(CRED), [])
         self.assertTrue(cc.abi13_manifest_features(TYPED))
         self.assertEqual(cc.negotiate(cc.ABI, cc.ABI_1_2), cc.ABI_1_2)
@@ -1536,6 +1536,166 @@ class Revision6Wire(unittest.TestCase):
             with self.subTest(row):
                 connection = cc.Connection(WIRE['core']['contract'], handles, manifest=BY_NAME[spec['manifest']])
                 env = {'protocol_version': 1, 'request_id': 'hello-6', 'operation': 'hello',
+                       'payload': {'contract': row['offered'], 'launch_handle': 'lh-audio-7f3a9c2e'}}
+                body = json.dumps(env).encode()
+                try:
+                    outcome, _ = connection.receive(struct.pack('>I', len(body)) + body)
+                except cc.Fault as fault:
+                    outcome = fault.fault
+                self.assertEqual(outcome, row['expect'])
+
+
+R7M = MANIFESTS['revision_7']
+R7W = WIRE['revision_7']
+SESSION_DOC = MANIFESTS['manifests_r7']['example.session']
+SESSION = SESSION_DOC['manifest']
+R7_DOCS = dict(R6_DOCS, **{'example.session': SESSION_DOC})
+BY_NAME.update({'example.session': SESSION})
+
+
+class Revision7Manifest(unittest.TestCase):
+    def test_example_manifest_signature(self):
+        verify = crypto_verify()
+        if verify is cc.shape_verify:
+            self.skipTest('cryptography with ML-DSA is not installed')
+        trust = trust_table(MANIFESTS['trust'])
+        [signature] = SESSION_DOC['signatures']
+        self.assertEqual((signature['algorithm'], signature['key_id']), ('ml-dsa-65', 'pq-2025'))
+        key = trust[(signature['algorithm'], signature['key_id'])]
+        self.assertTrue(verify(SESSION_DOC, signature, key))
+        tampered = patched(SESSION_DOC, [{'path': ['manifest', 'routes', 4, 'browser_session'], 'value': 'optional'}])
+        self.assertFalse(verify(tampered, signature, key))
+        self.assertEqual(cc.admit(SESSION_DOC, trust, verify=verify), [signature])
+        # Signing is unchanged: every earlier manifest verifies byte for byte.
+        for name, doc in (list(DOCS.items()) + list(MANIFESTS['manifests_r4'].items())
+                          + list(MANIFESTS['manifests_r5'].items()) + list(MANIFESTS['manifests_r6'].items())):
+            for sig in doc['signatures']:
+                if (sig['algorithm'], sig['key_id']) in trust:
+                    self.assertTrue(verify(doc, sig, trust[(sig['algorithm'], sig['key_id'])]), name)
+
+    def test_abi(self):
+        self.assertEqual(cc.ABI, {'major': 1, 'minor': 4})
+        self.assertEqual(SESSION['contract'], cc.ABI)
+        self.assertEqual(R7M['core']['contract'], cc.ABI)
+        self.assertEqual(WIRE['core']['contract'], cc.ABI)
+        self.assertEqual(cc.abi14_manifest_features(TYPED), [])
+        self.assertEqual(cc.abi14_manifest_features(SESSION),
+                         ['route authorize browser_session', 'route userinfo browser_session',
+                          'route device browser_session'])
+        self.assertEqual(cc.negotiate(cc.ABI, cc.ABI_1_3), cc.ABI_1_3)
+
+    def test_manifest_cases(self):
+        for case in R7M['manifest_cases']:
+            with self.subTest(case['name']):
+                doc = patched(R7_DOCS[case['manifest']], case['patch'])
+                if case['expected'] == 'accept':
+                    cc.verify_manifest(doc)
+                elif case['reason'] == 'schema':
+                    self.assertRaises(ValidationError, cc.verify_manifest, doc)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_manifest(doc)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_reference_check_without_schema(self):
+        # A host that does not run the JSON Schema still refuses every misplaced field.
+        base = SESSION['routes'][0]
+        rows = [({'browser_session': 'required'}, 'must be optional'),
+                ({'auth': 'required', 'scope': 'read'}, 'needs auth none'),
+                ({'kind': 'websocket'}, 'is for http routes'),
+                ({'methods': ['GET', 'POST']}, 'allows only GET, HEAD and OPTIONS')]
+        for change, reason in rows:
+            route = dict(copy.deepcopy(base), **change)
+            if change.get('auth') == 'required':
+                del route['auth']
+            with self.assertRaises(ValueError) as caught:
+                cc.check_optional_session('example.session', route)
+            self.assertIn(reason, str(caught.exception))
+
+    def test_set_cases(self):
+        for case in R7M['set_cases']:
+            with self.subTest(case['name']):
+                docs, core = copy.deepcopy(R7_DOCS), R7M['core']
+                for patch in case['patch']:
+                    if patch.get('core'):
+                        core = patched(core, [patch])
+                    else:
+                        docs[patch['manifest']] = patched(docs[patch['manifest']], [patch])
+                policy = dict(R7M['route_policy'], **case.get('route_policy_patch', {}))
+                if case['expected'] == 'accept':
+                    self.assertEqual(sorted(cc.verify_set(list(docs.values()), core, policy)), sorted(docs))
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_set(list(docs.values()), core, policy)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_authorization(self):
+        docs = list(R7_DOCS.values())
+
+        def inbound(env, minor):
+            cc.check_envelope(env)
+            cc.check_inbound(BY_NAME['example.session'], env, minor)
+            return 'ok'
+
+        for case in R7M['authorization']:
+            with self.subTest(case['name']):
+                payload = {'route': case['route'], 'method': case['method'], 'path': case['path'], 'query': '',
+                           'headers': [], 'timeout_ms': 30000, 'context': case['context']}
+                env = {'protocol_version': 1, 'request_id': 'az-7', 'operation': 'http', 'payload': payload}
+                run(self, lambda: inbound(env, case['minor']), case['expect'])
+                if case['minor'] >= 4:
+                    # The core's own recheck before dispatch, without the schema.
+                    run(self, lambda: cc.authorize_http(docs, payload, R7M['core']) and 'ok', case['expect'])
+                self.assertEqual(cc.needs_receipt(env, docs), case['receipt'])
+
+    def test_receipt_class(self):
+        # As auth none: by method. Only safe methods are allowed, so never a receipt.
+        for route in SESSION['routes']:
+            if cc.optional_session(route):
+                self.assertEqual(cc.route_class(route), 'read')
+                self.assertFalse(cc.route_needs_receipt(route))
+
+
+class Revision7Wire(unittest.TestCase):
+    def test_edge(self):
+        routes = {r['id']: r for r in SESSION['routes']}
+        sessions = R7W['sessions']
+        for row in R7W['edge']['cases']:
+            with self.subTest(row['name']):
+                got = cc.edge_optional_session(routes[row['route']], row['headers'], sessions)
+                self.assertEqual(got, row['expect'])
+                if got:
+                    # What the edge adds is a valid context for the route, at 1.4 only.
+                    payload = {'route': row['route'], 'method': 'GET', 'path': routes[row['route']]['path'],
+                               'query': '', 'headers': [], 'timeout_ms': 30000, 'context': got}
+                    env = {'protocol_version': 1, 'request_id': 'edge-7', 'operation': 'http', 'payload': payload}
+                    self.assertEqual(cc.check_envelope(env), 'request')
+                    self.assertIsNone(cc.check_inbound(SESSION, env, 4))
+                    if 'auth_failed' in got:
+                        run(self, lambda: cc.check_inbound(SESSION, env, 3), 'invalid_request')
+
+    def test_request(self):
+        spec = R7W['edge']['request']
+        route = next(r for r in SESSION['routes'] if r['id'] == spec['route'])
+        credential, headers, query = cc.edge_credential(route, spec['headers'], spec['query'])
+        context = dict(cc.edge_optional_session(route, spec['headers'], R7W['sessions']), credential=credential)
+        self.assertEqual(context, spec['expect_context'])
+        self.assertEqual(cc.edge_request_headers(headers), spec['expect_headers'])
+        payload = {'route': route['id'], 'method': 'GET', 'path': route['path'], 'query': query,
+                   'headers': cc.edge_request_headers(headers), 'timeout_ms': 30000, 'context': context}
+        env = {'protocol_version': 1, 'request_id': 'edge-7r', 'operation': 'http', 'payload': payload}
+        self.assertIsNone(cc.check_inbound(SESSION, env, 4))
+        self.assertNotIn('ozma_session', json.dumps(payload['headers']))
+
+    def test_hello(self):
+        spec = R7W['hello']
+        handles = {h: tuple(b) for h, b in WIRE['core']['handles'].items()}
+        for row in spec['cases']:
+            with self.subTest(row):
+                connection = cc.Connection(WIRE['core']['contract'], handles, manifest=BY_NAME[spec['manifest']])
+                env = {'protocol_version': 1, 'request_id': 'hello-7', 'operation': 'hello',
                        'payload': {'contract': row['offered'], 'launch_handle': 'lh-audio-7f3a9c2e'}}
                 body = json.dumps(env).encode()
                 try:

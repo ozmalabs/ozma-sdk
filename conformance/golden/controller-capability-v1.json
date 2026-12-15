@@ -7607,5 +7607,1037 @@
         "reason": "example.typed"
       }
     ]
+  },
+  "manifests_r7": {
+    "example.session": {
+      "schema": "org.ozma.controller-capability/1",
+      "manifest": {
+        "id": "example.session",
+        "version": "0.1.0",
+        "contract": {
+          "major": 1,
+          "minor": 4
+        },
+        "implementation": "python-process",
+        "origin": {
+          "kind": "in-tree"
+        },
+        "entrypoint": "ozma_example_session:capability",
+        "worker_group": "examples",
+        "provides": [
+          {
+            "contract": "org.ozma.controller.example-session",
+            "major": 1,
+            "minor": 0
+          }
+        ],
+        "requires": [
+          {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "min_minor": 0,
+            "methods": [
+              "users.get"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "id": "authorize",
+            "path": "/api/v1/example-session/authorize",
+            "methods": [
+              "GET"
+            ],
+            "auth": "none",
+            "kind": "http",
+            "browser_session": "optional"
+          },
+          {
+            "id": "userinfo",
+            "path": "/api/v1/example-session/userinfo",
+            "methods": [
+              "GET",
+              "HEAD"
+            ],
+            "auth": "none",
+            "kind": "http",
+            "browser_session": "optional",
+            "credential": {
+              "kind": "oidc_access_token",
+              "sources": [
+                {
+                  "in": "header",
+                  "name": "authorization",
+                  "scheme": "bearer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "device",
+            "path": "/api/v1/example-session/device",
+            "methods": [
+              "GET"
+            ],
+            "auth": "none",
+            "kind": "http",
+            "browser_session": "optional",
+            "client_cert": "optional"
+          },
+          {
+            "id": "token",
+            "path": "/api/v1/example-session/token",
+            "methods": [
+              "POST"
+            ],
+            "auth": "none",
+            "kind": "http",
+            "credential": {
+              "kind": "oauth_client",
+              "sources": [
+                {
+                  "in": "header",
+                  "name": "authorization"
+                }
+              ]
+            }
+          },
+          {
+            "id": "discovery",
+            "path": "/api/v1/example-session/discovery",
+            "methods": [
+              "GET"
+            ],
+            "auth": "none",
+            "kind": "http"
+          },
+          {
+            "id": "profile",
+            "path": "/api/v1/example-session/profile",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http"
+          },
+          {
+            "id": "live",
+            "path": "/api/v1/example-session/live",
+            "methods": [
+              "GET"
+            ],
+            "auth": "none",
+            "kind": "websocket"
+          }
+        ],
+        "events": {
+          "publish": [],
+          "subscribe": []
+        },
+        "resources": [],
+        "dispatch": {
+          "template": {
+            "id": "controller.example-session",
+            "revision": "1"
+          },
+          "instance_key": "singleton"
+        },
+        "lifecycle": {
+          "health_timeout_ms": 5000,
+          "drain_timeout_ms": 10000
+        }
+      },
+      "signatures": [
+        {
+          "algorithm": "ml-dsa-65",
+          "key_id": "pq-2025",
+          "signature": "e38aaa69c71c73392077467a538fe18243cbe9b6e1f4817c423ac99c59ac25bbd38de0f847607f8f73ca35c31fb1d6d575b71b9842c824e8a2044b8cd09c11c2718a288565c8608bce5be762b4784ce3bd480b4607bf3d5b6998345b9f6ef47c35a32b2ed14a4f1143b4b72a97cf8fa25b9e36ce94baccd5c5847bb625727df3f527a368bd73b6270f5771ef61049ae6b2b42cd788c1e753d3dec2dd7285ed0627f4771a4048a50033b35be6029d104d8b56efbaa2363fe961d8f10dc0cf15f5c040ab45231ae80a6698742c6824f408a78dc2145ed6b436508e578a8536addbb2efaf7b3d82a72ce06b05a6dbb1daaadc0e1389fa049a97896dfcf2c43073cb4027676ef511e30764c74b0f1bce4edcf2e2ef56f74554e46d4dc884b768b165b41c762a2b2d3a0fb3f63702cf03c5dece02ab1a47de56b48c9fcede5c1e38f74064c0edc4cca2ea257b51ef8fb9f400f20b94374db201e389351045737c8f75925e3c8c866010a34b37cc540eef15b86aeeb2eabf6141d9a791fa384444268edbf6fe7de9c97a9d28b178afa276143df6817ea633a7e6a9928fa08218ca912e122fc8820e898eff86ab0e7d403e23662f34d136719846ad236935bf684d93d163cb410c75ce90e9b25a515833c8e7782969c58e3eaa206ea19e54bfd6217fc60acfbcfbce60f0c94c3fbe014fdf4b8b87b459203fddc7d88bf8b677a1a07c2518880eee416573397152031ee62708358f3fe15925fdaf8c4a9b065aea5e56b4819d81dcd62727f9ba6c654c75ba38385145197d66a6cc0237e99e2d96e417ce9403543a6abff512bd6e2deb299150bd67b9116c9452bb2f79e9f0d7e5aa29b6bd54478fed4c2f74b7882cca01286c5e54e43e6b9d00b378918fc145a781f267be31aff7dff4e6b635deeafc0587a95b688f2e8f1dc5010fb0237af89338da641b1f5f70d3a8a5d0ebb8ea53aba6ccbced65df4130cc14e716305ab30b49cb5d621f6a9a78b90f5a53b04aea374c4f3b416168c06648c57beed15276dabc8518e7f3a56e7c6f609565f97e2ed11bc1d966d7796303486e9918c3e7c23a46c67be2649896f244459d0ca10828cb37fe2777549e1a57216793b8a1bc702aa86531e336523cedd1188924e474eee4e8ed3a46ff86c2d3b45375448edb85b3bb6fa2f946c52c5a587d31eb883c03962c60d4964ca50260e9a23c729eaa716794a88965e42bbb2dfc45a391f9a13ab8dfc4478320e65d9f2e6f72b75671c6ff66b808b9243fbed972de249cd0a8807696cb8576e1b4e693f8b5f3cde25e8ed31ec482498b5076a8a8c8d1d1bec2821c8568890ffdc66667462ad0e9a8dc7b3c8a8255df9bb95f2fd819bd714462cbff570e146427f30b1db88463b4ba2fc5d4376d58ecf5c200441bb69954ab4d96cfc0c60dbdbe876c876369490bbe0b33798c58f017d97f2fa040d96adf8a66115bcb10b6df4f1d814a880ef3e75f37fecfd6e4721629a0b3b8be42be528dfa2499b9c3ee14916d65be7a6069dd718412e0fd1beb9f6443dc2d93a524f4535abd41e0b8ff1e78e14cd6d2018017772087acd43999649c28a701420e2694a22b8d878453e7360a33c86013aa5dff8924226c2479f8305b8dc66a9ede48768dcf6ec23bab134d0ff7f2de9132fe5ee9b5bcfb8a46f16256bf859451686da7bc71a7cf5c44c94b07b0df3793698e8ac58b87cbae61e5dcefefc70557a16a01e78715052f9085c0a694040f110f6165b45d21521ac298a07394c5452128869146de94cdbead7dd04d2d515e52ccde792c16db9c2bfba2ceee014ea3daa4ce4f032ff32ab3de3b70f87537c301ed91e7d855f97e6dde536523d35cfdb70d920ec95e4c22e6763727a11405883c34fe61df19f5787d7feb4291945cb4373a168bb8d56b6f51450dc1c009b27e962e48db17dfb44cf355bdcf48f42c85278b8b47180746bf8c46b28689e462a2f31b29a83d43ae9d2607eb18686cde98fbf652e13cb72099917f0903ec7a453eae2c6a31d676fa6fc260071bb04f61fa819412b534c5f1640c9134fc5438b1b0a6c7bc82fd126edb09ac14d535def6f4dc1a4ebba85d9c78f9f1a608051a007096bc16ce3ea0f56ac2f3bec88eeb21db0f25c4cb83eff5c8e74d6e3b705a31cb0971b06a14f35dfc6f28f231f984970d3d1a0a09b89cf139a1341afcbad560091835072aa0fcfa7bad9640dea521911b601ad33eec6519615810cac4a647f2fc04fa8c1d9a375ad3eb5cadec9560a39e7d2c6db05600cbf8a75a8bfdcc963fda8c56c440ba7179b2b118d50e1c44192c3e8a06bbc085ef48d2e1bd48a5dee736e06c1fa913690e4a5daafc8c1118cc0b8aaa34f40f2b525225938ede9dc91b09da9a8f30d5e50ac819947da21ba62a4476d6017bef8b82d421cb26d81179cf06a83eed4a07ca5dcbc25052bf15f41993ccaae9e615ba41ec009510283f66ac21d272258bf8b59c42c76b5a9b9b91cb92e96b1e0a59341376ecd86f9783d109d124180afbdc3b58422302e5e2aa46b2484e697468f5889ed95999cd4262665380373e4137ce789058ba88182cabb85cb324594258b187b7694957d10a11340a5cb84c25076fa4d0807e9354444b4fa5334a26f2f7f164897e454d3e959cb270b0b01beb49837f86616258b02282a246aa0b767d87d275f872753a3369e20a4251967e09c1b66e75e5fc3d5f615889e9a3be57af1d110fb0cc76b47b46c6b0c98b16ccda70e9165c59bf3817ba90ed64d951d1a4ab419021a2585ff99b7e5c42216bc76b22914197709855653ebfeb04245f7e07c120dde73872f7ae6760ffb51a96252f45f3f41517a743cba00cb2dd9354976f38ac70a612a5fd4ef0ffe03a04967e46a245e998e94b6c01c161cfe091edfd2ee781ec7251b68ff5e20c6bda77800ea546fed31aa1c97aa3789cc72a55a81c7df49f6d04ec87ac789bd10d1f86cbcb4f69c2df0ebb8e8c982fab616f5521e84ba710b2408fe27b114efb8baf18b2890d270b4ba92779d72516509f4369848718d936483699d70036819fdeaa7393c9bf4b194abeedb3f325345ddc0b8bd7bc8dc5b49a4f1478092057c785b2aa72b6ba01671a7282bcefac2af101a0a171e8aa98da70543465c11fcaa57c4114d86bc1dd98ff850692774490df0b2d89b446faa0e1112b0eb9c1c4891e39d09a10a85f480617958a61b9928b2f4a0a37550230624674f06e476d3951c023d88084458dce7a23404dcc6d2d37acff9f9001930676f338809ef85b21e0a4e5d8a1813768f9cf63013b3c7be2e7f2c455492eff2e6f6c285fd7b52e9cab0cba77439628861e1300fc4f2d696a62bb8e86d0c60715c8fcd0d513ea52efe4951d4b39c952720114478aec6fccfb335632c436e0c8c7a2b283a90d7cac0e9605529153f07fe2e6526d1c061ac624cdd90621e548850270122ccbeefb8d8b71b7d62e9a12714859a851d5e72713877b80f00a75e3e0b1375017f90e407378416480e1d799fdac759f1ce06499e96daa95304b53b26da42f8a6787559891a57e172275900ad8e8c60a0855e921d0d93c0d9b9203eec2d6ed59c5165780567918c1a7bdbe3b319899c077481761a5260b213fe577e611b66cf8b3b01daec1a954bc9939c008cfb52f21831de93323e4a5bb15b037ca3f9529fb32f25f5610afbe685727e981cf0d4cced01fa8167170aa861140dd9acc38c1a0377eae742ec9be79e1dc3a0340c3d81867130c1a6ef0031e65a8d183fbaaaf9f41aeecc7af74ee4d3a1ec9d92a42d18dbbe892d00a2c02a6b3dfa77f30f8a99b844cb969885c3de425422f44f9da57355acefbda56d0da029acc7ea62371807180d7a3151bcc8a10b83dec5f91c25295ba81bc171fcf819bc457bdb71eb8b0fd6fd722123094421e3cf267c028085bb6e6c5221e52080c891bb6eb0b184a0279812fdd99cde5cd80b15a63b819dd2b004d85ae874d6a6660e24134c477ed338bed697a3a58be7e90db59f0bb4b48900b562d80b781e7d4deb1cd0649227de70e283a86413c3ad511861a008b14d2c43ef782cee86a808e1861b70230dbb37239f0b7c00027cf7331587c6a7c0f006586eb247238bd45baa4a80e53af282a849990aef996b8196f22383768db525d1ccb031a6bfc05078672a91652cd93404cfe7e2e78c814db50956a494f79076e7bd75d412994f4670b685e9e81621fa701cd7977c8e45dfb41f05969bb29954cf0fc9fbbe02dfd377e9eb02a8ef0e0dd1151a1d1b6abf7266e260efcb5a7b0e11f8239c1475db548afe6ba25a7e338dad556202bff1eae73cc4fa77b0fb78b68166c67aef8b16587761f9cc0724c53b49b42e7f6255cd8e6a392258db1661d3825b86051e31c668285e4a395a056fb954661e27e3584b01a3bb75a8b3de0777565d983e43dde88b7a3bc9f9f0bab9b8d273ea6e788b384391da4d52b57c244ed5d138dbf6476c8df5fabd7b893aa8ac11a202bec023c54cde3c71bc425f2c1fd6837df2315d428b70a491298af6b54c8bedbe9fbb8f3ed34eba5b765f38228ee969832b1c477c1cabb2245028762a40fe733c69392e42c6013246084858bbed1f6081e3c4a92080a5294b9deea4d848e9ba816323c5c767782a6dded435260fe000000000000000000000000000000090e151a2428"
+        }
+      ]
+    }
+  },
+  "revision_7": {
+    "$comment": "Revision 7 (contract ABI 1.4). example.session in manifests_r7 is signed with ML-DSA-65 (pq-2025). Sets are the revision 6 set plus example.session, against core (ABI 1.4) and route_policy; route_policy_patch replaces top-level policy keys. authorization contexts are checked on a connection that negotiated minor, with the wire schema first; receipt is whether the request keeps one.",
+    "core": {
+      "contract": {
+        "major": 1,
+        "minor": 4
+      },
+      "contracts": [
+        {
+          "contract": "org.ozma.controller.core",
+          "major": 1,
+          "minor": 4
+        }
+      ],
+      "topics": [
+        {
+          "topic": "org.ozma.controller.core.node.online",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.core.focus.changed",
+          "major": 1
+        }
+      ],
+      "reserved_routes": [
+        {
+          "id": "auth",
+          "path": "/api/v1/auth/{rest:path}"
+        },
+        {
+          "id": "nodes",
+          "path": "/api/v1/nodes",
+          "methods": [
+            "GET",
+            "POST"
+          ]
+        },
+        {
+          "id": "node",
+          "path": "/api/v1/nodes/{node_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "users-me",
+          "path": "/api/v1/users/me",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "user",
+          "path": "/api/v1/users/{user_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "capabilities",
+          "path": "/api/v1/capabilities",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "events",
+          "path": "/api/v1/events",
+          "methods": [
+            "GET"
+          ]
+        }
+      ],
+      "hosts": [
+        "controller.home.arpa"
+      ]
+    },
+    "route_policy": {
+      "unauthenticated": {
+        "audio": {},
+        "media": {
+          "write_routes": [
+            "pair"
+          ]
+        },
+        "example.edge": {
+          "write_routes": [
+            "renew"
+          ]
+        },
+        "example.credential": {
+          "write_routes": [
+            "enroll",
+            "share-verify"
+          ]
+        },
+        "example.session": {
+          "write_routes": [
+            "token",
+            "live"
+          ]
+        }
+      },
+      "host_routes": {
+        "example.edge": [
+          "*.svc.home.arpa"
+        ]
+      },
+      "host_leases": {
+        "example.edge": [
+          "nft",
+          "smb"
+        ]
+      },
+      "credential_routes": {
+        "example.credential": [
+          "enroll",
+          "share-verify",
+          "component-pull",
+          "publish"
+        ],
+        "example.session": [
+          "userinfo",
+          "token"
+        ]
+      },
+      "egress_profiles": {
+        "lan-desks": [
+          {
+            "protocol": "https",
+            "cidr": "0.0.0.0/0",
+            "ports": [
+              {
+                "from": 1,
+                "to": 65535
+              }
+            ]
+          },
+          {
+            "protocol": "https",
+            "cidr": "::/0",
+            "ports": [
+              {
+                "from": 1,
+                "to": 65535
+              }
+            ]
+          }
+        ],
+        "registry": [
+          {
+            "protocol": "https",
+            "host": "registry.ozma.example",
+            "port": 443
+          }
+        ],
+        "controller-peers": [
+          {
+            "protocol": "https",
+            "host": "peer.ozma.example",
+            "port": 7380
+          }
+        ]
+      },
+      "browser_session_optional": {
+        "example.session": [
+          "authorize",
+          "userinfo",
+          "device"
+        ]
+      }
+    },
+    "manifest_cases": [
+      {
+        "name": "the revision 7 example manifest",
+        "patch": [],
+        "expected": "accept",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session needs ABI 1.4",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 3
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.4",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session is only optional",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "browser_session"
+            ],
+            "value": "required"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session on an authenticated route",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "auth"
+            ],
+            "remove": true
+          },
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "scope"
+            ],
+            "value": "read"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session with auth required stated",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "auth"
+            ],
+            "value": "required"
+          },
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "scope"
+            ],
+            "value": "read"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session with a scope",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "scope"
+            ],
+            "value": "read"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session on a write method",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "methods"
+            ],
+            "value": [
+              "GET",
+              "POST"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session on a websocket route",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              6,
+              "browser_session"
+            ],
+            "value": "optional"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session with principals",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "principals"
+            ],
+            "value": [
+              "user"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session on HEAD and OPTIONS",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "methods"
+            ],
+            "value": [
+              "GET",
+              "HEAD",
+              "OPTIONS"
+            ]
+          }
+        ],
+        "expected": "accept",
+        "manifest": "example.session"
+      },
+      {
+        "name": "browser_session beside a credential and a client certificate",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "client_cert"
+            ],
+            "value": "optional"
+          }
+        ],
+        "expected": "accept",
+        "manifest": "example.session"
+      }
+    ],
+    "set_cases": [
+      {
+        "name": "the revision 7 set",
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "a core serving ABI 1.3 does not admit example.session",
+        "patch": [
+          {
+            "core": true,
+            "path": [
+              "contract",
+              "minor"
+            ],
+            "value": 3
+          }
+        ],
+        "expected": "reject",
+        "reason": "example.session"
+      },
+      {
+        "name": "a browser_session route not listed by local policy",
+        "route_policy_patch": {
+          "browser_session_optional": {
+            "example.session": [
+              "authorize",
+              "device"
+            ]
+          }
+        },
+        "patch": [],
+        "expected": "reject",
+        "reason": "is not listed by local policy browser_session_optional"
+      },
+      {
+        "name": "no browser_session_optional policy at all",
+        "route_policy_patch": {
+          "browser_session_optional": {}
+        },
+        "patch": [],
+        "expected": "reject",
+        "reason": "is not listed by local policy browser_session_optional"
+      },
+      {
+        "name": "an ABI 1.4 listing of a route without the field",
+        "route_policy_patch": {
+          "browser_session_optional": {
+            "example.session": [
+              "authorize",
+              "userinfo",
+              "device",
+              "discovery"
+            ]
+          }
+        },
+        "patch": [],
+        "expected": "reject",
+        "reason": "declares route browser_session instead"
+      },
+      {
+        "name": "a listing for an older manifest is the inert interim form",
+        "route_policy_patch": {
+          "browser_session_optional": {
+            "example.session": [
+              "authorize",
+              "userinfo",
+              "device"
+            ],
+            "example.credential": [
+              "component-pull"
+            ]
+          }
+        },
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "still an unauthenticated route: the capability must be listed",
+        "route_policy_patch": {
+          "unauthenticated": {
+            "audio": {},
+            "media": {
+              "write_routes": [
+                "pair"
+              ]
+            },
+            "example.edge": {
+              "write_routes": [
+                "renew"
+              ]
+            },
+            "example.credential": {
+              "write_routes": [
+                "enroll",
+                "share-verify"
+              ]
+            }
+          }
+        },
+        "patch": [],
+        "expected": "reject",
+        "reason": "is not allowed by local policy"
+      },
+      {
+        "name": "and its credential route listed under credential_routes",
+        "route_policy_patch": {
+          "credential_routes": {
+            "example.credential": [
+              "enroll",
+              "share-verify",
+              "component-pull",
+              "publish"
+            ],
+            "example.session": [
+              "token"
+            ]
+          }
+        },
+        "patch": [],
+        "expected": "reject",
+        "reason": "credential route userinfo"
+      }
+    ],
+    "authorization": [
+      {
+        "name": "no cookie: no principal",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {},
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "a valid session: the user principal",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session"
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "no scope to meet: an admin user",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "admin"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session"
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "no scope to meet: a write-only user",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "write"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session"
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "an invalid cookie: auth_failed and no principal",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "auth_failed": true
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "auth_failed beside a principal",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session",
+          "auth_failed": true
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "auth_failed false",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "auth_failed": false
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "a JWT principal",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "jwt"
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "a node principal",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "node",
+            "id": "n1"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session"
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "a principal without auth_method",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1"
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "a principal without session",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "auth_method": "browser_session"
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "session and credential: both reach the handler",
+        "capability": "example.session",
+        "route": "userinfo",
+        "method": "GET",
+        "path": "/api/v1/example-session/userinfo",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session",
+          "credential": {
+            "kind": "oidc_access_token",
+            "in": "header",
+            "name": "authorization",
+            "value": "at-5e1f"
+          }
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "a credential alone",
+        "capability": "example.session",
+        "route": "userinfo",
+        "method": "GET",
+        "path": "/api/v1/example-session/userinfo",
+        "minor": 4,
+        "context": {
+          "credential": {
+            "kind": "oidc_access_token",
+            "in": "header",
+            "name": "authorization",
+            "value": "at-5e1f"
+          }
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "a credential and auth_failed",
+        "capability": "example.session",
+        "route": "userinfo",
+        "method": "GET",
+        "path": "/api/v1/example-session/userinfo",
+        "minor": 4,
+        "context": {
+          "credential": {
+            "kind": "oidc_access_token",
+            "in": "header",
+            "name": "authorization",
+            "value": "at-5e1f"
+          },
+          "auth_failed": true
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "HEAD keeps no receipt either",
+        "capability": "example.session",
+        "route": "userinfo",
+        "method": "HEAD",
+        "path": "/api/v1/example-session/userinfo",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session"
+        },
+        "expect": "ok",
+        "receipt": false
+      },
+      {
+        "name": "a principal on an auth none route without the field",
+        "capability": "example.session",
+        "route": "discovery",
+        "method": "GET",
+        "path": "/api/v1/example-session/discovery",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session"
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "auth_failed on an auth none route without the field",
+        "capability": "example.session",
+        "route": "discovery",
+        "method": "GET",
+        "path": "/api/v1/example-session/discovery",
+        "minor": 4,
+        "context": {
+          "auth_failed": true
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "auth_failed on an authenticated route",
+        "capability": "example.session",
+        "route": "profile",
+        "method": "GET",
+        "path": "/api/v1/example-session/profile",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "jwt",
+          "auth_failed": true
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "the write route keeps its receipt and no principal",
+        "capability": "example.session",
+        "route": "token",
+        "method": "POST",
+        "path": "/api/v1/example-session/token",
+        "minor": 4,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "session": "sess-a1",
+          "auth_method": "browser_session"
+        },
+        "expect": "invalid_request",
+        "receipt": true
+      },
+      {
+        "name": "auth_failed on a 1.3 connection",
+        "capability": "example.session",
+        "route": "authorize",
+        "method": "GET",
+        "path": "/api/v1/example-session/authorize",
+        "minor": 3,
+        "context": {
+          "auth_failed": true
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      }
+    ]
   }
 }
