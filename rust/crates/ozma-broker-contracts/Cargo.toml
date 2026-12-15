@@ -11,3 +11,8 @@ repository.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+
+[features]
+# Test the parser with serde_json's exact numbers (as consumers that enable
+# it, such as the controller workspace, build it).
+arbitrary_precision = ["serde_json/arbitrary_precision"]

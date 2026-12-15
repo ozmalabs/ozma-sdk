@@ -74,6 +74,10 @@ pub enum Operation {
     OzmaFsSessionClose,
 }
 
+/// The key serde_json (`arbitrary_precision`) uses to pass a number's exact
+/// text through `deserialize_any` as a one-entry map.
+const NUMBER_TOKEN: &str = "$serde_json::private::Number";
+
 /// JSON payload that rejects duplicate object keys at every depth. Request
 /// handlers still validate operation-specific shape and size constraints.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -148,6 +152,20 @@ impl<'de> Deserialize<'de> for StrictJson {
                 A: de::MapAccess<'de>,
             {
                 let mut values = Map::new();
+                let Some(first) = object.next_key::<String>()? else {
+                    return Ok(StrictJson(Value::Object(values)));
+                };
+                // With serde_json `arbitrary_precision` a number arrives as a
+                // one-entry map holding its exact text under this private key.
+                if first == NUMBER_TOKEN {
+                    let text: String = object.next_value()?;
+                    let number = text
+                        .parse::<Number>()
+                        .map_err(|_| de::Error::custom("invalid JSON number"))?;
+                    return Ok(StrictJson(Value::Number(number)));
+                }
+                let value: StrictJson = object.next_value()?;
+                values.insert(first, value.0);
                 while let Some((key, value)) = object.next_entry::<String, StrictJson>()? {
                     if values.contains_key(&key) {
                         return Err(de::Error::custom("duplicate JSON object key"));
@@ -375,5 +393,36 @@ mod tests {
             ["org.ozma.app.settings.private".to_owned()],
         );
         assert!(matches!(denied, Err(BrokerFault::Denied)));
+    }
+}
+
+#[cfg(test)]
+mod strict_json_numbers {
+    use super::*;
+
+    /// Numbers come back as numbers with and without serde_json
+    /// `arbitrary_precision` (run `cargo test --features arbitrary_precision`
+    /// for the other build): 1.5 and 2^70 always; 1e400 is exact with the
+    /// feature and refused (not representable as f64) without it.
+    #[test]
+    fn numbers_round_trip() {
+        let exact = serde_json::from_str::<Value>("1e400").is_ok();
+        for text in ["1.5", "1180591620717411303424", "1e400", "[1.5,{\"n\":-2}]"] {
+            let parsed = serde_json::from_str::<StrictJson>(text);
+            if text == "1e400" && !exact {
+                assert!(parsed.is_err(), "{text}");
+                continue;
+            }
+            let v = parsed.unwrap_or_else(|e| panic!("{text}: {e}")).0;
+            assert!(!v.to_string().contains("private"), "{text}: {v}");
+            assert_eq!(v, serde_json::from_str::<Value>(text).unwrap(), "{text}");
+            if exact && text != "1e400" {
+                assert_eq!(v.to_string(), text, "exact text kept");
+            }
+        }
+        let big = serde_json::from_str::<StrictJson>("1180591620717411303424").unwrap().0;
+        assert!(big.is_number());
+        assert!(serde_json::from_str::<StrictJson>(r#"{"a":1,"a":2}"#).is_err());
+        assert!(serde_json::from_str::<StrictJson>(r#"{"$serde_json::private::Number":1}"#).is_err() || !exact);
     }
 }
