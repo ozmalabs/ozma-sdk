@@ -1122,8 +1122,8 @@ class Revision5Manifest(unittest.TestCase):
                     self.assertTrue(verify(doc, sig, trust[(sig['algorithm'], sig['key_id'])]), name)
 
     def test_abi(self):
-        self.assertEqual(cc.ABI, {'major': 1, 'minor': 2})
-        self.assertEqual(CRED['contract'], cc.ABI)
+        self.assertEqual(cc.ABI_1_2, {'major': 1, 'minor': 2})
+        self.assertEqual(CRED['contract'], cc.ABI_1_2)
         self.assertEqual(cc.abi12_manifest_features(EDGE), [])
         self.assertTrue(cc.abi12_manifest_features(CRED))
         self.assertEqual(cc.negotiate(cc.ABI, cc.ABI_1_1), cc.ABI_1_1)
@@ -1374,6 +1374,175 @@ class Revision5Wire(unittest.TestCase):
             with self.subTest(row['name']):
                 outcome, _ = classify_r4(row)
                 self.assertEqual(outcome, row['expected'])
+
+
+
+R6M = MANIFESTS['revision_6']
+R6W = WIRE['revision_6']
+TYPED_DOC = MANIFESTS['manifests_r6']['example.typed']
+TYPED = TYPED_DOC['manifest']
+R6_DOCS = dict(R5_DOCS, **{'example.typed': TYPED_DOC})
+BY_NAME.update({'example.typed': TYPED})
+
+
+def padded(node):
+    """A forward vector's node with node.pad applied: member grown with x until the
+    compact body is exactly pad.bytes long."""
+    if 'pad' not in node:
+        return node
+    node = dict(node)
+    pad = node.pop('pad')
+    value = json.loads(node['body'])
+    base = len(json.dumps(value, separators=(',', ':')).encode())
+    value[pad['member']] = 'x' * (pad['bytes'] - base)
+    node['body'] = json.dumps(value, separators=(',', ':'))
+    assert len(node['body'].encode()) == pad['bytes']
+    return node
+
+
+class Revision6Manifest(unittest.TestCase):
+    def test_example_manifest_signature(self):
+        verify = crypto_verify()
+        if verify is cc.shape_verify:
+            self.skipTest('cryptography with ML-DSA is not installed')
+        trust = trust_table(MANIFESTS['trust'])
+        [signature] = TYPED_DOC['signatures']
+        self.assertEqual((signature['algorithm'], signature['key_id']), ('ml-dsa-65', 'pq-2025'))
+        key = trust[(signature['algorithm'], signature['key_id'])]
+        self.assertTrue(verify(TYPED_DOC, signature, key))
+        tampered = patched(TYPED_DOC, [{'path': ['manifest', 'routes', 0, 'forward', 'pass_typed', 0, 'status', 1],
+                                        'value': 502}])
+        self.assertFalse(verify(tampered, signature, key))
+        self.assertEqual(cc.admit(TYPED_DOC, trust, verify=verify), [signature])
+        # Signing is unchanged: every earlier manifest verifies byte for byte.
+        for name, doc in (list(DOCS.items()) + list(MANIFESTS['manifests_r4'].items())
+                          + list(MANIFESTS['manifests_r5'].items())):
+            for sig in doc['signatures']:
+                if (sig['algorithm'], sig['key_id']) in trust:
+                    self.assertTrue(verify(doc, sig, trust[(sig['algorithm'], sig['key_id'])]), name)
+
+    def test_abi(self):
+        self.assertEqual(cc.ABI, {'major': 1, 'minor': 3})
+        self.assertEqual(TYPED['contract'], cc.ABI)
+        self.assertEqual(cc.abi13_manifest_features(CRED), [])
+        self.assertTrue(cc.abi13_manifest_features(TYPED))
+        self.assertEqual(cc.negotiate(cc.ABI, cc.ABI_1_2), cc.ABI_1_2)
+        self.assertEqual(R6W['forward']['inspect_bytes'], cc.FORWARD_INSPECT_BYTES)
+
+    def test_manifest_cases(self):
+        for case in R6M['manifest_cases']:
+            with self.subTest(case['name']):
+                doc = patched(R6_DOCS[case['manifest']], case['patch'])
+                if case['expected'] == 'accept':
+                    cc.verify_manifest(doc)
+                elif case['reason'] == 'schema':
+                    self.assertRaises(ValidationError, cc.verify_manifest, doc)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_manifest(doc)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_reference_check_without_schema(self):
+        # A host that does not run the JSON Schema still never passes a listed 401 or 403.
+        route = copy.deepcopy(TYPED['routes'][0])
+        for status in (401, 403):
+            route['forward']['pass_typed'][0]['status'] = [status]
+            with self.assertRaises(ValueError) as caught:
+                cc.check_forward_policy('example.typed', route)
+            self.assertIn('never passed', str(caught.exception))
+
+    def test_set_cases(self):
+        for case in R6M['set_cases']:
+            with self.subTest(case['name']):
+                docs, core = copy.deepcopy(R6_DOCS), R6M['core']
+                for patch in case['patch']:
+                    if patch.get('core'):
+                        core = patched(core, [patch])
+                    else:
+                        docs[patch['manifest']] = patched(docs[patch['manifest']], [patch])
+                policy = R5M['route_policy']
+                if case['expected'] == 'accept':
+                    self.assertEqual(sorted(cc.verify_set(list(docs.values()), core, policy)), sorted(docs))
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_set(list(docs.values()), core, policy)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+
+class Revision6Wire(unittest.TestCase):
+    def test_forward(self):
+        routes = {r['id']: r for r in TYPED['routes']}
+        for row in R6W['forward']['cases']:
+            with self.subTest(row['name']):
+                status, headers, body = cc.edge_forward(routes[row['route']], padded(row['node']))
+                self.assertEqual([status, headers, body], row['expect'])
+                self.assertNotIn(status, (401, 403))
+                if row['node'].get('status') in (401, 403):
+                    self.assertEqual(body, cc.NODE_TOKEN_REJECTED)
+
+    def test_forward_revision_5_unchanged(self):
+        # Routes without pass_typed render exactly as revision 5 says.
+        routes = {r['id']: r for r in CRED['routes']}
+        for row in R5W['forward']['cases']:
+            self.assertEqual(list(cc.edge_forward(routes[row['route']], row['node'])), row['expect'])
+
+    def test_predicates_agree_with_json_schema(self):
+        for row in R6W['predicates']:
+            with self.subTest(row):
+                if 'value_text' in row:
+                    value = cc.strict_loads(row['value_text'].encode())
+                    plain = json.loads(row['value_text'])
+                else:
+                    value = plain = row['value']
+                self.assertEqual(cc.typed_match(row['schema'], value), row['expect'])
+                self.assertEqual(Draft202012Validator(row['schema']).is_valid(plain), row['expect'])
+        # The forward cases' matchers agree with JSON Schema on every document too.
+        routes = {r['id']: r for r in TYPED['routes']}
+        for row in R6W['forward']['cases']:
+            node = padded(row['node'])
+            document = cc.forward_inspect(node) if 'status' in node else None
+            if document is None:
+                continue
+            plain = json.loads(node['body'])
+            for matcher in routes[row['route']].get('forward', {}).get('pass_typed', []):
+                self.assertEqual(cc.typed_match(matcher['body'], document),
+                                 Draft202012Validator(matcher['body']).is_valid(plain), row['name'])
+
+    def test_fault_code_frames(self):
+        for row in R6W['fault_codes']['frames']:
+            with self.subTest(row['name']):
+                outcome, value = classify_r4(row)
+                self.assertEqual(outcome, row['expected'])
+                if outcome == 'accept':
+                    self.assertEqual(value, json.loads(row['text'])['result'])
+
+    def test_fault_code_rules(self):
+        spec = R6W['fault_codes']
+        for row in spec['send']:
+            self.assertEqual(cc.fault_result(row['fault'], row['code'], row['minor']), row['expect'])
+        for row in spec['relay']:
+            self.assertEqual(cc.result_at(row['result'], row['minor']), row['expect'])
+        for row in spec['edge']:
+            self.assertEqual(list(cc.edge_fault(row['profile'], row['result'])), row['expect'])
+            # The fault alone decides the status.
+            self.assertEqual(row['expect'][0], cc.http_status(row['result']['Err']))
+
+    def test_hello(self):
+        spec = R6W['hello']
+        handles = {h: tuple(b) for h, b in WIRE['core']['handles'].items()}
+        for row in spec['cases']:
+            with self.subTest(row):
+                connection = cc.Connection(WIRE['core']['contract'], handles, manifest=BY_NAME[spec['manifest']])
+                env = {'protocol_version': 1, 'request_id': 'hello-6', 'operation': 'hello',
+                       'payload': {'contract': row['offered'], 'launch_handle': 'lh-audio-7f3a9c2e'}}
+                body = json.dumps(env).encode()
+                try:
+                    outcome, _ = connection.receive(struct.pack('>I', len(body)) + body)
+                except cc.Fault as fault:
+                    outcome = fault.fault
+                self.assertEqual(outcome, row['expect'])
 
 
 if __name__ == '__main__':

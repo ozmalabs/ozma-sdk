@@ -1,4 +1,4 @@
-# Controller capabilities — draft 1, revision 5
+# Controller capabilities — draft 1, revision 6
 
 A controller capability is one separately packaged part of the Ozma
 controller: audio, media, a terminal service and so on. The controller core
@@ -35,7 +35,9 @@ digests exact, defines contract ABI 1.2 (credential-carrying routes, the
 edge-forward response policy, egress ranges with an enforcement report,
 `core_receipts` in every hello) and settles the questions the Python SDK
 raised against revision 4; see [Revision 5](#revision-5) and
-[ABI 1.2](#abi-12).
+[ABI 1.2](#abi-12). Revision 6 defines contract ABI 1.3: a typed-error
+matcher for edge-forwarded node errors and a machine-readable code beside a
+fault; see [Revision 6](#revision-6) and [ABI 1.3](#abi-13).
 
 ## Manifest
 
@@ -237,6 +239,7 @@ optional `principals`, `client_cert` and, on WebSocket routes only,
 `max_message_bytes` (1 to 16 MiB, default 32768; see WebSocket below).
 ABI 1.2 adds the optional `credential` and, on `http` routes, `forward`
 ([Revision 5](#credential-routes), [edge forward](#edge-forward-responses)).
+ABI 1.3 adds `forward.pass_typed` ([typed node errors](#typed-node-errors)).
 
 **Templates.** `path` is a template of segments separated by `/`:
 
@@ -693,7 +696,8 @@ from the legacy controller, which stored `NaN`.
 A receiver closes the connection, without a reply, when a frame's length is
 out of bounds, its bytes are not strict JSON, or it is not an envelope: unknown
 or missing envelope fields, an unknown operation, or a `result` that is not
-exactly one of `Ok` and `Err`. A sender never writes a frame over 64 KiB; it
+exactly one of `Ok` and `Err` (from ABI 1.3, or `Err` with a `code`;
+[fault codes](#fault-codes)). A sender never writes a frame over 64 KiB; it
 streams a large body or answers `resource_exhausted`.
 
 ### Envelope
@@ -763,7 +767,8 @@ comes from the handle, never from a claim in the payload.
 
 With ABI 1.1 the hello may also carry `readmit` and the result `readmitted`,
 `phase` and `core_receipts` ([Lifecycle](#lifecycle)). With ABI 1.2 every
-hello result carries `core_receipts` ([ABI 1.2](#abi-12)).
+hello result carries `core_receipts` ([ABI 1.2](#abi-12)). ABI 1.3 adds no
+hello field.
 
 ### ABI 1.1
 
@@ -820,6 +825,27 @@ hello retries, fences, required leases at 1.1, backoff, HEAD framing,
 Connection-listed headers, rpc body limits, stream IDs, early-answered
 bodies, cookies, call deadlines) apply at every ABI from revision 5 on. None
 of them changes a frame a conforming revision 4 sender writes.
+
+### ABI 1.3
+
+Revision 6 defines 1.3, additive in the same way: a core that implements
+revision 6 serves 1.3, the negotiated minor is the one the capability
+offered, and a manifest that uses a 1.3 field declares `contract` minor 3
+and is not admitted by a core serving less. The 1.3 fields are:
+
+| Where | Field |
+|---|---|
+| every response | `code` beside `Err`: `{"Err": "<fault>", "code": "<code>"}` |
+| manifest | route `forward.pass_typed` |
+
+A response is not a request, so it cannot be answered `invalid_request`:
+on a connection that negotiated 1.0, 1.1 or 1.2 a result with `code` is not
+an envelope and closes the connection, like any other extra member. Neither
+side sends one there: an SDK leaves the code out, and the core removes it
+when it relays a result or replays a receipt to such a connection
+([fault codes](#fault-codes)). `pass_typed` is evaluated only by the edge,
+so it changes no frame; a 1.2 capability's routes are rendered as revision
+5 says.
 
 ### http and stream
 
@@ -1294,6 +1320,11 @@ and nowhere else. The error body is `{"detail": "<fault>"}`.
 
 A request with an invalid `request_id` gets no fault at all; it is discarded.
 
+With ABI 1.3 a fault may carry a machine-readable `code`,
+`{"Err": "conflict", "code": "scenario_node_offline"}`, which the edge adds
+to the error body as `"code"`. The fault alone decides the status and every
+rule; see [Fault codes](#fault-codes).
+
 A capability may still return any HTTP status in an `Ok` `http` result, for
 example 404 for a missing item or 413 for a body over its limit. Faults are
 for failures of the exchange.
@@ -1669,9 +1700,12 @@ legacy handlers did:
   `{"detail": {"code": "node_credential_rejected", "message": ...}}`, in both
   modes: the client must never see a 401 or 403 it would take for its own
   credential failure. The node's `www-authenticate` is never passed on.
-- `errors: map` (the default): a node error (4xx, 5xx) whose JSON body has a
-  `detail` member keeps its status and is re-rendered as `{"detail": ...}`;
-  any other node error is 502 `{"detail": "Node returned HTTP <status>"}`.
+- `errors: map` (the default): a node error (4xx, 5xx) that a `pass_typed`
+  matcher accepts (ABI 1.3, [typed node errors](#typed-node-errors)) passes
+  with its status and bytes; otherwise one whose JSON body has a `detail`
+  member keeps its status and is re-rendered as `{"detail": ...}`; any other
+  node error is 502 `{"detail": "Node returned HTTP <status>"}`. The edge
+  reads at most 64 KiB of an error body to decide.
   `errors: relay`: other node errors pass through with their status, the
   kept headers and the body.
 - Successful responses keep the node's status and body. Headers: the edge
@@ -1778,6 +1812,164 @@ for.
 | 16 | Large WebSocket messages | 16 MiB cap | Cap kept; applications split larger messages |
 | 17 | rpc deadlines | `timeout_ms` set by the caller | Default 30 s, bounded by the handled request, core caps `on_behalf_of` calls |
 | — | ABI | 1.1 | 1.2, negotiated; no 1.2 field below it |
+
+## Revision 6
+
+Revision 6 changes revision 5 as follows. It defines contract ABI 1.3
+([ABI 1.3](#abi-13)); the schema identifiers do not change, both schemas
+gain optional members, and every document valid under revision 5 stays
+valid. Manifests that verified under revision 5 verify byte for byte:
+signing is unchanged.
+
+### Typed node errors
+
+Under revision 5, `errors: map` turns every node error without a `detail`
+member into 502 `Node returned HTTP <status>`. ozma-node answers its
+failures with typed documents that have no `detail`: `{"ok": false, "code":
+"i2c.busy", "error": "...", ...}` at 400, 409, 413, 501, 502, 503 or 504
+(the bus, serial, backup, RGB and compatibility errors), and the typed 501
+`{"ok": false, "supported": false, "surface": ..., "capability": ...,
+"reason": ...}` for a surface the node does not implement. The legacy
+handlers passed these documents through with their status, so a dashboard
+could show a 409 or 501 limitation instead of a transport failure; under
+revision 5 they became 502 (NP-FORWARD-TYPED). A route now says which
+documents pass with `pass_typed` (ABI 1.3, `errors: map` only):
+
+```json
+{"forward": {"errors": "map",
+             "pass_typed": [
+               {"status": [{"from": 400, "to": 499}, 501, 503],
+                "body": {"type": "object", "required": ["code", "error"],
+                         "properties": {"code": {"type": "string"},
+                                        "error": {"type": "string"}}}},
+               {"status": [501],
+                "body": {"type": "object", "required": ["supported", "capability"],
+                         "properties": {"supported": {"const": false},
+                                        "capability": {"type": "string"}}}}],
+             "headers": {"add": {"cache-control": "no-store"}}}}
+```
+
+**Matchers.** `pass_typed` holds one to eight matchers, tried in order. A
+matcher has `status`, one to sixteen statuses or inclusive ranges `{from,
+to}` within 400 to 599, and `body`, a predicate on the node's error
+document. A matcher may not list 401 or 403; a range that spans them is
+allowed and still never passes them. A range with `from` above `to` is
+rejected. `pass_typed` with `errors: relay` is rejected, since relay already
+passes every node error.
+
+**Body predicate.** `body` is a JSON Schema 2020-12 document limited to a
+subset, and every keyword in it means what JSON Schema says, so any JSON
+Schema validator gives the edge's answer:
+
+- The root is `{"type": "object", "required": [...], "properties": {...}}`:
+  `type` is `object` and required, `required` names one to sixteen members,
+  and `properties` (optional, at most sixteen) maps member names to property
+  schemas. No other root keyword is allowed.
+- A property schema has one or more of `type` (one of `string`, `integer`,
+  `number`, `boolean`, `null`, `object`, `array`), `const` and `enum` (one to
+  sixteen values), whose values are strings of at most 256 characters,
+  integers within ±(2^53 − 1), booleans or `null`, and `pattern`. Nothing
+  nests: an `object` or `array` member is tested only for its type.
+- `pattern` is a literal prefix test, `^lit` or `^(lit|lit...)` with up to
+  eight literals of `[A-Za-z0-9_-]` characters and `\.` for a dot, for
+  example `^(usb\.|usb-)`. Under JSON Schema's unanchored search the leading
+  `^` makes it a prefix test, which the edge evaluates without a
+  regular-expression engine. It is allowed only beside `type: string`.
+- A `const` or `enum` value must have the property's `type` when both are
+  given.
+- As in JSON Schema, a property schema applies only when the member is
+  present; `required` decides presence. Numbers compare by value (`1` equals
+  `1.0`, and `1.0` is an `integer`); `true` is not `1`; strings compare by
+  code points.
+
+**Evaluation.** For a node error under `errors: map` the edge applies, in
+order:
+
+1. Unreachable or past `timeout_ms`: 502 `{"detail": "Node unreachable"}`,
+   as before.
+2. A node 401 or 403: 502 `node_credential_rejected`, whatever any matcher
+   says. A matcher's range that covers 401 or 403 does not change this.
+3. The edge reads the error body, at most 64 KiB (65536 bytes). The body is
+   not a document when its `content-length` is above that, when more bytes
+   arrive than that (the edge stops reading at the limit), when it has a
+   `content-encoding` other than `identity`, or when it is not strict JSON
+   by the rules for frames (duplicate keys, `NaN`, `Infinity`, invalid
+   UTF-8, a number token over 1024 characters). The node's `content-type`
+   is not consulted.
+4. A document whose status a matcher lists and whose `body` predicate
+   accepts it passes: the node's status and the node's body bytes
+   unchanged, with headers as for a successful response (`headers.keep`,
+   then `headers.add`). The first such matcher wins; which one has no
+   effect on the response.
+5. Otherwise a document with a `detail` member keeps its status as
+   `{"detail": ...}`, and anything else is 502 `{"detail": "Node returned
+   HTTP <status>"}`, as in revision 5. A body that is not a document is
+   never a `detail` document either, so the 64 KiB bound applies to the
+   revision 5 rule too.
+
+A route without `pass_typed`, and every route of a 1.2 manifest, is
+rendered exactly as revision 5 says. The edge never re-serialises a passed
+document, so its bytes are the node's.
+
+Differences from legacy, all deliberate: legacy re-serialised the document
+(`JSONResponse`), where the edge passes the node's bytes; legacy's USB surface checked typed documents before 401 and 403, so a typed
+node 403 reached the client as 403, which is now the credential 502; and
+legacy tested code prefixes per route group (`usb.`, `backup.`, `storage.`
+and others), which a route expresses with `pattern` or leaves out.
+
+### Fault codes
+
+A fault is one of nine values, and no detail text crosses the wire: a
+handler's message stays in its own log. Consumers of a fault that has
+several causes cannot tell them apart. R-automation's scenario activation
+answers `conflict` when a scenario's node is offline, and its callers see
+`conflict` without `scenario_node_offline`. With ABI 1.3 a fault may carry a
+code:
+
+```json
+{"protocol_version": 1, "request_id": "rpc-1", "result": {"Err": "conflict", "code": "scenario_node_offline"}}
+```
+
+- `code` is 1 to 64 characters of `[a-z0-9_.]` and nothing else (a final
+  newline breaks it, whatever a regular-expression `$` allows). It is an identifier the
+  sender defines and documents with its contract, never user text, a
+  message, an object ID or a secret. A capability may prefix it with its own
+  name (`automation.scenario_node_offline`).
+- It is allowed beside `Err` in any response at 1.3, from either side, and
+  never beside `Ok`. The fault alone decides the HTTP status, receipts,
+  retries and every other rule; a receiver that does not know a code treats
+  the fault as if it had none.
+- An SDK sends a code only on a 1.3 connection. Given a code that breaks the
+  grammar, it sends the fault without one and logs that it dropped a code
+  and its length, never its value, since the value may be user text. A
+  receiver that gets a code that breaks the grammar at 1.3 treats the
+  response as invalid (`backend_unavailable` for the request it answers); a
+  code below 1.3 closes the connection ([ABI 1.3](#abi-13)).
+- The core relays a provider's code unchanged to an `rpc` caller on a 1.3
+  connection and removes it for a caller below 1.3. A receipt keeps the
+  code; a replay to a connection below 1.3 removes it. The core adds no
+  code of its own to faults it originates in this revision.
+- The edge adds a fault's code to the error body as a top-level member,
+  `{"detail": "conflict", "code": "scenario_node_offline"}`, under either
+  `error_profile` (under `legacy` beside that profile's `detail`, for
+  example `{"detail": "Not Found", "code": "scenario.unknown"}`). The edge's
+  own answers, which come from no fault, have no code.
+
+### Secrets close
+
+`secrets.close` is part of the core contract (K-core.4) and needs no change
+to this contract: it is an `rpc` method like any other.
+
+### Revision 6 summary
+
+| # | Area | Revision 5 | Revision 6 |
+|---|---|---|---|
+| 1 | Typed node errors under `errors: map` | Without `detail`: 502 `Node returned HTTP n` | ABI 1.3 `forward.pass_typed`: matchers of statuses and a JSON Schema subset predicate; matched documents pass with status and bytes |
+| 2 | Node 401 and 403 | Always 502 `node_credential_rejected` | Unchanged; no matcher passes them, and listing 401 or 403 is rejected |
+| 3 | Error body inspection | Unbounded | At most 64 KiB, identity encoding and strict JSON, or the body is no document (502) |
+| 4 | Fault detail | Fault value only | ABI 1.3 `code` beside `Err`, `[a-z0-9_.]{1,64}`, never user text; relayed to 1.3 callers, rendered as `"code"` by the edge |
+| 5 | `secrets.close` | — | No contract change (core contract K-core.4) |
+| — | ABI | 1.2 | 1.3, negotiated; a code below 1.3 closes the connection |
 
 ## Pending joint review
 
@@ -1908,7 +2100,12 @@ result framing, Connection-listed headers, rpc body limits, early-answer
 closes, stream ID conflicts, the backoff schedule, credential routes in
 manifests, sets, the edge and the recheck, log redaction, the edge-forward
 policy, cookies on plain http and deletions, application message splitting
-and call deadlines.
+and call deadlines. For revision 6 it checks `pass_typed` in manifests (ABI
+1.3 gating, `errors: map` only, no listed 401 or 403, ranges, the schema
+subset and patterns), the edge's evaluation order, the 64 KiB inspection
+bound, encodings and strict JSON, that the body predicate agrees with a
+JSON Schema 2020-12 validator, and fault codes in responses, SDK sends,
+relays, replays and edge bodies.
 
 The [conformance suite](../../../conformance/suites/core/test_controller_capability.py)
 runs the [manifest vectors](../../../conformance/golden/controller-capability-v1.json)
@@ -1917,7 +2114,9 @@ revision 4 vectors are in their `revision_4` sections, with the ABI 1.1
 example manifest `example.edge` in `manifests_r4`, signed with ML-DSA-65 and
 the ML-DSA-65+Ed25519 composite. The revision 5 vectors are in the `revision_5`
 sections, with the ABI 1.2 example manifest `example.credential` in
-`manifests_r5`, signed with ML-DSA-65. The
+`manifests_r5`, signed with ML-DSA-65. The revision 6 vectors are in the
+`revision_6` sections, with the ABI 1.3 example manifest `example.typed` in
+`manifests_r6`, signed with ML-DSA-65. The
 vectors carry real ML-DSA-65, ML-DSA-87, Ed25519 and composite signatures from
 test-only keys. They are verified when the `cryptography` package provides
 ML-DSA; otherwise policy is checked with any well-formed signature from a

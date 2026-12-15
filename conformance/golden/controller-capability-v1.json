@@ -6466,5 +6466,1146 @@
         "receipt": true
       }
     ]
+  },
+  "manifests_r6": {
+    "example.typed": {
+      "schema": "org.ozma.controller-capability/1",
+      "manifest": {
+        "id": "example.typed",
+        "version": "0.1.0",
+        "contract": {
+          "major": 1,
+          "minor": 3
+        },
+        "implementation": "python-process",
+        "origin": {
+          "kind": "in-tree"
+        },
+        "entrypoint": "ozma_example_typed:capability",
+        "worker_group": "examples",
+        "provides": [
+          {
+            "contract": "org.ozma.controller.example-typed",
+            "major": 1,
+            "minor": 0
+          }
+        ],
+        "requires": [
+          {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "min_minor": 0,
+            "methods": [
+              "nodes.list"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "id": "buses",
+            "path": "/api/v1/example-typed/nodes/{node_id}/buses/{rest:path}",
+            "methods": [
+              "GET",
+              "POST"
+            ],
+            "scope": "write",
+            "kind": "http",
+            "forward": {
+              "errors": "map",
+              "pass_typed": [
+                {
+                  "status": [
+                    {
+                      "from": 400,
+                      "to": 499
+                    },
+                    501,
+                    503
+                  ],
+                  "body": {
+                    "type": "object",
+                    "required": [
+                      "code",
+                      "error"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "error": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                {
+                  "status": [
+                    501
+                  ],
+                  "body": {
+                    "type": "object",
+                    "required": [
+                      "supported",
+                      "capability"
+                    ],
+                    "properties": {
+                      "supported": {
+                        "const": false
+                      },
+                      "capability": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "headers": {
+                "add": {
+                  "cache-control": "no-store"
+                }
+              }
+            }
+          },
+          {
+            "id": "usb",
+            "path": "/api/v1/example-typed/nodes/{node_id}/usb",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "pass_typed": [
+                {
+                  "status": [
+                    {
+                      "from": 400,
+                      "to": 599
+                    }
+                  ],
+                  "body": {
+                    "type": "object",
+                    "required": [
+                      "code",
+                      "error"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "pattern": "^(usb\\.|usb-)"
+                      },
+                      "error": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "status",
+            "path": "/api/v1/example-typed/nodes/{node_id}/status",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "map"
+            }
+          },
+          {
+            "id": "scenario",
+            "path": "/api/v1/example-typed/scenarios/{id}/activate",
+            "methods": [
+              "POST"
+            ],
+            "scope": "write",
+            "kind": "http"
+          }
+        ],
+        "events": {
+          "publish": [],
+          "subscribe": []
+        },
+        "resources": [],
+        "dispatch": {
+          "template": {
+            "id": "controller.example-typed",
+            "revision": "1"
+          },
+          "instance_key": "singleton"
+        },
+        "lifecycle": {
+          "health_timeout_ms": 5000,
+          "drain_timeout_ms": 10000
+        }
+      },
+      "signatures": [
+        {
+          "algorithm": "ml-dsa-65",
+          "key_id": "pq-2025",
+          "signature": "ada9957bc9d348ee40a12ad51706463975dcdc313ec6356bbdfbf14666ab926db68305f49ef6aa03e3f92eb655699e5f1f3c1d22ea1c381f6f952d1e8d6d1c7620902f18fed6998d30834b19f94c2bcb8aa52d7a6dba961dc4d9bd7d9680c06987ce67fd3a0470468d9fd531eb0c426a26c002f334829eb9b0666cc382f7515200c40365c9adb2782ea4bca5b31125d691715c0ffc8604e6a2c73d55cb4a21e6e2fd687ddad5a833556631c26c15cf551ba2b4a95fad53ca630c6d102fee132d40e561ebd4ec2237d4ebd3cdf92b483075e19697e9fa670bd4f1c0d7e743195420f0f7b591dca19cdae960cb8af6615b2308788f107260a57cee5ad84a31bdfe50c0bd0677c10affbe69564144b064d7520ec98cb470ee488ce5c31713ec8d1553d0d2622549e0d3ccdd545e70b33aaa8443fdb683d5f07521a1ccbb501f268b5eb477dbfc0047c3767a649b76cf8923525adc34dc43d6923aff2020f589f736f1148df5babbe11dc8ab3ca46fdd2b7a5762828d11e677e1bfeb87f287da6b5b41bcf19246824404ad8d6c2160ade3255738643d8e44d751e9d33828beb13aaa10cd8553432cc208b0f84c8dcf01db7b213331b70ac9901b04f7222872c87e4d7c25852d9d37cfcbc8c38febc3e3e790d37a187291b86026d49da4a8b2c613d6d7332610dba08efa582bc697982f7e61192406b31fba1d95ec197ec45fc8282daae3823b9549220a6f52b8b0fd126c6d0641c2898b9a22754de6632fddf0a7b0520b906e5678bf030b9daf59fc262ed09777a502e46c3c5831a5e360292e25bc765c528d39c85ad4c650a32385d6b457be88dd61a27094abeaead9856ca6160525cec6db66901827ab0c0d87f0b1d4eb4dd373e61c1d9d9a2803850e56f23b29f9fadac7e81da0f98f18e5e2d3d3cb90e418776eb17d38a24e09d5744011222b2e03041a8c6dceb44f22b79886fbc94ddd03afec385613e188427803991d34147fc667bec605b692d9f8dc0ca8e98e96468c981c08476bcfb90b850130e8bdda5d6abc4825cd1931735abb4c2178726b4857944518b098d55b1c7134819b6af4f8c36dce3e1dc3006280fd1de36af5f92636766911021c071899b2117259e2419295b01f7d8d6c223b0cbfe801c7111f45db08f6c70a38257008d5e2c54f217cc7d238dd58b483fbcee952a98825bc83392b81c043ccc559f5c625af531f7e282fe913180b7879039481efb4f15dbf4f0f5992654cce00ff44416834d83f8b4919c3119d891216bec066fb95e622aab9d0a264e542c75fa5f676a36d73979fcaab27fc7479925def4c0c8c255e78c76872198b739ce8ddf6b3c8e9b4e12a3c129fdeee0b389d10c78c170feb333907ec43469deaf11f7f67d498c4fd32b162452549484c069116fb2a1fc1105cf6bc6ae0425e57f3ab1ac704f29e624ec217c7f08b4a4335763df5a0c72473f88b5b1ff08935e2c4c335bf050d4380d0e811e122fd8af95318e2585537cc36cdbe3c27d2501933fc7ed1265082ba2fab934bbf9f5e2e3e743be0d7a8b68686323fedd0938d0191188fc1134831f54bb941a47510d50e858bb6043319532472cd58ec66f37f3f1a2ceb39baec9b7c6e311e2023d72d43b501a34611bc60372ba731327eb6f861a2d83b5025673e6736634c8e834ba586125bc1adc7cc544e4ecffebb9ec09fbd936104df42efd1c8255ba50714d66fb600c5799b49ede9a1ef35e5d2fe8f0416da5448a74bd41a3de78f1f1aa26beb0754d999346bb36c7465313e6831416f287007c80f635c659cc391d438889c4fa40a70bcd02607eaf25b1c4b3876e0b83311ad2d9d29c231759c355ee6d9a094c4b4f38f2d920f46d751981d591e0320ddae90f124f95991e7c2ad295179e94ebc90f7b4a6f2601f988e27457dee6e1995003fa7100e6f5e7de65d00e2adda84b34f78f9d65ab227695c8d7fa3932848a4481128b9cf4d54f389915ec8aaf95c9b2ff4d512c0aef95ca90e4bbdba641868b1fd965aa9ddc33272b87a95a9d77cffaec5894115b284f4c3c06a5910e9e666be3fb6f325e9ff776b36a85b92d45f61dcd165375f35136cfa19e8f3a3aab89687957d4ffe7166cee5dbf6c7bbd41de6b89e7c55cccb1b477d5cfc833bbce34f7554ad7fd2e52d07f5ad7b518e07b46a1bb87d3e50d9a7bb2b3bdebf3bf6ed3c38f492254ed92ac1143425bfa5458669ef51801be90faae8a63ee2419d5bda0aa4976bfa5361eacded2ef81fec297bfee91ffe526f7f89547ee02aef401be9b498d0af44444055de2bb7e62ce55994a7a87342a9e286ce20e865fe13743454e053e89fe775b1a3d6375ab0e5104eeb631bde7f3a7153a29e07db8247df504cc888f5e2c1a128c60ad572f8b44196f881fbf733d48e3e278dd4598fb36fca0135ccd962db0a6689e09b8a7de072ce991af4f13d76adda5e1c0dc6dc40807bfd6404bd5f2f3597cd27b3b4057fcaf5c97307b1673e69710fb7f5e2299464a71d47289339f7ab1845c091b0b3a130b5a2596b09131ded2034361c39da814d9d3ae703900b96b35ef1448f7b988087e58bf3769f4e6bd81ce0c298c6c5b49d3992721dbe9109500b6b9c3365fe32cceaaa6a656cc1ed7c3ae3ff1c7a3e90f6402b1db216d43cf99d936ffeee8d0359570bacd1797e3ce0f13c79dd587989661641ab341dc333f276eb1684deb87a90fe52aaa689fe8381045938bb741712c344bca5e7de5d01b454362e0cfa31312a46c80ea5884110c8aa35dec6905c0927b64901801550fb46f41dec18a54cf5a6aac9c8202f55ca82729adc48465cfbdfb758550515ac2904ddc7f4bc0b1931b4ffaafc7f24dcab7e61e2318c424313c046b2a941fe019d2c290330c104c73c23b8fb159129e611bc66c120aa2b95b7687643a90e90069c1ec547955e47da849e0a86ebce181fe4d8a727e86a2c39b502a28b65c17501b40e40e549cc9f53a78c271d90103190633c1a329308e763047e793269caaeb12a96eeb96ea315070d8d49d23b03ac4345ab792ba27a1b6186448e86044b2f62ee24b02b4acb036276eaed134a547803790925173b28b4739f757e4b7a47974353a017c90c86e81d2cc89436d29567811d08671cf837a40c12b4d8756f833fc97a4dbed9a9b3a779785ef89237fa3be44ab11baab65d575c3a5b40ae650d3428d9118c7e4a6200bd2b45155bbf380a2403ca41ccea3921952f93fcbf35a5ca6a501cbb9d78a10efb30fe6e6f8789993b2536c864c3b54ce3e0ee4cf19d15d7e51f79552a75b8213aad990221d7769bb8166133c8bd8bac08834d0fd1190860fda098facbf424ad384da938395e0ee70061862a404cd83297efd0c8faba1c565fa99f81a317a29d02738f2bd54f337faed0424769e7937f06a9383da007e32c543f651884f7fa1bac057aea4c80e0f83d45bb9f60795326299b22bc87a4662fceb688ee6702d9e034b56ea11a60da16151b8a21512551da92c7ad2415fb577301bec814aa93380830382346835da69c7f999d8a7c65a05b40a9487ecfc4455b21425615b3d563bb1740bc018d3f60712eadeaf4a329ef11001fa25d1e5763fa87388e1961890f341c642070da652ccf8822abfa33d1d35a5ad9749451953eadedea6b3cd9f1bef09c13f418a3153f4708229bb3c93e29ffc87aea39fa7ac662963f56de2eb82c1a3b9b307b52b3fa399da4f609e447aa1f2f1d3909562210ee6c6f16fc96ee182342b33c9733760339c3f701a6f509fb2ee65e9eff557c906951a839408efccfda10ccba6ea4ee6503798a64be451915dfe805ffc54275d4679b51123e02d99f4681b3eb1ac927ca21ac038d6d54f07f67412c56977c1da7b26f73e2b9c57bcd017d7c752e4af9af91d498d9a92f3de33516b29e48f9be31226c7b1fd3fa006fbad3a9f5cd93c49465dc02d859405e50cf41ae45b68bcf099ac5647e7bf310de89e12df9b8dbd0bd17ed090d0669d7965f66ce5d36221a88e8cd73f7af624bda06357f90095afe46fde94b742031844b64c654aca2559da654f0b794ee958c27bbff2550a51439d7e3ea16a292db850a92f742ee31917819fa55e646eeca36a8ccb33eb3ef37186ea1379cd0ddc184e8b1a1bde14bb8d8887970927d707023d3164ed10a9376b43f6563ecbf748dbfd3a1b5027dd12cf4d5e3cec5d5f583e05c1b16ab917a4754ef084b28e6421756a7efb399ba92e363acc998f28c635973bea1e8ed7196324b269ffd922b4c9152cd8ac0033d08afdb6e0502801e1d94b3ce567da362f6d34b993552778349c80bb5b0b57d515adbfe948b98514b15105d377d3d42c88308cce6a7d8fc2cef911adb7608a6990bb6e87f1ec2ba20e4620aacc51ef7968011ee2c13f000cd42d89265a75b1d75d75098fb5074e1ee7a32c2ccee86aa1b974b46f5c3254e00259d168524679da6054f0d1421f8c09ee9d97ea669137f6cab77d9c829529da098ef29e355aab0c95b8570f63b855300d25e68b6c5298ec472c2bca65fa038505b7c5590752df1dc7e6b49fa9f9a884a83de8948e7d84b6746cec4ecbca1ea6c9cf67225936be9a916455152d1060d18a2b2d9deea0d1f263ac9dbef253334435e72f80c19287ea4608ff30000000000000000000000000000000000000000050d141b2023"
+        }
+      ]
+    }
+  },
+  "revision_6": {
+    "$comment": "Revision 6 (contract ABI 1.3). example.typed in manifests_r6 is signed with ML-DSA-65 (pq-2025). Sets are the revision 5 set plus example.typed, against core (ABI 1.3) and the revision 5 route_policy.",
+    "core": {
+      "contract": {
+        "major": 1,
+        "minor": 3
+      },
+      "contracts": [
+        {
+          "contract": "org.ozma.controller.core",
+          "major": 1,
+          "minor": 3
+        }
+      ],
+      "topics": [
+        {
+          "topic": "org.ozma.controller.core.node.online",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.core.focus.changed",
+          "major": 1
+        }
+      ],
+      "reserved_routes": [
+        {
+          "id": "auth",
+          "path": "/api/v1/auth/{rest:path}"
+        },
+        {
+          "id": "nodes",
+          "path": "/api/v1/nodes",
+          "methods": [
+            "GET",
+            "POST"
+          ]
+        },
+        {
+          "id": "node",
+          "path": "/api/v1/nodes/{node_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "users-me",
+          "path": "/api/v1/users/me",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "user",
+          "path": "/api/v1/users/{user_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "capabilities",
+          "path": "/api/v1/capabilities",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "events",
+          "path": "/api/v1/events",
+          "methods": [
+            "GET"
+          ]
+        }
+      ],
+      "hosts": [
+        "controller.home.arpa"
+      ]
+    },
+    "manifest_cases": [
+      {
+        "name": "the revision 6 example manifest",
+        "manifest": "example.typed",
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "pass_typed needs ABI 1.3",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 2
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.3"
+      },
+      {
+        "name": "pass_typed with errors relay",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "errors"
+            ],
+            "value": "relay"
+          }
+        ],
+        "expected": "reject",
+        "reason": "pass_typed needs errors map"
+      },
+      {
+        "name": "pass_typed with errors omitted (map by default)",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "errors"
+            ],
+            "remove": true
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "a range spanning 401 and 403 is allowed",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "status"
+            ],
+            "value": [
+              {
+                "from": 400,
+                "to": 599
+              }
+            ]
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "401 listed",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "status",
+              1
+            ],
+            "value": 401
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "403 listed",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "status",
+              1
+            ],
+            "value": 403
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a status below 400",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "status",
+              1
+            ],
+            "value": 302
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a status above 599",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "status",
+              1
+            ],
+            "value": 600
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "an empty range",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "status",
+              0
+            ],
+            "value": {
+              "from": 499,
+              "to": 400
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "is empty"
+      },
+      {
+        "name": "no statuses",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "status"
+            ],
+            "value": []
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "no matchers",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed"
+            ],
+            "value": []
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "nine matchers",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed"
+            ],
+            "value": [
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "body without type object",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "type"
+            ],
+            "remove": true
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "body of type array",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "type"
+            ],
+            "value": "array"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "body without required",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "required"
+            ],
+            "remove": true
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "body with empty required",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "required"
+            ],
+            "value": []
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "body with additionalProperties",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "additionalProperties"
+            ],
+            "value": false
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "nested properties",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code"
+            ],
+            "value": {
+              "type": "object",
+              "properties": {
+                "a": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a keyword outside the subset",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code"
+            ],
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "an empty property schema",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code"
+            ],
+            "value": {}
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "an unanchored pattern",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code",
+              "pattern"
+            ],
+            "value": "usb\\."
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a pattern with regular-expression operators",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code",
+              "pattern"
+            ],
+            "value": "^usb.*"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a pattern of eight literals",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code",
+              "pattern"
+            ],
+            "value": "^(a|b|c|d|e|f|g|h)"
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "a pattern of nine literals",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code",
+              "pattern"
+            ],
+            "value": "^(a|b|c|d|e|f|g|h|i)"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a pattern without type string",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code"
+            ],
+            "value": {
+              "pattern": "^usb\\."
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "pattern needs type string"
+      },
+      {
+        "name": "a const of another type",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code"
+            ],
+            "value": {
+              "type": "string",
+              "const": 7
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "is not of type"
+      },
+      {
+        "name": "an enum of scalars",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code"
+            ],
+            "value": {
+              "enum": [
+                "i2c.busy",
+                "spi.busy",
+                null,
+                1
+              ]
+            }
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "an enum holding an object",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              0,
+              "forward",
+              "pass_typed",
+              0,
+              "body",
+              "properties",
+              "code"
+            ],
+            "value": {
+              "enum": [
+                {
+                  "a": 1
+                }
+              ]
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "pass_typed on a websocket route",
+        "manifest": "example.typed",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              2,
+              "kind"
+            ],
+            "value": "websocket"
+          },
+          {
+            "path": [
+              "manifest",
+              "routes",
+              2,
+              "forward",
+              "pass_typed"
+            ],
+            "value": [
+              {
+                "status": [
+                  500
+                ],
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "is for http routes"
+      }
+    ],
+    "set_cases": [
+      {
+        "name": "the revision 6 set",
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "a core serving ABI 1.2 does not admit example.typed",
+        "patch": [
+          {
+            "core": true,
+            "path": [
+              "contract",
+              "minor"
+            ],
+            "value": 2
+          }
+        ],
+        "expected": "reject",
+        "reason": "example.typed"
+      }
+    ]
   }
 }

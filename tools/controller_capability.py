@@ -29,6 +29,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import struct
 import sys
@@ -47,7 +48,15 @@ DRAFT_ABI = {'major': 1, 'minor': 0}
 ABI_1_1 = {'major': 1, 'minor': 1}
 # Revision 5 adds the 1.2 features (additive): route credential, context.credential,
 # egress ranges and enforcement, and core_receipts in every hello result.
-ABI = {'major': 1, 'minor': 2}
+ABI_1_2 = {'major': 1, 'minor': 2}
+# Revision 6 adds the 1.3 features (additive): a fault code beside Err, and the
+# typed-error matcher forward.pass_typed in manifests.
+ABI = {'major': 1, 'minor': 3}
+# A fault code (ABI 1.3): bounded, machine-readable, never user text.
+FAULT_CODE = re.compile(r'[a-z0-9_.]{1,64}')
+# The most node error body bytes the edge buffers to decide how to render a
+# forwarded node error (revision 6); a larger body is not inspected.
+FORWARD_INSPECT_BYTES = 64 * 1024
 # A JSON number token on the wire is at most this many characters (sign, digits,
 # fraction and exponent). Longer tokens make the frame invalid JSON (close).
 MAX_NUMBER_CHARS = 1024
@@ -827,6 +836,12 @@ def abi12_manifest_features(manifest):
     return used
 
 
+def abi13_manifest_features(manifest):
+    """The ABI 1.3 manifest fields a manifest uses (revision 6): route forward.pass_typed."""
+    return [f'route {route["id"]} forward pass_typed' for route in manifest['routes']
+            if 'pass_typed' in route.get('forward', {})]
+
+
 # Header names that can never be a credential source: the controller's own
 # credentials and edge-owned headers. authorization is a source only on auth
 # none routes, where the edge authenticates nothing with it.
@@ -873,13 +888,105 @@ def _forward_header_forbidden(name):
 
 def check_forward_policy(capability, route):
     """route forward (ABI 1.2): only on http routes; keep and add never name a
-    credential, cookie, authentication challenge, hop-by-hop, ozma- or CORS header."""
+    credential, cookie, authentication challenge, hop-by-hop, ozma- or CORS header.
+    pass_typed (ABI 1.3) only with errors map; it never lists 401 or 403, which the
+    edge always maps; ranges ascend; pattern only on a string property."""
+    where = f'{capability}: route {route["id"]} forward'
     if route['kind'] != 'http':
-        raise ValueError(f'{capability}: route {route["id"]} forward is for http routes')
-    headers = route['forward'].get('headers', {})
+        raise ValueError(f'{where} is for http routes')
+    forward = route['forward']
+    headers = forward.get('headers', {})
     for name in list(headers.get('keep', [])) + list(headers.get('add', {})):
         if _forward_header_forbidden(name):
-            raise ValueError(f'{capability}: route {route["id"]} forward header {name} is not allowed')
+            raise ValueError(f'{where} header {name} is not allowed')
+    if 'pass_typed' not in forward:
+        return
+    if forward.get('errors', 'map') != 'map':
+        raise ValueError(f'{where} pass_typed needs errors map; relay passes every node error')
+    for i, matcher in enumerate(forward['pass_typed']):
+        for status in matcher['status']:
+            if isinstance(status, int) and status in NODE_CREDENTIAL_STATUSES:
+                raise ValueError(f'{where} pass_typed {i} lists {status}: a node 401 or 403 is never passed')
+            if isinstance(status, dict) and status['from'] > status['to']:
+                raise ValueError(f'{where} pass_typed {i} range {status["from"]}-{status["to"]} is empty')
+        body = matcher['body']
+        for name, prop in body.get('properties', {}).items():
+            if 'pattern' in prop and prop.get('type') != 'string':
+                raise ValueError(f'{where} pass_typed {i} property {name}: pattern needs type string')
+            for value in ([prop['const']] if 'const' in prop else []) + prop.get('enum', []):
+                if 'type' in prop and not _json_type_is(value, prop['type']):
+                    raise ValueError(f'{where} pass_typed {i} property {name}: '
+                                     f'{json.dumps(value)} is not of type {prop["type"]}')
+
+
+# Statuses the edge never passes from a node: the client would take them for its
+# own credential failure (revision 5).
+NODE_CREDENTIAL_STATUSES = frozenset({401, 403})
+
+
+def _json_type_is(value, name):
+    """JSON Schema type test for one of the subset's types."""
+    if name == 'integer':  # JSON Schema: any number with a zero fractional part, 1.0 included
+        if isinstance(value, Decimal):
+            return value == value.to_integral_value()
+        if isinstance(value, float):
+            return value.is_integer()
+        return isinstance(value, int) and not isinstance(value, bool)
+    if name == 'number':
+        return isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
+    if name == 'object':
+        return isinstance(value, dict)
+    return {'string': str, 'boolean': bool, 'null': type(None), 'array': list}[name] is type(value)
+
+
+def _prefixes(pattern):
+    """The literal prefixes of a pass_typed pattern: ^lit or ^(lit|lit...), where a
+    literal is [A-Za-z0-9_-] characters and \\. for a dot. The pattern is ECMA-262
+    under JSON Schema's unanchored search, so with the leading ^ it is a prefix test,
+    which an edge can evaluate without a regular-expression engine."""
+    body = pattern[1:]
+    if body.startswith('('):
+        body = body[1:-1]
+    return [alt.replace('\\.', '.') for alt in body.split('|')]
+
+
+def typed_match(schema, value):
+    """Evaluate a pass_typed body predicate, the JSON Schema subset of revision 6:
+    type object at the root, required names, and per property one level of type,
+    const, enum and a literal-prefix pattern. Every keyword means what JSON Schema
+    2020-12 says, so a JSON Schema validator gives the same answer."""
+    if not isinstance(value, dict):
+        return False
+    if any(name not in value for name in schema['required']):
+        return False
+    for name, prop in schema.get('properties', {}).items():
+        if name not in value:
+            continue
+        v = value[name]
+        if 'type' in prop and not _json_type_is(v, prop['type']):
+            return False
+        if 'const' in prop and not _json_equal(v, prop['const']):
+            return False
+        if 'enum' in prop and not any(_json_equal(v, e) for e in prop['enum']):
+            return False
+        if 'pattern' in prop and isinstance(v, str) and not any(v.startswith(x) for x in _prefixes(prop['pattern'])):
+            return False
+    return True
+
+
+def _json_equal(a, b):
+    """JSON Schema equality for the subset's scalars: true is not 1, 1 equals 1.0."""
+    if isinstance(a, bool) or isinstance(b, bool) or a is None or b is None:
+        return type(a) is type(b) and a == b
+    if isinstance(a, str) or isinstance(b, str):
+        return type(a) is type(b) and a == b
+    if isinstance(a, (dict, list)) or isinstance(b, (dict, list)):
+        return False
+    return Decimal(str(a)) == Decimal(str(b))
+
+
+def status_listed(status, statuses):
+    return any(status == s if isinstance(s, int) else s['from'] <= status <= s['to'] for s in statuses)
 
 
 def parse_cidr(cidr):
@@ -1049,6 +1156,9 @@ def verify_manifest(doc):
                          f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
     if m['contract']['minor'] < 2 and (used := abi12_manifest_features(m)):
         raise ValueError(f'{m["id"]}: uses ABI 1.2 ({"; ".join(used)}) but declares contract '
+                         f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
+    if m['contract']['minor'] < 3 and (used := abi13_manifest_features(m)):
+        raise ValueError(f'{m["id"]}: uses ABI 1.3 ({"; ".join(used)}) but declares contract '
                          f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
     for route in m['routes']:
         if 'credential' in route:
@@ -1379,8 +1489,22 @@ def valid_request_id(value):
     return isinstance(value, str) and 0 < len(value) <= 128 and set(value.encode()) <= REQUEST_ID_CHARS
 
 
-def envelope_kind(env):
-    """Return 'request' or 'response', or raise Close for a frame that is not an envelope."""
+def _result_shape(result, minor):
+    """A result is exactly {"Ok": v} or {"Err": f}; from ABI 1.3 also {"Err": f, "code": c}."""
+    if not isinstance(result, dict):
+        return False
+    if len(result) == 1 and set(result) <= {'Ok', 'Err'}:
+        return True
+    return minor >= 3 and set(result) == {'Err', 'code'}
+
+
+def envelope_kind(env, minor=None):
+    """Return 'request' or 'response', or raise Close for a frame that is not an envelope.
+
+    minor is the connection's negotiated contract minor (default: this ABI). Below
+    1.3 a result with a code is not an envelope, like any other extra member."""
+    if minor is None:
+        minor = ABI['minor']
     if not isinstance(env, dict) or set(env) not in (REQUEST_KEYS, RESPONSE_KEYS):
         raise Close('not a broker envelope')
     version, request_id = env['protocol_version'], env['request_id']
@@ -1389,19 +1513,18 @@ def envelope_kind(env):
     kind = 'request' if 'operation' in env else 'response'
     if kind == 'request' and (env['operation'] not in OPERATIONS or not isinstance(env['payload'], dict)):
         raise Close('unknown operation')
-    if kind == 'response' and not (isinstance(env['result'], dict) and len(env['result']) == 1
-                                   and set(env['result']) <= {'Ok', 'Err'}):
+    if kind == 'response' and not _result_shape(env['result'], minor):
         raise Close('result is not Ok or Err')
     return kind
 
 
-def check_envelope(env):
+def check_envelope(env, minor=None):
     """Return 'request' or 'response'. Raise Close, Discard or Fault('invalid_request').
 
     A request with an invalid request_id is discarded: a reply would have to
     echo the ID, and a response with an invalid ID is not a valid frame.
     """
-    kind = envelope_kind(env)
+    kind = envelope_kind(env, minor)
     version, request_id = env['protocol_version'], env['request_id']
     if not valid_request_id(request_id):
         raise Discard('request_id must be 1..128 of [A-Za-z0-9._-]')
@@ -1504,6 +1627,10 @@ def check_result(operation, result, phase=None, method=None):
     phase is the lifecycle phase, or for http the route kind ('http' or 'websocket').
     """
     if 'Err' in result:
+        # The schema's pattern is not enough in Python, whose $ also matches before
+        # a final newline; the code is the whole string.
+        if 'code' in result and not (isinstance(result['code'], str) and FAULT_CODE.fullmatch(result['code'])):
+            raise Fault('backend_unavailable', 'a fault code is [a-z0-9_.]{1,64}')
         return
     name = {'hello': 'helloResult', 'http': 'httpResult', 'stream': 'ack', 'event': 'ack'}.get(operation)
     if operation == 'lifecycle':
@@ -1888,7 +2015,7 @@ class Connection:
             return 'discard', None
         operation, _, phase = sent.partition(':')
         try:
-            check_envelope(env)
+            check_envelope(env, self.minor)
             check_result(operation, env['result'], phase)
         except (Fault, ValidationError) as error:
             raise Fault('backend_unavailable', f'invalid response: {error}') from None
@@ -1949,7 +2076,7 @@ class Connection:
         env, rest = read_frame(data)
         if rest:
             raise Close('bytes after frame')
-        if envelope_kind(env) == 'response':
+        if envelope_kind(env, self.minor) == 'response':
             return self._response(env)
         try:
             check_envelope(env)
@@ -2644,15 +2771,48 @@ NODE_TOKEN_REJECTED = {'detail': {'code': 'node_credential_rejected',
                                   'message': 'The node rejected the controller credential'}}
 
 
+def forward_inspect(node, limit=FORWARD_INSPECT_BYTES):
+    """The JSON document the edge reads from a node error body, or None.
+
+    The edge buffers at most limit bytes (64 KiB) of the body to decide. A body
+    that is larger (by its content-length, or as it arrives), carries a
+    content-encoding other than identity, or is not strict JSON (duplicate keys,
+    NaN, Infinity, invalid UTF-8, number tokens over 1024 characters) is not a
+    document: it is neither typed nor a detail document. node['body'] is the body
+    as text; node['json'] stands for a decoded document within the limit (the
+    revision 5 vectors)."""
+    if 'json' in node:
+        return node['json']
+    if 'body' not in node:
+        return None
+    for name, value in node.get('headers', []):
+        name, value = name.lower(), value.strip()
+        if name == 'content-encoding' and value.lower() != 'identity':
+            return None
+        if name == 'content-length' and (not value.isdigit() or int(value) > limit):
+            return None
+    data = node['body'].encode('utf-8')
+    if len(data) > limit:
+        return None
+    try:
+        return strict_loads(data)
+    except Close:
+        return None
+
+
 def edge_forward(route, node):
     """What the edge sends the client when a capability answers with
     ozma-node-forward (ABI 1.2 route forward; the default policy for routes without
     one): (status, headers, body), body 'node' for the node's bytes or a JSON value.
 
-    node is {'unreachable': True} or {status, headers, json?}: json is the node's
-    error document when it sent one with a detail member. A node 401 or 403 never
-    reaches the client as 401 or 403, which it would take for its own credential
-    failure: it is 502 node_credential_rejected under either errors mode."""
+    node is {'unreachable': True} or {status, headers, json? | body?} (see
+    forward_inspect). A node 401 or 403 never reaches the client as 401 or
+    403, which it would take for its own credential failure: it is 502
+    node_credential_rejected under either errors mode, whatever pass_typed says.
+    Under errors map a node error whose status a pass_typed matcher lists and whose
+    document its body predicate accepts (ABI 1.3) passes with its status and bytes
+    and the kept and added headers; then a document with a detail member keeps
+    its status as {"detail": ...}; anything else is 502."""
     policy = route.get('forward', {})
     keep = policy.get('headers', {}).get('keep', FORWARD_HEADERS_DEFAULT)
     add = policy.get('headers', {}).get('add', {})
@@ -2660,16 +2820,19 @@ def edge_forward(route, node):
     if node.get('unreachable'):
         return 502, json_type, {'detail': 'Node unreachable'}
     status = node['status']
-    if status in (401, 403):
+    if status in NODE_CREDENTIAL_STATUSES:
         return 502, json_type, NODE_TOKEN_REJECTED
-    if status >= 400 and policy.get('errors', 'map') == 'map':
-        document = node.get('json')
-        if isinstance(document, dict) and 'detail' in document:
-            return status, json_type, {'detail': document['detail']}
-        return 502, json_type, {'detail': f'Node returned HTTP {status}'}
     headers = [[n.lower(), v] for n, v in node['headers']
                if n.lower() in keep and not _forward_header_forbidden(n.lower())]
     headers = [h for h in headers if h[0] not in add] + [[n, v] for n, v in add.items()]
+    if status >= 400 and policy.get('errors', 'map') == 'map':
+        document = forward_inspect(node)
+        if document is not None and any(status_listed(status, m['status']) and typed_match(m['body'], document)
+                                         for m in policy.get('pass_typed', [])):
+            return status, headers, 'node'
+        if isinstance(document, dict) and 'detail' in document:
+            return status, json_type, {'detail': document['detail']}
+        return 502, json_type, {'detail': f'Node returned HTTP {status}'}
     return status, headers, 'node'
 
 
@@ -2785,6 +2948,39 @@ def edge_error(profile, status, scope=None):
         if status == 405:
             return {'detail': 'Method Not Allowed'}
     return {'detail': a4[status]}
+
+
+def fault_result(fault, code=None, minor=None):
+    """The result a sender writes for a fault: {"Err": fault}, with ABI 1.3 and a
+    valid code {"Err": fault, "code": code}. A code that is not [a-z0-9_.]{1,64}
+    is dropped, not sent: it may hold user text, so an SDK logs only that one was
+    dropped and its length. Below 1.3 the code is never sent."""
+    assert fault in FAULTS, fault
+    if minor is None:
+        minor = ABI['minor']
+    if code is not None and minor >= 3 and isinstance(code, str) and FAULT_CODE.fullmatch(code):
+        return {'Err': fault, 'code': code}
+    return {'Err': fault}
+
+
+def result_at(result, minor):
+    """A result as it is sent on a connection at minor: the core relaying a
+    provider's rpc result to its caller, or a receipt replayed to a retry. The
+    code stays at 1.3 and is removed below it; the fault itself never changes."""
+    if minor < 3 and 'code' in result:
+        return {'Err': result['Err']}
+    return dict(result)
+
+
+def edge_fault(profile, result, scope=None):
+    """(status, body) the edge answers for a fault result. The body is the
+    profile's body for the status (edge_error); a fault code (ABI 1.3) is added
+    as a top-level "code" member under either profile."""
+    status = http_status(result['Err'])
+    body = edge_error(profile, status, scope)
+    if 'code' in result:
+        body = dict(body, code=result['code'])
+    return status, body
 
 
 def wire_json(text):

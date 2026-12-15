@@ -3,7 +3,7 @@
   "core": {
     "contract": {
       "major": 1,
-      "minor": 2
+      "minor": 3
     },
     "handles": {
       "lh-audio-7f3a9c2e": [
@@ -11,7 +11,7 @@
         7
       ]
     },
-    "$comment": "This core is at contract ABI 1.2 (revision 5). Draft-1 frames are checked on a connection that negotiated 1.0 unless a vector gives minor. Frames from the capability are checked against the audio manifest."
+    "$comment": "This core is at contract ABI 1.3 (revision 6). Draft-1 frames are checked on a connection that negotiated 1.0 unless a vector gives minor. Frames from the capability are checked against the audio manifest."
   },
   "http_status": {
     "invalid_request": 400,
@@ -64,7 +64,7 @@
     {
       "name": "ABI minor too new",
       "sender": "capability",
-      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":3},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":4},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
       "state": "fresh",
       "expected": "unsupported"
     },
@@ -5156,7 +5156,7 @@
     "hello": {
       "retry": [
         {
-          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":3},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":4},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
           "expect": "unsupported"
         },
         {
@@ -5203,7 +5203,7 @@
           "expect": "unsupported"
         },
         {
-          "text": "{\"protocol_version\":1,\"request_id\":\"hello-2\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":3},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-2\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":6},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
           "expect": "unsupported"
         },
         {
@@ -6648,5 +6648,1670 @@
         "expected": "close"
       }
     ]
+  },
+  "revision_6": {
+    "$comment": "Revision 6 (contract ABI 1.3). forward cases run edge_forward on the routes of example.typed (manifests_r6 in the manifest vectors); node.body is the node body text, and node.pad, when present, sets member to x characters until the compact body is exactly bytes long. predicates evaluate a pass_typed body schema on value (or value_text, read as strict wire JSON) and agree with JSON Schema 2020-12. frames are responses from the capability to an outstanding rpc on a connection that negotiated minor. send: the result an SDK writes for a fault and a code; relay: a result as the core sends it on a connection at minor; edge: the HTTP status and body for a fault.",
+    "forward": {
+      "inspect_bytes": 65536,
+      "cases": [
+        {
+          "name": "typed 409 passes with its status and bytes",
+          "route": "buses",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"supported\":true,\"configured\":true,\"available\":false,\"code\":\"i2c.busy\",\"error\":\"I2C bus 1 address 0x50 is busy\",\"remediation\":\"Retry after it releases the resource.\"}"
+          },
+          "expect": [
+            409,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "typed 400 passes",
+          "route": "buses",
+          "node": {
+            "status": 400,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"invalid-json\",\"error\":\"expected value\"}"
+          },
+          "expect": [
+            400,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "typed 503 passes",
+          "route": "buses",
+          "node": {
+            "status": 503,
+            "headers": [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "etag",
+                "\"e1\""
+              ],
+              [
+                "set-cookie",
+                "n=1"
+              ],
+              [
+                "cache-control",
+                "max-age=60"
+              ],
+              [
+                "www-authenticate",
+                "Bearer"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"input-unavailable\",\"error\":\"input sink is unavailable\"}"
+          },
+          "expect": [
+            503,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "etag",
+                "\"e1\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "supported false 501 passes by the second matcher",
+          "route": "buses",
+          "node": {
+            "status": 501,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"supported\":false,\"surface\":\"display.console\",\"capability\":\"display\",\"reason\":\"Console capture is not implemented on this node.\",\"python_reference\":\"agent/display.py\"}"
+          },
+          "expect": [
+            501,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "typed 501 with code and error passes by the first matcher",
+          "route": "buses",
+          "node": {
+            "status": 501,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"rgb.effect_unsupported\",\"error\":\"Animated RGB effects are not implemented.\"}"
+          },
+          "expect": [
+            501,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "typed 401 is the credential 502 whatever the matcher says",
+          "route": "buses",
+          "node": {
+            "status": 401,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ],
+              [
+                "www-authenticate",
+                "Bearer"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"auth.required\",\"error\":\"token required\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "name": "typed 403 is the credential 502 whatever the matcher says",
+          "route": "buses",
+          "node": {
+            "status": 403,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"i2c.not_allowed\",\"error\":\"not allowlisted\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "name": "typed 502 not listed: no detail, 502",
+          "route": "buses",
+          "node": {
+            "status": 502,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"i2c.io_failed\",\"error\":\"read failed\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 502"
+            }
+          ]
+        },
+        {
+          "name": "typed 504 not listed but with detail keeps status",
+          "route": "buses",
+          "node": {
+            "status": 504,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"detail\":\"bus timeout\"}"
+          },
+          "expect": [
+            504,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "bus timeout"
+            }
+          ]
+        },
+        {
+          "name": "a document without error is not typed",
+          "route": "buses",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"i2c.unknown\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 404"
+            }
+          ]
+        },
+        {
+          "name": "a detail document still keeps its status",
+          "route": "buses",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"detail\":\"Unknown bus surface\"}"
+          },
+          "expect": [
+            404,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Unknown bus surface"
+            }
+          ]
+        },
+        {
+          "name": "code of the wrong type is not typed",
+          "route": "buses",
+          "node": {
+            "status": 400,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"code\":7,\"error\":\"x\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 400"
+            }
+          ]
+        },
+        {
+          "name": "supported \"false\" as text is not typed",
+          "route": "buses",
+          "node": {
+            "status": 501,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"supported\":\"false\",\"capability\":\"display\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 501"
+            }
+          ]
+        },
+        {
+          "name": "supported false without capability is not typed",
+          "route": "buses",
+          "node": {
+            "status": 501,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"supported\":false}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 501"
+            }
+          ]
+        },
+        {
+          "name": "an array body is not typed",
+          "route": "buses",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "[{\"code\":\"a\",\"error\":\"b\"}]"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 409"
+            }
+          ]
+        },
+        {
+          "name": "a body that is not JSON",
+          "route": "buses",
+          "node": {
+            "status": 400,
+            "headers": [
+              [
+                "content-type",
+                "text/html"
+              ]
+            ],
+            "body": "<html>bad request</html>"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 400"
+            }
+          ]
+        },
+        {
+          "name": "duplicate keys are not strict JSON",
+          "route": "buses",
+          "node": {
+            "status": 400,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"code\":\"a\",\"code\":\"b\",\"error\":\"c\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 400"
+            }
+          ]
+        },
+        {
+          "name": "NaN is not strict JSON",
+          "route": "buses",
+          "node": {
+            "status": 400,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"code\":\"a\",\"error\":\"b\",\"n\":NaN}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 400"
+            }
+          ]
+        },
+        {
+          "name": "a content-encoded body is not inspected",
+          "route": "buses",
+          "node": {
+            "status": 400,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ],
+              [
+                "content-encoding",
+                "gzip"
+              ]
+            ],
+            "body": "{\"code\":\"a\",\"error\":\"b\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 400"
+            }
+          ]
+        },
+        {
+          "name": "a body of exactly 64 KiB is inspected",
+          "route": "buses",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"i2c.busy\",\"error\":\"\"}",
+            "pad": {
+              "member": "error",
+              "bytes": 65536
+            }
+          },
+          "expect": [
+            409,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a body one byte over 64 KiB is not inspected",
+          "route": "buses",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"i2c.busy\",\"error\":\"\"}",
+            "pad": {
+              "member": "error",
+              "bytes": 65537
+            }
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 409"
+            }
+          ]
+        },
+        {
+          "name": "a content-length over 64 KiB is not inspected",
+          "route": "buses",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ],
+              [
+                "content-length",
+                "70000"
+              ]
+            ],
+            "body": "{\"ok\":false,\"supported\":true,\"configured\":true,\"available\":false,\"code\":\"i2c.busy\",\"error\":\"I2C bus 1 address 0x50 is busy\",\"remediation\":\"Retry after it releases the resource.\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 409"
+            }
+          ]
+        },
+        {
+          "name": "a detail document over 64 KiB is not inspected either",
+          "route": "buses",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"detail\":\"\"}",
+            "pad": {
+              "member": "detail",
+              "bytes": 65537
+            }
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 409"
+            }
+          ]
+        },
+        {
+          "name": "success is unchanged",
+          "route": "buses",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":true}"
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "usb prefix usb. passes",
+          "route": "usb",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"usb.busy\",\"error\":\"gadget busy\"}"
+          },
+          "expect": [
+            409,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "usb prefix usb- passes at 500 (range 400-599)",
+          "route": "usb",
+          "node": {
+            "status": 500,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"usb-media-failed\",\"error\":\"mount failed\"}"
+          },
+          "expect": [
+            500,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "another prefix does not pass",
+          "route": "usb",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"backup.busy\",\"error\":\"busy\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 409"
+            }
+          ]
+        },
+        {
+          "name": "a prefix test is case-sensitive",
+          "route": "usb",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"USB.busy\",\"error\":\"busy\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 409"
+            }
+          ]
+        },
+        {
+          "name": "a usb-typed 403 is still the credential 502 (legacy passed it)",
+          "route": "usb",
+          "node": {
+            "status": 403,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"usb-denied\",\"error\":\"denied\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "name": "without pass_typed a typed error is 502 (A4.5)",
+          "route": "status",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"supported\":true,\"configured\":true,\"available\":false,\"code\":\"i2c.busy\",\"error\":\"I2C bus 1 address 0x50 is busy\",\"remediation\":\"Retry after it releases the resource.\"}"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 409"
+            }
+          ]
+        },
+        {
+          "name": "unreachable stays 502",
+          "route": "buses",
+          "node": {
+            "unreachable": true
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node unreachable"
+            }
+          ]
+        }
+      ]
+    },
+    "predicates": [
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "error"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "code": "a",
+          "error": "b"
+        },
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "error"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "code": "a"
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "error"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "code": null,
+          "error": "b"
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "error"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        "value": [
+          "code",
+          "error"
+        ],
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "error"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        "value": "code",
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "supported",
+            "capability"
+          ],
+          "properties": {
+            "supported": {
+              "const": false
+            },
+            "capability": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "supported": false,
+          "capability": "x"
+        },
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "supported",
+            "capability"
+          ],
+          "properties": {
+            "supported": {
+              "const": false
+            },
+            "capability": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "supported": 0,
+          "capability": "x"
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "supported",
+            "capability"
+          ],
+          "properties": {
+            "supported": {
+              "const": false
+            },
+            "capability": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "supported": null,
+          "capability": "x"
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "n"
+          ],
+          "properties": {
+            "n": {
+              "const": 1
+            }
+          }
+        },
+        "value_text": "{\"n\":1.0}",
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "n"
+          ],
+          "properties": {
+            "n": {
+              "const": 1
+            }
+          }
+        },
+        "value": {
+          "n": true
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "n"
+          ],
+          "properties": {
+            "n": {
+              "type": "integer"
+            }
+          }
+        },
+        "value_text": "{\"n\":1.0}",
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "n"
+          ],
+          "properties": {
+            "n": {
+              "type": "integer"
+            }
+          }
+        },
+        "value_text": "{\"n\":1.5}",
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "n"
+          ],
+          "properties": {
+            "n": {
+              "type": "number"
+            }
+          }
+        },
+        "value_text": "{\"n\":1.5}",
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "c"
+          ],
+          "properties": {
+            "c": {
+              "enum": [
+                "a",
+                null
+              ]
+            }
+          }
+        },
+        "value": {
+          "c": null
+        },
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "c"
+          ],
+          "properties": {
+            "c": {
+              "enum": [
+                "a",
+                null
+              ]
+            }
+          }
+        },
+        "value": {
+          "c": "b"
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "properties": {
+            "extra": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "code": "a"
+        },
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "properties": {
+            "extra": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "code": "a",
+          "extra": 1
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "error"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^(usb\\.|usb-)"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "code": "usb.x",
+          "error": ""
+        },
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "error"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^(usb\\.|usb-)"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "code": "usbx",
+          "error": ""
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "error"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^(usb\\.|usb-)"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        "value": {
+          "code": "xusb.x",
+          "error": ""
+        },
+        "expect": false
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "o"
+          ],
+          "properties": {
+            "o": {
+              "type": "object"
+            }
+          }
+        },
+        "value": {
+          "o": {}
+        },
+        "expect": true
+      },
+      {
+        "schema": {
+          "type": "object",
+          "required": [
+            "o"
+          ],
+          "properties": {
+            "o": {
+              "type": "array"
+            }
+          }
+        },
+        "value": {
+          "o": {}
+        },
+        "expect": false
+      }
+    ],
+    "fault_codes": {
+      "frames": [
+        {
+          "name": "a fault code at ABI 1.3",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"scenario_node_offline\"}}",
+          "expected": "accept"
+        },
+        {
+          "name": "a fault without code at ABI 1.3",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\"}}",
+          "expected": "accept"
+        },
+        {
+          "name": "a fault code at ABI 1.2",
+          "sender": "capability",
+          "minor": 2,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"scenario_node_offline\"}}",
+          "expected": "close"
+        },
+        {
+          "name": "a fault code at ABI 1.0",
+          "sender": "capability",
+          "minor": 0,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"scenario_node_offline\"}}",
+          "expected": "close"
+        },
+        {
+          "name": "a code beside Ok",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Ok\":{},\"code\":\"done\"}}",
+          "expected": "close"
+        },
+        {
+          "name": "detail beside Err",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"detail\":\"scenario_node_offline\"}}",
+          "expected": "close"
+        },
+        {
+          "name": "a code with user text",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"Scenario node is offline\"}}",
+          "expected": "backend_unavailable"
+        },
+        {
+          "name": "a code of 64 characters",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+          "expected": "accept"
+        },
+        {
+          "name": "a code of 65 characters",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+          "expected": "backend_unavailable"
+        },
+        {
+          "name": "an empty code",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"\"}}",
+          "expected": "backend_unavailable"
+        },
+        {
+          "name": "a code that is not a string",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":7}}",
+          "expected": "backend_unavailable"
+        },
+        {
+          "name": "a code with a hyphen",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"node-offline\"}}",
+          "expected": "backend_unavailable"
+        },
+        {
+          "name": "a code ending in a newline",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"scenario_node_offline\\n\"}}",
+          "expected": "backend_unavailable"
+        },
+        {
+          "name": "a dotted code",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"conflict\",\"code\":\"automation.scenario_node_offline\"}}",
+          "expected": "accept"
+        },
+        {
+          "name": "a code beside an unknown fault",
+          "sender": "capability",
+          "minor": 3,
+          "manifest": "example.typed",
+          "outstanding": {
+            "rpc-61": "rpc"
+          },
+          "text": "{\"protocol_version\":1,\"request_id\":\"rpc-61\",\"result\":{\"Err\":\"unknown_fault\",\"code\":\"x\"}}",
+          "expected": "backend_unavailable"
+        }
+      ],
+      "send": [
+        {
+          "fault": "conflict",
+          "code": "scenario_node_offline",
+          "minor": 3,
+          "expect": {
+            "Err": "conflict",
+            "code": "scenario_node_offline"
+          }
+        },
+        {
+          "fault": "conflict",
+          "code": "scenario_node_offline",
+          "minor": 2,
+          "expect": {
+            "Err": "conflict"
+          }
+        },
+        {
+          "fault": "conflict",
+          "code": "Node \"desk-1\" is offline",
+          "minor": 3,
+          "expect": {
+            "Err": "conflict"
+          }
+        },
+        {
+          "fault": "unavailable",
+          "code": null,
+          "minor": 3,
+          "expect": {
+            "Err": "unavailable"
+          }
+        },
+        {
+          "fault": "denied",
+          "code": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "minor": 3,
+          "expect": {
+            "Err": "denied"
+          }
+        }
+      ],
+      "relay": [
+        {
+          "result": {
+            "Err": "conflict",
+            "code": "scenario_node_offline"
+          },
+          "minor": 3,
+          "expect": {
+            "Err": "conflict",
+            "code": "scenario_node_offline"
+          }
+        },
+        {
+          "result": {
+            "Err": "conflict",
+            "code": "scenario_node_offline"
+          },
+          "minor": 2,
+          "expect": {
+            "Err": "conflict"
+          }
+        },
+        {
+          "result": {
+            "Err": "conflict",
+            "code": "scenario_node_offline"
+          },
+          "minor": 0,
+          "expect": {
+            "Err": "conflict"
+          }
+        },
+        {
+          "result": {
+            "Ok": {
+              "n": 1
+            }
+          },
+          "minor": 2,
+          "expect": {
+            "Ok": {
+              "n": 1
+            }
+          }
+        }
+      ],
+      "edge": [
+        {
+          "profile": "a4",
+          "result": {
+            "Err": "conflict",
+            "code": "scenario_node_offline"
+          },
+          "expect": [
+            409,
+            {
+              "detail": "conflict",
+              "code": "scenario_node_offline"
+            }
+          ]
+        },
+        {
+          "profile": "a4",
+          "result": {
+            "Err": "conflict"
+          },
+          "expect": [
+            409,
+            {
+              "detail": "conflict"
+            }
+          ]
+        },
+        {
+          "profile": "a4",
+          "result": {
+            "Err": "not_found",
+            "code": "scenario.unknown"
+          },
+          "expect": [
+            404,
+            {
+              "detail": "not_found",
+              "code": "scenario.unknown"
+            }
+          ]
+        },
+        {
+          "profile": "legacy",
+          "result": {
+            "Err": "conflict",
+            "code": "scenario_node_offline"
+          },
+          "expect": [
+            409,
+            {
+              "detail": "conflict",
+              "code": "scenario_node_offline"
+            }
+          ]
+        },
+        {
+          "profile": "legacy",
+          "result": {
+            "Err": "conflict"
+          },
+          "expect": [
+            409,
+            {
+              "detail": "conflict"
+            }
+          ]
+        },
+        {
+          "profile": "legacy",
+          "result": {
+            "Err": "not_found",
+            "code": "scenario.unknown"
+          },
+          "expect": [
+            404,
+            {
+              "detail": "Not Found",
+              "code": "scenario.unknown"
+            }
+          ]
+        }
+      ]
+    },
+    "hello": {
+      "manifest": "example.typed",
+      "cases": [
+        {
+          "offered": {
+            "major": 1,
+            "minor": 3
+          },
+          "expect": "accept"
+        },
+        {
+          "offered": {
+            "major": 1,
+            "minor": 2
+          },
+          "expect": "unsupported"
+        },
+        {
+          "offered": {
+            "major": 1,
+            "minor": 4
+          },
+          "expect": "unsupported"
+        }
+      ]
+    }
   }
 }
