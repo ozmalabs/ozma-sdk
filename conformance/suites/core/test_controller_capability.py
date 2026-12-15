@@ -767,8 +767,8 @@ class Revision4Manifest(unittest.TestCase):
         self.assertEqual(counted, [EDGE_DOC['signatures'][1]])
 
     def test_abi(self):
-        self.assertEqual(cc.ABI, {'major': 1, 'minor': 1})
-        self.assertEqual(EDGE['contract'], cc.ABI)
+        self.assertEqual(cc.ABI_1_1, {'major': 1, 'minor': 1})
+        self.assertEqual(EDGE['contract'], cc.ABI_1_1)
         self.assertEqual(cc.negotiate(cc.ABI, cc.DRAFT_ABI), cc.DRAFT_ABI)
         self.assertEqual(cc.abi_manifest_features(DOCS['audio']['manifest']), [])
         self.assertTrue(cc.abi_manifest_features(EDGE))
@@ -1088,6 +1088,292 @@ class Revision4Wire(unittest.TestCase):
             self.assertEqual(cc.canonical(json.loads(row['input'])).decode(), row['canonical'])
         for text in spec['rejected']:
             self.assertRaises(cc.Close, cc.wire_json, text)
+
+
+R5M = MANIFESTS['revision_5']
+R5W = WIRE['revision_5']
+CRED_DOC = MANIFESTS['manifests_r5']['example.credential']
+CRED = CRED_DOC['manifest']
+R5_DOCS = dict(R4_DOCS, **{'example.credential': CRED_DOC})
+BY_NAME.update({'example.credential': CRED})
+
+
+def r5_env(name):
+    return parse(R5W['digest']['requests'][name])
+
+
+class Revision5Manifest(unittest.TestCase):
+    def test_example_manifest_signature(self):
+        verify = crypto_verify()
+        if verify is cc.shape_verify:
+            self.skipTest('cryptography with ML-DSA is not installed')
+        trust = trust_table(MANIFESTS['trust'])
+        [signature] = CRED_DOC['signatures']
+        self.assertEqual((signature['algorithm'], signature['key_id']), ('ml-dsa-65', 'pq-2025'))
+        key = trust[(signature['algorithm'], signature['key_id'])]
+        self.assertTrue(verify(CRED_DOC, signature, key))
+        tampered = patched(CRED_DOC, [{'path': ['manifest', 'routes', 0, 'credential', 'kind'], 'value': 'share_grant'}])
+        self.assertFalse(verify(tampered, signature, key))
+        self.assertEqual(cc.admit(CRED_DOC, trust, verify=verify), [signature])
+        # Signing keeps RFC 8785: every earlier manifest verifies byte for byte.
+        for name, doc in list(DOCS.items()) + list(MANIFESTS['manifests_r4'].items()):
+            for sig in doc['signatures']:
+                if (sig['algorithm'], sig['key_id']) in trust:
+                    self.assertTrue(verify(doc, sig, trust[(sig['algorithm'], sig['key_id'])]), name)
+
+    def test_abi(self):
+        self.assertEqual(cc.ABI, {'major': 1, 'minor': 2})
+        self.assertEqual(CRED['contract'], cc.ABI)
+        self.assertEqual(cc.abi12_manifest_features(EDGE), [])
+        self.assertTrue(cc.abi12_manifest_features(CRED))
+        self.assertEqual(cc.negotiate(cc.ABI, cc.ABI_1_1), cc.ABI_1_1)
+
+    def test_manifest_cases(self):
+        for case in R5M['manifest_cases']:
+            with self.subTest(case['name']):
+                doc = patched(R5_DOCS[case['manifest']], case['patch'])
+                if case['expected'] == 'accept':
+                    cc.verify_manifest(doc)
+                elif case['reason'] == 'schema':
+                    self.assertRaises(ValidationError, cc.verify_manifest, doc)
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_manifest(doc)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_set_cases(self):
+        for case in R5M['set_cases']:
+            with self.subTest(case['name']):
+                docs, core = copy.deepcopy(R5_DOCS), R5M['core']
+                for patch in case['patch']:
+                    if patch.get('core'):
+                        core = patched(core, [patch])
+                    else:
+                        docs[patch['manifest']] = patched(docs[patch['manifest']], [patch])
+                policy = dict(R5M['route_policy'], **case.get('route_policy_patch', {}))
+                if case['expected'] == 'accept':
+                    self.assertEqual(sorted(cc.verify_set(list(docs.values()), core, policy)), sorted(docs))
+                else:
+                    with self.assertRaises(ValueError) as caught:
+                        cc.verify_set(list(docs.values()), core, policy)
+                    self.assertNotIsInstance(caught.exception, ValidationError)
+                    self.assertIn(case['reason'], str(caught.exception))
+
+    def test_authorization(self):
+        docs = list(R5_DOCS.values())
+        for case in R5M['authorization']:
+            with self.subTest(case['name']):
+                payload = {'route': case['route'], 'method': case['method'], 'path': case['path'], 'query': '',
+                           'headers': [], 'timeout_ms': 30000, 'context': case['context']}
+                env = {'protocol_version': 1, 'request_id': 'az-5', 'operation': 'http', 'payload': payload}
+                self.assertEqual(cc.check_envelope(env), 'request')
+                run(self, lambda: cc.check_inbound(BY_NAME[case['capability']], env, case['minor']) or 'ok',
+                    case['expect'])
+                if case['minor'] >= 2:
+                    run(self, lambda: cc.authorize_http(docs, payload, R5M['core']) and 'ok', case['expect'])
+                self.assertEqual(cc.needs_receipt(env, docs), case['receipt'])
+
+
+class Revision5Wire(unittest.TestCase):
+    def test_digest_collisions(self):
+        spec = R5W['digest']
+        for pair in spec['pairs']:
+            with self.subTest(pair):
+                a, b = r5_env(pair['a']), r5_env(pair['b'])
+                self.assertEqual(cc.request_digest(a, 'v1') == cc.request_digest(b, 'v1'), pair['v1_equal'])
+                self.assertEqual(cc.request_digest(a) == cc.request_digest(b), pair['v2_equal'])
+        for name, row in spec['digests'].items():
+            self.assertEqual(cc.request_digest(r5_env(name), 'v1'), row['v1'], name)
+            self.assertEqual(cc.request_digest(r5_env(name), 'v2'), row['v2'], name)
+        self.assertEqual(cc.DIGEST_VERSION, 'v2')
+        for row in spec['exact_canonical']:
+            self.assertEqual(cc.canonical_exact(cc.strict_loads(row['input'].encode())).decode(), row['canonical'])
+
+    def test_collision_receipts(self):
+        spec = R5W['digest']['receipts']
+        receipts = cc.Receipts(spec['ttl_ms'])
+        for i, step in enumerate(spec['steps']):
+            with self.subTest(i=i, step=step['op']):
+                env = r5_env(step['request'])
+                if step['op'] == 'begin':
+                    self.assertEqual(list(receipts.begin(env, step['at'])), step['expect'])
+                elif step['op'] == 'commit':
+                    receipts.commit(env, step['result'], step['at'])
+                else:
+                    receipts.restore(env, step['result'], step['expires'], step['version'])
+
+    def test_collision_fails_old_rule(self):
+        # The same sequence with every receipt keyed by digest v1 replays the wrong result.
+        old = cc.Receipts(600000)
+        a, b = r5_env('big-a'), r5_env('big-b')
+        old.restore(a, {'Ok': {'quota': 9007199254740993}}, 10 ** 9, 'v1')
+        self.assertEqual(cc.request_digest(a, 'v1'), cc.request_digest(b, 'v1'))
+        # Under the old rule (v1 rows without the exactness check) b would get a's result;
+        # revision 5 answers uncertain for a restored v1 row and conflict for a v2 row.
+        self.assertEqual(old.begin(b, 0), ('replay', {'Err': 'uncertain'}))
+        new = cc.Receipts(600000)
+        new.commit(a, {'Ok': {'quota': 9007199254740993}}, 0)
+        self.assertEqual(new.begin(b, 1), ('replay', {'Err': 'conflict'}))
+
+    def test_numbers(self):
+        spec = R5W['numbers']
+        self.assertEqual(cc.MAX_NUMBER_CHARS, 1024)
+        for row in spec['frames']:
+            with self.subTest(row['name']):
+                if row['expect'] == 'close':
+                    self.assertRaises(cc.Close, cc.strict_loads, row['text'].encode())
+                else:
+                    cc.strict_loads(row['text'].encode())
+        for row in spec['send']:
+            with self.subTest(row['name']):
+                env = {'protocol_version': 1, 'request_id': 'n-1', 'operation': 'event',
+                       'payload': {'topic': 'a.b', 'major': 1, 'data': {'n': 7 * 10 ** (row['digits'] - 1)}}}
+                run(self, lambda: cc.encode_frame(env) and 'ok', row['expect'])
+
+    def test_hello(self):
+        spec = R5W['hello']
+        handles = {h: tuple(b) for h, b in WIRE['core']['handles'].items()}
+        for name in ('retry', 'downgrade', 'limit'):
+            host = cc.Host(WIRE['core']['contract'], handles, manifest=AUDIO)
+            if name == 'downgrade':
+                host.register('audio', 7)
+                host.restart(receipts_persisted=False)
+                host.registered.discard(('audio', 7))
+            connection = host.connect()
+            for i, step in enumerate(spec[name]):
+                with self.subTest(sequence=name, i=i):
+                    body = step['text'].encode()
+                    try:
+                        outcome, value = connection.receive(struct.pack('>I', len(body)) + body)
+                    except cc.Close:
+                        outcome, value = 'close', None
+                    except cc.Fault as fault:
+                        outcome, value = fault.fault, None
+                    self.assertEqual(outcome, step['expect'])
+                    if 'result' in step:
+                        self.assertEqual(value, step['result'])
+                        cc.check_hello_result(value, value['contract']['minor'])
+                    self.assertEqual(connection.closed, step.get('closed', False) or outcome == 'close')
+        for row in spec['results']:
+            with self.subTest(row['name']):
+                run(self, lambda: cc.check_hello_result(row['result'], row['minor']) and 'ok', row['expect'])
+                if row['expect'] == 'ok':
+                    self.assertEqual(cc.reconnect_core_receipts(row['result']), row['core_receipts'])
+
+    def test_fences(self):
+        spec = R5W['fences']
+        receipts = cc.Receipts(600000)
+        for i, step in enumerate(spec['steps']):
+            with self.subTest(i=i, step=step['op']):
+                env = parse(spec['requests'][step['request']])
+                if step['op'] == 'begin':
+                    self.assertEqual(list(receipts.begin(env, step['at'])), step['expect'])
+                elif step['op'] == 'cancel':
+                    receipts.cancel(env, step['at'], step['effect_started'])
+                else:
+                    self.assertEqual(receipts.finish(env, step['result'], step['at']), step['expect'])
+        for row in spec['connection_loss']:
+            self.assertEqual(cc.on_connection_loss(row['inflight'], row['will_reconnect']), row['expect'])
+
+    def test_leases(self):
+        spec = R5W['leases']
+        manifests = {'audio-leased': spec['audio-leased'], 'none': {'resources': []}, 'example.credential': CRED}
+        for case in spec['cases']:
+            with self.subTest(case['name']):
+                if case['leases'] is not None:
+                    env = {'protocol_version': 1, 'request_id': 'life-5', 'operation': 'lifecycle',
+                           'payload': {'phase': 'register', 'generation': 7, 'timeout_ms': 5000, 'leases': case['leases']}}
+                    self.assertEqual(cc.check_envelope(env), 'request')
+                run(self, lambda: cc.check_lease_grants(manifests[case['manifest']], case['leases'], case['minor']) or 'ok',
+                    case['expect'])
+        for row in spec['enforcement']:
+            self.assertEqual(cc.network_enforcement(row['provider']), row['expect'])
+        grant = spec['egress']['grant']
+        for row in spec['egress']['cases']:
+            with self.subTest(row):
+                self.assertEqual(cc.egress_allows(grant, row['protocol'], row['host'], row['port']), row['expect'])
+
+    def test_http_framing(self):
+        for row in R5W['head']:
+            with self.subTest(row['name']):
+                run(self, lambda: cc.check_body_headers(row['result'], row['method']), row['expect'])
+                if row['method'] == 'HEAD':
+                    outcome = 'ok' if row['expect'] != 'invalid_request' else 'backend_unavailable'
+                    run(self, lambda: cc.check_result('http', {'Ok': row['result']}, 'http', 'HEAD') or 'ok', outcome)
+        hop = R5W['hop_by_hop']
+        self.assertEqual(cc.edge_request_headers(hop['request']['in']), hop['request']['expect'])
+        self.assertEqual(cc.edge_response_headers('x', 'r', hop['response']['in']), hop['response']['expect'])
+
+    def test_streams(self):
+        for row in R5W['rpc_body_limit']:
+            self.assertEqual(cc.rpc_body_limit(row['received'], row['limit']), row['expect'])
+        for row in R5W['answered_body_close']:
+            self.assertEqual(cc.answered_body_close(row['answer']), row['expect'])
+            self.assertEqual(cc.request_body_end(row['expect']['close_code']), 'too_large' if row['expect']['close_code'] == 1009 else 'aborted')
+        spec = R5W['stream_ids']
+        for row in spec['cases']:
+            env = {'operation': row['operation'], 'request_id': row['request_id']}
+            run(self, lambda: cc.check_stream_id(env, set(spec['open'])) or 'ok', row['expect'])
+        backoff = R5W['backoff']
+        self.assertEqual(cc.reconnect_delays(), backoff['expect'])
+        c = backoff['custom']
+        self.assertEqual(cc.reconnect_delays(c['initial_ms'], c['max_ms'], c['give_up_ms']), c['expect'])
+        self.assertLess(sum(backoff['expect']), cc.RECONNECT_GIVE_UP_MS)
+        self.assertEqual(max(backoff['expect']), cc.RECONNECT_MAX_DELAY_MS)
+
+    def test_credential_edge(self):
+        spec = R5W['credential_edge']
+        routes = {r['id']: r for r in CRED['routes']}
+        for row in spec['cases']:
+            with self.subTest(row):
+                self.assertEqual(list(cc.edge_credential(routes[row['route']], row['headers'], row['query'])), row['expect'])
+        env = parse(spec['log']['text'])
+        view = cc.log_view(env)
+        self.assertEqual(view['payload']['context']['credential'], spec['log']['expect_credential'])
+        self.assertNotIn(spec['log']['secret'], json.dumps(view))
+        self.assertIn(spec['log']['secret'], json.dumps(env))  # the frame itself is unchanged
+
+    def test_cookies(self):
+        spec = R5W['cookies']
+        for row in spec['cases']:
+            with self.subTest(row):
+                got = cc.edge_response_headers('identity-services', row['route'], [['set-cookie', row['value']]],
+                                               spec['policy'], row['plain_http'], spec['now'])
+                self.assertEqual(got != [], row['expect'])
+        for row in spec['unlisted']:
+            got = cc.edge_response_headers('identity-services', row['route'], [['set-cookie', row['value']]],
+                                           spec['unlisted_policy'], row['plain_http'], spec['now'])
+            self.assertEqual(got != [], row['expect'])
+
+    def test_forward(self):
+        routes = {r['id']: r for r in CRED['routes']}
+        for row in R5W['forward']['cases']:
+            with self.subTest(row):
+                status, headers, body = cc.edge_forward(routes[row['route']], row['node'])
+                self.assertEqual([status, headers, body], row['expect'])
+                self.assertNotIn(status, (401, 403))
+
+    def test_calls(self):
+        spec = R5W['calls']
+        for row in spec['timeouts']:
+            with self.subTest(row['name']):
+                run(self, lambda: cc.call_timeout_ms(row.get('requested_ms'), row.get('handling'), row.get('now')),
+                    row['expect'])
+        for row in spec['core_deadlines']:
+            self.assertEqual(cc.core_call_deadline_ms(row['payload'], row['received_at'], row.get('on_behalf_of')),
+                             row['expect'])
+
+    def test_messages(self):
+        for row in R5W['messages']['cases']:
+            self.assertEqual(cc.application_parts(row['size'], row['max_message_bytes']), row['parts'])
+            self.assertEqual(cc.websocket_message(row['size'], row['max_message_bytes'], 1), row['whole'])
+
+    def test_frames(self):
+        for row in R5W['frames']:
+            with self.subTest(row['name']):
+                outcome, _ = classify_r4(row)
+                self.assertEqual(outcome, row['expected'])
 
 
 if __name__ == '__main__':

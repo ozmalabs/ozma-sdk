@@ -1,4 +1,4 @@
-# Controller capabilities — draft 1, revision 4
+# Controller capabilities — draft 1, revision 5
 
 A controller capability is one separately packaged part of the Ozma
 controller: audio, media, a terminal service and so on. The controller core
@@ -30,7 +30,12 @@ answer-order, WebSocket authority and effect-signal rules; see
 [Revision 3](#revision-3). Revision 4 defines contract ABI 1.1, a set of
 additive wire and manifest features, and settles rules found while
 generating the capability contracts and running the grid pilot; see
-[Revision 4](#revision-4) and [ABI 1.1](#abi-11).
+[Revision 4](#revision-4) and [ABI 1.1](#abi-11). Revision 5 makes receipt
+digests exact, defines contract ABI 1.2 (credential-carrying routes, the
+edge-forward response policy, egress ranges with an enforcement report,
+`core_receipts` in every hello) and settles the questions the Python SDK
+raised against revision 4; see [Revision 5](#revision-5) and
+[ABI 1.2](#abi-12).
 
 ## Manifest
 
@@ -230,6 +235,8 @@ Each route is `{id, path, methods, kind}` with a `scope`, or with
 or `websocket`; a WebSocket route lists only `GET`. ABI 1.1 adds the
 optional `principals`, `client_cert` and, on WebSocket routes only,
 `max_message_bytes` (1 to 16 MiB, default 32768; see WebSocket below).
+ABI 1.2 adds the optional `credential` and, on `http` routes, `forward`
+([Revision 5](#credential-routes), [edge forward](#edge-forward-responses)).
 
 **Templates.** `path` is a template of segments separated by `/`:
 
@@ -345,6 +352,12 @@ never carries one (`invalid_request`), and the edge removes any
 client-supplied `x-ozma-client-cert` header on every route, so legacy code
 that read that header cannot be fooled.
 
+**Credentials and node forwarding (ABI 1.2).** A route may declare a
+credential its handler verifies itself (`credential`) and, for answers that
+hand the response to a node, how the edge renders it (`forward`); see
+[Credential routes](#credential-routes) and
+[Edge-forward responses](#edge-forward-responses).
+
 **Unauthenticated routes.** `auth` is `required` (the default) or `none`. A
 route with `auth: none` has no `scope`. The core forwards requests on it
 without authenticating them: it does not answer 401, it still removes
@@ -446,7 +459,9 @@ profile that local policy defines for destinations known only at run time
 (for example the peer controllers a grid health loop polls). `access` is
 `read-write`; `name` labels the use. Whether the destination is enforced
 depends on the host: under OzmaOS the provider applies it, and a conventional
-host may only be able to review it. Listening ports stay `port` leases.
+host may only be able to review it. Listening ports stay `port` leases. ABI
+1.2 adds destination ranges and an enforcement report
+([Revision 5](#egress-ranges)).
 
 **Overlap (ABI 1.1).** `overlap` is `forbid` or `allow`: whether two
 generations may hold the lease at the same time during a hot update. The
@@ -467,7 +482,9 @@ lease also carries `epoch`. The capability checks the list against its
 manifest before its register handler runs and answers a mismatch
 `invalid_request`, which fails the register. `leases` appears only in
 `register`. On a 1.0 connection delivery is core-local (environment or
-files) and outside this contract.
+files) and outside this contract. On a 1.1 connection `register` always
+carries `leases` when the manifest requests any; a `register` without them
+is `invalid_request` ([Revision 5](#register-leases)).
 
 **Fencing epochs (ABI 1.1).** Each exclusive lease has an `epoch`, an integer
 that the provider increases every time it grants the resource to a holder and
@@ -579,7 +596,8 @@ retires the generation (for example because the stored manifest no longer
 passes its re-evaluated signatures). The capability keeps its instance
 receipts, so a retry of work that committed while it was disconnected
 replays. Replies are never sent on a new connection: work that finishes
-after the connection was lost goes only to its receipt. Leases stay as
+after the connection was lost goes only to its receipt (see *Connection
+loss* under [Revision 5](#fences-and-connection-loss)). Leases stay as
 granted and are not delivered again. Streams (request and response bodies,
 WebSockets) of the old connection have ended. Requests the capability had
 outstanding at the loss are `uncertain` as for any lost connection; when
@@ -665,10 +683,11 @@ large: a receiver must not reorder members or round integers outside
 capability decodes them with order preserved and arbitrary-precision numbers
 (for serde, `preserve_order` and `arbitrary_precision`), and a Python one with
 the standard library. HTTP bodies travel as bytes in `body_b64` and stream
-chunks and are never re-serialised. The canonical form of the receipt
-digest and of manifest signing (RFC 8785, integers beyond 2^53 − 1 as
-doubles) is a separate, lossy form used only for those bytes and never
-replaces the value. Rejecting `NaN` and `Infinity` is an intended difference
+chunks and are never re-serialised. Manifest signing uses RFC 8785, which
+writes integers beyond 2^53 − 1 as doubles; receipt digests use the exact
+canonical form of [Revision 5](#exact-receipt-digests). Both are separate
+forms used only for those bytes and never replace the value. A number token
+is at most 1024 characters ([Revision 5](#number-length)). Rejecting `NaN` and `Infinity` is an intended difference
 from the legacy controller, which stored `NaN`.
 
 A receiver closes the connection, without a reply, when a frame's length is
@@ -726,8 +745,10 @@ request but is invalid fails that request with `backend_unavailable`.
 | `lifecycle` | core | `register`, `health`, `serve`, `drain`, `unregister`. |
 
 A frame of a kind its sender may not send gets `invalid_request`. Any frame
-other than `hello` before negotiation closes the connection, and a second
-`hello` gets `invalid_request`.
+other than `hello` before negotiation closes the connection, and a `hello`
+after negotiation gets `invalid_request`. A refused `hello` leaves the
+connection open and unbound, so the capability may send another
+([Revision 5](#hello-after-a-refusal)).
 
 ### hello
 
@@ -741,7 +762,8 @@ minor), the capability ID and generation bound to the handle,
 comes from the handle, never from a claim in the payload.
 
 With ABI 1.1 the hello may also carry `readmit` and the result `readmitted`,
-`phase` and `core_receipts` ([Lifecycle](#lifecycle)).
+`phase` and `core_receipts` ([Lifecycle](#lifecycle)). With ABI 1.2 every
+hello result carries `core_receipts` ([ABI 1.2](#abi-12)).
 
 ### ABI 1.1
 
@@ -773,6 +795,31 @@ The 1.1 fields are:
 
 A manifest that uses a 1.1 manifest field declares `contract` minor 1 or
 later and is not admitted by a core that serves only 1.0.
+
+### ABI 1.2
+
+Revision 5 defines 1.2, additive in the same way as 1.1: a core that
+implements revision 5 serves 1.2, the negotiated minor is the one the
+capability offered, and a receiver that gets a 1.2 field on a connection
+that negotiated 1.0 or 1.1 answers `invalid_request`. A manifest that uses a
+1.2 field declares `contract` minor 2 and is not admitted by a core serving
+less. On a 1.1 connection the core leaves out `context.credential` (a 1.1
+capability cannot have a credential route), never sends an egress range or
+`enforcement` in `register`, and sends `core_receipts` only with `readmitted`.
+The 1.2 fields are:
+
+| Where | Field |
+|---|---|
+| `hello` result | `core_receipts` in every result, not only with `readmitted` |
+| `http` context | `credential` |
+| `lifecycle` `register` | egress ranges `{protocol, cidr, ports}` in network grants; `enforcement` on every network grant |
+| manifest | route `credential`, route `forward`; egress ranges in network leases |
+
+The revision 5 rules that are not fields (exact digests, the number length,
+hello retries, fences, required leases at 1.1, backoff, HEAD framing,
+Connection-listed headers, rpc body limits, stream IDs, early-answered
+bodies, cookies, call deadlines) apply at every ABI from revision 5 on. None
+of them changes a frame a conforming revision 4 sender writes.
 
 ### http and stream
 
@@ -864,9 +911,10 @@ its cookie name is one the capability may set (local policy
 `set_cookie_names`; by default `ozma_session` for the browser-session
 contributor and none for others), it has `Secure`, `HttpOnly` and `SameSite`
 `Lax` or `Strict`, and no `Domain` (host-only). Others are dropped and logged
-by capability and route ID.
+by capability and route ID. Revision 5 adds cookie deletions and plain-http
+listeners ([Revision 5](#cookies-on-plain-http-and-deletions)).
 
-**HEAD.** The edge answers `HEAD` from manifest data. A `HEAD` request goes
+**HEAD.** (Result framing: [Revision 5](#head-results-and-hop-by-hop-headers).) The edge answers `HEAD` from manifest data. A `HEAD` request goes
 to a route that lists `HEAD`. Otherwise an `http` route that lists `GET`
 serves it: the edge forwards the request with method `GET`, so the
 capability's own method check passes and the request keeps no receipt, then
@@ -954,7 +1002,9 @@ the other kind before the message ends is `invalid_request`. A receiver that
 counts a message past `max_message_bytes` (and a sender before sending one)
 closes the socket with 1009. A `close` while a message is incomplete
 discards the partial message. Each fragment is a frame for the window and
-acknowledgements. The growing event snapshot is the motivating case.
+acknowledgements. The growing event snapshot is the motivating case. The
+16 MiB bound is not raised: an application message larger than its route's
+`max_message_bytes` is split by the application ([Revision 5](#large-application-messages)).
 
 A WebSocket upgrade keeps no receipt, whatever the route's scope: a retried
 upgrade opens a new socket. So the upgrade itself must have no effect beyond
@@ -969,7 +1019,8 @@ gap or repeat gets `invalid_request`, and a chunk for an unknown or closed
 stream gets `not_found`. `chunk` is `data` (HTTP body bytes), `text` or
 `binary` (WebSocket messages), each with `data_b64`, or `close`, which ends
 that direction. On a WebSocket, `close` may carry the `close_code`. The edge
-handles WebSocket ping and pong itself.
+handles WebSocket ping and pong itself. A stream ID names one exchange in
+both directions of the connection ([Revision 5](#stream-ids)).
 
 **Ending a request body.** On an HTTP request body, a `close` chunk means:
 
@@ -985,6 +1036,8 @@ complete. Its handler sees the abort (an ASGI adapter delivers
 `http.disconnect`). If the request has not been answered, the capability
 answers `{"Err": "uncertain"}`, and for a receipted request that result is
 the receipt, so an exact retry replays `uncertain` instead of running again.
+A body that is still arriving when its request is answered is ended by its
+sender with a code ([Revision 5](#ending-a-body-after-an-early-answer)).
 
 **Acknowledgement.** The receiver acknowledges each `stream` frame with
 `{"Ok": {}}` when it has consumed it: handed it to the application or the
@@ -1015,7 +1068,8 @@ aborts an HTTP response or closes a WebSocket with 1011.
 ### rpc
 
 A capability calls a contract with `{contract, major, method, args,
-timeout_ms}`. The core checks that the contract is in the caller's
+timeout_ms}`; how `timeout_ms` is chosen, also for calls to the core, is in
+[Revision 5](#call-deadlines). The core checks that the contract is in the caller's
 `requires`, and, if that requirement lists `methods`, that the method is one
 of them (otherwise `denied`). It then resolves the provider and forwards the call
 with a `context` naming the caller capability and generation. A provider that
@@ -1034,8 +1088,9 @@ needs more. A call with `streamed: true` is followed by `stream` frames
 whose `stream` is the call's request ID, carrying `data` chunks and ending
 with `close`; `text`, `binary` and `continues` are `invalid_request` there.
 `close` without a code completes the body; any code aborts it, as for an
-HTTP request body; a receiver that stops a body over its own limit closes
-with 1009 and answers `resource_exhausted`. A call with `response_stream:
+HTTP request body; a receiver that stops a body over its own limit answers
+`resource_exhausted` at once and drops the rest
+([Revision 5](#rpc-body-limit)). A call with `response_stream:
 true` lets the provider answer `{"Ok": {"streamed": true, ...}}`, with
 metadata beside `streamed`, followed by `data` chunks and `close` in the
 other direction. With `response_stream` the top-level `streamed` member of
@@ -1129,8 +1184,9 @@ A lost reply is not evidence that a request failed. The receiver keeps a
 receipt for each `rpc`, `event`, `lifecycle` and write- or admin-scope `http`
 request (for an `auth: none` route, a write route as defined above), keyed by
 request ID. WebSocket upgrades and the `ping` liveness probe keep none. The
-receipt holds the SHA-256 of the canonical JSON of `{operation, payload}`
-without `timeout_ms`. A retry with the same request ID and the same digest
+receipt holds digest v2, the SHA-256 of the exact canonical JSON of
+`{operation, payload}` without `timeout_ms`
+([Revision 5](#exact-receipt-digests)). A retry with the same request ID and the same digest
 gets the original result without running again; key order and a shorter
 remaining timeout do not change the digest. The same request ID with a
 different digest gets `conflict`. A retry that arrives while the first
@@ -1170,7 +1226,8 @@ once.
 
 **A handler that returns after the cap.** Some handlers cannot be stopped (a
 thread, a blocking call) and return after the receiver cancelled them at the
-limit. Their result is discarded and logged: it does not replace the
+limit, or at any other fence (revision 5: the drain budget, `unregister`, a
+worker exiting after connection loss). Their result is discarded and logged: it does not replace the
 `uncertain` receipt, and where the cancellation dropped the receipt because
 no effect had started, it does not create one. A retry that already learned
 `uncertain` and a later retry therefore get the same answer, and a request
@@ -1187,8 +1244,10 @@ cancelled while that signal holds keeps no receipt, so a retry runs it. The
 signal ends at `effect_starting()` and cannot be given again for the same
 request; a handler that gives it wrongly breaks at-most-once for that request.
 Without the signal (for example, a Python task cancelled at an arbitrary
-await), invoked means started. Fencing at `drain`, `unregister` or connection
-loss follows the same rules.
+await), invoked means started. Fencing at `drain` and `unregister`, and a
+worker that exits after connection loss, follow the same rules; connection
+loss itself cancels only unreceipted work
+([Revision 5](#fences-and-connection-loss)).
 
 **Order of answers.** The capability end answers a request from the core in
 this order:
@@ -1346,10 +1405,384 @@ still verify byte for byte.
 | 22 | JSON values | Unstated | Member order and exact integers preserved; canonical form only for digests and signatures; `NaN` still rejected |
 | — | ABI | 1.0 | 1.1, negotiated; no 1.1 field on a 1.0 connection; hello minor below the manifest's is `unsupported` |
 
+## Revision 5
+
+Revision 5 changes revision 4 as follows. It defines contract ABI 1.2
+([ABI 1.2](#abi-12)); the schema identifiers do not change, both schemas
+gain optional fields, and documents valid under revision 4 stay valid except
+for one relaxed constraint (`core_receipts` may appear without `readmitted`
+in a hello result, which only a 1.2 core sends). Manifests that verified
+under revision 4 still verify byte for byte: signing is unchanged.
+
+### Exact receipt digests
+
+Revisions 3 and 4 defined the receipt digest over RFC 8785 canonical JSON,
+which writes every number as the IEEE 754 double it parses to. Two requests
+with the same request ID that differ only in an integer beyond 2^53 − 1
+(`9007199254740993` and `9007199254740992`), or in decimals that round to
+the same double (`0.1` and `0.10000000000000001`), then had one digest, and
+the second was answered with the first one's receipt instead of `conflict`:
+the wrong result was replayed. Revision 5 fixes the digest.
+
+**Exact canonical JSON.** It is RFC 8785 (no whitespace, UTF-8, members
+sorted by the UTF-16 code units of their names, strings and literals as
+RFC 8785 writes them) except for numbers. A number keeps its exact value
+and its token class:
+
+- An *integer token* (JSON `-?(0|[1-9][0-9]*)`, no fraction and no
+  exponent) is written as its decimal digits, with `-` when negative;
+  `-0` is written `0`.
+- Any other number token is written in normalised scientific form: `-` when
+  negative, the significant digits without leading or trailing zeros as `d`
+  or `d.ddd`, then `e` and the decimal exponent, with `-` only when
+  negative and no `+` or leading zeros. Zero is `0e0`.
+
+So `1` stays `1`; `1.0`, `1.00`, `10e-1` and `1E0` are all `1e0`;
+`123.4500` is `1.2345e2`; `0.10000000000000001` is `1.0000000000000001e-1`;
+`2E+400` is `2e400`; `9007199254740993` stays `9007199254740993`. An integer
+token and a non-integer token never share a form, because decoders hand
+them to handlers differently (an `int` and a `float` in Python, `u64` and
+`f64` in serde). Two numbers of the same class share a form exactly when
+their decimal values are equal.
+
+**Digest v2.** The receipt digest is the SHA-256 of the exact canonical
+JSON of `{operation, payload}` without `timeout_ms`. For payloads whose
+numbers are all integer tokens within ±(2^53 − 1), digest v2 equals the
+revision 4 digest byte for byte. The digest never crosses the wire: each
+receiver computes and compares its own. So the version needs no
+negotiation and applies at every ABI (1.0, 1.1, 1.2) from revision 5 on; a
+revision 5 receiver and a revision 4 sender interoperate unchanged.
+
+**Receipts kept from before.** A receiver that persists receipts across an
+upgrade records each receipt's digest version and compares a retry under
+that version. When a v1 receipt matches but the retry's payload holds a
+number other than an integer token within ±(2^53 − 1), the receiver cannot
+tell a retry from a collision and answers `uncertain` instead of replaying.
+New receipts are v2. Receivers that keep receipts in memory only have
+nothing to migrate.
+
+**Signatures stay on RFC 8785.** Manifest signing keeps the RFC 8785 bytes
+of the `controller-capability` signing domain. Manifests hold only strings,
+integers, booleans, arrays and objects, the schemas bound their integers
+below 2^53, and so nothing is re-signed.
+
+### Number length
+
+A JSON number token on the wire (sign, digits, fraction and exponent) is at
+most 1024 characters. A frame with a longer token is not strict JSON: the
+receiver closes the connection without a reply, as for `NaN`. A sender
+never writes one: an SDK refuses the value locally with `invalid_request`
+(a call or publish), and a handler result holding one is a handler error
+(`backend_unavailable` for `rpc`). The bound is below every implementation
+limit in use (CPython converts at most 4300 digits between `int` and text)
+and does not bound the exponent's value: `1e999999999` is a valid
+11-character token, which exact canonical JSON writes as `1e999999999`.
+HTTP bodies are bytes and are not affected.
+
+### Hello after a refusal
+
+A refused `hello` (`unsupported`, `denied`, `conflict`, `invalid_request`)
+leaves the connection open and unbound. The capability may send another
+`hello` on it with a new request ID, for example offering a lower minor or
+switching between `readmit` and a plain hello. This is how a worker on a
+pre-connected socket (a socketpair, a descriptor `ozmad` hands over) that
+cannot reconnect negotiates down. The core answers at most four refused
+hellos on one connection and closes it after replying to the fourth; the
+core's hello deadline counts from the connection, not from each hello. A
+revision 4 core may close the connection after a refusal; a worker that
+then has an address reconnects, and one without fails to start.
+
+### Fences and connection loss
+
+The late-return rule applies to every fence. When the receiver cancels work
+(at the late-work cap, at the drain budget, at `unregister`, or because a
+worker exits), a handler that returns afterwards is discarded and logged: it
+does not replace an `uncertain` receipt and does not create a receipt that
+the cancellation dropped, and the effect signal is closed.
+
+Connection loss is a fence for replies, not for receipted work. When a
+connection is lost:
+
+- no reply is sent for any request of that connection, on it or on a new
+  one;
+- unreceipted work (read-class `http`) and every stream of the connection
+  end at once;
+- receipted work keeps running if the worker will reconnect (an ABI 1.1
+  connection with a readmit or plain-hello plan). It stays under the
+  late-work cap, and its result, or `uncertain` at the cap, goes only to its
+  receipt, so a retry after the reconnect replays it;
+- a worker that will not reconnect (ABI 1.0, a refused reconnect, a given-up
+  backoff) exits, which cancels the remaining work: a fence under the rules
+  above.
+
+This replaces "fencing at connection loss follows the same rules" in
+revision 4, which read as cancelling all work at the loss.
+
+### Register leases
+
+On a 1.1 or later connection `register` carries `leases` whenever the
+manifest has resources. A `register` without `leases` for such a manifest is
+`invalid_request`, answered before the register handler runs, which fails
+the register. For a manifest without resources, `leases` absent and `[]`
+both mean none.
+
+### core_receipts on reconnect
+
+`core_receipts: lost` covers every request ID the capability sent on any
+connection of the instance whose `receipt_ttl_ms` had not run out when the
+reconnecting hello was answered. The capability never resends one of those
+IDs; it refuses such a retry locally with `uncertain` and reconciles by
+reading state. On ABI 1.2 every hello result carries `core_receipts`, so a
+plain-hello reconnect (a generation that had not reached `register`) learns
+it too; a first connection of a new generation gets `kept` unless the
+core restarted with its receipts lost. On ABI 1.1 a plain hello result has
+none, and a reconnecting capability treats the missing value as `lost`.
+
+### Reconnect backoff
+
+A worker reconnecting after a lost 1.1 connection waits 50 ms before the
+first attempt and doubles the delay after each failed attempt up to 2 s. It
+gives up 60 s after the loss and exits. A failed attempt is a refused
+connect, a closed connection, or a hello answered `unavailable` or
+`uncertain`; `denied` and `conflict` end the reconnect at once. All three
+values are configurable per deployment. The workload backend waits at least
+the give-up time plus the hello deadline for a readmit before it fences an
+unreconnected worker.
+
+### HEAD results and hop-by-hop headers
+
+A result to a forwarded `HEAD` request (one that reached a route listing
+`HEAD`) has no body: neither `body_b64` (an empty one counts as none) nor
+`streamed`. A body makes it an invalid response (`backend_unavailable`).
+It may carry one `content-length`, well-formed as for any result, which is
+the length a `GET` would return and is not compared with a body. The edge
+answers the client with the same `content-length`. For an implicit `HEAD`
+(forwarded as `GET`) the edge sets `content-length` from the `GET` result:
+the inline body's length, or a streamed result's declared length, or none;
+it acknowledges and drops the streamed body.
+
+Hop-by-hop headers are the fixed list (`connection`, `keep-alive`,
+`proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`) and
+every header the `connection` header names (RFC 9110 §7.6.1). The edge
+removes both kinds from requests before forwarding and from results before
+answering the client, on every route. A capability need not remove them.
+
+### rpc body limit
+
+A provider may bound a streamed `rpc` request body (its own limit, not a
+manifest field). At the frame that takes the body past it, the provider
+answers `{"Err": "resource_exhausted"}` at once, keeps no receipt (nothing
+ran, so a retry runs), and acknowledges and drops the frames that still
+arrive until the caller's `close`. The caller then ends the stream as below.
+The core relays the answer and the close like any other.
+
+### Ending a body after an early answer
+
+When a request is answered while its body is still being sent (an early
+4xx, a 413 at the body limit, a `resource_exhausted`), the sender of the body
+stops sending `data`, lets the frames already sent be acknowledged, and sends
+`close` with `close_code` 1009 if the answer is the body-limit 413 and 1000
+otherwise. The close changes nothing: the answer stands, and the receiver
+acknowledges and drops body frames until the close and answers later ones
+`not_found`. This holds for `http` bodies (the core is the sender) and
+streamed `rpc` bodies (the caller, and the core on the provider hop).
+
+### Stream IDs
+
+A stream ID names one exchange on the connection in both directions: an
+`http` exchange the core started, or a streamed `rpc` either side started.
+An `http` or `rpc` request whose request ID is the ID of a stream open on
+the connection is answered `conflict` as an inbound check (no receipt),
+since any of them may open a stream under its ID. A sender picks request
+IDs that are not open stream IDs, so only a simultaneous race is refused; a
+refused request is retried with the same ID once that stream ends, or with
+a new ID. The rule needs no new field and applies at every ABI.
+
+### Credential routes
+
+Some handlers verify a token of their own that is neither a user nor a
+node credential: mesh-CA enrollment one-time tokens, share-grant
+verification, node-component pull and status tokens, app-host publication
+tokens. A route declares one with `credential` (ABI 1.2):
+
+```json
+{"credential": {"kind": "share_grant",
+                "sources": [{"in": "header", "name": "x-ozma-grant-token"},
+                            {"in": "header", "name": "authorization", "scheme": "bearer"}]}}
+```
+
+- `kind` is the capability's name for the token type
+  (`[a-z0-9][a-z0-9_-]{0,63}`). `sources`, one to four, say where the edge
+  looks, in order: `in` is `header` (a lowercase name) or `query` (a
+  parameter name); `scheme: bearer`, on headers only, means the value must
+  start with `Bearer ` (case-insensitive), which the edge removes, and a
+  value without it counts as absent. There is no body source: the edge
+  never parses bodies, and a token in a body reaches the handler as body
+  bytes, which no log records.
+- The edge removes every listed source from the forwarded headers and
+  query and puts the first present one into `context.credential`
+  `{kind, in, name, value}`. It never forwards it as `authorization`, as
+  another header or in the query. Without a present source the request is
+  forwarded without `credential`, and the handler answers as it does for a
+  missing token (the legacy 401 bodies stay the capability's).
+- `credential` is allowed on an `auth: none` route, where the context holds
+  only `credential` (and `client_cert` on a client-certificate route), and
+  on an authenticated route beside the principal. It is never the
+  principal's own credential: `authorization` is a source only on an
+  `auth: none` route, `token` in the query only on an `auth: none`
+  WebSocket route, and `cookie`, `proxy-authorization`,
+  `x-ozma-client-cert`, `host`, `content-length`, `content-type`,
+  hop-by-hop names and `ozma-*` names never.
+- A set is admitted only when local policy lists each credential route,
+  `{"credential_routes": {"<capability>": ["<route id>", ...]}}`, beside the
+  `unauthenticated` listing an `auth: none` write route already needs.
+- The capability rechecks: a `credential` in the context of a route that
+  declares none, or of another `kind` or from an undeclared source, is
+  `invalid_request`; so is `credential` on a 1.0 or 1.1 connection.
+- `value` is a secret. The edge, the core and capability SDKs never log it,
+  in access logs, frame traces, error messages or audit records; they may
+  record `kind`, `in` and `name`, and an SDK's representation of a context
+  shows the value redacted. The receipt digest covers the context like the
+  rest of the payload; a digest reveals nothing of the value.
+
+C1's core-local `capability_credential_routes` class and its
+`authorization` carrier are replaced by this field once the legacy routes
+declare it.
+
+### Edge-forward responses
+
+A capability may answer an `http` request with `ozma-node-forward` (the
+core's `nodes.credential.open` handle) and no body; the edge then fetches
+the node path and streams the node's response to the client, so node bytes
+never cross the capability socket. A route's `forward` (ABI 1.2, `http`
+routes only) says how the edge renders that response, reproducing what the
+legacy handlers did:
+
+```json
+{"forward": {"errors": "map",
+             "headers": {"keep": ["content-type"], "add": {"cache-control": "no-store"}}}}
+```
+
+- A node that cannot be reached, or does not answer before the route's
+  `timeout_ms`, is 502 `{"detail": "Node unreachable"}`.
+- A node 401 or 403 is always 502
+  `{"detail": {"code": "node_credential_rejected", "message": ...}}`, in both
+  modes: the client must never see a 401 or 403 it would take for its own
+  credential failure. The node's `www-authenticate` is never passed on.
+- `errors: map` (the default): a node error (4xx, 5xx) whose JSON body has a
+  `detail` member keeps its status and is re-rendered as `{"detail": ...}`;
+  any other node error is 502 `{"detail": "Node returned HTTP <status>"}`.
+  `errors: relay`: other node errors pass through with their status, the
+  kept headers and the body.
+- Successful responses keep the node's status and body. Headers: the edge
+  passes the node headers listed in `headers.keep` (default
+  `content-type`, `cache-control`, `etag`, `last-modified`, `content-range`,
+  `accept-ranges`, `content-disposition`), then sets `headers.add`, which
+  replaces node values of the same name. `keep` and `add` may not name
+  `set-cookie`, `www-authenticate`, `proxy-authenticate`, credential
+  headers, `content-length` (the edge's own), hop-by-hop headers, `ozma-*`
+  or `access-control-*` (CORS stays the edge's policy). The edge never
+  passes a node's `set-cookie`.
+
+A route without `forward` that answers with `ozma-node-forward` gets the
+defaults (`map`, the default `keep`, no `add`), on 1.1 connections too. The
+error bodies are these fixed documents under either `error_profile`.
+
+### Egress ranges
+
+A `network` lease's `egress` may be, with ABI 1.2, a range
+`{protocol, cidr, ports}`: `cidr` an IPv4 or IPv6 network in CIDR notation
+with host bits zero (`0.0.0.0/0`, `192.168.0.0/16`, `fd00::/8`), `ports` one
+to sixteen ports or inclusive ranges `{from, to}` (`{from: 1, to: 65535}` is
+every port). A range matches a connection whose peer address is in the
+network and whose port is listed; for a DNS name the check applies to each
+address the name resolves to when the connection is made. P1's grid desks
+on any LAN address are `{"protocol": "tcp", "cidr": "0.0.0.0/0", "ports":
+[{"from": 1, "to": 65535}]}`.
+
+Named profiles (`{profile}`) are resolved by local policy,
+`{"egress_profiles": {"<name>": [destination, ...]}}`, where a destination
+is a host form or a range. A set whose lease names a profile local policy
+does not define is rejected when the policy defines `egress_profiles`; a
+manifest below minor 2 whose profile resolves to a range is rejected, since
+its connection cannot carry a range grant.
+
+**Enforcement report.** On ABI 1.2 every network grant in `register`
+carries `enforcement`: `enforced` when a provider blocks every other
+destination (`ozmad` on OzmaOS), `cooperative` when nothing does (a
+conventional host). Under `cooperative` the capability checks each
+outbound connection against its granted destinations itself, and an SDK
+offers that check; the core records the value per lease in its admission
+report, so an operator sees which egress is only declared. A 1.1
+connection gets no report and treats egress as cooperative.
+
+### Cookies on plain http and deletions
+
+The `set-cookie` filter gains two cases:
+
+- **Plain http.** When the edge received the request over plain http (no
+  TLS listener for that request, common on a LAN appliance), local policy
+  may let a listed `set_cookie` route set cookies without `Secure`:
+  `{"set_cookie_insecure": {"<capability>": ["<route id>", ...]}}`.
+  `HttpOnly`, `SameSite` `Lax` or `Strict`, an allowed name and no `Domain`
+  are still required. Over TLS `Secure` is always required.
+- **Deletions.** A `set-cookie` that deletes its cookie (`Max-Age` zero or
+  negative, or an `Expires` date before now) is forwarded when its name is
+  allowed and it has no `Domain`, the same name and host-only scope as the
+  cookie it deletes, whatever its `Secure`, `HttpOnly` and `SameSite`
+  attributes: it carries no value to plant. Legacy logout's
+  `delete_cookie`, which sets neither flag, therefore works.
+
+### Large application messages
+
+`max_message_bytes` stays at most 16 MiB. A capability whose application
+message can be larger (a terminal's scrollback on attach, about 40 MiB)
+splits it into application messages within its route's cap, numbered by its
+own protocol, and the client joins them. The contract does not carry a
+larger single message; a side that has one closes the socket with 1009 as
+before.
+
+### Call deadlines
+
+Every `rpc` carries `timeout_ms`, including calls to the core's own
+contracts (the Rust `CoreCall` and in-process calls included, which carry
+the same deadline without framing). A capability SDK sets it to the
+caller's own bound, by default 30000 ms (the contract default for calls
+made outside a request), and for a call made while handling a request to
+no more than that request's remaining time less the reply margin; with no
+time left it refuses the call with `uncertain` before sending it. The core
+applies the frame's `timeout_ms` to its own handler and to the forwarded
+call, and for a call with `on_behalf_of` it also ends it no later than the
+named request's own deadline, so a call never outlives the request it acts
+for.
+
+### Summary
+
+| # | Area | Revision 4 | Revision 5 |
+|---|---|---|---|
+| 1 | Receipt digest | SHA-256 of RFC 8785; large integers and close decimals collide | Digest v2 over exact canonical JSON at every ABI; v1 receipts compared under v1, `uncertain` on an inexact payload; signing unchanged |
+| 2 | Self-verified tokens | Core-local credential class, `authorization` carried | ABI 1.2 route `credential`, `context.credential`, local policy `credential_routes`, never logged |
+| 3 | Number tokens | Unbounded | At most 1024 characters; longer closes the connection; senders refuse |
+| 4 | Refused hello | Unstated | Connection stays unbound; up to four refused hellos, then close |
+| 5 | Fences | Late-return rule at the cap only; connection loss read as cancelling | Late returns discarded after every fence; connection loss cancels only unreceipted work, receipted work goes to its receipt |
+| 6 | `register` without `leases` on 1.1 | Unstated | `invalid_request` when the manifest has resources |
+| 7 | `core_receipts` | Readmit only | Scope stated; every 1.2 hello result; missing means `lost` |
+| 8 | Reconnect | "with backoff" | 50 ms doubling to 2 s, give up at 60 s, configurable |
+| 9 | HEAD and hop-by-hop | Implicit HEAD only | HEAD results bodiless with GET's `content-length`; Connection-listed headers removed |
+| 10 | rpc body over the provider's limit | close 1009 by the receiver | `resource_exhausted` at once, rest dropped, no receipt |
+| 11 | Stream IDs | Unstated | One space per connection; a request reusing an open stream ID gets `conflict` |
+| 12 | Body after an early answer | Unstated | Sender closes with 1000 (1009 after a 413) |
+| 13 | Edge forward | Legacy behaviour unspecified | ABI 1.2 route `forward`: error mapping, never a node 401/403, header keep and add |
+| 14 | Egress | One destination or a profile | ABI 1.2 ranges `{protocol, cidr, ports}`, profiles with ranges, `enforcement` per grant |
+| 15 | `set-cookie` | `Secure` always | Plain-http routes under `set_cookie_insecure`; deletions without flags |
+| 16 | Large WebSocket messages | 16 MiB cap | Cap kept; applications split larger messages |
+| 17 | rpc deadlines | `timeout_ms` set by the caller | Default 30 s, bounded by the handled request, core caps `on_behalf_of` calls |
+| — | ABI | 1.1 | 1.2, negotiated; no 1.2 field below it |
+
 ## Pending joint review
 
 These parts of draft 1 are known to change. They wait for the joint review
-with OzmaOS and are not changed by this revision. (The crypto items formerly
+with OzmaOS and are not changed by revision 4 or revision 5. (The crypto items formerly
 listed here are settled by revision 3.) The proposed direction is recorded so implementations avoid
 depending on the current form.
 
@@ -1465,14 +1898,26 @@ implicit `HEAD`, CORS and error-profile rules, the exchange-call rule,
 WebSocket authority on close arrival, the cap on streamed responses and on
 late handler returns, readmit, the liveness probe, streamed rpc routing,
 WebSocket fragments, lease grants, fencing epochs, the hot-update plan and
-JSON fidelity.
+JSON fidelity. For revision 5 it checks digest v2 and
+exact canonical JSON (with the collision vectors that digest v1 fails),
+restored v1 receipts, the number length on receipt and send, hello retries
+and their limit, `core_receipts` in hello results, late returns after every
+fence and the connection-loss rule, required `register` leases, network
+grant ranges and enforcement, egress matching, profile resolution, HEAD
+result framing, Connection-listed headers, rpc body limits, early-answer
+closes, stream ID conflicts, the backoff schedule, credential routes in
+manifests, sets, the edge and the recheck, log redaction, the edge-forward
+policy, cookies on plain http and deletions, application message splitting
+and call deadlines.
 
 The [conformance suite](../../../conformance/suites/core/test_controller_capability.py)
 runs the [manifest vectors](../../../conformance/golden/controller-capability-v1.json)
 and [wire vectors](../../../conformance/golden/capability-wire-v1.json); the
 revision 4 vectors are in their `revision_4` sections, with the ABI 1.1
 example manifest `example.edge` in `manifests_r4`, signed with ML-DSA-65 and
-the ML-DSA-65+Ed25519 composite. The
+the ML-DSA-65+Ed25519 composite. The revision 5 vectors are in the `revision_5`
+sections, with the ABI 1.2 example manifest `example.credential` in
+`manifests_r5`, signed with ML-DSA-65. The
 vectors carry real ML-DSA-65, ML-DSA-87, Ed25519 and composite signatures from
 test-only keys. They are verified when the `cryptography` package provides
 ML-DSA; otherwise policy is checked with any well-formed signature from a

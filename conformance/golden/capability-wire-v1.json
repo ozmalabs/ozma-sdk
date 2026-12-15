@@ -3,7 +3,7 @@
   "core": {
     "contract": {
       "major": 1,
-      "minor": 1
+      "minor": 2
     },
     "handles": {
       "lh-audio-7f3a9c2e": [
@@ -11,7 +11,7 @@
         7
       ]
     },
-    "$comment": "This core is at contract ABI 1.1 (revision 4). Draft-1 frames are checked on a connection that negotiated 1.0 unless a vector gives minor. Frames from the capability are checked against the audio manifest."
+    "$comment": "This core is at contract ABI 1.2 (revision 5). Draft-1 frames are checked on a connection that negotiated 1.0 unless a vector gives minor. Frames from the capability are checked against the audio manifest."
   },
   "http_status": {
     "invalid_request": 400,
@@ -64,7 +64,7 @@
     {
       "name": "ABI minor too new",
       "sender": "capability",
-      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":2},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+      "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":3},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
       "state": "fresh",
       "expected": "unsupported"
     },
@@ -4893,5 +4893,1760 @@
         "{\"v\":-Infinity}"
       ]
     }
+  },
+  "revision_5": {
+    "$comment": "Revision 5 (contract ABI 1.2). frames follow the revision 4 rules (minor is the negotiated minor; example.credential is in the manifest vectors manifests_r5). digest: requests are rpc frames; v1 is RFC 8785 (draft 1 to revision 4), v2 the exact canonical form. hello sequences run on one fresh connection each, through a host where audio generation 7 is not yet registered.",
+    "digest": {
+      "requests": {
+        "big-a": "{\"protocol_version\":1,\"request_id\":\"rpc-big\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"quota\":9007199254740993},\"timeout_ms\":5000}}",
+        "big-b": "{\"protocol_version\":1,\"request_id\":\"rpc-big\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"quota\":9007199254740992},\"timeout_ms\":5000}}",
+        "dec-a": "{\"protocol_version\":1,\"request_id\":\"rpc-dec\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"ratio\":0.1},\"timeout_ms\":5000}}",
+        "dec-b": "{\"protocol_version\":1,\"request_id\":\"rpc-dec\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"ratio\":0.10000000000000001},\"timeout_ms\":5000}}",
+        "one-int": "{\"protocol_version\":1,\"request_id\":\"rpc-one\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"n\":1},\"timeout_ms\":5000}}",
+        "one-dec": "{\"protocol_version\":1,\"request_id\":\"rpc-one\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"n\":1.0},\"timeout_ms\":5000}}",
+        "one-dec2": "{\"protocol_version\":1,\"request_id\":\"rpc-one\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"n\":10e-1},\"timeout_ms\":5000}}",
+        "small": "{\"protocol_version\":1,\"request_id\":\"rpc-small\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"n\":42},\"timeout_ms\":5000}}",
+        "small-retry": "{\"protocol_version\":1,\"request_id\":\"rpc-small\",\"operation\":\"rpc\",\"payload\":{\"timeout_ms\":1200,\"args\":{\"n\":42},\"method\":\"set_limit\",\"major\":1,\"contract\":\"org.ozma.controller.example-credential\"}}"
+      },
+      "pairs": [
+        {
+          "a": "big-a",
+          "b": "big-b",
+          "v1_equal": true,
+          "v2_equal": false
+        },
+        {
+          "a": "dec-a",
+          "b": "dec-b",
+          "v1_equal": true,
+          "v2_equal": false
+        },
+        {
+          "a": "one-int",
+          "b": "one-dec",
+          "v1_equal": true,
+          "v2_equal": false
+        },
+        {
+          "a": "one-dec",
+          "b": "one-dec2",
+          "v1_equal": true,
+          "v2_equal": true
+        },
+        {
+          "a": "small",
+          "b": "small-retry",
+          "v1_equal": true,
+          "v2_equal": true
+        }
+      ],
+      "digests": {
+        "big-a": {
+          "v1": "b5d22bb31dc79c7ee2c3599b02425787458c0bbb5398ec486c9b147b26b6a91f",
+          "v2": "19b5b5ecd9f54a6c6df0a1d5cbe8f4a0288387a4a604f80b0943eb7c702e289f"
+        },
+        "big-b": {
+          "v1": "b5d22bb31dc79c7ee2c3599b02425787458c0bbb5398ec486c9b147b26b6a91f",
+          "v2": "b5d22bb31dc79c7ee2c3599b02425787458c0bbb5398ec486c9b147b26b6a91f"
+        },
+        "small": {
+          "v1": "38d2ea7d26745d503aa6443f76e7ef06e450641eb7128a5cce70dc46e7e5cb2c",
+          "v2": "38d2ea7d26745d503aa6443f76e7ef06e450641eb7128a5cce70dc46e7e5cb2c"
+        }
+      },
+      "exact_canonical": [
+        {
+          "input": "{\"z\":9007199254740993,\"a\":-9007199254740993}",
+          "canonical": "{\"a\":-9007199254740993,\"z\":9007199254740993}"
+        },
+        {
+          "input": "[0,-0,1,10,100]",
+          "canonical": "[0,0,1,10,100]"
+        },
+        {
+          "input": "[1.0,1.00,10e-1,1E0,0.1e1]",
+          "canonical": "[1e0,1e0,1e0,1e0,1e0]"
+        },
+        {
+          "input": "[0.0,-0.0,0e5]",
+          "canonical": "[0e0,0e0,0e0]"
+        },
+        {
+          "input": "[0.1,0.10000000000000001,123.4500,-1.5e-7,2E+400]",
+          "canonical": "[1e-1,1.0000000000000001e-1,1.2345e2,-1.5e-7,2e400]"
+        },
+        {
+          "input": "[123456789012345678901234567890,1e21,1E-7]",
+          "canonical": "[123456789012345678901234567890,1e21,1e-7]"
+        },
+        {
+          "input": "{\"\\ud800\\udc00\":1,\"\\uffff\":2,\"b\":\"\\u00e9\"}",
+          "canonical": "{\"b\":\"\u00e9\",\"\ud800\udc00\":1,\"\uffff\":2}"
+        }
+      ],
+      "receipts": {
+        "ttl_ms": 600000,
+        "steps": [
+          {
+            "op": "begin",
+            "request": "big-a",
+            "at": 0,
+            "expect": [
+              "run",
+              null
+            ]
+          },
+          {
+            "op": "commit",
+            "request": "big-a",
+            "at": 10,
+            "result": {
+              "Ok": {
+                "quota": 9007199254740993
+              }
+            }
+          },
+          {
+            "op": "begin",
+            "request": "big-b",
+            "at": 20,
+            "expect": [
+              "replay",
+              {
+                "Err": "conflict"
+              }
+            ],
+            "note": "digest v1 would replay the receipt of big-a here"
+          },
+          {
+            "op": "begin",
+            "request": "big-a",
+            "at": 30,
+            "expect": [
+              "replay",
+              {
+                "Ok": {
+                  "quota": 9007199254740993
+                }
+              }
+            ]
+          },
+          {
+            "op": "begin",
+            "request": "one-int",
+            "at": 40,
+            "expect": [
+              "run",
+              null
+            ]
+          },
+          {
+            "op": "commit",
+            "request": "one-int",
+            "at": 41,
+            "result": {
+              "Ok": {}
+            }
+          },
+          {
+            "op": "begin",
+            "request": "one-dec",
+            "at": 42,
+            "expect": [
+              "replay",
+              {
+                "Err": "conflict"
+              }
+            ]
+          },
+          {
+            "op": "restore",
+            "request": "dec-a",
+            "version": "v1",
+            "result": {
+              "Ok": {}
+            },
+            "expires": 100000
+          },
+          {
+            "op": "begin",
+            "request": "dec-b",
+            "at": 50,
+            "expect": [
+              "replay",
+              {
+                "Err": "uncertain"
+              }
+            ],
+            "note": "a v1 receipt cannot tell a retry from a collision when the payload holds a number v1 rounds"
+          },
+          {
+            "op": "restore",
+            "request": "small",
+            "version": "v1",
+            "result": {
+              "Ok": {
+                "n": 42
+              }
+            },
+            "expires": 100000
+          },
+          {
+            "op": "begin",
+            "request": "small-retry",
+            "at": 60,
+            "expect": [
+              "replay",
+              {
+                "Ok": {
+                  "n": 42
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "numbers": {
+      "frames": [
+        {
+          "name": "1024-character integer",
+          "text": "{\"n\":1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111}",
+          "expect": "accept"
+        },
+        {
+          "name": "1025-character integer",
+          "text": "{\"n\":11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111}",
+          "expect": "close"
+        },
+        {
+          "name": "1024 characters with sign",
+          "text": "{\"n\":-111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111}",
+          "expect": "accept"
+        },
+        {
+          "name": "1025-character decimal",
+          "text": "{\"n\":0.111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111}",
+          "expect": "close"
+        },
+        {
+          "name": "short token, huge exponent",
+          "text": "{\"n\":1e999999999}",
+          "expect": "accept"
+        }
+      ],
+      "send": [
+        {
+          "name": "integer of 1024 digits",
+          "digits": 1024,
+          "expect": "ok"
+        },
+        {
+          "name": "integer of 1025 digits",
+          "digits": 1025,
+          "expect": "invalid_request"
+        },
+        {
+          "name": "integer of 5000 digits (beyond CPython int-to-str limit)",
+          "digits": 5000,
+          "expect": "invalid_request"
+        }
+      ]
+    },
+    "hello": {
+      "retry": [
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":3},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "unsupported"
+        },
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-2\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":2},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "accept",
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 2
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8,
+            "core_receipts": "kept"
+          }
+        }
+      ],
+      "downgrade": [
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":2},\"launch_handle\":\"lh-audio-7f3a9c2e\",\"readmit\":{\"generation\":7,\"phase\":\"serving\"}}}",
+          "expect": "conflict"
+        },
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-2\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":1},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "accept",
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 1
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8
+          }
+        }
+      ],
+      "limit": [
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-1\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":4},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "unsupported"
+        },
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-2\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":3},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "unsupported"
+        },
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-3\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":9},\"launch_handle\":\"lh-unknown-00000000\"}}",
+          "expect": "denied"
+        },
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-4\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":5},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "unsupported",
+          "closed": true
+        },
+        {
+          "text": "{\"protocol_version\":1,\"request_id\":\"hello-5\",\"operation\":\"hello\",\"payload\":{\"contract\":{\"major\":1,\"minor\":2},\"launch_handle\":\"lh-audio-7f3a9c2e\"}}",
+          "expect": "close"
+        }
+      ],
+      "results": [
+        {
+          "name": "1.2 result with core_receipts",
+          "minor": 2,
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 2
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8,
+            "core_receipts": "lost"
+          },
+          "expect": "ok",
+          "core_receipts": "lost"
+        },
+        {
+          "name": "1.2 result without core_receipts",
+          "minor": 2,
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 2
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8
+          },
+          "expect": "backend_unavailable"
+        },
+        {
+          "name": "1.1 plain result: core_receipts unknown, assumed lost",
+          "minor": 1,
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 1
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8
+          },
+          "expect": "ok",
+          "core_receipts": "lost"
+        },
+        {
+          "name": "1.1 plain result with core_receipts",
+          "minor": 1,
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 1
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8,
+            "core_receipts": "kept"
+          },
+          "expect": "backend_unavailable"
+        },
+        {
+          "name": "1.1 readmit result",
+          "minor": 1,
+          "result": {
+            "contract": {
+              "major": 1,
+              "minor": 1
+            },
+            "capability": "audio",
+            "generation": 7,
+            "max_frame_bytes": 65536,
+            "receipt_ttl_ms": 600000,
+            "stream_window": 8,
+            "readmitted": true,
+            "phase": "registered",
+            "core_receipts": "kept"
+          },
+          "expect": "ok",
+          "core_receipts": "kept"
+        }
+      ]
+    },
+    "fences": {
+      "requests": {
+        "w": "{\"protocol_version\":1,\"request_id\":\"rpc-w\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"n\":1},\"timeout_ms\":5000}}",
+        "v": "{\"protocol_version\":1,\"request_id\":\"rpc-v\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.example-credential\",\"major\":1,\"method\":\"set_limit\",\"args\":{\"n\":2},\"timeout_ms\":5000}}"
+      },
+      "steps": [
+        {
+          "op": "begin",
+          "request": "w",
+          "at": 0,
+          "expect": [
+            "run",
+            null
+          ]
+        },
+        {
+          "op": "cancel",
+          "request": "w",
+          "at": 100,
+          "effect_started": true,
+          "fence": "drain"
+        },
+        {
+          "op": "finish",
+          "request": "w",
+          "at": 200,
+          "result": {
+            "Ok": {
+              "late": true
+            }
+          },
+          "expect": "discarded"
+        },
+        {
+          "op": "begin",
+          "request": "w",
+          "at": 300,
+          "expect": [
+            "replay",
+            {
+              "Err": "uncertain"
+            }
+          ]
+        },
+        {
+          "op": "begin",
+          "request": "v",
+          "at": 0,
+          "expect": [
+            "run",
+            null
+          ]
+        },
+        {
+          "op": "cancel",
+          "request": "v",
+          "at": 100,
+          "effect_started": false,
+          "fence": "unregister"
+        },
+        {
+          "op": "finish",
+          "request": "v",
+          "at": 200,
+          "result": {
+            "Ok": {
+              "late": true
+            }
+          },
+          "expect": "discarded"
+        },
+        {
+          "op": "begin",
+          "request": "v",
+          "at": 300,
+          "expect": [
+            "run",
+            null
+          ]
+        }
+      ],
+      "connection_loss": [
+        {
+          "inflight": {
+            "rpc-1": {
+              "receipted": true
+            },
+            "http-2": {
+              "receipted": false
+            }
+          },
+          "will_reconnect": true,
+          "expect": {
+            "rpc-1": "continue",
+            "http-2": "cancel"
+          }
+        },
+        {
+          "inflight": {
+            "rpc-1": {
+              "receipted": true
+            },
+            "http-2": {
+              "receipted": false
+            }
+          },
+          "will_reconnect": false,
+          "expect": {
+            "rpc-1": "cancel",
+            "http-2": "cancel"
+          }
+        }
+      ]
+    },
+    "leases": {
+      "cases": [
+        {
+          "name": "1.1 register without leases for a manifest with resources",
+          "manifest": "audio-leased",
+          "minor": 1,
+          "leases": null,
+          "expect": "invalid_request"
+        },
+        {
+          "name": "1.1 register without leases, no resources",
+          "manifest": "none",
+          "minor": 1,
+          "leases": null,
+          "expect": "ok"
+        },
+        {
+          "name": "1.1 register with empty leases, no resources",
+          "manifest": "none",
+          "minor": 1,
+          "leases": [],
+          "expect": "ok"
+        },
+        {
+          "name": "1.2 network grant with enforcement",
+          "manifest": "example.credential",
+          "minor": 2,
+          "leases": [
+            {
+              "id": "lan",
+              "kind": "network",
+              "enforcement": "cooperative",
+              "egress": [
+                {
+                  "protocol": "tcp",
+                  "cidr": "0.0.0.0/0",
+                  "ports": [
+                    {
+                      "from": 1,
+                      "to": 65535
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "peers",
+              "kind": "network",
+              "enforcement": "cooperative",
+              "egress": [
+                {
+                  "protocol": "https",
+                  "cidr": "0.0.0.0/0",
+                  "ports": [
+                    {
+                      "from": 1,
+                      "to": 65535
+                    }
+                  ]
+                },
+                {
+                  "protocol": "https",
+                  "cidr": "::/0",
+                  "ports": [
+                    {
+                      "from": 1,
+                      "to": 65535
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "registry",
+              "kind": "network",
+              "enforcement": "enforced",
+              "egress": [
+                {
+                  "protocol": "https",
+                  "host": "registry.ozma.example",
+                  "port": 443
+                }
+              ]
+            }
+          ],
+          "expect": "ok"
+        },
+        {
+          "name": "1.2 network grant without enforcement",
+          "manifest": "example.credential",
+          "minor": 2,
+          "leases": [
+            {
+              "id": "lan",
+              "kind": "network",
+              "egress": [
+                {
+                  "protocol": "tcp",
+                  "cidr": "0.0.0.0/0",
+                  "ports": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "peers",
+              "kind": "network",
+              "enforcement": "cooperative",
+              "egress": []
+            },
+            {
+              "id": "registry",
+              "kind": "network",
+              "enforcement": "enforced",
+              "egress": []
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "a range grant on a 1.1 connection",
+          "manifest": "example.credential",
+          "minor": 1,
+          "leases": [
+            {
+              "id": "lan",
+              "kind": "network",
+              "egress": [
+                {
+                  "protocol": "tcp",
+                  "cidr": "0.0.0.0/0",
+                  "ports": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "peers",
+              "kind": "network",
+              "egress": []
+            },
+            {
+              "id": "registry",
+              "kind": "network",
+              "egress": []
+            }
+          ],
+          "expect": "invalid_request"
+        },
+        {
+          "name": "a range grant with host bits set",
+          "manifest": "example.credential",
+          "minor": 2,
+          "leases": [
+            {
+              "id": "lan",
+              "kind": "network",
+              "enforcement": "cooperative",
+              "egress": [
+                {
+                  "protocol": "tcp",
+                  "cidr": "10.1.0.0/8",
+                  "ports": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "peers",
+              "kind": "network",
+              "enforcement": "cooperative",
+              "egress": []
+            },
+            {
+              "id": "registry",
+              "kind": "network",
+              "enforcement": "enforced",
+              "egress": []
+            }
+          ],
+          "expect": "invalid_request"
+        }
+      ],
+      "audio-leased": {
+        "resources": [
+          {
+            "id": "pw",
+            "kind": "secret",
+            "name": "pipewire",
+            "use": "exclusive",
+            "access": "read"
+          }
+        ]
+      },
+      "enforcement": [
+        {
+          "provider": "ozmad",
+          "expect": "enforced"
+        },
+        {
+          "provider": "self-supervised",
+          "expect": "cooperative"
+        }
+      ],
+      "egress": {
+        "grant": {
+          "id": "lan",
+          "kind": "network",
+          "enforcement": "cooperative",
+          "egress": [
+            {
+              "protocol": "tcp",
+              "cidr": "192.168.0.0/16",
+              "ports": [
+                22,
+                {
+                  "from": 7380,
+                  "to": 7390
+                }
+              ]
+            },
+            {
+              "protocol": "tcp",
+              "cidr": "fd00::/8",
+              "ports": [
+                {
+                  "from": 1,
+                  "to": 65535
+                }
+              ]
+            },
+            {
+              "protocol": "https",
+              "host": "registry.ozma.example",
+              "port": 443
+            }
+          ]
+        },
+        "cases": [
+          {
+            "protocol": "tcp",
+            "host": "192.168.4.20",
+            "port": 7385,
+            "expect": true
+          },
+          {
+            "protocol": "tcp",
+            "host": "192.168.4.20",
+            "port": 80,
+            "expect": false
+          },
+          {
+            "protocol": "tcp",
+            "host": "10.0.0.1",
+            "port": 22,
+            "expect": false
+          },
+          {
+            "protocol": "udp",
+            "host": "192.168.4.20",
+            "port": 22,
+            "expect": false
+          },
+          {
+            "protocol": "tcp",
+            "host": "[fd12::1]",
+            "port": 9,
+            "expect": true
+          },
+          {
+            "protocol": "tcp",
+            "host": "desk.lan",
+            "port": 22,
+            "expect": false
+          },
+          {
+            "protocol": "https",
+            "host": "registry.ozma.example",
+            "port": 443,
+            "expect": true
+          },
+          {
+            "protocol": "https",
+            "host": "registry.ozma.example",
+            "port": 8443,
+            "expect": false
+          }
+        ]
+      }
+    },
+    "head": [
+      {
+        "name": "HEAD result with GET content-length and no body",
+        "method": "HEAD",
+        "result": {
+          "status": 200,
+          "headers": [
+            [
+              "content-type",
+              "video/mp4"
+            ],
+            [
+              "content-length",
+              "1234"
+            ]
+          ]
+        },
+        "expect": 1234
+      },
+      {
+        "name": "HEAD result without content-length",
+        "method": "HEAD",
+        "result": {
+          "status": 200,
+          "headers": []
+        },
+        "expect": null
+      },
+      {
+        "name": "HEAD result with a body",
+        "method": "HEAD",
+        "result": {
+          "status": 200,
+          "headers": [
+            [
+              "content-type",
+              "video/mp4"
+            ],
+            [
+              "content-length",
+              "1234"
+            ]
+          ],
+          "body_b64": "AAAA"
+        },
+        "expect": "invalid_request"
+      },
+      {
+        "name": "HEAD result streamed",
+        "method": "HEAD",
+        "result": {
+          "status": 200,
+          "headers": [],
+          "streamed": true
+        },
+        "expect": "invalid_request"
+      },
+      {
+        "name": "GET result with content-length and no body",
+        "method": "GET",
+        "result": {
+          "status": 200,
+          "headers": [
+            [
+              "content-type",
+              "video/mp4"
+            ],
+            [
+              "content-length",
+              "1234"
+            ]
+          ]
+        },
+        "expect": "invalid_request"
+      }
+    ],
+    "hop_by_hop": {
+      "request": {
+        "in": [
+          [
+            "Connection",
+            "keep-alive, X-Trace"
+          ],
+          [
+            "X-Trace",
+            "1"
+          ],
+          [
+            "Accept",
+            "*/*"
+          ],
+          [
+            "TE",
+            "trailers"
+          ]
+        ],
+        "expect": [
+          [
+            "accept",
+            "*/*"
+          ]
+        ]
+      },
+      "response": {
+        "in": [
+          [
+            "connection",
+            "x-node-hop"
+          ],
+          [
+            "x-node-hop",
+            "a"
+          ],
+          [
+            "content-type",
+            "text/plain"
+          ],
+          [
+            "keep-alive",
+            "timeout=5"
+          ]
+        ],
+        "expect": [
+          [
+            "content-type",
+            "text/plain"
+          ]
+        ]
+      }
+    },
+    "rpc_body_limit": [
+      {
+        "received": 1048576,
+        "limit": 1048576,
+        "expect": null
+      },
+      {
+        "received": 1048577,
+        "limit": 1048576,
+        "expect": {
+          "Err": "resource_exhausted"
+        }
+      },
+      {
+        "received": 10,
+        "limit": null,
+        "expect": null
+      }
+    ],
+    "answered_body_close": [
+      {
+        "answer": {
+          "Ok": {
+            "status": 200,
+            "headers": []
+          }
+        },
+        "expect": {
+          "chunk": "close",
+          "close_code": 1000
+        }
+      },
+      {
+        "answer": {
+          "Ok": {
+            "status": 413,
+            "headers": []
+          }
+        },
+        "expect": {
+          "chunk": "close",
+          "close_code": 1009
+        }
+      },
+      {
+        "answer": {
+          "Err": "resource_exhausted"
+        },
+        "expect": {
+          "chunk": "close",
+          "close_code": 1000
+        }
+      },
+      {
+        "answer": {
+          "Err": "denied"
+        },
+        "expect": {
+          "chunk": "close",
+          "close_code": 1000
+        }
+      }
+    ],
+    "stream_ids": {
+      "open": [
+        "http-7",
+        "rpc-up-1"
+      ],
+      "cases": [
+        {
+          "operation": "rpc",
+          "request_id": "http-7",
+          "expect": "conflict"
+        },
+        {
+          "operation": "http",
+          "request_id": "rpc-up-1",
+          "expect": "conflict"
+        },
+        {
+          "operation": "rpc",
+          "request_id": "rpc-2",
+          "expect": "ok"
+        },
+        {
+          "operation": "event",
+          "request_id": "http-7",
+          "expect": "ok"
+        }
+      ]
+    },
+    "backoff": {
+      "expect": [
+        50,
+        100,
+        200,
+        400,
+        800,
+        1600,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000,
+        2000
+      ],
+      "custom": {
+        "initial_ms": 100,
+        "max_ms": 400,
+        "give_up_ms": 1500,
+        "expect": [
+          100,
+          200,
+          400,
+          400
+        ]
+      }
+    },
+    "credential_edge": {
+      "cases": [
+        {
+          "route": "enroll",
+          "headers": [
+            [
+              "Authorization",
+              "Bearer otp-6f1c2d"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "query": "",
+          "expect": [
+            {
+              "kind": "mesh_enrollment",
+              "in": "header",
+              "name": "authorization",
+              "value": "otp-6f1c2d"
+            },
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            ""
+          ]
+        },
+        {
+          "route": "enroll",
+          "headers": [
+            [
+              "authorization",
+              "Basic dTpw"
+            ]
+          ],
+          "query": "",
+          "expect": [
+            null,
+            [],
+            ""
+          ]
+        },
+        {
+          "route": "share-verify",
+          "headers": [
+            [
+              "authorization",
+              "bearer g-2"
+            ],
+            [
+              "x-ozma-grant-token",
+              "g-1"
+            ]
+          ],
+          "query": "",
+          "expect": [
+            {
+              "kind": "share_grant",
+              "in": "header",
+              "name": "x-ozma-grant-token",
+              "value": "g-1"
+            },
+            [],
+            ""
+          ]
+        },
+        {
+          "route": "share-verify",
+          "headers": [
+            [
+              "authorization",
+              "Bearer g-2"
+            ]
+          ],
+          "query": "",
+          "expect": [
+            {
+              "kind": "share_grant",
+              "in": "header",
+              "name": "authorization",
+              "value": "g-2"
+            },
+            [],
+            ""
+          ]
+        },
+        {
+          "route": "component-pull",
+          "headers": [],
+          "query": "v=2&token=cu%2D1&x=y",
+          "expect": [
+            {
+              "kind": "component_update",
+              "in": "query",
+              "name": "token",
+              "value": "cu-1"
+            },
+            [],
+            "v=2&x=y"
+          ]
+        },
+        {
+          "route": "publish",
+          "headers": [
+            [
+              "x-app-publisher-token",
+              "pub-1"
+            ],
+            [
+              "accept",
+              "*/*"
+            ]
+          ],
+          "query": "",
+          "expect": [
+            {
+              "kind": "app_publisher",
+              "in": "header",
+              "name": "x-app-publisher-token",
+              "value": "pub-1"
+            },
+            [
+              [
+                "accept",
+                "*/*"
+              ]
+            ],
+            ""
+          ]
+        }
+      ],
+      "log": {
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-9\",\"operation\":\"http\",\"payload\":{\"route\":\"enroll\",\"method\":\"POST\",\"path\":\"/api/v1/example/ca/enroll\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"credential\":{\"kind\":\"mesh_enrollment\",\"in\":\"header\",\"name\":\"authorization\",\"value\":\"otp-6f1c2d\"}}}}",
+        "secret": "otp-6f1c2d",
+        "expect_credential": {
+          "kind": "mesh_enrollment",
+          "in": "header",
+          "name": "authorization",
+          "value": "<redacted>"
+        }
+      }
+    },
+    "cookies": {
+      "now": 1797000000,
+      "policy": {
+        "set_cookie": {
+          "identity-services": [
+            "login",
+            "logout"
+          ]
+        },
+        "set_cookie_insecure": {
+          "identity-services": [
+            "login",
+            "logout"
+          ]
+        },
+        "set_cookie_names": {
+          "identity-services": [
+            "ozma_session"
+          ]
+        }
+      },
+      "cases": [
+        {
+          "route": "login",
+          "plain_http": false,
+          "value": "ozma_session=abc; Path=/; Secure; HttpOnly; SameSite=Lax",
+          "expect": true
+        },
+        {
+          "route": "login",
+          "plain_http": false,
+          "value": "ozma_session=abc; Path=/; HttpOnly; SameSite=Lax",
+          "expect": false
+        },
+        {
+          "route": "login",
+          "plain_http": true,
+          "value": "ozma_session=abc; Path=/; HttpOnly; SameSite=Lax",
+          "expect": true
+        },
+        {
+          "route": "login",
+          "plain_http": true,
+          "value": "ozma_session=abc; Path=/; SameSite=Lax",
+          "expect": false
+        },
+        {
+          "route": "login",
+          "plain_http": true,
+          "value": "ozma_session=abc; Path=/; HttpOnly",
+          "expect": false
+        },
+        {
+          "route": "login",
+          "plain_http": true,
+          "value": "ozma_session=abc; HttpOnly; SameSite=None",
+          "expect": false
+        },
+        {
+          "route": "other",
+          "plain_http": true,
+          "value": "ozma_session=abc; HttpOnly; SameSite=Lax",
+          "expect": false
+        },
+        {
+          "route": "logout",
+          "plain_http": true,
+          "value": "ozma_session=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; SameSite=lax",
+          "expect": true
+        },
+        {
+          "route": "logout",
+          "plain_http": false,
+          "value": "ozma_session=; Max-Age=0; Path=/",
+          "expect": true
+        },
+        {
+          "route": "logout",
+          "plain_http": false,
+          "value": "ozma_session=; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+          "expect": true
+        },
+        {
+          "route": "logout",
+          "plain_http": false,
+          "value": "ozma_session=x; Expires=Fri, 01 Jan 2100 00:00:00 GMT",
+          "expect": false
+        },
+        {
+          "route": "logout",
+          "plain_http": false,
+          "value": "ozma_session=; Max-Age=0; Domain=example.com",
+          "expect": false
+        },
+        {
+          "route": "logout",
+          "plain_http": false,
+          "value": "other=; Max-Age=0",
+          "expect": false
+        }
+      ],
+      "unlisted_policy": {
+        "set_cookie": {
+          "identity-services": [
+            "login"
+          ]
+        },
+        "set_cookie_names": {
+          "identity-services": [
+            "ozma_session"
+          ]
+        }
+      },
+      "unlisted": [
+        {
+          "route": "login",
+          "plain_http": true,
+          "value": "ozma_session=abc; HttpOnly; SameSite=Lax",
+          "expect": false
+        }
+      ]
+    },
+    "forward": {
+      "cases": [
+        {
+          "route": "snapshot",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/jpeg"
+              ],
+              [
+                "ETag",
+                "\"1\""
+              ],
+              [
+                "Set-Cookie",
+                "n=1"
+              ],
+              [
+                "Cache-Control",
+                "max-age=5"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "image/jpeg"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "route": "snapshot",
+          "node": {
+            "status": 401,
+            "headers": [
+              [
+                "www-authenticate",
+                "Bearer"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "route": "files",
+          "node": {
+            "status": 403,
+            "headers": []
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "route": "snapshot",
+          "node": {
+            "status": 409,
+            "headers": [],
+            "json": {
+              "detail": {
+                "code": "busy",
+                "message": "capture running"
+              }
+            }
+          },
+          "expect": [
+            409,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "busy",
+                "message": "capture running"
+              }
+            }
+          ]
+        },
+        {
+          "route": "snapshot",
+          "node": {
+            "status": 500,
+            "headers": [
+              [
+                "content-type",
+                "text/html"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 500"
+            }
+          ]
+        },
+        {
+          "route": "snapshot",
+          "node": {
+            "unreachable": true
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node unreachable"
+            }
+          ]
+        },
+        {
+          "route": "files",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "content-type",
+                "text/plain"
+              ],
+              [
+                "etag",
+                "\"x\""
+              ],
+              [
+                "x-node",
+                "a"
+              ]
+            ]
+          },
+          "expect": [
+            404,
+            [
+              [
+                "content-type",
+                "text/plain"
+              ],
+              [
+                "etag",
+                "\"x\""
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "route": "files",
+          "node": {
+            "unreachable": true
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            {
+              "detail": "Node unreachable"
+            }
+          ]
+        },
+        {
+          "route": "publish",
+          "node": {
+            "status": 206,
+            "headers": [
+              [
+                "content-range",
+                "bytes 0-9/100"
+              ],
+              [
+                "x-node",
+                "a"
+              ],
+              [
+                "content-length",
+                "10"
+              ]
+            ]
+          },
+          "expect": [
+            206,
+            [
+              [
+                "content-range",
+                "bytes 0-9/100"
+              ]
+            ],
+            "node"
+          ]
+        }
+      ]
+    },
+    "calls": {
+      "timeouts": [
+        {
+          "name": "outside a request",
+          "expect": 30000
+        },
+        {
+          "name": "own bound outside a request",
+          "requested_ms": 1200,
+          "expect": 1200
+        },
+        {
+          "name": "bounded by the request being handled",
+          "handling": {
+            "received_at": 1000,
+            "timeout_ms": 5000
+          },
+          "now": 3000,
+          "expect": 2950
+        },
+        {
+          "name": "own bound shorter than the request",
+          "requested_ms": 500,
+          "handling": {
+            "received_at": 1000,
+            "timeout_ms": 5000
+          },
+          "now": 3000,
+          "expect": 500
+        },
+        {
+          "name": "no time left",
+          "handling": {
+            "received_at": 1000,
+            "timeout_ms": 5000
+          },
+          "now": 5960,
+          "expect": "uncertain"
+        }
+      ],
+      "core_deadlines": [
+        {
+          "payload": {
+            "timeout_ms": 30000
+          },
+          "received_at": 2000,
+          "expect": 32000
+        },
+        {
+          "payload": {
+            "timeout_ms": 30000
+          },
+          "received_at": 2000,
+          "on_behalf_of": {
+            "dispatched_at": 1000,
+            "timeout_ms": 5000
+          },
+          "expect": 6000
+        },
+        {
+          "payload": {
+            "timeout_ms": 1000
+          },
+          "received_at": 2000,
+          "on_behalf_of": {
+            "dispatched_at": 1000,
+            "timeout_ms": 5000
+          },
+          "expect": 3000
+        }
+      ]
+    },
+    "messages": {
+      "cases": [
+        {
+          "size": 41943040,
+          "max_message_bytes": 16777216,
+          "parts": 3,
+          "whole": {
+            "chunk": "close",
+            "close_code": 1009
+          }
+        },
+        {
+          "size": 16777216,
+          "max_message_bytes": 16777216,
+          "parts": 1,
+          "whole": {
+            "fragments": 512
+          }
+        }
+      ]
+    },
+    "frames": [
+      {
+        "name": "credential on a 1.2 connection",
+        "sender": "core",
+        "minor": 2,
+        "manifest": "example.credential",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-9\",\"operation\":\"http\",\"payload\":{\"route\":\"enroll\",\"method\":\"POST\",\"path\":\"/api/v1/example/ca/enroll\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"credential\":{\"kind\":\"mesh_enrollment\",\"in\":\"header\",\"name\":\"authorization\",\"value\":\"otp-6f1c2d\"}}}}",
+        "expected": "accept"
+      },
+      {
+        "name": "credential on a 1.1 connection",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.credential",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-9\",\"operation\":\"http\",\"payload\":{\"route\":\"enroll\",\"method\":\"POST\",\"path\":\"/api/v1/example/ca/enroll\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"credential\":{\"kind\":\"mesh_enrollment\",\"in\":\"header\",\"name\":\"authorization\",\"value\":\"otp-6f1c2d\"}}}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "credential with an empty value",
+        "sender": "core",
+        "minor": 2,
+        "manifest": "example.credential",
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-9\",\"operation\":\"http\",\"payload\":{\"route\":\"enroll\",\"method\":\"POST\",\"path\":\"/api/v1/example/ca/enroll\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"credential\":{\"kind\":\"mesh_enrollment\",\"in\":\"header\",\"name\":\"authorization\",\"value\":\"\"}}}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "register with a range grant on a 1.1 connection",
+        "sender": "core",
+        "minor": 1,
+        "manifest": "example.credential",
+        "text": "{\"protocol_version\":1,\"request_id\":\"life-9\",\"operation\":\"lifecycle\",\"payload\":{\"phase\":\"register\",\"generation\":7,\"timeout_ms\":5000,\"leases\":[{\"id\":\"lan\",\"kind\":\"network\",\"egress\":[{\"protocol\":\"tcp\",\"cidr\":\"0.0.0.0/0\",\"ports\":[{\"from\":1,\"to\":65535}]}]}]}}",
+        "expected": "invalid_request"
+      },
+      {
+        "name": "rpc reusing an open stream ID",
+        "sender": "capability",
+        "minor": 2,
+        "manifest": "audio",
+        "streams": {
+          "http-7": 0
+        },
+        "stream_kinds": {
+          "http-7": "http"
+        },
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-7\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"nodes.list\",\"args\":{},\"timeout_ms\":5000}}",
+        "expected": "conflict"
+      },
+      {
+        "name": "rpc with a 1025-character number",
+        "sender": "capability",
+        "minor": 2,
+        "manifest": "audio",
+        "text": "{\"protocol_version\":1,\"request_id\":\"rpc-n\",\"operation\":\"rpc\",\"payload\":{\"contract\":\"org.ozma.controller.core\",\"major\":1,\"method\":\"nodes.list\",\"args\":{\"n\":11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111},\"timeout_ms\":5000}}",
+        "expected": "close"
+      }
+    ]
   }
 }

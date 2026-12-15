@@ -16,6 +16,12 @@ rules, set-cookie filtering, auth_method, streamed rpc, WebSocket message
 fragments, the liveness ping, readmit after a controller restart, the
 exchange-call rule, WebSocket authority on close arrival, the cap on streamed
 responses and late handler returns, and ABI feature gating.
+Revision 5 (ABI 1.2) adds exact receipt digests (digest v2), the number length
+limit, credential-carrying routes, egress ranges with enforcement reports,
+hello retries on one connection, core_receipts on every 1.2 hello, required
+register leases, reconnect backoff, HEAD result framing, Connection-listed
+hop-by-hop headers, rpc body limits, one stream ID space per connection and
+closing a request body that was answered early.
 It is a fixture oracle, not a capability host.
 """
 from decimal import Decimal
@@ -38,7 +44,21 @@ PROTOCOL_VERSION = 1
 # Draft 1 defined contract ABI 1.0; revision 4 adds the 1.1 features (additive).
 # A connection that negotiated 1.0 never carries a 1.1 field (abi_features).
 DRAFT_ABI = {'major': 1, 'minor': 0}
-ABI = {'major': 1, 'minor': 1}
+ABI_1_1 = {'major': 1, 'minor': 1}
+# Revision 5 adds the 1.2 features (additive): route credential, context.credential,
+# egress ranges and enforcement, and core_receipts in every hello result.
+ABI = {'major': 1, 'minor': 2}
+# A JSON number token on the wire is at most this many characters (sign, digits,
+# fraction and exponent). Longer tokens make the frame invalid JSON (close).
+MAX_NUMBER_CHARS = 1024
+# Receipt digest version (revision 5). The digest never crosses the wire.
+DIGEST_VERSION = 'v2'
+# Worker reconnect backoff after a lost 1.1 connection (revision 5 defaults).
+RECONNECT_INITIAL_MS = 50
+RECONNECT_MAX_DELAY_MS = 2000
+RECONNECT_GIVE_UP_MS = 60000
+# Refused hellos the core answers on one connection before it closes it.
+MAX_HELLO_ATTEMPTS = 4
 # Liveness probe (ABI 1.1 lifecycle ping; health on a 1.0 connection).
 PING_INTERVAL_MS = 10000
 PING_TIMEOUT_MS = 5000
@@ -178,21 +198,75 @@ def _utf16_key(item):
     return item[0].encode('utf-16-be', 'surrogatepass')
 
 
-def _canonical(value):
+def _canonical(value, number=_number):
     if isinstance(value, dict):
         items = sorted(value.items(), key=_utf16_key)
-        return '{' + ','.join(json.dumps(k, ensure_ascii=False) + ':' + _canonical(v) for k, v in items) + '}'
+        return '{' + ','.join(json.dumps(k, ensure_ascii=False) + ':' + _canonical(v, number) for k, v in items) + '}'
     if isinstance(value, list):
-        return '[' + ','.join(_canonical(v) for v in value) + ']'
+        return '[' + ','.join(_canonical(v, number) for v in value) + ']'
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if value is None or isinstance(value, bool):
         return json.dumps(value)
-    return _number(value)
+    return number(value)
 
 
 def canonical(value):
+    """RFC 8785. Used for manifest signing; lossy for numbers outside the double."""
     return _canonical(value).encode('utf-8')
+
+
+# Exact canonical JSON (revision 5): RFC 8785 except numbers, which keep their
+# exact value and their token class. An integer token (no fraction, no exponent)
+# is written as its decimal digits, -0 as 0. Any other number token is written
+# in normalised scientific form: sign, significand without leading or trailing
+# zeros (d or d.ddd), 'e', the exponent in decimal with '-' only when negative;
+# zero as 0e0. So 1 and 1.0 differ, 1.0, 1.00 and 10e-1 are the same (1e0),
+# and 9007199254740993 stays 9007199254740993.
+
+def _exact_number(value):
+    if isinstance(value, bool):
+        raise ValueError('bool is not a number')
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if value != value or value in (float('inf'), float('-inf')):
+            raise ValueError('non-finite number')
+        # A float did not come from the wire (strict_loads gives Decimal); use its
+        # shortest round-trip text as the token.
+        value = Decimal(repr(value))
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f'not a JSON number: {value!r}')
+    sign, digits, exponent = value.as_tuple()
+    digits = list(digits)
+    while len(digits) > 1 and digits[0] == 0:
+        digits.pop(0)
+    if digits == [0]:
+        return '0e0'
+    while digits[-1] == 0:
+        digits.pop()
+        exponent += 1
+    e = exponent + len(digits) - 1
+    text = str(digits[0]) + ('.' + ''.join(map(str, digits[1:])) if len(digits) > 1 else '')
+    return ('-' if sign else '') + text + 'e' + str(e)
+
+
+def canonical_exact(value):
+    """Exact canonical JSON, the form of receipt digest v2."""
+    return _canonical(value, _exact_number).encode('utf-8')
+
+
+def exact_in_v1(value):
+    """Whether RFC 8785 writes every number in value exactly as the receiver saw it:
+    only integer tokens within +-(2^53 - 1). A receipt recorded under digest v1
+    replays only a retry for which this holds."""
+    if isinstance(value, dict):
+        return all(exact_in_v1(v) for v in value.values())
+    if isinstance(value, list):
+        return all(exact_in_v1(v) for v in value)
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return True
+    return isinstance(value, int) and abs(value) <= 2 ** 53 - 1
 
 
 # Crypto suite: registry, signing domain and policy (spec/prose/core/crypto-suite.md).
@@ -718,6 +792,15 @@ def check_route_policy(manifest, policy=DEFAULT_ROUTE_POLICY):
             if listed:
                 raise ValueError(f'{manifest["id"]}: local policy {key} lists {", ".join(sorted(listed))}; '
                                  f'an ABI 1.1 manifest declares route {field} instead')
+    listed = set(policy.get('credential_routes', {}).get(manifest['id'], []))
+    for route in manifest['routes']:
+        if 'credential' in route and route['id'] not in listed:
+            raise ValueError(f'{manifest["id"]}: credential route {route["id"]} is not listed by local policy '
+                             'credential_routes')
+    if 'egress_profiles' in policy:
+        for lease in manifest['resources']:
+            if lease['kind'] == 'network':
+                resolve_egress(manifest, lease, policy)
     leases = set(policy.get('host_leases', {}).get(manifest['id'], []))
     for lease in manifest['resources']:
         if lease['kind'] in HOST_LEASE_KINDS and lease['id'] not in leases:
@@ -727,6 +810,144 @@ def check_route_policy(manifest, policy=DEFAULT_ROUTE_POLICY):
         if not any(host_within(claim['host'], p) for p in patterns):
             raise ValueError(f'{manifest["id"]}: host route {claim["id"]} claims {claim["host"]}, '
                              'which local policy does not allow')
+
+
+# ABI 1.2 additions to the manifest (revision 5).
+
+def abi12_manifest_features(manifest):
+    """The ABI 1.2 fields a manifest uses: route credential and forward, egress ranges."""
+    used = []
+    for route in manifest['routes']:
+        for field in ('credential', 'forward'):
+            if field in route:
+                used.append(f'route {route["id"]} {field}')
+    for lease in manifest['resources']:
+        if 'cidr' in lease.get('egress', {}):
+            used.append(f'lease {lease["id"]} egress range')
+    return used
+
+
+# Header names that can never be a credential source: the controller's own
+# credentials and edge-owned headers. authorization is a source only on auth
+# none routes, where the edge authenticates nothing with it.
+CREDENTIAL_SOURCE_FORBIDDEN = frozenset({'cookie', 'proxy-authorization', 'x-ozma-client-cert', 'host',
+                                         'content-length', 'content-type', 'connection', 'keep-alive',
+                                         'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'})
+
+
+def check_credential_route(capability, route):
+    """A route credential (ABI 1.2) must not be a credential the edge itself
+    consumes: authorization only on auth none routes, the WebSocket token query
+    parameter only on auth none websocket routes, never cookies or edge-owned
+    headers. Source names are unique; header names are lowercase."""
+    seen = set()
+    for source in route['credential']['sources']:
+        name = source['name']
+        where = f'{capability}: route {route["id"]} credential source {source["in"]} {name}'
+        if (source['in'], name) in seen:
+            raise ValueError(f'{where} is repeated')
+        seen.add((source['in'], name))
+        if source['in'] == 'header':
+            if name != name.lower():
+                raise ValueError(f'{where} must be lowercase')
+            if name in CREDENTIAL_SOURCE_FORBIDDEN or name.startswith('ozma-'):
+                raise ValueError(f'{where} is not a credential source')
+            if name == 'authorization' and route.get('auth', 'required') != 'none':
+                raise ValueError(f'{where}: the edge authenticates the principal with authorization; '
+                                 'only an auth none route may take it as a credential')
+        elif name == 'token' and route['kind'] == 'websocket' and route.get('auth', 'required') != 'none':
+            raise ValueError(f'{where}: the edge authenticates the upgrade with ?token=')
+
+
+FORWARD_HEADERS_DEFAULT = ('content-type', 'cache-control', 'etag', 'last-modified', 'content-range',
+                           'accept-ranges', 'content-disposition')
+# Never kept from a node response or added by forward.headers.
+FORWARD_HEADERS_FORBIDDEN = frozenset({'set-cookie', 'www-authenticate', 'proxy-authenticate', 'content-length',
+                                       'authorization', 'cookie', 'proxy-authorization'}) | frozenset(
+    {'connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'})
+
+
+def _forward_header_forbidden(name):
+    return name in FORWARD_HEADERS_FORBIDDEN or name.startswith('ozma-') or name.startswith('access-control-')
+
+
+def check_forward_policy(capability, route):
+    """route forward (ABI 1.2): only on http routes; keep and add never name a
+    credential, cookie, authentication challenge, hop-by-hop, ozma- or CORS header."""
+    if route['kind'] != 'http':
+        raise ValueError(f'{capability}: route {route["id"]} forward is for http routes')
+    headers = route['forward'].get('headers', {})
+    for name in list(headers.get('keep', [])) + list(headers.get('add', {})):
+        if _forward_header_forbidden(name):
+            raise ValueError(f'{capability}: route {route["id"]} forward header {name} is not allowed')
+
+
+def parse_cidr(cidr):
+    """An ipaddress network for a CIDR with host bits zero, else ValueError."""
+    import ipaddress
+    try:
+        return ipaddress.ip_network(cidr, strict=True)
+    except ValueError as error:
+        raise ValueError(f'cidr {cidr!r}: {error}') from None
+
+
+def check_egress_range(where, egress):
+    parse_cidr(egress['cidr'])
+    for port in egress['ports']:
+        if isinstance(port, dict) and port['from'] > port['to']:
+            raise ValueError(f'{where}: port range {port["from"]}-{port["to"]} is empty')
+
+
+def _port_in(port, ports):
+    return any(port == p if isinstance(p, int) else p['from'] <= port <= p['to'] for p in ports)
+
+
+def egress_allows(grant, protocol, host, port):
+    """Whether a granted network lease allows a connection: a host destination by
+    exact name or address and port, a range destination when host is an IP address
+    in the network and the port is listed. For a DNS name the range is checked
+    against each address the name resolves to at connect time, not here."""
+    import ipaddress
+    try:
+        address = ipaddress.ip_address(host.strip('[]'))
+    except ValueError:
+        address = None
+    for d in grant.get('egress', []):
+        if d['protocol'] != protocol:
+            continue
+        if 'host' in d and d['host'] == host and d['port'] == port:
+            return True
+        if 'cidr' in d and address is not None and address in parse_cidr(d['cidr']) and _port_in(port, d['ports']):
+            return True
+    return False
+
+
+def network_enforcement(provider):
+    """What the core reports in a network grant's enforcement (ABI 1.2): 'enforced'
+    when a provider blocks other destinations (ozmad), 'cooperative' on a
+    conventional host, where only the capability's own check applies."""
+    return 'enforced' if provider == 'ozmad' else 'cooperative'
+
+
+def resolve_egress(manifest, lease, policy):
+    """The destinations a network lease is granted: its own, or its profile's from
+    local policy egress_profiles. A profile with a range needs an ABI 1.2 manifest,
+    since only a 1.2 connection can carry a range grant."""
+    egress = lease['egress']
+    if 'profile' not in egress:
+        return [egress]
+    profiles = policy.get('egress_profiles', {})
+    if egress['profile'] not in profiles:
+        raise ValueError(f'{manifest["id"]}: lease {lease["id"]} egress profile {egress["profile"]} '
+                         'is not defined by local policy')
+    destinations = profiles[egress['profile']]
+    for d in destinations:
+        if 'cidr' in d:
+            check_egress_range(f'egress profile {egress["profile"]}', d)
+            if manifest['contract']['minor'] < 2:
+                raise ValueError(f'{manifest["id"]}: lease {lease["id"]} egress profile {egress["profile"]} '
+                                 'resolves to a range, which needs contract ABI 1.2')
+    return destinations
 
 
 # ABI 1.1 additions to the manifest (revision 4).
@@ -826,6 +1047,17 @@ def verify_manifest(doc):
     if m['contract']['minor'] < 1 and (used := abi_manifest_features(m)):
         raise ValueError(f'{m["id"]}: uses ABI 1.1 ({"; ".join(used)}) but declares contract '
                          f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
+    if m['contract']['minor'] < 2 and (used := abi12_manifest_features(m)):
+        raise ValueError(f'{m["id"]}: uses ABI 1.2 ({"; ".join(used)}) but declares contract '
+                         f'{m["contract"]["major"]}.{m["contract"]["minor"]}')
+    for route in m['routes']:
+        if 'credential' in route:
+            check_credential_route(m['id'], route)
+        if 'forward' in route:
+            check_forward_policy(m['id'], route)
+    for lease in m['resources']:
+        if 'cidr' in lease.get('egress', {}):
+            check_egress_range(f'{m["id"]}: lease {lease["id"]}', lease['egress'])
     lifecycle = m.get('lifecycle', {})
     if lifecycle.get('ping_timeout_ms', PING_TIMEOUT_MS) >= lifecycle.get('ping_interval_ms', PING_INTERVAL_MS):
         raise ValueError(f'{m["id"]}: ping_timeout_ms must be less than ping_interval_ms')
@@ -1008,6 +1240,14 @@ def check_context(route, context):
     context.client_cert appears only on a client_cert route, auth none included."""
     if 'client_cert' in context and 'client_cert' not in route:
         raise Fault('invalid_request', f'route {route["id"]} does not take a client certificate')
+    if 'credential' in context:
+        declared = route.get('credential')
+        got = context['credential']
+        if declared is None:
+            raise Fault('invalid_request', f'route {route["id"]} takes no credential')
+        if got['kind'] != declared['kind'] or not any(
+                (src['in'], src['name']) == (got['in'], got['name']) for src in declared['sources']):
+            raise Fault('invalid_request', f'route {route["id"]} credential does not match its declaration')
     if route.get('auth') == 'none':
         if 'principal' in context or 'scopes' in context:
             raise Fault('invalid_request', f'route {route["id"]} is unauthenticated but the context has a principal')
@@ -1048,8 +1288,34 @@ def authorize_http(docs, payload, core=None):
 
 # Frames.
 
+def _wire_text(value):
+    """JSON text of a wire value, member order kept and numbers exact. A sender never
+    writes a number token over MAX_NUMBER_CHARS: it refuses the value (invalid_request)."""
+    if isinstance(value, dict):
+        return '{' + ','.join(json.dumps(k, ensure_ascii=False) + ':' + _wire_text(v) for k, v in value.items()) + '}'
+    if isinstance(value, (list, tuple)):
+        return '[' + ','.join(_wire_text(v) for v in value) + ']'
+    if value is None or isinstance(value, (bool, str)):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, int):
+        text = str(value) if abs(value) < 10 ** MAX_NUMBER_CHARS else 'x' * (MAX_NUMBER_CHARS + 1)
+    elif isinstance(value, Decimal):
+        if not value.is_finite():
+            raise Fault('invalid_request', 'NaN and Infinity are not JSON')
+        text = str(value)
+    elif isinstance(value, float):
+        if value != value or value in (float('inf'), float('-inf')):
+            raise Fault('invalid_request', 'NaN and Infinity are not JSON')
+        text = repr(value)
+    else:
+        raise Fault('invalid_request', f'not a JSON value: {type(value).__name__}')
+    if len(text) > MAX_NUMBER_CHARS:
+        raise Fault('invalid_request', f'number token over {MAX_NUMBER_CHARS} characters')
+    return text
+
+
 def encode_frame(envelope):
-    body = json.dumps(envelope, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    body = _wire_text(envelope).encode('utf-8')
     if not 0 < len(body) <= MAX_FRAME_BYTES:
         raise Fault('resource_exhausted', f'frame of {len(body)} bytes exceeds {MAX_FRAME_BYTES}')
     return struct.pack('>I', len(body)) + body
@@ -1068,10 +1334,29 @@ def _no_constant(name):
     raise Close(f'non-JSON constant {name}')
 
 
+def _number_token(text):
+    if len(text) > MAX_NUMBER_CHARS:
+        raise Close(f'number token of {len(text)} characters exceeds {MAX_NUMBER_CHARS}')
+    return text
+
+
+def _int_token(text):
+    return int(_number_token(text))
+
+
+def _decimal_token(text):
+    # Exact: the receipt digest needs the value the sender wrote, not its double.
+    return Decimal(_number_token(text))
+
+
 def strict_loads(body):
+    """Strict wire JSON: duplicate keys, NaN, Infinity, invalid UTF-8 and number
+    tokens over MAX_NUMBER_CHARS raise Close. Integers are exact ints; other
+    numbers exact Decimals."""
     try:
         text = body.decode('utf-8')
-        return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+        return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant,
+                          parse_int=_int_token, parse_float=_decimal_token)
     except Close:
         raise
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -1170,13 +1455,50 @@ def abi_features(env):
     return used
 
 
+def abi12_features(env):
+    """The ABI 1.2 fields a request frame uses (revision 5): an http context
+    credential, and in register leases an egress range or an enforcement report."""
+    op, p = env['operation'], env['payload']
+    used = []
+    if op == 'http' and 'credential' in p.get('context', {}):
+        used.append('http context credential')
+    if op == 'lifecycle':
+        for grant in p.get('leases', []):
+            if 'enforcement' in grant:
+                used.append(f'lease {grant["id"]} enforcement')
+            if any('cidr' in d for d in grant.get('egress', [])):
+                used.append(f'lease {grant["id"]} egress range')
+    return used
+
+
 def check_abi(env, minor):
-    """invalid_request for a 1.1 field on a connection that negotiated minor 0."""
+    """invalid_request for a 1.1 field on a connection that negotiated minor 0,
+    or a 1.2 field on one that negotiated minor 0 or 1."""
     if minor < 1 and (used := abi_features(env)):
         raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.1')
+    if minor < 2 and (used := abi12_features(env)):
+        raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.2')
 
 
-def check_result(operation, result, phase=None):
+def check_hello_result(result, minor):
+    """The capability's check of an Ok hello result at the negotiated minor. From
+    ABI 1.2 every result carries core_receipts; below it core_receipts comes only
+    with readmitted. A violation is an invalid response (backend_unavailable)."""
+    _results['helloResult'].validate(result)
+    if minor >= 2 and 'core_receipts' not in result:
+        raise Fault('backend_unavailable', 'an ABI 1.2 hello result carries core_receipts')
+    if minor < 2 and 'core_receipts' in result and not result.get('readmitted'):
+        raise Fault('backend_unavailable', 'core_receipts without readmitted needs ABI 1.2')
+    return result
+
+
+def reconnect_core_receipts(result):
+    """What a reconnected worker assumes about the core's receipts: the result's
+    core_receipts, or 'lost' when it carries none (a 1.1 plain hello)."""
+    return result.get('core_receipts', 'lost')
+
+
+def check_result(operation, result, phase=None, method=None):
     """Validate an Ok value against the request it answers.
 
     phase is the lifecycle phase, or for http the route kind ('http' or 'websocket').
@@ -1192,7 +1514,7 @@ def check_result(operation, result, phase=None):
         raise Fault('backend_unavailable', 'status 101 answers only a websocket route')
     if operation == 'http':
         try:
-            check_body_headers(result['Ok'])
+            check_body_headers(result['Ok'], method)
         except Fault as fault:
             raise Fault('backend_unavailable', f'invalid response: {fault}') from None
     if operation == 'rpc' and isinstance(result['Ok'], dict) and 'streamed' in result['Ok']:
@@ -1203,7 +1525,7 @@ def check_result(operation, result, phase=None):
 CONTENT_LENGTH_DIGITS = 16  # at most 2^53 - 1 fits
 
 
-def check_body_headers(message):
+def check_body_headers(message, method=None):
     """content-length against the body of a forwarded request or an http result.
 
     invalid_request for: transfer-encoding (body framing is the wire's, the core
@@ -1213,6 +1535,10 @@ def check_body_headers(message):
     length. A streamed body completes only with exactly the declared length
     (request_body_end).
     """
+    if method == 'HEAD' and (message.get('streamed') or message.get('body_b64')):
+        # Revision 5: a HEAD result has no body; its content-length, if any, is the
+        # length a GET would return and is not compared with a body.
+        raise Fault('invalid_request', 'a HEAD result has no body')
     names = [name for name, _ in message.get('headers', [])]
     if 'transfer-encoding' in names:
         raise Fault('invalid_request', 'transfer-encoding is not forwarded')
@@ -1225,6 +1551,8 @@ def check_body_headers(message):
     if not (0 < len(value) <= CONTENT_LENGTH_DIGITS and value.isascii() and value.isdigit()):
         raise Fault('invalid_request', f'malformed content-length {value!r}')
     declared = int(value)
+    if method == 'HEAD':
+        return declared
     if 'body_b64' in message:
         actual = len(base64.b64decode(message['body_b64']))
         if actual != declared:
@@ -1543,6 +1871,7 @@ class Connection:
         self.bound = None
         self.minor = 0         # negotiated contract minor
         self.closed = False
+        self.refused_hellos = 0
         # request_id -> operation the core sent: lifecycle:<phase>, http:<route kind>, rpc or rpc:stream
         self.outstanding = {}
         self.streams = {}      # stream id -> next seq from the capability
@@ -1603,6 +1932,10 @@ class Connection:
                   'stream_window': self.stream_window}
         if readmit is not None:
             result.update(readmitted=True, phase='registered', core_receipts=host.core_receipts)
+        elif contract['minor'] >= 2:
+            # Revision 5: every 1.2 hello result says whether the core still holds the
+            # receipts of requests this generation sent before (a plain-hello reconnect).
+            result['core_receipts'] = host.core_receipts if host is not None else 'kept'
         return 'accept', result
 
     def receive(self, data):
@@ -1627,12 +1960,22 @@ class Connection:
         if self.bound is None:
             if env['operation'] != 'hello':
                 raise Close('first frame must be hello')
-            return self._hello(env)
+            # Revision 5: a refused hello leaves the connection open and unbound, so a
+            # worker on a pre-connected socket can offer a lower minor on it. The core
+            # answers at most MAX_HELLO_ATTEMPTS refused hellos, then closes after the reply.
+            try:
+                return self._hello(env)
+            except Fault:
+                self.refused_hellos += 1
+                if self.refused_hellos >= MAX_HELLO_ATTEMPTS:
+                    self.closed = True
+                raise
         if env['operation'] == 'hello':
             raise Fault('invalid_request', 'hello after negotiation')
         check_request(env, 'capability')
         check_abi(env, self.minor)
         p = env['payload']
+        check_stream_id(env, set(self.streams) | set(self.stream_kinds))
         if self.manifest is not None and env['operation'] == 'rpc':
             check_call(self.manifest, p)
         if self.manifest is not None and env['operation'] == 'event' and not any(
@@ -1761,10 +2104,20 @@ class BodySink:
         return row[1]
 
 
-def request_digest(env):
-    """Identity of a request for retry. Key order and the remaining timeout do not count."""
+def request_digest(env, version=DIGEST_VERSION):
+    """Identity of a request for retry. Key order and the remaining timeout do not count.
+
+    v2 (revision 5): SHA-256 of the exact canonical JSON of {operation, payload}
+    without timeout_ms. v1 (draft 1 to revision 4) used RFC 8785, which writes
+    numbers as doubles, so two requests differing only in an integer beyond
+    2^53 - 1 shared a digest; it is kept only to compare receipts recorded before."""
     payload = {k: v for k, v in env['payload'].items() if k != 'timeout_ms'}
-    return hashlib.sha256(canonical({'operation': env['operation'], 'payload': payload})).hexdigest()
+    value = {'operation': env['operation'], 'payload': payload}
+    if version == 'v1':
+        return hashlib.sha256(canonical(value)).hexdigest()
+    if version != 'v2':
+        raise ValueError(f'unknown digest version {version!r}')
+    return hashlib.sha256(canonical_exact(value)).hexdigest()
 
 
 _PENDING = object()
@@ -1790,6 +2143,12 @@ class Receipts:
     begin starts or finds an execution; commit records its result whenever it
     finishes, even after the sender's deadline; cancel drops a receipt only
     if the work started no effect, and otherwise records uncertain.
+
+    Each row records its digest version. New rows use DIGEST_VERSION (v2). A row
+    restored from before revision 5 keeps v1 and is compared under v1; when the
+    digests match but the retry holds a number v1 does not write exactly
+    (exact_in_v1), the receiver cannot tell a retry from a collision and answers
+    uncertain instead of replaying.
     """
 
     def __init__(self, ttl_ms):
@@ -1799,22 +2158,33 @@ class Receipts:
         for key in [k for k, row in self.rows.items() if row[2] is not None and now_ms >= row[2]]:
             del self.rows[key]
 
+    @staticmethod
+    def _matches(row, env):
+        version, digest = row[0]
+        return request_digest(env, version) == digest
+
     def begin(self, env, now_ms, scope=None):
         """('run', None), ('wait', None) while the first execution runs, or ('replay', result)."""
         self._expire(now_ms)
-        key, digest = (scope, env['request_id']), request_digest(env)
+        key = (scope, env['request_id'])
         row = self.rows.get(key)
         if row is None:
-            self.rows[key] = [digest, _PENDING, None]
+            self.rows[key] = [(DIGEST_VERSION, request_digest(env)), _PENDING, None]
             return 'run', None
-        if row[0] != digest:
+        if not self._matches(row, env):
             return 'replay', {'Err': 'conflict'}
         if row[1] is _PENDING:
             return 'wait', None
+        if row[0][0] != DIGEST_VERSION and not exact_in_v1(env['payload']):
+            return 'replay', {'Err': 'uncertain'}
         return 'replay', replayable(row[1])
 
+    def restore(self, env, result, expires_ms, version='v1', scope=None):
+        """A committed receipt read back from persistent state, recorded under version."""
+        self.rows[(scope, env['request_id'])] = [(version, request_digest(env, version)), result, expires_ms]
+
     def commit(self, env, result, now_ms, scope=None):
-        self.rows[(scope, env['request_id'])] = [request_digest(env), result, now_ms + self.ttl_ms]
+        self.rows[(scope, env['request_id'])] = [(DIGEST_VERSION, request_digest(env)), result, now_ms + self.ttl_ms]
 
     def cancel(self, env, now_ms, effect_started, scope=None):
         if effect_started:
@@ -1824,12 +2194,13 @@ class Receipts:
 
     def finish(self, env, result, now_ms, scope=None):
         """A handler returned: 'recorded' if its execution is still pending, else
-        'discarded'. A handler that returns after it was cancelled at the late-work
-        cap does not replace the uncertain receipt, and does not create one where
-        the cancellation dropped it (no effect had started)."""
+        'discarded'. A handler that returns after its work was cancelled, by the
+        late-work cap or any fence (drain budget, unregister, a worker giving up
+        after connection loss), does not replace the uncertain receipt, and does
+        not create one where the cancellation dropped it (no effect had started)."""
         self._expire(now_ms)
         row = self.rows.get((scope, env['request_id']))
-        if row is None or row[1] is not _PENDING or row[0] != request_digest(env):
+        if row is None or row[1] is not _PENDING or not self._matches(row, env):
             return 'discarded'
         self.commit(env, result, now_ms, scope)
         return 'recorded'
@@ -2022,12 +2393,18 @@ def lease_overlap(lease):
     return 'forbid' if lease['use'] == 'exclusive' and lease['kind'] in NO_OVERLAP_KINDS else 'allow'
 
 
-def check_lease_grants(manifest, leases):
+def check_lease_grants(manifest, leases, minor=1):
     """The capability's check of lifecycle register leases (ABI 1.1): one grant for every
     lease request of the manifest and nothing else, of the requested kind, with that
     kind's field and no other, and an epoch exactly on exclusive leases. invalid_request
     otherwise, answered before the register handler runs."""
     want = {r['id']: r for r in manifest['resources']}
+    if leases is None:
+        # Revision 5: on a 1.1 connection register always carries leases when the
+        # manifest has resources; absent means none were delivered.
+        if want:
+            raise Fault('invalid_request', f'register without leases; the manifest requests {sorted(want)}')
+        return
     ids = [g['id'] for g in leases]
     if sorted(ids) != sorted(want) or len(set(ids)) != len(ids):
         raise Fault('invalid_request', f'register grants {sorted(ids)}, the manifest requests {sorted(want)}')
@@ -2036,11 +2413,23 @@ def check_lease_grants(manifest, leases):
         if grant['kind'] != request['kind']:
             raise Fault('invalid_request', f'lease {grant["id"]} granted as {grant["kind"]}, requested {request["kind"]}')
         field = LEASE_FIELDS[grant['kind']]
-        extra = set(grant) - {'id', 'kind', 'epoch', field}
+        extra = set(grant) - {'id', 'kind', 'epoch', 'enforcement', field}
         if field not in grant or extra:
             raise Fault('invalid_request', f'lease {grant["id"]} ({grant["kind"]}) carries {field} and nothing else')
         if ('epoch' in grant) != (request['use'] == 'exclusive'):
             raise Fault('invalid_request', f'lease {grant["id"]}: an epoch exactly on exclusive leases')
+        if grant['kind'] == 'network' and minor >= 2 and 'enforcement' not in grant:
+            raise Fault('invalid_request', f'lease {grant["id"]}: an ABI 1.2 network grant reports enforcement')
+        if 'enforcement' in grant and (grant['kind'] != 'network' or minor < 2):
+            raise Fault('invalid_request', f'lease {grant["id"]}: enforcement is for ABI 1.2 network grants')
+        for d in grant.get('egress', []):
+            if 'cidr' in d:
+                if minor < 2:
+                    raise Fault('invalid_request', f'lease {grant["id"]}: an egress range needs ABI 1.2')
+                try:
+                    check_egress_range(f'lease {grant["id"]}', d)
+                except ValueError as error:
+                    raise Fault('invalid_request', str(error)) from None
 
 
 class LeaseTable:
@@ -2108,15 +2497,22 @@ HOP_BY_HOP = frozenset({'connection', 'keep-alive', 'proxy-connection', 'te', 't
                         'upgrade'})
 
 
+def connection_listed(headers):
+    """Header names a connection header lists, which are hop-by-hop too (RFC 9110 7.6.1)."""
+    return {token.strip().lower() for name, value in headers if name.lower() == 'connection'
+            for token in value.split(',') if token.strip()}
+
+
 def edge_request_headers(headers):
     """Headers the edge forwards from a client request. Credential headers (and a
-    client-supplied x-ozma-client-cert), hop-by-hop headers and names starting with
-    ozma- are removed on every route; names are lowercased. Credentials reach a
-    capability only as context."""
+    client-supplied x-ozma-client-cert), hop-by-hop headers, headers the connection
+    header lists (revision 5) and names starting with ozma- are removed on every
+    route; names are lowercased. Credentials reach a capability only as context."""
     out = []
+    listed = connection_listed(headers)
     for name, value in headers:
         name = name.lower()
-        if name in CREDENTIAL_HEADERS or name in HOP_BY_HOP or name.startswith('ozma-'):
+        if name in CREDENTIAL_HEADERS or name in HOP_BY_HOP or name in listed or name.startswith('ozma-'):
             continue
         out.append([name, value])
     return out
@@ -2131,20 +2527,43 @@ def edge_query(query, route):
     return '&'.join(p for p in query.split('&') if p and p.split('=', 1)[0] != 'token')
 
 
-def set_cookie_allowed(value, names):
+def _cookie_deletion(attrs, now):
+    """A set-cookie that deletes its cookie: Max-Age zero or negative, or an Expires
+    date before now."""
+    from email.utils import parsedate_to_datetime
+    max_age = attrs.get('max-age')
+    if max_age is not None and max_age.lstrip('-').isdigit():
+        return int(max_age) <= 0
+    if 'expires' in attrs:
+        try:
+            return parsedate_to_datetime(attrs['expires']).timestamp() < (time.time() if now is None else now)
+        except (TypeError, ValueError):
+            return False
+    return False
+
+
+def set_cookie_allowed(value, names, plain_http=False, insecure=False, now=None):
     """Whether the edge forwards one set-cookie header: a name the capability may set,
-    Secure, HttpOnly, SameSite Lax or Strict, and no Domain (host-only)."""
+    no Domain (host-only), and either a deletion (revision 5: Max-Age <= 0 or a past
+    Expires; it carries no value to plant, so its flags are not checked) or HttpOnly,
+    SameSite Lax or Strict, and Secure. Secure may be missing only on a response to
+    a request the edge received over plain http (no TLS) on a route local policy
+    lists under set_cookie_insecure (insecure)."""
     parts = [p.strip() for p in value.split(';')]
     name = parts[0].split('=', 1)[0].strip()
     attrs = {}
     for part in parts[1:]:
         key, _, val = part.partition('=')
         attrs[key.strip().lower()] = val.strip()
-    return (name in names and 'secure' in attrs and 'httponly' in attrs
-            and attrs.get('samesite', '').lower() in ('lax', 'strict') and 'domain' not in attrs)
+    if name not in names or 'domain' in attrs:
+        return False
+    if _cookie_deletion(attrs, now):
+        return True
+    secure = 'secure' in attrs or (plain_http and insecure)
+    return secure and 'httponly' in attrs and attrs.get('samesite', '').lower() in ('lax', 'strict')
 
 
-def edge_response_headers(capability, route_id, headers, policy=None):
+def edge_response_headers(capability, route_id, headers, policy=None, plain_http=False, now=None):
     """Headers the edge forwards from a capability's http result.
 
     Hop-by-hop headers and ozma- headers (instructions to the edge, such as
@@ -2155,15 +2574,103 @@ def edge_response_headers(capability, route_id, headers, policy=None):
     """
     policy = policy or {}
     listed = route_id in policy.get('set_cookie', {}).get(capability, [])
+    insecure = route_id in policy.get('set_cookie_insecure', {}).get(capability, [])
     names = policy.get('set_cookie_names', {}).get(capability, [])
+    hop = connection_listed(headers)
     out = []
     for name, value in headers:
-        if name in HOP_BY_HOP or name.startswith('ozma-') or name == 'content-length':
+        if name in HOP_BY_HOP or name in hop or name.startswith('ozma-') or name == 'content-length':
             continue
-        if name == 'set-cookie' and not (listed and set_cookie_allowed(value, names)):
+        if name == 'set-cookie' and not (listed and set_cookie_allowed(value, names, plain_http, insecure, now)):
             continue
         out.append([name, value])
     return out
+
+
+REDACTED = '<redacted>'
+
+
+def edge_credential(route, headers, query):
+    """The edge on a credential route (ABI 1.2): (credential or None, headers, query).
+
+    Every declared source is removed from the forwarded headers and query; the
+    first present source, in declaration order, becomes context.credential. A
+    bearer source whose value lacks the Bearer scheme counts as absent. Without a
+    present source the request is forwarded without a credential, and the handler
+    answers as it would for a missing token."""
+    declared = route['credential']
+    found = None
+    names = {s['name'] for s in declared['sources'] if s['in'] == 'header'}
+    params = {s['name'] for s in declared['sources'] if s['in'] == 'query'}
+    pairs = [p for p in query.split('&') if p]
+    for source in declared['sources']:
+        if found is not None:
+            break
+        if source['in'] == 'header':
+            for name, value in headers:
+                if name.lower() != source['name']:
+                    continue
+                value = value.strip()
+                if source.get('scheme') == 'bearer':
+                    scheme, _, token = value.partition(' ')
+                    value = token.strip() if scheme.lower() == 'bearer' else ''
+                if value:
+                    found = {'kind': declared['kind'], 'in': 'header', 'name': source['name'], 'value': value}
+                break
+        else:
+            for pair in pairs:
+                key, _, value = pair.partition('=')
+                if key == source['name'] and value:
+                    from urllib.parse import unquote
+                    found = {'kind': declared['kind'], 'in': 'query', 'name': key, 'value': unquote(value)}
+                    break
+    out_headers = [[n.lower(), v] for n, v in headers if n.lower() not in names]
+    out_query = '&'.join(p for p in pairs if p.partition('=')[0] not in params)
+    return found, out_headers, out_query
+
+
+def log_view(env):
+    """A frame as any log, trace or error message may show it: context.credential.value
+    replaced by REDACTED (kind, in and name stay). Nothing logs the raw value."""
+    import copy
+    view = copy.deepcopy(env)
+    credential = view.get('payload', {}).get('context', {}).get('credential')
+    if credential is not None:
+        credential['value'] = REDACTED
+    return view
+
+
+NODE_TOKEN_REJECTED = {'detail': {'code': 'node_credential_rejected',
+                                  'message': 'The node rejected the controller credential'}}
+
+
+def edge_forward(route, node):
+    """What the edge sends the client when a capability answers with
+    ozma-node-forward (ABI 1.2 route forward; the default policy for routes without
+    one): (status, headers, body), body 'node' for the node's bytes or a JSON value.
+
+    node is {'unreachable': True} or {status, headers, json?}: json is the node's
+    error document when it sent one with a detail member. A node 401 or 403 never
+    reaches the client as 401 or 403, which it would take for its own credential
+    failure: it is 502 node_credential_rejected under either errors mode."""
+    policy = route.get('forward', {})
+    keep = policy.get('headers', {}).get('keep', FORWARD_HEADERS_DEFAULT)
+    add = policy.get('headers', {}).get('add', {})
+    json_type = [['content-type', 'application/json']]
+    if node.get('unreachable'):
+        return 502, json_type, {'detail': 'Node unreachable'}
+    status = node['status']
+    if status in (401, 403):
+        return 502, json_type, NODE_TOKEN_REJECTED
+    if status >= 400 and policy.get('errors', 'map') == 'map':
+        document = node.get('json')
+        if isinstance(document, dict) and 'detail' in document:
+            return status, json_type, {'detail': document['detail']}
+        return 502, json_type, {'detail': f'Node returned HTTP {status}'}
+    headers = [[n.lower(), v] for n, v in node['headers']
+               if n.lower() in keep and not _forward_header_forbidden(n.lower())]
+    headers = [h for h in headers if h[0] not in add] + [[n, v] for n, v in add.items()]
+    return status, headers, 'node'
 
 
 def browser_session_origin(method, headers, origin):
@@ -2285,7 +2792,7 @@ def wire_json(text):
     however large. Canonical JSON (receipt digests, manifest signing) is a separate,
     lossy form and never replaces the value. NaN and Infinity stay rejected."""
     value = strict_loads(text.encode('utf-8'))
-    return json.dumps(value, separators=(',', ':'), ensure_ascii=False)
+    return _wire_text(value)
 
 
 def receive_inbound(manifest, env, lifecycle, receipts, now_ms, scope=None):
@@ -2315,6 +2822,97 @@ def receive_inbound(manifest, env, lifecycle, receipts, now_ms, scope=None):
             receipts.cancel(env, now_ms, effect_started=False, scope=scope)
         return 'answer', {'Err': fault.fault}
     return 'run', None
+
+
+# Revision 5 rules (B2.5 questions, CoreCall deadlines).
+
+RPC_TIMEOUT_MS = 30000  # default timeout_ms of a call made outside a request
+
+
+def call_timeout_ms(requested_ms=None, handling=None, now_ms=None, margin_ms=REPLY_MARGIN_MS):
+    """timeout_ms an SDK sends on an rpc (to the core or through it). requested_ms
+    is the caller's own bound (default RPC_TIMEOUT_MS). A call made while handling
+    a request ({'received_at', 'timeout_ms'}) is also bounded by that request's
+    remaining time less the reply margin. 'uncertain' would be pointless to wait
+    for, so a call with no time left is refused with uncertain before it is sent."""
+    bound = RPC_TIMEOUT_MS if requested_ms is None else requested_ms
+    if handling is not None:
+        remaining = handling['received_at'] + handling['timeout_ms'] - margin_ms - now_ms
+        if remaining <= 0:
+            raise Fault('uncertain', 'the request being handled has no time left for a call')
+        bound = min(bound, remaining)
+    return bound
+
+
+def core_call_deadline_ms(payload, received_at_ms, on_behalf_of=None, now_ms=None):
+    """The deadline the core applies to an rpc from a capability, to its own
+    handler or to the forwarded call: the frame's timeout_ms, and with on_behalf_of
+    no later than the named request's own deadline ({'dispatched_at', 'timeout_ms'})."""
+    end = received_at_ms + payload['timeout_ms']
+    if on_behalf_of is not None:
+        end = min(end, on_behalf_of['dispatched_at'] + on_behalf_of['timeout_ms'])
+    return end
+
+
+def rpc_body_limit(received_bytes, limit):
+    """A provider's limit on a streamed rpc request body (its own, not a manifest
+    field). Past it the provider answers resource_exhausted at once, keeps no
+    receipt (nothing ran), and acknowledges and drops the frames that still arrive
+    until the caller's close. None while within the limit."""
+    if limit is None or received_bytes <= limit:
+        return None
+    return {'Err': 'resource_exhausted'}
+
+
+def answered_body_close(answer):
+    """The close the sender of a request body sends once the request was answered
+    before the body ended: 1009 when the answer is the body-limit 413, else 1000.
+    The close changes nothing; the answer stands."""
+    ok = answer.get('Ok') if isinstance(answer, dict) else None
+    code = 1009 if isinstance(ok, dict) and ok.get('status') == 413 else 1000
+    return {'chunk': 'close', 'close_code': code}
+
+
+def check_stream_id(env, open_streams):
+    """One stream ID space per connection (revision 5): an http or rpc request whose
+    request ID names a stream open on the connection, in either direction, is
+    answered conflict as an inbound check (no receipt), since any of them may open a
+    stream under its ID. A sender picks IDs that are not open; only a race is refused."""
+    if env['operation'] in ('http', 'rpc') and env['request_id'] in open_streams:
+        raise Fault('conflict', f'{env["request_id"]} names an open stream on this connection')
+
+
+def reconnect_delays(initial_ms=RECONNECT_INITIAL_MS, max_ms=RECONNECT_MAX_DELAY_MS,
+                     give_up_ms=RECONNECT_GIVE_UP_MS):
+    """Delays a worker waits before each reconnect attempt: doubling from initial_ms,
+    at most max_ms each, until the next attempt would start give_up_ms after the loss."""
+    delays, spent, delay = [], 0, initial_ms
+    while spent + delay < give_up_ms:
+        delays.append(delay)
+        spent += delay
+        delay = min(delay * 2, max_ms)
+    return delays
+
+
+def on_connection_loss(inflight, will_reconnect):
+    """What a capability does with work in flight when its connection is lost.
+
+    inflight maps request IDs to {'receipted': bool}. No reply is ever sent for
+    them, on any connection. Unreceipted work is cancelled. Receipted work keeps
+    running under the late-work cap when the worker will reconnect (ABI 1.1, a
+    readmit or plain-hello plan); its result, or uncertain at the cap, goes only to
+    its receipt. A worker that will not reconnect (ABI 1.0, refused, given up)
+    exits and cancels it: a fence. A late return after any cancellation is discarded."""
+    return {rid: ('continue' if will_reconnect and row['receipted'] else 'cancel')
+            for rid, row in inflight.items()}
+
+
+def application_parts(size, max_message_bytes):
+    """A capability's own split of an application message larger than its route's
+    max_message_bytes (at most 16 MiB): the number of WebSocket messages it sends,
+    each within the cap. The contract carries no larger message; the application
+    protocol numbers and joins the parts (for example a terminal scrollback)."""
+    return -(-size // max_message_bytes)
 
 
 class EffectSignal:

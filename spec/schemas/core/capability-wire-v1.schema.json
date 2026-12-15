@@ -172,9 +172,12 @@
         },
         "client_cert": {
           "$ref": "#/$defs/clientCert"
+        },
+        "credential": {
+          "$ref": "#/$defs/credential"
         }
       },
-      "description": "Set by the core. The only source of authority for a forwarded request. On a route with auth none it is empty, except for client_cert on a client_cert route; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read, and on ABI 1.1 auth_method.",
+      "description": "Set by the core. The only source of authority for a forwarded request. On a route with auth none it is empty, except for client_cert on a client_cert route; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read, and on ABI 1.1 auth_method. On ABI 1.2, a credential route adds credential, the token the edge took from the route's declared source, beside a principal or alone on an auth none route.",
       "dependentRequired": {
         "principal": [
           "scopes"
@@ -612,7 +615,7 @@
             "kept",
             "lost"
           ],
-          "description": "Whether the core still holds the receipts of requests this generation sent before the reconnect."
+          "description": "Whether the core still holds the receipts of requests this generation sent before this connection. With readmitted (ABI 1.1), and in every hello result on ABI 1.2."
         }
       },
       "dependentRequired": {
@@ -621,9 +624,6 @@
           "core_receipts"
         ],
         "phase": [
-          "readmitted"
-        ],
-        "core_receipts": [
           "readmitted"
         ]
       }
@@ -976,38 +976,141 @@
           "type": "array",
           "maxItems": 256,
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "protocol",
-              "host",
-              "port"
-            ],
-            "properties": {
-              "protocol": {
-                "enum": [
-                  "tcp",
-                  "udp",
-                  "http",
-                  "https"
-                ]
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "protocol",
+                  "host",
+                  "port"
+                ],
+                "properties": {
+                  "protocol": {
+                    "enum": [
+                      "tcp",
+                      "udp",
+                      "http",
+                      "https"
+                    ]
+                  },
+                  "host": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 253
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                }
               },
-              "host": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 253
-              },
-              "port": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 65535
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "protocol",
+                  "cidr",
+                  "ports"
+                ],
+                "properties": {
+                  "protocol": {
+                    "enum": [
+                      "tcp",
+                      "udp",
+                      "http",
+                      "https"
+                    ]
+                  },
+                  "cidr": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 49
+                  },
+                  "ports": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "from",
+                            "to"
+                          ],
+                          "properties": {
+                            "from": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 65535
+                            },
+                            "to": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 65535
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "description": "ABI 1.2. A destination range."
               }
-            }
+            ]
           },
           "description": "network: the destinations the lease (or its resolved egress profile) allows."
+        },
+        "enforcement": {
+          "enum": [
+            "enforced",
+            "cooperative"
+          ],
+          "description": "ABI 1.2, network leases only, then required. enforced: the provider blocks other destinations (ozmad). cooperative: nothing blocks them; the capability checks each connection against egress itself (a conventional host)."
         }
       },
       "description": "ABI 1.1. One granted lease, delivered in lifecycle register."
+    },
+    "credential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "in",
+        "name",
+        "value"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+        },
+        "in": {
+          "enum": [
+            "header",
+            "query"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._~-]{1,64}$"
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "Secret. Never logged, by the core, the edge or the SDK; logs show kind, in and name only."
+        }
+      },
+      "description": "ABI 1.2. A credential the route's handler verifies itself, taken by the edge from the source the route declares."
     }
   }
 }

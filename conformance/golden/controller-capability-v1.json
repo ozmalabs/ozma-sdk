@@ -5356,5 +5356,1115 @@
         }
       ]
     }
+  },
+  "manifests_r5": {
+    "example.credential": {
+      "schema": "org.ozma.controller-capability/1",
+      "manifest": {
+        "id": "example.credential",
+        "version": "0.1.0",
+        "contract": {
+          "major": 1,
+          "minor": 2
+        },
+        "implementation": "python-process",
+        "origin": {
+          "kind": "in-tree"
+        },
+        "entrypoint": "ozma_example_credential:capability",
+        "worker_group": "examples",
+        "provides": [
+          {
+            "contract": "org.ozma.controller.example-credential",
+            "major": 1,
+            "minor": 0
+          }
+        ],
+        "requires": [
+          {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "min_minor": 0,
+            "methods": [
+              "nodes.list"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "id": "enroll",
+            "path": "/api/v1/example/ca/enroll",
+            "methods": [
+              "POST"
+            ],
+            "auth": "none",
+            "max_body_bytes": 16384,
+            "kind": "http",
+            "credential": {
+              "kind": "mesh_enrollment",
+              "sources": [
+                {
+                  "in": "header",
+                  "name": "authorization",
+                  "scheme": "bearer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "share-verify",
+            "path": "/api/v1/example/shares/verify",
+            "methods": [
+              "POST"
+            ],
+            "auth": "none",
+            "kind": "http",
+            "credential": {
+              "kind": "share_grant",
+              "sources": [
+                {
+                  "in": "header",
+                  "name": "x-ozma-grant-token"
+                },
+                {
+                  "in": "header",
+                  "name": "authorization",
+                  "scheme": "bearer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "component-pull",
+            "path": "/api/v1/example/components/{rest:path}",
+            "methods": [
+              "GET"
+            ],
+            "auth": "none",
+            "kind": "http",
+            "credential": {
+              "kind": "component_update",
+              "sources": [
+                {
+                  "in": "header",
+                  "name": "authorization",
+                  "scheme": "bearer"
+                },
+                {
+                  "in": "query",
+                  "name": "token"
+                }
+              ]
+            }
+          },
+          {
+            "id": "publish",
+            "path": "/api/v1/example/apps/{app}",
+            "methods": [
+              "PUT"
+            ],
+            "scope": "write",
+            "kind": "http",
+            "credential": {
+              "kind": "app_publisher",
+              "sources": [
+                {
+                  "in": "header",
+                  "name": "x-app-publisher-token"
+                }
+              ]
+            }
+          },
+          {
+            "id": "snapshot",
+            "path": "/api/v1/example/nodes/{node_id}/snapshot",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "map",
+              "headers": {
+                "keep": [
+                  "content-type"
+                ],
+                "add": {
+                  "cache-control": "no-store"
+                }
+              }
+            }
+          },
+          {
+            "id": "files",
+            "path": "/api/v1/example/nodes/{node_id}/files/{rest:path}",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "relay"
+            }
+          },
+          {
+            "id": "console",
+            "path": "/api/v1/example/console",
+            "methods": [
+              "GET"
+            ],
+            "scope": "write",
+            "kind": "websocket",
+            "max_message_bytes": 16777216
+          }
+        ],
+        "events": {
+          "publish": [],
+          "subscribe": []
+        },
+        "resources": [
+          {
+            "id": "lan",
+            "kind": "network",
+            "name": "desks on the local network",
+            "use": "shared",
+            "share_within": "mesh",
+            "access": "read-write",
+            "egress": {
+              "protocol": "tcp",
+              "cidr": "0.0.0.0/0",
+              "ports": [
+                {
+                  "from": 1,
+                  "to": 65535
+                }
+              ]
+            }
+          },
+          {
+            "id": "peers",
+            "kind": "network",
+            "name": "peer controllers",
+            "use": "shared",
+            "share_within": "mesh",
+            "access": "read-write",
+            "egress": {
+              "profile": "lan-desks"
+            }
+          },
+          {
+            "id": "registry",
+            "kind": "network",
+            "name": "component registry",
+            "use": "shared",
+            "share_within": "mesh",
+            "access": "read-write",
+            "egress": {
+              "protocol": "https",
+              "host": "registry.ozma.example",
+              "port": 443
+            }
+          }
+        ],
+        "dispatch": {
+          "template": {
+            "id": "controller.example-credential",
+            "revision": "1"
+          },
+          "instance_key": "singleton"
+        },
+        "lifecycle": {
+          "health_timeout_ms": 5000,
+          "drain_timeout_ms": 10000
+        }
+      },
+      "signatures": [
+        {
+          "algorithm": "ml-dsa-65",
+          "key_id": "pq-2025",
+          "signature": "bc0e0b72b6ce379ffdd1122c8fb1493dcd9448d16ca987444c08777d73426f7847f08a679d5c1c9d575a2052de614ca774fe8374a06470f18090527ddfc7e58ce617dbaa301fdad49c85a729b195a44f56c0c4a929320135f9afa13e1993a64fd2b9ca3a99fd4c52c360a5f21d6512c4dbb06d1c33258da9f2ca5368644ab29fda19f24269f5263a50ace15ceacb3c1ceac8880846acba270f183f2a0a50794d4225c7ef4e8cca934edae0a1048c1b90c7d9ffc41a0a136ec0ebfc789403daf9a90bbea03f3af64255153342df547b635637e61e006a8988c368c235359f192140306f72144bda2fe33d7ebf906c21a8e1886612585d40fec3e9e942c54408a3c513952c0e276abc11a881e36cee13b11067fd05d1e290f367e60138ecc8bbc35288e0f0b731ffe9947e9ee8cb6263b4d5ae0e71b519d6739e987caf0ccd744cf21446f9a268b9402b794a2d4af5bd43662f9044dbb01dc107736a597b78149ec52e57baa874ade32b2a329c7b5e8949a197a9fd345059af3f828e9cc51e4ca86063555cfc4174aa4bb4003a1a33600ee988400af508fdeabd3d553efcda8e42344dfa19e8643f79f8946700cd2d80ddc4032c740e20b310ea17705fa9af79a91e1c679948a96d214a4dc0b3f83f8b4ab14467869570d6e5bd0577235e814929aded482a3f1ca88249f6784d054a1414cdfa88f578ddc10c810978c5d833b97c79a397da74d2ea02a188255423840dcb77746a5062034f965faa85b12ae24c57bc25a519bc3b3e0f44247e0ba6b04e9e77e9fd5d0004637653e25efa6c16e3974b8ab0eb4cc3c858c1190cc504531aa0e061ee61fafa51fc5fe8a09ce32d7ad9f31953cfb6b64781f5d8d34482879e1d664d497db5f549ef69605d276deba7bf5b202c0b9dbd3e117017602f701e47f459d69c8a2d2199fb220b04f56895a20d6ce463e95df9ea6514e82d2fcfe47a6f7a82425d9d89d86a0a17d1cde82597a7797f20933a01fb932c75d63cc2604d59fe8440ab4c8a9f33a18666ecf8df38ad6f70c8ca224d2005e322ee4e07978a9dd338385e747d5e3cec699bac9b75a23389f16a6f228660e3202dde1a5466b134adffcc1808c66ea8f4c2e05bf33eb26c59d65468c28bd88e8e65503960e923a0a55411853fae3b74ca3f729d43902b023e56e08d3cb58f366cf6edfc4baeb57109c3159a8a18abc9a42eeccad8a4fdc8b986a8c040d99312e1faefff5030a059fed965bc9ba3ed67d89b7f7fd506eba238cf0b11a40d1feabaad817c135bcf987d1a08491d389c1841e9f2c74305f20dc65fcf2b91cb26c8c88768dc6cfbcbeb03a713a7bb3d01d7397953cb2f8988e1b1f797dff823e8251c385e73af3d2dd39e6ed7e8a8197c2e91858a490ef3c8058fc0b17b034480d8a0b3b3c5915022092c38f076c8961300472d072f1fc412efb3f02a48f5740b99c9d6a59b08ffe4b55bcc15b161997d3c80f51cb666d5f2a4aa7d2da558f0dd65ba35f11797636ac9bf3c6e8bf70a8f2d32894aace34170f1e11dceda0ef6f85c3cb612de30a51001de944c7b20661cbd51698f1b7996894811bc370caa5d6a91b3005aea82425e64dadc7e3b4a9441965f34accd4ac3b723db010bd87c92d04ecd8ac177ea547970f17ff2547c3531747afa8cc07070f637cd1c003a84ba826d55fa9b68c6a59fe0c593b68f062013098f260728ca99ec6266883bba43737c3fd161001b0c50f32e8f3e6ab8ca21b1fde7cb05bb1ce754f2245b11367d6bdffb6f383fe32aa2ad0d9b2ef64df0b107fd71312f83c69a6fa2f5fd0e3af3dc28ff14c53bcba3226d54d9c1701af8e47c927c5bcc6023b24d15e17e611195825e0652e985c4a8a1aaf3c85a75ae180bcf9398ddc4ea6dd69dad1ba68cbcf16905b5582db5a23138fed30f985a4bb697d3dc7c697560c60c54f4368c042e016acf7060bb56d66fc0788d2f4a84f392445cbd53edec7a60f9c11ce27f64eebc4af19b2959b66e304ff9c11957e247caaf623c2681559f05bcff2f0e45585fbf57f03460bfda1bb078f1839bf1f3185fd115ad9d345a1bb062c9a135e2e0b351b270b6f0b8a30f3b59d10bdc5dbf36c95f46ba8f754f623b1128d791a9fc1e2aec21a6361e97202569b3c7887f4469da13e73c0e3a478378967473ab0087312018ffc8d492fc6ab291ce8d8442b11102c7f885be4eb561bde1c17315f39f5e02af25c5e28dba9d076954584f8408ab694f5346e491d2ac0e5018a93bef6124fca7c0202fc30d71a9f14d722b0f2fdf1dd216b19e99088bc7b80e35b10a42e2209e216e4b369e585bea92db924b2cd199b7de5231fb070e8aa85419e2fc0ad8ec449fa5c199e81027c1c78ea71e952fd2b71ddb42c905428479fc243d89abdc76ac1b0c874ad800659b8b4a3d5dc21160cc64ceee4a2fb1d6b7f9fa2afdbc82a6e19dad32d34ecd50e2bdcc54a4ae437abce823fb633960a33ba5aafc7f6a194ea4fa1ca8af223dbf35aafd15ea54a71e3bd5eb958e1556e97d9880a945b1dad3379a0f90919286a192c2faae242bdc1bfea22472912aa0f4a94b110931fd6e847838fa3344df9d4755a1dfae5daaf40625bdcafb5e09bbc7a1fd65c79b5c7836cd66229df0fee1b8fbc5014ce469a2622df570d5e417ab01348a2e10ed2841ebe4489251c169cd6c4ba3194b971c33c653348b0fb3f50989ade9f37eac3233a8174038e15e72243a5ee4cd6ceb59e6777c5868e095a6537bf9f924008c02ef139b01a02a825c3a804e27dcc176e8f3c82a928a215a20ec3487954d4735620047804650b95efb8074d75d73b4e36a07d0b10ac2221b832d8cb69597b46b23923de50c6116cb9102a287c47c685031f4378c0a9f9fd4345b8146a2075f606aa54361410fbd2785555dcd5b63f61c4579d58f319e3b115bec1ebbe4984bd203d25e4f5ccb6468503ba9044555806f39569a4140056badabdf5bd17522a6e8cd56977e25640f8c03fe3ae5e633ccbd0641214ddb0d837cb67d3fdb0fe5f8f916f4755916ed66da45f6d8f5b58707843c0e6b82fc3d5f3cba1825915f0a29bc3035fe338781e4b1a7ba74394034889e9872a4fcd92a3814936109b9eb9cd874b71ae1817ef2250e7b58e5bdb8f83644ba6c2cc5748c27d507e2fd0e97237e94574d083bf09b5bb2a9efc21b1a0552934b9887614944e4c9a75cc81574b3d1ae914c57f5b6d0300f8738361f0ef84999bbef51cf3335bc6e6980cf435c7d3c2121915b5a2a2cfc06bd8dcb35a1900ded192098db735b00d4b48690b48e11a1f9cf06aa3cf01757174658c173a426e37fab5dda798c09967c3f9ad1cfd06ca7347efd77bc549006f5192a796897caa3bfaf9a4f6592bcd0e5804b8e71b56046e4e8e21c2c35bff4391dd21c024388652c70b257e14b9781d01d9721d74dae9d23d5cc4f6d61727a79c76fc9c934609ceab117ea2a773f196945b8c82bd4e0c8b1affc04d5aa1388054a61defb688155c9662a7d3de41f33bd17a1465fae9d0d0229b1f867ee34221ed36bc9315782f0a968c21c2d53a0de553600f4416bc05726c2dfbc83f4d5940838f06791efe35d1211fa64b596d3ba9388b6e44c88fa515e0ddfcc8c980b3de892ecf919d3b941357c58a1dbfc34bb9f5b4db3b732eea348603ebb7203040612690000fc1c5a3ab74e81a8fcc78b208dd65e46aec0b899055bd8895000265fdb8d8b2c8810da2fcc3b3899c5135fd664593c6f0e4139301ffe970aa3b49a118d46bce22d87a60dc9f66ca4b746fa60c9de48e87da90cef5ae6e38fe26633ec2441118277e4b51b3d98d1d5a0a84688e9af0ec66b39bf70afd7a21b255fd57305690b9581e7cf637ef444f41d24bb69c273c870698fd0f85dfc65001f7c539b0b6e7555710c13bd158477729a62d64c116344d6cbe099ec0be7c8d73b68fbae5dd781eae3f570d327698c78f63745edb36f099f88d17a0acb1485b41b1fa84f673e4204eb88ce01ac50f6c084bb72cb67c3de4847cec06aaef11f2f59c162d59db1d59c3fd190b02d8040b3c39fa2016025ec7c64a05f0a6b9c1af3d936f27a67e9909b62e252abf6379f236ef2efadfdb40a1324c83d9b253075702f13606e3b6e8389f3d1aee004089a94bf3b2c74636ffc1685a1de6b6af5d385a2a3ddc6d66e0036a6193eadc2c3900a9c7a8a3cd9765dd8230c571da6feaa6f849d2966d8664b121048dc36c91a4fd493bb60c14318ca861a0fd03649a1148b7f6d94260270f10a6b1ab196341b5a558dda21e9faec5f3b07b0c6891adcaa70fbfb55ed35936f4a4cf3d841eefa88d937b62236af69129e543d6d1cc90120f5f1d0657372ddc2fa9e7f4dc05c6286457aacc61595345577a66ab5de9117abdb32939e3c41d17d64351c8f548673bbb613fbd2083d65ea5d238d218bb0546ad87001878a9e4c29d9e027a10a70402f88bd776f4328bf65bdf80a5b850d6d564ed10367cf23a580f78bb734d16ecbe9a1a221702ddfea20960796ad531819807aaa2e84a2428cb80b857d91bfe79dbb25681dedd82e808e7ed8a63f3765bd4dff47bb17c7da14c0bf9e7eb6376e7cb8e219424a6279a2b3da051f455a87989ab4bde30a347a7d92cbd6da2e5b5c5dc9115487898a98df000000000000000000000000050d171f242b"
+        }
+      ]
+    }
+  },
+  "revision_5": {
+    "$comment": "Revision 5 (contract ABI 1.2). example.credential in manifests_r5 is signed with ML-DSA-65 (pq-2025). Sets are the revision 4 set plus example.credential, against core (ABI 1.2) and route_policy; route_policy_patch replaces top-level policy keys. authorization contexts are checked on a connection that negotiated minor.",
+    "core": {
+      "contract": {
+        "major": 1,
+        "minor": 2
+      },
+      "contracts": [
+        {
+          "contract": "org.ozma.controller.core",
+          "major": 1,
+          "minor": 3
+        }
+      ],
+      "topics": [
+        {
+          "topic": "org.ozma.controller.core.node.online",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.core.focus.changed",
+          "major": 1
+        }
+      ],
+      "reserved_routes": [
+        {
+          "id": "auth",
+          "path": "/api/v1/auth/{rest:path}"
+        },
+        {
+          "id": "nodes",
+          "path": "/api/v1/nodes",
+          "methods": [
+            "GET",
+            "POST"
+          ]
+        },
+        {
+          "id": "node",
+          "path": "/api/v1/nodes/{node_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "users-me",
+          "path": "/api/v1/users/me",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "user",
+          "path": "/api/v1/users/{user_id}",
+          "methods": [
+            "GET",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "id": "capabilities",
+          "path": "/api/v1/capabilities",
+          "methods": [
+            "GET"
+          ]
+        },
+        {
+          "id": "events",
+          "path": "/api/v1/events",
+          "methods": [
+            "GET"
+          ]
+        }
+      ],
+      "hosts": [
+        "controller.home.arpa"
+      ]
+    },
+    "route_policy": {
+      "unauthenticated": {
+        "audio": {},
+        "media": {
+          "write_routes": [
+            "pair"
+          ]
+        },
+        "example.edge": {
+          "write_routes": [
+            "renew"
+          ]
+        },
+        "example.credential": {
+          "write_routes": [
+            "enroll",
+            "share-verify"
+          ]
+        }
+      },
+      "host_routes": {
+        "example.edge": [
+          "*.svc.home.arpa"
+        ]
+      },
+      "host_leases": {
+        "example.edge": [
+          "nft",
+          "smb"
+        ]
+      },
+      "credential_routes": {
+        "example.credential": [
+          "enroll",
+          "share-verify",
+          "component-pull",
+          "publish"
+        ]
+      },
+      "egress_profiles": {
+        "lan-desks": [
+          {
+            "protocol": "https",
+            "cidr": "0.0.0.0/0",
+            "ports": [
+              {
+                "from": 1,
+                "to": 65535
+              }
+            ]
+          },
+          {
+            "protocol": "https",
+            "cidr": "::/0",
+            "ports": [
+              {
+                "from": 1,
+                "to": 65535
+              }
+            ]
+          }
+        ],
+        "registry": [
+          {
+            "protocol": "https",
+            "host": "registry.ozma.example",
+            "port": 443
+          }
+        ],
+        "controller-peers": [
+          {
+            "protocol": "https",
+            "host": "peer.ozma.example",
+            "port": 7380
+          }
+        ]
+      }
+    },
+    "manifest_cases": [
+      {
+        "name": "the revision 5 example manifest",
+        "manifest": "example.credential",
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "a credential needs ABI 1.2",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "contract",
+              "minor"
+            ],
+            "value": 1
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.2"
+      },
+      {
+        "name": "authorization as a credential on an authenticated route",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              3,
+              "credential",
+              "sources",
+              0,
+              "name"
+            ],
+            "value": "authorization"
+          }
+        ],
+        "expected": "reject",
+        "reason": "only an auth none route"
+      },
+      {
+        "name": "cookie is never a credential source",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "credential",
+              "sources",
+              0,
+              "name"
+            ],
+            "value": "cookie"
+          }
+        ],
+        "expected": "reject",
+        "reason": "is not a credential source"
+      },
+      {
+        "name": "an ozma- header is never a credential source",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "credential",
+              "sources",
+              0,
+              "name"
+            ],
+            "value": "ozma-node-forward"
+          }
+        ],
+        "expected": "reject",
+        "reason": "is not a credential source"
+      },
+      {
+        "name": "a header source is lowercase",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "credential",
+              "sources",
+              0,
+              "name"
+            ],
+            "value": "X-Ozma-Grant-Token"
+          }
+        ],
+        "expected": "reject",
+        "reason": "lowercase"
+      },
+      {
+        "name": "a repeated source",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              1,
+              "credential",
+              "sources",
+              1
+            ],
+            "value": {
+              "in": "header",
+              "name": "x-ozma-grant-token"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "is repeated"
+      },
+      {
+        "name": "?token= on an authenticated websocket route",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              6,
+              "credential"
+            ],
+            "value": {
+              "kind": "console",
+              "sources": [
+                {
+                  "in": "query",
+                  "name": "token"
+                }
+              ]
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "?token="
+      },
+      {
+        "name": "scheme on a query source",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              2,
+              "credential",
+              "sources",
+              1,
+              "scheme"
+            ],
+            "value": "bearer"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "credential without sources",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              3,
+              "credential",
+              "sources"
+            ],
+            "value": []
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "forward on a websocket route",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              6,
+              "forward"
+            ],
+            "value": {
+              "errors": "map"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "forward is for http routes"
+      },
+      {
+        "name": "forward keeps a node set-cookie",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              4,
+              "forward",
+              "headers",
+              "keep"
+            ],
+            "value": [
+              "content-type",
+              "set-cookie"
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "forward header set-cookie is not allowed"
+      },
+      {
+        "name": "forward adds an authentication challenge",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              4,
+              "forward",
+              "headers",
+              "add"
+            ],
+            "value": {
+              "www-authenticate": "Bearer"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "forward header www-authenticate is not allowed"
+      },
+      {
+        "name": "forward adds a CORS header",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              4,
+              "forward",
+              "headers",
+              "add"
+            ],
+            "value": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "forward header access-control-allow-origin is not allowed"
+      },
+      {
+        "name": "an unknown forward errors mode",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "routes",
+              5,
+              "forward",
+              "errors"
+            ],
+            "value": "passthrough"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "an IPv6 range",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "egress"
+            ],
+            "value": {
+              "protocol": "udp",
+              "cidr": "fd00::/8",
+              "ports": [
+                5353,
+                {
+                  "from": 7000,
+                  "to": 7100
+                }
+              ]
+            }
+          }
+        ],
+        "expected": "accept"
+      },
+      {
+        "name": "a range with host bits set",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "egress",
+              "cidr"
+            ],
+            "value": "10.0.0.1/8"
+          }
+        ],
+        "expected": "reject",
+        "reason": "has host bits set"
+      },
+      {
+        "name": "a prefix longer than the address",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "egress",
+              "cidr"
+            ],
+            "value": "10.0.0.0/33"
+          }
+        ],
+        "expected": "reject",
+        "reason": "cidr"
+      },
+      {
+        "name": "an empty port range",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "egress",
+              "ports"
+            ],
+            "value": [
+              {
+                "from": 9000,
+                "to": 8000
+              }
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "is empty"
+      },
+      {
+        "name": "port 0",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "egress",
+              "ports"
+            ],
+            "value": [
+              0
+            ]
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a range and a host in one egress",
+        "manifest": "example.credential",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0,
+              "egress",
+              "host"
+            ],
+            "value": "a.example"
+          }
+        ],
+        "expected": "reject",
+        "reason": "schema"
+      },
+      {
+        "name": "a 1.0 manifest with a range",
+        "manifest": "audio",
+        "patch": [
+          {
+            "path": [
+              "manifest",
+              "resources",
+              0
+            ],
+            "value": {
+              "id": "lan",
+              "kind": "network",
+              "name": "lan",
+              "use": "shared",
+              "share_within": "mesh",
+              "access": "read-write",
+              "egress": {
+                "protocol": "tcp",
+                "cidr": "192.168.0.0/16",
+                "ports": [
+                  {
+                    "from": 1,
+                    "to": 65535
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "expected": "reject",
+        "reason": "uses ABI 1.2"
+      }
+    ],
+    "set_cases": [
+      {
+        "name": "revision 5 set",
+        "patch": [],
+        "expected": "accept"
+      },
+      {
+        "name": "a credential route local policy does not list",
+        "patch": [],
+        "expected": "reject",
+        "route_policy_patch": {
+          "credential_routes": {
+            "example.credential": [
+              "enroll",
+              "share-verify",
+              "component-pull"
+            ]
+          }
+        },
+        "reason": "credential route publish is not listed by local policy credential_routes"
+      },
+      {
+        "name": "an undefined egress profile",
+        "patch": [],
+        "expected": "reject",
+        "route_policy_patch": {
+          "egress_profiles": {
+            "registry": [
+              {
+                "protocol": "https",
+                "host": "registry.ozma.example",
+                "port": 443
+              }
+            ],
+            "controller-peers": [
+              {
+                "protocol": "https",
+                "host": "peer.ozma.example",
+                "port": 7380
+              }
+            ]
+          }
+        },
+        "reason": "egress profile lan-desks is not defined by local policy"
+      },
+      {
+        "name": "a 1.1 manifest whose profile resolves to a range",
+        "expected": "reject",
+        "patch": [
+          {
+            "manifest": "example.edge",
+            "path": [
+              "manifest",
+              "resources",
+              3
+            ],
+            "value": {
+              "id": "peers",
+              "kind": "network",
+              "name": "peers",
+              "use": "shared",
+              "share_within": "mesh",
+              "access": "read-write",
+              "egress": {
+                "profile": "lan-desks"
+              }
+            }
+          }
+        ],
+        "reason": "resolves to a range, which needs contract ABI 1.2"
+      },
+      {
+        "name": "a 1.1 manifest whose profile resolves to hosts",
+        "expected": "accept",
+        "patch": [
+          {
+            "manifest": "example.edge",
+            "path": [
+              "manifest",
+              "resources",
+              3
+            ],
+            "value": {
+              "id": "registry",
+              "kind": "network",
+              "name": "registry",
+              "use": "shared",
+              "share_within": "mesh",
+              "access": "read-write",
+              "egress": {
+                "profile": "registry"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a 1.2 manifest on a 1.1 core",
+        "expected": "reject",
+        "patch": [
+          {
+            "core": true,
+            "path": [
+              "contract",
+              "minor"
+            ],
+            "value": 1
+          }
+        ],
+        "reason": "is not served by core"
+      }
+    ],
+    "authorization": [
+      {
+        "name": "enrollment token alone on an auth none route",
+        "capability": "example.credential",
+        "route": "enroll",
+        "method": "POST",
+        "path": "/api/v1/example/ca/enroll",
+        "minor": 2,
+        "context": {
+          "credential": {
+            "kind": "mesh_enrollment",
+            "in": "header",
+            "name": "authorization",
+            "value": "otp-6f1c2d"
+          }
+        },
+        "expect": "ok",
+        "receipt": true
+      },
+      {
+        "name": "no credential on a credential route: the handler answers",
+        "capability": "example.credential",
+        "route": "enroll",
+        "method": "POST",
+        "path": "/api/v1/example/ca/enroll",
+        "minor": 2,
+        "context": {},
+        "expect": "ok",
+        "receipt": true
+      },
+      {
+        "name": "credential beside a principal",
+        "capability": "example.credential",
+        "route": "publish",
+        "method": "PUT",
+        "path": "/api/v1/example/apps/notes",
+        "minor": 2,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "write"
+          ],
+          "auth_method": "jwt",
+          "credential": {
+            "kind": "app_publisher",
+            "in": "header",
+            "name": "x-app-publisher-token",
+            "value": "pub-9a8b7c"
+          }
+        },
+        "expect": "ok",
+        "receipt": true
+      },
+      {
+        "name": "credential of another kind",
+        "capability": "example.credential",
+        "route": "enroll",
+        "method": "POST",
+        "path": "/api/v1/example/ca/enroll",
+        "minor": 2,
+        "context": {
+          "credential": {
+            "kind": "share_grant",
+            "in": "header",
+            "name": "authorization",
+            "value": "otp-6f1c2d"
+          }
+        },
+        "expect": "invalid_request",
+        "receipt": true
+      },
+      {
+        "name": "credential from an undeclared source",
+        "capability": "example.credential",
+        "route": "enroll",
+        "method": "POST",
+        "path": "/api/v1/example/ca/enroll",
+        "minor": 2,
+        "context": {
+          "credential": {
+            "kind": "mesh_enrollment",
+            "in": "query",
+            "name": "token",
+            "value": "otp-6f1c2d"
+          }
+        },
+        "expect": "invalid_request",
+        "receipt": true
+      },
+      {
+        "name": "credential on a route that declares none",
+        "capability": "example.credential",
+        "route": "snapshot",
+        "method": "GET",
+        "path": "/api/v1/example/nodes/n1/snapshot",
+        "minor": 2,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "read"
+          ],
+          "auth_method": "jwt",
+          "credential": {
+            "kind": "mesh_enrollment",
+            "in": "header",
+            "name": "authorization",
+            "value": "x"
+          }
+        },
+        "expect": "invalid_request",
+        "receipt": false
+      },
+      {
+        "name": "credential on a 1.1 connection",
+        "capability": "example.credential",
+        "route": "enroll",
+        "method": "POST",
+        "path": "/api/v1/example/ca/enroll",
+        "minor": 1,
+        "context": {
+          "credential": {
+            "kind": "mesh_enrollment",
+            "in": "header",
+            "name": "authorization",
+            "value": "otp-6f1c2d"
+          }
+        },
+        "expect": "invalid_request",
+        "receipt": true
+      },
+      {
+        "name": "a principal on an auth none credential route",
+        "capability": "example.credential",
+        "route": "share-verify",
+        "method": "POST",
+        "path": "/api/v1/example/shares/verify",
+        "minor": 2,
+        "context": {
+          "principal": {
+            "kind": "user",
+            "id": "alice"
+          },
+          "scopes": [
+            "write"
+          ],
+          "credential": {
+            "kind": "share_grant",
+            "in": "header",
+            "name": "x-ozma-grant-token",
+            "value": "g-1"
+          }
+        },
+        "expect": "invalid_request",
+        "receipt": true
+      }
+    ]
   }
 }
