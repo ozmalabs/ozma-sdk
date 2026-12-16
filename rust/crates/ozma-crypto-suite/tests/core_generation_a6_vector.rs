@@ -143,7 +143,7 @@ fn ozmaos_core_generation_a6_vector_verifies_with_separate_domain_trust() {
             TrustedKey::new(
                 AlgorithmId::ML_DSA_65,
                 &vector.intent.signer_key_id,
-                public_key,
+                public_key.clone(),
             )
             .valid_between(Some(1_899_999_999), Some(1_900_000_001)),
         )
@@ -166,6 +166,25 @@ fn ozmaos_core_generation_a6_vector_verifies_with_separate_domain_trust() {
             builder,
         )
         .unwrap();
+
+    // The same real OzmaOS signature must fail if only its profile domain is
+    // changed to either of the other OzmaOS profiles that align with SDK A6.
+    let providers = default_providers();
+    for foreign_domain in [
+        b"OZMAOS-TRIAL-OUTCOME\0v2\0".as_slice(),
+        b"OZMAOS-PORTABLE-APP-MANIFEST\0v3\0".as_slice(),
+    ] {
+        let mut foreign_message = foreign_domain.to_vec();
+        foreign_message.extend_from_slice(&message[domain_bytes.len()..]);
+        assert!(providers
+            .verify(
+                &AlgorithmId::ML_DSA_65,
+                &public_key,
+                &foreign_message,
+                &entry.signature,
+            )
+            .is_err());
+    }
 
     let tampered_builder = |algorithm: &AlgorithmEntry, key_id: &str| {
         assert_eq!(algorithm.id, AlgorithmId::ML_DSA_65);

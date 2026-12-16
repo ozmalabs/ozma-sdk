@@ -169,6 +169,37 @@ for one domain does not verify in another, even with the same key.
 Release publishers and controller capabilities are separate domains: there
 is no implicit trust transfer between them.
 
+### A6 OzmaOS cross-consumer profile boundary
+
+The candidate has shared signed-byte fixtures only for the three profiles
+whose codecs are implemented by both the SDK verifier and OzmaOS:
+
+| SDK signing domain | OzmaOS profile | Shared fixture |
+|---|---|---|
+| `portable-app-publisher` | `portable-app-manifest-v3` | `portable-app-publisher-ml-dsa-65-v3.json` |
+| `core-generation` | `core-generation-v2` | `core-generation-ml-dsa-65-v2.json` |
+| `trial-outcome` | `core-trial-outcome-v2` | `trial-outcome-ml-dsa-65-v2.json` |
+
+Each fixture contains a real OzmaOS ML-DSA-65 signature. The OzmaOS verifier
+accepts it, and the SDK tests verify the same framed bytes with the SDK
+provider. The SDK tests also substitute each of the other two profile domain
+prefixes and confirm all six directed wrong-domain verifications fail.
+
+The other three SDK domains are not OzmaOS wire profiles in this candidate:
+`component-distribution` uses `suite-byte-v2`, `device-update-contract` uses
+`suite-byte-v2`, and `controller-capability` uses `algorithm-id-v1`. OzmaOS
+generation, trial, and portable-app signatures use owner-defined
+`ozmaos-profile` framing. Matching the ML-DSA-65 identifier or suite byte does
+not make these messages interchangeable. The SDK-only test
+`a6_sdk_only_domains` exercises real ML-DSA signatures for those three domain
+families and rejects each signature under the other SDK domain strings. A
+future consumer that implements any of these profiles needs its own reviewed
+canonical-byte fixture before cross-consumer interoperability is claimed.
+
+These are unpublished SDK candidate fixtures; they do not change either
+consumer pin. This review excludes enrollment, membership, revocation, status,
+and peer-wire formats.
+
 ### Framings
 
 `lp(x)` is `u32be(len(x)) || x`.

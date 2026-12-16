@@ -131,6 +131,7 @@ fn ozmaos_trial_outcome_a6_vector_verifies_with_separate_domain_trust() {
         key_id: vector.outcome.signer_key_id.clone(),
         signature: unhex(&vector.outcome.signature_hex),
     };
+    let public_key = unhex(&vector.public_key_hex);
     let mut trust = TrustStore::new();
     trust
         .insert(
@@ -138,7 +139,7 @@ fn ozmaos_trial_outcome_a6_vector_verifies_with_separate_domain_trust() {
             TrustedKey::new(
                 AlgorithmId::ML_DSA_65,
                 &vector.outcome.signer_key_id,
-                unhex(&vector.public_key_hex),
+                public_key.clone(),
             )
             .valid_between(Some(1_899_999_999), Some(1_900_000_001)),
         )
@@ -160,6 +161,24 @@ fn ozmaos_trial_outcome_a6_vector_verifies_with_separate_domain_trust() {
             builder,
         )
         .unwrap();
+
+    // Keep trial results isolated from the other two OzmaOS profiles that
+    // have shared SDK A6 vectors, even with the same ML-DSA key and payload.
+    for foreign_domain in [
+        b"OZMAOS-CORE-GENERATION\0v2\0".as_slice(),
+        b"OZMAOS-PORTABLE-APP-MANIFEST\0v3\0".as_slice(),
+    ] {
+        let mut foreign_message = foreign_domain.to_vec();
+        foreign_message.extend_from_slice(&message[domain_bytes.len()..]);
+        assert!(default_providers()
+            .verify(
+                &AlgorithmId::ML_DSA_65,
+                &public_key,
+                &foreign_message,
+                &entry.signature,
+            )
+            .is_err());
+    }
 
     let tampered_builder = |algorithm: &AlgorithmEntry, key_id: &str| {
         assert_eq!(algorithm.id, AlgorithmId::ML_DSA_65);
