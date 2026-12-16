@@ -1,0 +1,36 @@
+{
+  "schema": "org.ozma.portable-app-crosswalk-a2/1",
+  "description": "Evidence join for the retained SDK dashboard manifest and portable runtime contract. This verifies manifest/schema boundaries and declared capability metadata only; it does not qualify an installer, runtime provider, storage backend, or host.",
+  "sources": {
+    "manifest": "examples/runtime/dashboard-portable-app-v1.json",
+    "schema": "spec/schemas/runtime/portable-app-v1.schema.json",
+    "profile": "spec/prose/profiles/portable-app-runtime.md",
+    "sdk_example_context": "examples/authoring/README.md",
+    "ozmaos_dashboard_manifest": null,
+    "existing_envelopes": "conformance/golden/portable-app-runtime-v1.json",
+    "existing_join": "conformance/golden/application-composition-join.json"
+  },
+  "manifest_expectations": {
+    "app_id": "org.example.dashboard",
+    "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "sdk_contract": "1",
+    "settings_namespace": "org.example.dashboard",
+    "required_capabilities": ["org.ozma.app.settings.private"],
+    "optional_capabilities": ["org.ozma.app.logging.write"]
+  },
+  "behavioral_cases": [
+    {"name": "settings-and-logs-are-declared", "expectation": "schema_and_crosswalk_only"},
+    {"name": "filesystem-read-is-not-a-portable-runtime-operation", "expectation": "refuse_as_unregistered_and_unqualified"},
+    {"name": "required-settings-import-denied", "expectation": "activation_refused_before_side_effects"},
+    {"name": "optional-logging-import-unavailable", "expectation": "report_unavailable_no_inference_of_grant"},
+    {"name": "package-digest-substitution", "expectation": "authenticated_package_binding_unqualified_by_sdk_fixture"},
+    {"name": "target-substitution", "expectation": "deployment_target_not_in_manifest_schema"}
+  ],
+  "unqualified_host_behaviors": [
+    "crash/reopen durability",
+    "cross-instance receipt denial",
+    "receipt retention and outcome_uncertain after retention loss",
+    "desired/observed generations",
+    "rollback rehearsal and effect"
+  ]
+}

@@ -11,10 +11,34 @@ query engine, event broker or wire protocol is required.
 | [Service contracts](../spec/prose/core/service-contract.md) | Operation signatures, outcomes, effects and recovery | Resolve exact revision via [registry](../spec/registry.json); validate payloads offline |
 | [Dispatch](../spec/prose/core/service-dispatch.md) | Provider templates, instances and resource leases | [Mesh and holder checks](../conformance/suites/core/test_service_dispatch.py) |
 | [Applications](../spec/prose/profiles/application-interaction.md) | Tasks, state, local transitions and hints | [Storage join and interaction replay](../conformance/suites/core/test_application_interaction.py) |
-| [Portable runtime](../spec/prose/profiles/portable-app-runtime.md) | Package, capabilities, settings and logs | [Host delivery](portable-app-roadmap.md) |
-| [Data services](../spec/prose/profiles/ozmads.md) | Logical data, views, progress and evidence | [Q01–Q13](ozmads-roadmap.md#qualification-matrix) |
+| [Portable runtime](portable-app-roadmap.md) | Package, capabilities, settings and logs | [Host delivery](portable-app-roadmap.md) |
+| [Data services](ozmads-roadmap.md) | Logical data, views, progress and evidence | [Q01–Q13](ozmads-roadmap.md#qualification-matrix) |
 | [Device and presentation IRs](../spec/prose/ir-boundaries.md) | Definitions and projections | [Native recovery and refusal](../conformance/roundtrip/README.md) |
 | [Transports](../spec/prose/profiles/transport-graph.md) | Negotiated representation and delivery | Compare identical operations over each advertised mapping |
+
+## SDK reconciliation: downstream pin 549db9b
+
+The review candidate is not a replacement for the downstream pin. The pin
+contains independently authored, draft obligations that must remain available
+to consumers of that immutable snapshot; the current candidate must neither
+claim to implement them merely because similarly named general contracts
+exist, nor silently erase their evidence. No stable contract or production
+promotion follows from this reconciliation.
+
+| Pin-only obligation | Pin evidence (immutable SDK snapshot) | Candidate overlap and disposition | Boundary / evidence |
+|---|---|---|---|
+| Intent amendment, occurrence identity, ownership and effect continuity; interaction/attention acceptance traces (`d2b1773`) | `spec/prose/core/{attention,temporal-intent,intent-planning}.md`; `conformance/suites/core/test_intent_attention.py`; `conformance/golden/intent-attention-evening.json`, `conversation-projection.json`, `fulfillment-discovery.json` | The candidate's `reference.md`, `temporal-intent.md` and `attention.md` retain shared principles, but do not contain the pin's full revision/withdrawal and offer/review/accept lifecycle. Preserve these as pin-scoped obligations; do not infer complete semantic coverage from generic intent prose or application interaction. Carry the pinned golden traces and offline evaluator when consuming that contract. | Synthetic policy traces only; not a scheduler, notification provider, planner, or consumer qualification. |
+| Provider-native Zigbee state fidelity and secret/redaction, ownership and migration boundaries (`67a026f`) | `spec/prose/profiles/zigbee-ir.md`; `spec/schemas/core/zigbee-ir-v1.schema.json`; `conformance/roundtrip/{profiles.json,fixtures/zigbee-ir.json}` and its `probe/` and `reject/` counterparts | No equivalent Zigbee IR or provider contract is present in the candidate. Keep `org.ozma.zigbee-ir/1` as an immutable, pin-scoped draft; do not substitute Device IR, an opaque snapshot, or OzmaDS data records. Same-provider serialized-IR fidelity and cross-provider translation are separate obligations. | The pin's fixture/round-trip vectors establish schema/fixture behavior only, not ZHA, Ziggurat, coordinator, hardware, backup fidelity, or migration. |
+| Detection signal match to commissioning-path hints (`67a026f`) | `spec/prose/profiles/resource-adoption.md` and `lifx-onboarding.md`; `spec/schemas/device/detection-profile-v1.schema.json`; `typescript/src/detection.ts` and `typescript/test/adoption.test.ts`; adoption path examples | Candidate adoption paths and scoped evidence cover path prerequisites and authorization, not the detection profile's signal matching and freshness-scoped observation input. Keep `org.ozma.detection-profile/1` distinct; a hint is not identity, authorization, or confirmed adoption. | TypeScript profile matching and synthetic fixtures do not qualify an observer or hardware. |
+| Qualified service-dispatch lease identity (`8e23f55`) | `spec/prose/core/service-dispatch.md`; `spec/schemas/core/service-dispatch-v1.schema.json`; `tools/service_dispatch.py`; `conformance/suites/core/test_service_dispatch.py` | The candidate retains the corrected full scoped identity rules and regression checks in service-dispatch prose/schema/validator. Preserve these candidate checks; no migration shim or weaker identity alias is allowed. | Synthetic validator checks do not qualify a live service manager or provider. |
+
+If a consumer needs one of the first three obligations, its compatibility
+baseline is the exact pin and its evidence set, not an unqualified candidate
+alias. Future consolidation must explicitly version or migrate each behavior,
+retain old-reader/new-writer evidence for any promised support window, and
+preserve refusal where fidelity or authority cannot be established. This
+reconciliation records the gap; it does not edit downstream consumers or move
+the OzmaDS roadmap's gates.
 
 ## Compatibility and evidence
 

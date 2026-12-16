@@ -17,22 +17,28 @@ web service itself; [WebMCP](webmcp.md) is optional tool presentation.
   UTF-8 JSON object. Refuse ambiguous members, redirects and undeclared inputs.
   A POST can be a preview: HTTP method alone does not determine effects.
   Only an explicit `effects: []` on a read permits classifying a lost reply as
-  effect-free. Existing reviewed GET mappings are not proof of safe replay.
+  effect-free. Every GET route also requires explicit `safeGet: true` evidence
+  in the trusted route binding; it may bind only a read or subscription and does
+  not override declared effects. Existing reviewed GET mappings are not proof
+  of safe replay. Route `subject` metadata maps one input field to the matching
+  field in JSON responses and SSE snapshots; when configured, the output must
+  contain that subject and equal the named input. Never hardcode service-specific
+  field names.
 - The browser supplies session cookies to the same origin. Never put credentials
   in URLs, task inputs, fixtures, model context or storage logs. Host verifies
   Origin, principal, role, target and policy independently of the client.
   Named-session POST requires the configured CSRF header. Local token mode is
   an explicitly configured operator path, never fallback after OIDC failure.
-- Require the declared status and JSON schema. Preserve additional provider
-  fields as private data; declared outputs are minimum projections, not a
-  disclosure allowlist. Error body is `{ok:false,error:{code,message}}`.
-  Preserve HTTP status and code; 401 refresh identity, 403 deny, 404 unavailable
-  target, 409 refresh stale review, 429 respect Retry-After. On lost/invalid
-  success or uncertain effect reconcile with the authoritative owner. Never
-  automatically repeat a mutation. Request correlation is not an idempotency key.
+- Require the declared status and JSON schema. Reject duplicate object member
+  names before parsing, including nested provider errors. Preserve additional
+  provider fields as private data; declared outputs are minimum projections, not
+  a disclosure allowlist. Preserve status, provider code, optional retryability
+  and validated retry-after metadata separately from effect uncertainty; the
+  binding never retries. On lost/invalid success or uncertain effect reconcile
+  with the authoritative owner. Request correlation is not an idempotency key.
 - `snapshot-sse` uses GET `text/event-stream`. Validate each decoded `{event,data}`
   against the subscription output. Comments are heartbeats, `snapshot` replaces
-  the visible state for this ID, `problem` reports degraded service and `end`
+  the visible state for its configured subject, `problem` reports degraded service and `end`
   closes the binding. This is not a sequence of terminal interaction replies.
   On loss reauthorize and request a fresh snapshot; no cursor is implied.
   Check permission before headers and throughout the stream. Close on end,

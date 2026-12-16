@@ -16,6 +16,9 @@ fn console_bindings_cover_projected_tasks() {
     let web: WebService = from_str(raw).unwrap();
     assert_eq!(to_value(&web).unwrap(), from_str::<Value>(raw).unwrap());
     assert_eq!(web.routes["events"].response, WebResponse::SnapshotSse);
+    assert_eq!(web.routes["events"].safe_get, Some(true));
+    assert_eq!(web.routes["events"].subject.as_ref().unwrap().input, "id");
+    assert_eq!(web.routes["events"].subject.as_ref().unwrap().output, "session");
     assert_eq!(web.routes["preview"].method, WebMethod::Post);
     assert_eq!(web.routes["preview"].status, 200);
     assert_eq!(web.routes["submit"].status, 201);

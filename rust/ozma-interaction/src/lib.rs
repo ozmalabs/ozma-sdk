@@ -29,12 +29,23 @@ pub enum WebOrigin {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WebRoute {
     pub method: WebMethod,
     pub path: String,
     pub status: u16,
     pub response: WebResponse,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub safe_get: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subject: Option<WebSubject>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WebSubject {
+    pub input: String,
+    pub output: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

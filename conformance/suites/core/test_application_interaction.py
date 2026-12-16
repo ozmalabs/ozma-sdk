@@ -74,6 +74,39 @@ class ApplicationInteraction(unittest.TestCase):
             self.model.replay([first, second, result, result | {'request_id': first['request_id']}])
         self.assertEqual(self.model.replay([first, failed, second, result]), ({'focus': 'desk'}, {}))
 
+        # Reusing an old request ID after a later successful update is stale.
+        stale = result | {'request_id': first['request_id'], 'value': 'old'}
+        with self.assertRaisesRegex(ValueError, 'unmatched outcome'):
+            self.model.replay([first, result, second, result | {'request_id': second['request_id']}, stale])
+
+    def test_all_native_service_revisions_resolve_offline(self):
+        index = load_registry(ROOT / 'spec')
+        service_paths = sorted((ROOT / 'spec/contracts').glob('*.json'))
+        contracts = [json.loads(path.read_text()) for path in service_paths
+                     if json.loads(path.read_text()).get('schema') == 'org.ozma.service-contract/1']
+        self.assertEqual(len(contracts), 7)
+        for service in contracts:
+            with self.subTest(contract=service['id'], revision=service['revision']):
+                path = index[f"{service['id']}/{service['revision']}"]
+                self.assertEqual(path, next(p for p in service_paths if p.name == path.name))
+                object_operation = next((name for name, op in service['operations'].items()
+                                         if isinstance(op['input'], dict) and
+                                         'object' in (op['input'].get('type', []) if isinstance(op['input'].get('type'), list)
+                                                      else [op['input'].get('type')])), None)
+                if object_operation is not None:
+                    task = {'contract': service['id'], 'revision': service['revision'],
+                            'operation': object_operation, 'confirmation': False, 'permissions': []}
+                    Application(self.app | {'tasks': {'candidate': task}}, contracts)
+                for name, operation in service['operations'].items():
+                    signature = operation['input']
+                    if not isinstance(signature, dict) or 'object' not in (
+                            signature.get('type', []) if isinstance(signature.get('type'), list)
+                            else [signature.get('type')]):
+                        task = {'contract': service['id'], 'revision': service['revision'],
+                                'operation': name, 'confirmation': False, 'permissions': []}
+                        with self.assertRaisesRegex(ValueError, 'named argument projection'):
+                            Application(self.app | {'tasks': {'candidate': task}}, contracts)
+
     def test_widget_preserves_legacy_document(self):
         widget = json.loads((ROOT / 'conformance/roundtrip/fixtures/widget.json').read_text())
         for event in self.trace:

@@ -115,6 +115,17 @@ class ServiceDispatch(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f'invalid {domain} scope representation'):
                     verify(doc)
 
+                # Distinct leases cannot claim the same qualified scope, even warm.
+                doc = copy.deepcopy(self.doc)
+                resource = next(r for r in doc['templates'][1]['resources'] if r['id'] == 'weights')
+                resource['shareWithin'] = domain
+                doc['leases'][2]['scope'] = copy.deepcopy(doc['instances'][1]['admitted'][0][domain])
+                duplicate = copy.deepcopy(doc['leases'][2])
+                duplicate.update(id='weights-warm', holders=[])
+                doc['leases'].append(duplicate)
+                with self.assertRaisesRegex(ValueError, 'duplicate shared claim'):
+                    verify(doc)
+
     def retire_infer(self, doc):
         infer = doc['instances'][1]
         infer.update(state='retired', retiredAt=infer['lastUsedAt'], bindings=[])

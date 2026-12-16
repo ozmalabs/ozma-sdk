@@ -1,0 +1,57 @@
+{
+  "schema": "org.ozma.application-composition-join/1",
+  "description": "A refusal fixture: retained records are deliberately not a compatible application composition. The accepted subcase is only a storage-handle lifetime gate, not acceptance of the full composition.",
+  "sources": {
+    "application": "conformance/golden/application-interaction.json",
+    "service_contract": "spec/contracts/storage-open-draft-1.json",
+    "hints": "conformance/golden/application-interaction.json",
+    "authoring_package": "examples/authoring/hall-controls.json",
+    "portable_manifest": "examples/runtime/dashboard-portable-app-v1.json",
+    "application_identity_prose": "spec/prose/profiles/application-interaction.md",
+    "portable_runtime_prose": "spec/prose/profiles/portable-app-runtime.md",
+    "authoring_prose": "spec/prose/profiles/app-authoring.md",
+    "storage_contract_prose": "spec/prose/profiles/ozmafs.md"
+  },
+  "composition": {
+    "application_id": "controller",
+    "application_revision": "1",
+    "task_id": "focus.activate",
+    "service": {"contract": "storage-open", "revision": "draft-1", "operation": "open"},
+    "hint": {"surface": "native", "task_id": "focus.activate", "widget_id": "node-card"},
+    "authoring_package": {"id": "example.hall-controls", "version": "0.1.0", "widget_id": "lights"},
+    "portable_manifest": {"app_id": "org.example.dashboard", "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "sdk_contract": "1"},
+    "imports": [
+      {"id": "org.ozma.app.settings.private", "requirement": "required", "available": true},
+      {"id": "org.ozma.app.logging.write", "requirement": "optional", "available": false}
+    ],
+    "live_instance": {"app_id": "controller", "host": {"scope": "fixture:desk", "resource_id": "host:a"}, "instance_id": "instance-1", "session_id": "session-1"},
+    "grant": {"requested": ["nodes.read", "focus.activate"], "available": ["nodes.read"]},
+    "handles": [
+    {"kind": "storage-open", "ownership": "owned", "owner_instance_id": "instance-1", "borrower_instance_id": "instance-1", "expires_at": "2026-12-20T00:00:00Z", "now": "2026-12-16T00:00:00Z", "transfer": {"requested": false, "explicit": false, "authorized": false}},
+    {"kind": "storage-open", "ownership": "borrowed", "owner_instance_id": "instance-1", "borrower_instance_id": "instance-1", "expires_at": "2026-12-15T00:00:00Z", "now": "2026-12-16T00:00:00Z", "transfer": {"requested": false, "explicit": false, "authorized": false}}
+  ]
+  },
+  "cases": [
+    {"name": "retained-records-do-not-form-one-app", "scope": "full-composition", "expected": "refusal", "reason": "application_id_mismatch"},
+    {"name": "task-does-not-bind-to-selected-registered-service", "scope": "task-service", "expected": "refusal", "reason": "task_service_contract_mismatch"},
+    {"name": "hint-widget-is-not-in-associated-package", "scope": "hint-widget", "expected": "refusal", "reason": "unresolved_widget"},
+    {"name": "borrow-expired", "scope": "handle-lifetime", "expected": "refusal", "reason": "expired_borrow"},
+    {"name": "wrong-live-instance", "scope": "live-instance", "expected": "refusal", "reason": "wrong_app_instance"},
+    {"name": "delegation-cannot-widen-grant", "scope": "grant", "expected": "refusal", "reason": "grant_widening"},
+    {"name": "implicit-handle-transfer-refused", "scope": "handle-transfer", "expected": "refusal", "reason": "transfer_not_explicit"},
+    {"name": "explicit-transfer-of-caller-scoped-handle-refused", "scope": "handle-transfer", "expected": "refusal", "reason": "handle_scope_prevents_transfer"},
+    {"name": "valid-scoped-borrow-within-lifetime", "scope": "handle-lifetime", "expected": "accepted", "reason": "borrow_valid"}
+  ],
+  "case_inputs": {
+    "wrong-live-instance": {"borrower_instance_id": "instance-2", "now": "2026-12-14T00:00:00Z"},
+    "valid-scoped-borrow-within-lifetime": {"borrower_instance_id": "instance-1", "now": "2026-12-14T00:00:00Z"},
+    "implicit-handle-transfer-refused": {"ownership": "owned", "transfer": {"requested": true, "explicit": false, "authorized": false}},
+    "explicit-transfer-of-caller-scoped-handle-refused": {"ownership": "owned", "transfer": {"requested": true, "explicit": true, "authorized": true}}
+  },
+  "normative_sources": [
+    {"path": "spec/prose/profiles/application-interaction.md", "claim": "Resolve each task by exact contract, revision and operation; resolve widget hints in the associated package; bind interaction to a trusted running instance."},
+    {"path": "spec/prose/profiles/portable-app-runtime.md", "claim": "Required imports gate activation, unavailable optional imports are reported unavailable, and host-authenticated app/instance/digest context must match."},
+    {"path": "spec/prose/profiles/app-authoring.md", "claim": "Widget references must resolve within the package; bindings do not authorize widening grants."},
+    {"path": "spec/contracts/storage-open-draft-1.json", "claim": "Open returns a handle scoped to caller and broker incarnation; closed or expired handles do not allocate replacements. This fixture therefore refuses moving that handle to another caller, even when transfer is explicitly requested."}
+  ]
+}

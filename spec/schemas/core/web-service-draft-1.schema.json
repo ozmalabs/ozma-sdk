@@ -15,10 +15,12 @@
         "method": {"enum": ["GET", "POST"]},
         "path": {"type": "string", "pattern": "^/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$", "not": {"pattern": "[^a-zA-Z0-9_/-]"}},
         "status": {"enum": [200, 201]},
-        "response": {"enum": ["json", "snapshot-sse"]}
+          "response": {"enum": ["json", "snapshot-sse"]},
+          "safeGet": {"const": true},
+          "subject": {"type":"object", "additionalProperties":false, "required":["input","output"], "properties":{"input":{"type":"string","minLength":1},"output":{"type":"string","minLength":1}}}
       },
       "allOf": [
-        {"if": {"properties": {"method": {"const": "GET"}}}, "then": {"properties": {"status": {"const": 200}}}},
+        {"if": {"properties": {"method": {"const": "GET"}}}, "then": {"required": ["safeGet"], "properties": {"status": {"const": 200}}}},
         {"if": {"properties": {"response": {"const": "snapshot-sse"}}}, "then": {"properties": {"method": {"const": "GET"}}}}
       ]
     }}

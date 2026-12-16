@@ -1,16 +1,58 @@
 // SPDX-License-Identifier: MIT
 // Same-origin HTTP/SSE projection. No ambient endpoint selection or automatic retries.
 type Fields = Record<string, unknown>;
-type Route = {method: 'GET' | 'POST'; path: string; status: 200 | 201; response: 'json' | 'snapshot-sse'};
+type Route = {method: 'GET' | 'POST'; path: string; status: 200 | 201; response: 'json' | 'snapshot-sse'; safeGet?: true; subject?: {input: string; output: string}};
 type Binding = {schema: string; contract: string; revision: string; csrfHeader: string; origin: string; routes: Record<string, Route>};
 type Operation = {pattern: string; input: Fields; output: Fields; effects?: string[]};
 type Contract = {schema: string; id: string; revision: string; operations: Record<string, Operation>};
 type Check = (schema: Fields, value: unknown) => boolean;
 
 export class WebServiceError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly uncertain: boolean) {
+  constructor(readonly status: number, readonly code: string, readonly uncertain: boolean,
+              readonly retryable?: boolean, readonly retryAfterMicros?: number) {
     super(code);
   }
+}
+
+function record(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Reject repeated object names before JSON.parse's last-member-wins behavior can
+// hide conflicting provider values from schema and subject checks.
+function parseUniqueJson(text: string): unknown {
+  let i = 0;
+  const ws = () => { while (i < text.length && /\s/.test(text[i]!)) i++; };
+  const string = (): string => {
+    const start = i++;
+    while (i < text.length) {
+      if (text[i] === '\\') { i += 2; continue; }
+      if (text[i++] === '"') return JSON.parse(text.slice(start, i));
+    }
+    throw new SyntaxError('Invalid JSON string');
+  };
+  const value = (): void => {
+    ws();
+    if (text[i] === '{') {
+      i++; ws(); const keys = new Set<string>();
+      if (text[i] === '}') { i++; return; }
+      while (true) {
+        ws(); if (text[i] !== '"') throw new SyntaxError('Invalid JSON object');
+        const key = string(); if (keys.has(key)) throw new SyntaxError('Duplicate JSON member'); keys.add(key);
+        ws(); if (text[i++] !== ':') throw new SyntaxError('Invalid JSON object'); value(); ws();
+        const delimiter = text[i++]; if (delimiter === '}') return; if (delimiter !== ',') throw new SyntaxError('Invalid JSON object');
+      }
+    }
+    if (text[i] === '[') {
+      i++; ws(); if (text[i] === ']') { i++; return; }
+      while (true) { value(); ws(); const delimiter = text[i++]; if (delimiter === ']') return; if (delimiter !== ',') throw new SyntaxError('Invalid JSON array'); }
+    }
+    if (text[i] === '"') { string(); return; }
+    const token = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(i));
+    if (!token) throw new SyntaxError('Invalid JSON value'); i += token[0].length;
+  };
+  value(); ws(); if (i !== text.length) throw new SyntaxError('Trailing JSON data');
+  return JSON.parse(text);
 }
 
 /** Provide prevalidated SDK documents and a synchronous non-coercing offline validator. */
@@ -28,7 +70,8 @@ export function webService(binding: Binding, service: Contract, check: Check) {
         !/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(route.path) ||
         /[^A-Za-z0-9_/-]/.test(route.path) ||
         (route.response === 'snapshot-sse') !== (op.pattern === 'subscribe') ||
-        (route.method === 'GET' && (!['read', 'subscribe'].includes(op.pattern) || op.effects?.length))) {
+        (route.subject && (!route.subject.input || !route.subject.output)) ||
+        (route.method === 'GET' && (!['read', 'subscribe'].includes(op.pattern) || route.safeGet !== true))) {
       throw new Error('Incompatible web service route');
     }
     endpoints.add(key);
@@ -78,15 +121,23 @@ export function webService(binding: Binding, service: Contract, check: Check) {
         const response = await fetch(post ? route.path : path(route, body), init);
         status = response.status;
         if (response.headers.get('content-type')?.split(';')[0] !== 'application/json') throw new Error();
-        const value = await response.json();
+        const value = parseUniqueJson(await response.text());
         options.signal.throwIfAborted();
         if (status !== route.status) {
-          const failure = value as {ok?: boolean; error?: {code?: string}} | null;
-          const code = failure?.error?.code;
-          const rejected = status >= 400 && status < 500 && failure?.ok === false && typeof code === 'string';
-          throw new WebServiceError(status, rejected ? code : 'unexpected_response', write && !rejected);
+          const failure = value as {ok?: boolean; error?: {code?: string; retryable?: boolean; retry_after_micros?: number}} | null;
+          const detail = failure?.error;
+          const code = detail?.code;
+          const providerError = status >= 400 && failure?.ok === false && typeof code === 'string';
+          const retryable = typeof detail?.retryable === 'boolean' ? detail.retryable : undefined;
+          const retryAfterMicros = Number.isSafeInteger(detail?.retry_after_micros) && detail!.retry_after_micros! >= 0
+            ? detail!.retry_after_micros : undefined;
+          throw new WebServiceError(status, providerError ? code : 'unexpected_response',
+            write && !(providerError && status < 500),
+            retryable, retryAfterMicros);
         }
-        if (!check(op.output, value)) throw new Error();
+        if (!check(op.output, value) || (route.subject && (!record(value) ||
+            !Object.hasOwn(value, route.subject.output) ||
+            value[route.subject.output] !== body[route.subject.input]))) throw new Error();
         return value;
       } catch (err) {
         if (err instanceof WebServiceError) throw err;
@@ -96,14 +147,16 @@ export function webService(binding: Binding, service: Contract, check: Check) {
     stream(name: string, args: Fields) {
       const {route, op} = resolve(name, args);
       if (route.response !== 'snapshot-sse') throw new Error('Expected a subscription');
-      const id = args.id;
+      const subject = route.subject;
       let ended = false;
       return {
         url: path(route, args),
         accept(event: string, data: string) {
           if (ended) throw new Error('Stream ended');
-          const frame = {event, data: JSON.parse(data)};
-          if (!check(op.output, frame) || (event === 'snapshot' && id !== undefined && frame.data.session !== id)) {
+          const frame = {event, data: parseUniqueJson(data)};
+          if (!check(op.output, frame) || (event === 'snapshot' && subject &&
+              (!record(frame.data) || !Object.hasOwn(frame.data, subject.output) ||
+               frame.data[subject.output] !== args[subject.input]))) {
             throw new Error('Invalid stream frame');
           }
           if (event === 'end') ended = true;

@@ -6,9 +6,21 @@ Generated code is committed, so consumers do not need `buf` or
 
 ## Install
 
+`@ozma/sdk` is not published to public npm. From a pinned SDK checkout, build
+and pack the local package, then install that tarball in your application:
+
 ```bash
-npm install @ozma/sdk @bufbuild/protobuf@^2.17.0
+cd typescript
+npm ci
+npm run build
+npm pack
+# In the consuming application, use the generated ../ozma-sdk-*.tgz path:
+npm install /path/to/ozma-sdk-0.1.0-dev.13.tgz @bufbuild/protobuf@^2.17.0
 ```
+
+CI verifies a packed archive by installing it in a clean temporary directory;
+see [the workflow](../.github/workflows/typescript.yml). This local check does
+not imply public publication or release qualification.
 
 ## Use
 
