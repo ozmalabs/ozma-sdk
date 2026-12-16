@@ -22,3 +22,35 @@ private settings, bounded logs and typed results. See the
 [`examples/runtime/` manifest](../runtime/dashboard-portable-app-v1.json). Its
 envelope schema validator is `python3 tools/validate-portable-app.py`; this does
 not qualify a host provider or turn an authoring package into an installed app.
+
+## Bind a task to a service operation
+
+An application task names the exact contract ID, revision and operation. Keep
+its permission and confirmation policy on the task; a widget hint is
+presentation only. The executable [application interaction fixture](../../conformance/golden/application-interaction.json)
+shows a read-only `nodes.inspect` task and a confirmed `focus.activate` write.
+Run the task/contract and complete package/manifest join checks from the SDK
+root:
+
+```sh
+python3 -m unittest conformance.suites.core.test_application_interaction \
+  conformance.suites.core.test_application_composition_join -v
+```
+
+The complete-join vector is synthetic and proves record consistency only. It
+does not grant access, install a package, or qualify a host renderer/provider.
+For a same-origin HTTP JSON/SSE client, use the reviewed
+[`webService` service binding](../../spec/prose/profiles/web-service.md) and
+its pinned route map; do not infer endpoints from operation names. Focused
+client checks are `cd typescript && npm test`.
+
+## Describe a device or provider
+
+Start from an existing [device-characterization example](../device-characterization/actuator.json)
+and its evidence fields. Validate the shared examples and refusal vectors with
+`python3 -m unittest conformance.suites.device.test_characterization -v`.
+A characterization is an evidence-backed claim, not a device driver, grant,
+commissioning result or provider qualification. Use the provider's separately
+pinned operation declaration and record native/fault evidence per the
+[qualification matrix](../../docs/contract-coherence.md#data-and-device-qualification);
+never treat simulator fixtures or unavailable hardware as a pass.

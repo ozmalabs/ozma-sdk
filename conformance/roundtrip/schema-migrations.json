@@ -1,0 +1,75 @@
+{
+  "historical_revisions": [
+    "86be6a6230b714756cad06b2cd337ea3f339c535",
+    "5a99252da31e8d0be9aaa2a19b164635be9a4349"
+  ],
+  "downstream_pin": "549db9beb5949d2d99e502ddca838de88d7c43fd",
+  "current_revision": "b6c086014c71d6d183381749c836c2e8e59150be",
+  "schemas": {
+    "directory-ir/1": {
+      "path": "spec/schemas/core/directory-ir-v1.schema.json",
+      "fixture": {
+        "schema": "org.ozma.directory-ir/1",
+        "snapshot": "snapshot-1",
+        "inventory": ["graph"],
+        "gaps": [],
+        "documents": [{
+          "name": "directory.graph",
+          "kind": "graph",
+          "scope": "tenant",
+          "collection": "users",
+          "bytes": "e30=",
+          "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        }],
+        "nodes": [],
+        "edges": [],
+        "residuals": []
+      },
+      "compatibility_boundary": {
+        "path": ["residuals", 0, "reason"],
+        "value": "uninterpreted-attribute-options",
+        "present_at": ["historical_revisions", "current_revision"],
+        "absent_at": ["downstream_pin"],
+        "meaning": "The historical and current schemas accept this residual reason, but the downstream pin removed it. A historical/current writer can produce a same-ID value that the pinned consumer rejects."
+      }
+    },
+    "zigbee-ir/1": {
+      "path": "spec/schemas/core/zigbee-ir-v1.schema.json",
+      "downstream_presence": true,
+      "fixture": {
+        "schema": "org.ozma.zigbee-ir/1",
+        "provider": {"id": "home-assistant-zha", "dialect": "zigpy-network-export", "version": "test"},
+        "captured_at": "2026-12-11T00:00:00Z",
+        "native_state": {"network_info": {"channel": 15}, "future_extension": {"opaque": [1, 2, 3]}},
+        "security": {"contains_secrets": true, "redacted": false, "protection": "test-fixture"},
+        "provenance": {"source": "synthetic"}
+      },
+      "historical_compatibility": "incompatible_no_schema_reader_at_either_historical_revision"
+    },
+    "detection-profile/1": {
+      "path": "spec/schemas/device/detection-profile-v1.schema.json",
+      "downstream_presence": true,
+      "fixture": {
+        "schema": "org.ozma.detection-profile/1",
+        "id": "network-device",
+        "revision": "1",
+        "rules": [{"signal": "manufacturer", "match": {"manufacturer": {"op": "equals", "value": "Acme"}}, "path": {"provider": "home-assistant", "operation": "discover"}}]
+      },
+      "historical_compatibility": "incompatible_no_schema_reader_at_either_historical_revision"
+    },
+    "interaction-draft/1": {
+      "path": "spec/schemas/display/interaction-draft-1.schema.json",
+      "downstream_presence": false,
+      "fixture": {
+        "schema": "org.ozma.interaction/1",
+        "app_id": "controller",
+        "revision": "1",
+        "kind": "invoke",
+        "task": "nodes.list",
+        "request_id": "1",
+        "arguments": {}
+      },
+      "historical_compatibility": "incompatible_no_schema_reader_at_either_historical_revision"
+    }
+  }
+}

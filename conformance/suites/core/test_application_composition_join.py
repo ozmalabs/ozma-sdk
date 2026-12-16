@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 
 SDK = Path(__file__).resolve().parents[3]
@@ -36,8 +37,39 @@ def verify(case_name):
         service = comp["service"]
         return "task_service_contract_mismatch" if (task["contract"], task["revision"], task["operation"]) != (service["contract"], service["revision"], service["operation"]) else None
     if case["scope"] == "hint-widget":
-        hint = next(binding for binding in hintsdoc["hints"]["bindings"] if binding["task"] == comp["task_id"] and binding.get("widget") == comp["hint"]["widget_id"])
+        next(binding for binding in hintsdoc["hints"]["bindings"] if binding["task"] == comp["task_id"] and binding.get("widget") == comp["hint"]["widget_id"])
         return "unresolved_widget" if comp["hint"]["widget_id"] not in package["widgets"] else None
+    if case["scope"] == "complete-join":
+        join = FIXTURE["valid_join"]
+        app = join["application"]
+        hint = join["hint"]
+        portable = join["portable_manifest"]
+        task = app["tasks"].get(join["task_id"])
+        if app["app_id"] != package["id"] or app["app_id"] != portable["app_id"]:
+            return "application_id_mismatch"
+        service = join["service"]
+        registered = next((record for record in appdoc["contracts"] if record["id"] == service["contract"] and record["revision"] == service["revision"]), None)
+        registered = contract if contract["id"] == service["contract"] and contract["revision"] == service["revision"] else registered
+        if task is None or (task["contract"], task["revision"], task["operation"]) != (service["contract"], service["revision"], service["operation"]) or registered is None or service["operation"] not in registered["operations"]:
+            return "task_service_contract_mismatch"
+        if hint["app_id"] != app["app_id"] or hint["revision"] != app["revision"] or not any(binding["surface"] == "native" and binding["task"] == join["task_id"] and binding.get("widget") == join["widget_id"] for binding in hint["bindings"]) or join["widget_id"] not in package["widgets"]:
+            return "unresolved_widget"
+        if portable["package_digest"] != join["live_instance"]["package_digest"] or portable["sdk_contract"] != "1":
+            return "portable_context_mismatch"
+        imports = {entry["id"]: entry for entry in portable["capabilities"]}
+        if any(imports.get(item["id"], {}).get("requirement") != item["requirement"] or (item["requirement"] == "required" and not item["available"]) for item in join["imports"]):
+            return "required_import_unavailable"
+        if not set(join["grant"]["requested"]).issubset(join["grant"]["available"]) or not set(task["permissions"]).issubset(join["grant"]["requested"]):
+            return "grant_widening"
+        instance = join["live_instance"]
+        if instance["app_id"] != app["app_id"] or not instance["instance_id"] or not instance["session_id"]:
+            return "wrong_app_instance"
+        handle = join["handle"]
+        now = datetime.fromisoformat(handle["now"].replace("Z", "+00:00"))
+        expiry = datetime.fromisoformat(handle["expires_at"].replace("Z", "+00:00"))
+        if handle["ownership"] != "borrowed" or handle["owner_instance_id"] != instance["instance_id"] or handle["borrower_instance_id"] != instance["instance_id"] or now >= expiry:
+            return "borrow_invalid"
+        return None
     if case["scope"] == "grant":
         return "grant_widening" if not set(comp["grant"]["requested"]).issubset(comp["grant"]["available"]) else None
     if case["scope"] == "live-instance":
@@ -94,13 +126,27 @@ class ApplicationCompositionJoin(unittest.TestCase):
                 else:
                     self.assertEqual(result, case["reason"], case)
 
-    def test_fixture_records_are_not_claimed_as_one_valid_join(self):
-        app = load_source("application")["application"]
+    def test_complete_join_accepts_coherent_records(self):
+        join = FIXTURE["valid_join"]
         package = load_source("authoring_package")
-        manifest = load_source("portable_manifest")
-        self.assertNotEqual(app["app_id"], package["id"])
-        self.assertNotEqual(app["app_id"], manifest["app_id"])
-        self.assertNotEqual(package["id"], manifest["app_id"])
+        schemas = {
+            "application": "spec/schemas/display/application-draft-1.schema.json",
+            "hint": "spec/schemas/display/presentation-hints-draft-1.schema.json",
+            "portable_manifest": "spec/schemas/runtime/portable-app-v1.schema.json",
+            "authoring_package": "spec/schemas/display/authoring-package-v1.schema.json",
+        }
+        for record_name, schema_path in schemas.items():
+            schema = json.loads((SDK / schema_path).read_text(encoding="utf-8"))
+            Draft202012Validator.check_schema(schema)
+            record = package if record_name == "authoring_package" else join[record_name]
+            registry = Registry().with_resource(
+                "https://ozma.io/schemas/display/ir-v1.schema.json",
+                Resource.from_contents(json.loads((SDK / "spec/schemas/display/ir-v1.schema.json").read_text(encoding="utf-8"))),
+            )
+            Draft202012Validator(schema, registry=registry).validate(record)
+        self.assertIsNone(verify("valid-complete-application-join"))
+        self.assertEqual(join["application"]["app_id"], package["id"])
+        self.assertEqual(join["portable_manifest"]["app_id"], package["id"])
 
 
 if __name__ == "__main__":

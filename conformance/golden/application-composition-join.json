@@ -1,6 +1,6 @@
 {
   "schema": "org.ozma.application-composition-join/1",
-  "description": "A refusal fixture: retained records are deliberately not a compatible application composition. The accepted subcase is only a storage-handle lifetime gate, not acceptance of the full composition.",
+  "description": "Refusal vectors retain deliberately incompatible source records; the accepted vector validates a complete application, service, hint, package, portable manifest, grants, instance, imports, and handle join.",
   "sources": {
     "application": "conformance/golden/application-interaction.json",
     "service_contract": "spec/contracts/storage-open-draft-1.json",
@@ -27,9 +27,21 @@
     "live_instance": {"app_id": "controller", "host": {"scope": "fixture:desk", "resource_id": "host:a"}, "instance_id": "instance-1", "session_id": "session-1"},
     "grant": {"requested": ["nodes.read", "focus.activate"], "available": ["nodes.read"]},
     "handles": [
-    {"kind": "storage-open", "ownership": "owned", "owner_instance_id": "instance-1", "borrower_instance_id": "instance-1", "expires_at": "2026-12-20T00:00:00Z", "now": "2026-12-16T00:00:00Z", "transfer": {"requested": false, "explicit": false, "authorized": false}},
-    {"kind": "storage-open", "ownership": "borrowed", "owner_instance_id": "instance-1", "borrower_instance_id": "instance-1", "expires_at": "2026-12-15T00:00:00Z", "now": "2026-12-16T00:00:00Z", "transfer": {"requested": false, "explicit": false, "authorized": false}}
-  ]
+      {"kind": "storage-open", "ownership": "owned", "owner_instance_id": "instance-1", "borrower_instance_id": "instance-1", "expires_at": "2026-12-20T00:00:00Z", "now": "2026-12-16T00:00:00Z", "transfer": {"requested": false, "explicit": false, "authorized": false}},
+      {"kind": "storage-open", "ownership": "borrowed", "owner_instance_id": "instance-1", "borrower_instance_id": "instance-1", "expires_at": "2026-12-15T00:00:00Z", "now": "2026-12-16T00:00:00Z", "transfer": {"requested": false, "explicit": false, "authorized": false}}
+    ]
+  },
+  "valid_join": {
+    "application": {"schema": "org.ozma.application/1", "app_id": "example.hall-controls", "revision": "1", "state": {}, "tasks": {"focus.activate": {"contract": "storage-open", "revision": "draft-1", "operation": "open", "permissions": ["storage.open"], "confirmation": true}}},
+    "hint": {"schema": "org.ozma.presentation-hints/1", "app_id": "example.hall-controls", "revision": "1", "bindings": [{"surface": "native", "task": "focus.activate", "preferred": "button", "label": "Open storage", "widget": "lights"}]},
+    "portable_manifest": {"schema": "org.ozma.portable-app/1", "app_id": "example.hall-controls", "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "sdk_contract": "1", "capabilities": [{"id": "org.ozma.app.settings.private", "requirement": "required"}, {"id": "org.ozma.app.logging.write", "requirement": "optional"}], "settings": {"namespace": "example.hall-controls", "max_value_bytes": 4096, "max_total_bytes": 32768}, "logging": {"max_record_bytes": 2048, "max_records_per_minute": 60, "max_total_bytes_per_minute": 16384}},
+    "service": {"contract": "storage-open", "revision": "draft-1", "operation": "open"},
+    "task_id": "focus.activate",
+    "widget_id": "lights",
+    "grant": {"requested": ["storage.open"], "available": ["storage.open"]},
+    "live_instance": {"app_id": "example.hall-controls", "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "instance_id": "instance-1", "session_id": "session-1"},
+    "imports": [{"id": "org.ozma.app.settings.private", "requirement": "required", "available": true}, {"id": "org.ozma.app.logging.write", "requirement": "optional", "available": false}],
+    "handle": {"kind": "storage-open", "ownership": "borrowed", "owner_instance_id": "instance-1", "borrower_instance_id": "instance-1", "expires_at": "2026-12-20T00:00:00Z", "now": "2026-12-16T00:00:00Z"}
   },
   "cases": [
     {"name": "retained-records-do-not-form-one-app", "scope": "full-composition", "expected": "refusal", "reason": "application_id_mismatch"},
@@ -40,7 +52,8 @@
     {"name": "delegation-cannot-widen-grant", "scope": "grant", "expected": "refusal", "reason": "grant_widening"},
     {"name": "implicit-handle-transfer-refused", "scope": "handle-transfer", "expected": "refusal", "reason": "transfer_not_explicit"},
     {"name": "explicit-transfer-of-caller-scoped-handle-refused", "scope": "handle-transfer", "expected": "refusal", "reason": "handle_scope_prevents_transfer"},
-    {"name": "valid-scoped-borrow-within-lifetime", "scope": "handle-lifetime", "expected": "accepted", "reason": "borrow_valid"}
+    {"name": "valid-scoped-borrow-within-lifetime", "scope": "handle-lifetime", "expected": "accepted", "reason": "borrow_valid"},
+    {"name": "valid-complete-application-join", "scope": "complete-join", "expected": "accepted", "reason": "joined"}
   ],
   "case_inputs": {
     "wrong-live-instance": {"borrower_instance_id": "instance-2", "now": "2026-12-14T00:00:00Z"},
