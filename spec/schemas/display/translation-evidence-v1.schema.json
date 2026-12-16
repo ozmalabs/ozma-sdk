@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/display/translation-evidence-v1.schema.json",
+  "title": "Ozma directional translation evidence v1",
+  "description": "Adapter-, direction-, feature- and mode-scoped translation evidence; parse success alone is not equivalence.",
+  "type": "object",
+  "required": ["schema", "adapter", "adapter_version", "direction", "mode", "source", "features", "verdict"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.ozma.translation-evidence/1"},
+    "adapter": {"type": "string", "minLength": 1},
+    "adapter_version": {"type": "string", "minLength": 1},
+    "dialect": {"type": "string", "minLength": 1},
+    "direction": {"enum": ["import", "export"]},
+    "mode": {"enum": ["standalone", "live", "snapshot", "mixed"]},
+    "source": {"type": "object", "required": ["format", "sha256", "basis"], "properties": {"format": {"type": "string", "minLength": 1}, "version": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "basis": {"enum": ["declared", "derived", "observed", "inferred", "unknown"]}, "locator": {"type": "string"}, "revision": {"type": "string"}, "resource_digests": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}, "additionalProperties": false},
+    "capture": {"type": "object", "required": ["lossless", "bounded", "executed"], "properties": {"lossless": {"type": "boolean"}, "bounded": {"type": "boolean"}, "executed": {"const": false}, "opaque_retained": {"type": "array", "items": {"type": "string"}}, "warnings": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false},
+    "features": {"type": "array", "items": {"type": "object", "required": ["feature", "verdict", "source_basis"], "properties": {"feature": {"type": "string", "minLength": 1}, "verdict": {"enum": ["preserved", "adapted", "unsupported", "unassessed", "inapplicable"]}, "source_basis": {"enum": ["declared", "derived", "observed", "inferred", "unknown"]}, "evidence": {"type": "array", "items": {"type": "string"}}, "loss": {"type": "string"}, "source_locator": {"type": "string"}}, "additionalProperties": false}},
+    "verdict": {"enum": ["admitted", "partial", "refused"]},
+    "rollback": {"type": "object", "properties": {"disable_adapter": {"type": "boolean"}, "retire_bindings": {"type": "boolean"}, "return_surface": {"type": "string"}}, "additionalProperties": false},
+    "extensions": {"type": "object"}
+  }
+}

@@ -38,6 +38,23 @@ differences. A refused unsupported step is a negative test, not parity.
 | T4 | T3, I4 | OzmaOS + platform owners | Qualify AT-SPI, UI Automation and macOS AX separately on native hosts. Verify exported accessibility semantics and live source actions, revocation and opaque regions. Keep untested platforms unassessed. |
 | IQ | I3–I5, T3, Q1/Q2 readers | SDK + consumers | Publish candidate evidence locally by adapter, version, direction, host and mode. Independent reader checks binding witnesses and traces, including deliberately corrupted evidence. Require T4 separately for each native bridge claim. |
 
+## Local SDK checkpoint — I0, I1 and T0
+
+State remains `candidate` for local review only; these rows do not change the
+original delivery-DAG node count or qualify any host/provider.
+
+| Work | Revision and command | Result and limitation |
+|---|---|---|
+| I0 shared intent and trace | SDK candidate `review/contract-coherence`; fixture `conformance/golden/interface-intent-i0.json`, SHA-256 `f8fe548623351207c2d6899e4bf29f54418210d2251eefb77ec7fb9e48749fa3`; predicate vocabulary SHA-256 `6f2638483410e7d8f607eae7d85bb73ba061d8eabdf7cad1b845ae857f0638a8`. `python3 -m unittest conformance.suites.core.test_interface_intent_i0 -v`. | Draft companion, vocabulary, generation-bound host snapshot, resolution and directional translation-evidence schemas registered in `spec/registry.json`; fixture references application, identity, authoring, attention and existing source/report examples offline. Duplicate ID, dangling reference, stale generation, unknown predicate, revocation and exactly-one-effect/owner-reconciliation cases pass. Both directions are represented by the normalized trace; adapters are declared candidate inputs/losses, not independent translation runs. Result is schema/reference evidence only, not a renderer/provider qualification. |
+| I1 reference semantics | `python3 -m unittest conformance.suites.core.test_interface_intent_i1 -v`. | Independent Python oracle exercises all/any precedence, unknown/unassessed witnesses, inactive vs unknown conditions, mandatory fail-closed, opaque field preservation, and refusal when downgrade removes a `must` guard. No production codec or cross-language reader yet. |
+| T0 directional matrix | Included in I0 shared fixture, validated by `test_interface_intent_i0.py`. | Static HTML import/export, reactive DOM import/export, terminal import/export and visual snapshot import are recorded per mode and direction. Explicit losses separate `unsupported`, `unassessed` and `inapplicable`; none is marked admitted. This is a planning/evidence matrix, not source capture or adapter execution. |
+
+Follow-up: one named consumer must add its independently captured source and
+normalized expected/actual trace to the shared fixture before claiming parity.
+Keep I2/I3/I4/I5/T1–T4/IQ open until their named owner supplies the required
+runtime or consumer evidence. I0/I1/T0 can proceed without altering the
+existing R1/R2, G1/G2, Q1/Q2 or release approvals.
+
 ## Execution and handoff
 
 1. SDK starts I0 and the shared trace. Consumers can prepare captured fixtures

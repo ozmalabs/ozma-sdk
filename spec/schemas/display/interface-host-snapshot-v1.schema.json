@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/display/interface-host-snapshot-v1.schema.json",
+  "title": "Ozma interface intent host snapshot v1",
+  "description": "Generation-bound presentation and input evidence; not authority or proof of realization unless observed witnesses are supplied.",
+  "type": "object",
+  "required": ["schema", "snapshot_id", "instance", "generation", "captured_at", "audience", "mode", "state_revision", "topology", "capabilities", "policy_revision", "preference_revision", "resources"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.ozma.interface-host-snapshot/1"},
+    "snapshot_id": {"type": "string", "minLength": 1},
+    "instance": {"type": "string", "minLength": 1},
+    "generation": {"type": "integer", "minimum": 0},
+    "captured_at": {"type": "string", "format": "date-time"},
+    "audience": {"type": "string", "minLength": 1},
+    "mode": {"type": "string", "minLength": 1},
+    "state_revision": {"type": "string", "minLength": 1},
+    "topology": {"type": "array", "items": {"type": "object", "required": ["id", "kind", "trust", "availability"], "properties": {"id": {"type": "string", "minLength": 1}, "kind": {"type": "string", "minLength": 1}, "trust": {"type": "string", "minLength": 1}, "availability": {"enum": ["available", "unavailable", "unknown"]}, "geometry": {"type": "object"}}, "additionalProperties": false}},
+    "capabilities": {"type": "object", "required": ["input", "feedback", "accessibility"], "properties": {"input": {"type": "array", "items": {"type": "string"}}, "feedback": {"type": "array", "items": {"type": "string"}}, "accessibility": {"type": "array", "items": {"type": "string"}}, "policy_evidence": {"type": "array", "items": {"type": "string"}}, "device_evidence": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false},
+    "policy_revision": {"type": "string", "minLength": 1},
+    "preference_revision": {"type": "string", "minLength": 1},
+    "resources": {"type": "object", "properties": {"memory_bytes": {"type": "integer", "minimum": 0}, "latency_budget_ms": {"type": "integer", "minimum": 0}}, "additionalProperties": true},
+    "extensions": {"type": "object"}
+  }
+}

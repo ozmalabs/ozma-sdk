@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/display/interface-resolution-v1.schema.json",
+  "title": "Ozma interface intent resolution evidence v1",
+  "description": "Independent-checkable decision record; a witness is not a grant or effect receipt.",
+  "type": "object",
+  "required": ["schema", "intent", "snapshot", "resolver", "verdict", "bindings", "rules", "tradeoffs", "residuals"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.ozma.interface-resolution/1"},
+    "intent": {"type": "object", "required": ["document_id", "revision", "application_id", "application_revision", "predicate_vocabulary"], "properties": {"document_id": {"type": "string", "minLength": 1}, "revision": {"type": "string", "minLength": 1}, "application_id": {"type": "string", "minLength": 1}, "application_revision": {"type": "string", "minLength": 1}, "predicate_vocabulary": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}, "additionalProperties": false},
+    "snapshot": {"type": "object", "required": ["snapshot_id", "generation", "state_revision", "policy_revision", "preference_revision"], "properties": {"snapshot_id": {"type": "string", "minLength": 1}, "generation": {"type": "integer", "minimum": 0}, "state_revision": {"type": "string", "minLength": 1}, "policy_revision": {"type": "string", "minLength": 1}, "preference_revision": {"type": "string", "minLength": 1}}, "additionalProperties": false},
+    "resolver": {"type": "object", "required": ["id", "version", "policy_revision", "tie_break"], "properties": {"id": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}, "policy_revision": {"type": "string", "minLength": 1}, "tie_break": {"type": "string", "minLength": 1}}, "additionalProperties": false},
+    "verdict": {"enum": ["admitted", "partial", "refused"]},
+    "bindings": {"type": "array", "items": {"type": "object", "required": ["subject", "target", "generation"], "properties": {"subject": {"type": "string", "minLength": 1}, "target": {"type": "string", "minLength": 1}, "generation": {"type": "integer", "minimum": 0}, "owner": {"type": "string", "minLength": 1}}, "additionalProperties": false}},
+    "rules": {"type": "array", "items": {"type": "object", "required": ["rule_id", "condition", "outcome", "witnesses"], "properties": {"rule_id": {"type": "string", "minLength": 1}, "condition": {"enum": ["active", "inactive", "unknown"]}, "outcome": {"enum": ["satisfied", "violated", "unknown", "not_applicable"]}, "witnesses": {"type": "array", "items": {"type": "string"}}, "alternative": {"type": "string"}}, "additionalProperties": false}},
+    "tradeoffs": {"type": "array", "items": {"type": "string"}},
+    "residuals": {"type": "array", "items": {"type": "object", "required": ["scope", "reason"], "properties": {"scope": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}, "rule_id": {"type": "string"}}, "additionalProperties": false}},
+    "extensions": {"type": "object"}
+  }
+}

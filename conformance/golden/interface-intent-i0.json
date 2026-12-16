@@ -1,0 +1,67 @@
+{
+  "schema": "org.ozma.interface-intent-i0/1",
+  "description": "Shared normalized two-mesh Studio pilot. Expected state/effects are fixture-oracle data; no renderer or provider claim.",
+  "sources": {
+    "plan": "docs/interface-intent-plan.md",
+    "profile": "spec/prose/profiles/interface-intent.md",
+    "application_identity": "spec/prose/profiles/application-identity.md",
+    "authoring": "spec/prose/profiles/app-authoring.md",
+    "attention": "spec/prose/core/attention.md",
+    "source_schema": "spec/schemas/display/source-v1.schema.json",
+    "report_schema": "spec/schemas/display/report-v1.schema.json",
+    "application_schema": "spec/schemas/display/application-draft-1.schema.json",
+    "identity_schema": "spec/schemas/display/application-identity-draft-1.schema.json",
+    "authoring_schema": "spec/schemas/display/authoring-package-v1.schema.json",
+    "attention_example": "conformance/golden/home-assistant-observation-draft.json"
+  },
+  "application": {"id": "org.example.studio", "revision": "app-r7"},
+  "identity": {
+    "schema": "org.ozma.application-identity/1", "graph_revision": 7,
+    "nodes": [
+      {"node_id": "studio-a", "instance": {"app_id": "org.example.studio", "host": {"scope": "mesh-a", "resource_id": "host-1"}, "instance_id": "instance-a"}},
+      {"node_id": "studio-b", "instance": {"app_id": "org.example.studio", "host": {"scope": "mesh-b", "resource_id": "host-2"}, "instance_id": "instance-b"}}
+    ]
+  },
+  "authoring": {"schema": "org.ozma.authoring-package/1", "id": "org.example.studio", "version": "0.1.0", "kind": "app", "widgets": {"studio": {"id": "studio", "kind": "text", "label": "Studio", "binding": {"metric": "studio.status"}, "source": {"format": "ozma.widget-ir", "source_hash": "0000000000000000000000000000000000000000000000000000000000000000"}}}, "windows": {"main": {"title": "Studio", "widgets": ["studio"]}}},
+  "attention": {"request_id": "alert-1", "revision": "1", "audience": "operator", "urgency": "supporting", "disclosure": "private", "state": "active"},
+  "host_snapshot": {"schema": "org.ozma.interface-host-snapshot/1", "snapshot_id": "snapshot-b-1", "instance": "instance-b", "generation": 1, "captured_at": "2026-12-17T09:00:00Z", "audience": "operator", "mode": "normal", "state_revision": "app-r7", "topology": [{"id": "surface-b", "kind": "display", "trust": "local", "availability": "available"}], "capabilities": {"input": ["pointer", "keyboard"], "feedback": ["owner-receipt"], "accessibility": ["keyboard", "screen-reader"]}, "policy_revision": "policy-r2", "preference_revision": "prefs-r3", "resources": {"memory_bytes": 8589934592, "latency_budget_ms": 100}},
+  "resolution": {"schema": "org.ozma.interface-resolution/1", "intent": {"document_id": "studio-intent", "revision": "intent-r4", "application_id": "org.example.studio", "application_revision": "app-r7", "predicate_vocabulary": "org.ozma.interface-predicate/1"}, "snapshot": {"snapshot_id": "snapshot-b-1", "generation": 1, "state_revision": "app-r7", "policy_revision": "policy-r2", "preference_revision": "prefs-r3"}, "resolver": {"id": "reference-checker", "version": "0.1", "policy_revision": "policy-r2", "tie_break": "stable-id-ascending"}, "verdict": "admitted", "bindings": [{"subject": "selected-studio", "target": "surface-b", "generation": 1, "owner": "instance-b"}], "rules": [{"rule_id": "activation-guard", "condition": "active", "outcome": "satisfied", "witnesses": ["snapshot-b-1"]}], "tradeoffs": [], "residuals": []},
+  "intent": {
+    "schema": "org.ozma.interface-intent/1", "profile_revision": "draft-1", "document_id": "studio-intent", "revision": "intent-r4", "application": {"id": "org.example.studio", "revision": "app-r7"}, "predicate_vocabulary": "org.ozma.interface-predicate/1",
+    "content": [{"id": "selected-studio", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "role": "selected-target", "value_knowledge": "known", "visibility": ["visible"], "attention": {"audience": "operator", "urgency": "primary"}}, {"id": "active-studio", "entity": {"type": "studio", "scope": "mesh-a", "id": "studio-a"}, "role": "active-target", "value_knowledge": "known", "visibility": ["visible"], "attention": {"audience": "operator", "urgency": "supporting"}}],
+    "controls": [{"id": "activate-studio", "target": "activate", "activation": "discrete", "cadence": "one-shot", "feedback": {"source": "owner-receipt", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}}],
+    "tasks": [{"id": "activate-studio", "application_task": "studio.activate", "phase": "editing", "mode": "normal", "role": "primary", "start_states": ["inactive"], "completion_events": ["owner-committed"]}],
+    "groups": [{"id": "studio-control", "members": ["selected-studio", "activate-studio"], "relations": ["same-surface", "writer-exclusivity"]}],
+    "rules": [{"id": "activation-guard", "subjects": ["activate-studio"], "scope": {"instance": "instance-b", "audience": "operator", "mode": "normal", "phase": "editing"}, "strength": "must", "condition": {"snapshot_field": "selected.enabled", "operator": "equals", "value": true}, "expression": {"all": [{"name": "reachable", "subject": "activate-studio", "arguments": {"actions": 0}}, {"name": "feedback-confirmed", "subject": "activate-studio", "arguments": {"source": "owner-receipt", "deadline_ms": 5000}}]}, "reason": "Activation must be deliberate, current and reconciled from the effect owner."}]
+  },
+  "trace": [
+    {"step": 1, "event": "initial", "instance": "instance-a", "entity": {"type": "studio", "scope": "mesh-a", "id": "studio-a"}, "generation": 1, "state_before": {"selected": "studio-a", "active": "studio-a", "draft": ""}, "state_after": {"selected": "studio-a", "active": "studio-a", "draft": ""}, "interaction": "observe", "rule_outcomes": {"activation-guard": "not_applicable"}, "owner_receipt": null, "effect_count": 0},
+    {"step": 2, "event": "select-b", "instance": "instance-b", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "generation": 1, "state_before": {"selected": "studio-a", "active": "studio-a", "draft": ""}, "state_after": {"selected": "studio-b", "active": "studio-a", "draft": ""}, "interaction": "select", "rule_outcomes": {"activation-guard": "not_applicable"}, "owner_receipt": null, "effect_count": 0},
+    {"step": 3, "event": "edit-draft", "instance": "instance-b", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "generation": 1, "state_before": {"selected": "studio-b", "active": "studio-a", "draft": ""}, "state_after": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b"}, "interaction": "edit-local-draft", "rule_outcomes": {"activation-guard": "not_applicable"}, "owner_receipt": null, "effect_count": 0},
+    {"step": 4, "event": "layout-reorder", "instance": "instance-b", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "generation": 2, "state_before": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b"}, "state_after": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b"}, "interaction": "presentation-only-reorder", "rule_outcomes": {"activation-guard": "not_applicable"}, "owner_receipt": null, "effect_count": 0},
+    {"step": 5, "event": "disable-before-confirm", "instance": "instance-b", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "generation": 3, "state_before": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b"}, "state_after": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b", "enabled": false}, "interaction": "confirm-stale", "rule_outcomes": {"activation-guard": "violated"}, "owner_receipt": null, "effect_count": 0},
+    {"step": 6, "event": "reenable-new-revision", "instance": "instance-b", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "generation": 4, "state_before": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b", "enabled": false}, "state_after": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b", "enabled": true}, "interaction": "old-confirmation", "rule_outcomes": {"activation-guard": "unknown"}, "owner_receipt": null, "effect_count": 0},
+    {"step": 7, "event": "confirm-fresh-lose-reply", "instance": "instance-b", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "generation": 4, "state_before": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b", "enabled": true}, "state_after": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b", "enabled": true, "outcome": "unknown"}, "interaction": "confirm-current-binding", "rule_outcomes": {"activation-guard": "satisfied"}, "owner_receipt": null, "effect_count": 1},
+    {"step": 8, "event": "reconcile-owner", "instance": "instance-b", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "generation": 5, "state_before": {"selected": "studio-b", "active": "studio-a", "draft": "pending-b", "outcome": "unknown"}, "state_after": {"selected": "studio-b", "active": "studio-b", "draft": "", "outcome": "committed"}, "interaction": "read-owner-state-not-retry", "rule_outcomes": {"activation-guard": "satisfied"}, "owner_receipt": {"operation": "activate", "status": "committed", "correlation": "corr-b-1", "trace": "trace-b-1", "receipt": "receipt-b-1"}, "effect_count": 1},
+    {"step": 9, "event": "remount-reuse-row-id-revoke", "instance": "instance-b", "entity": {"type": "studio", "scope": "mesh-b", "id": "studio-b"}, "generation": 6, "state_before": {"selected": "studio-b", "active": "studio-b", "draft": "", "disclosure": "granted"}, "state_after": {"selected": null, "active": "studio-b", "draft": null, "disclosure": "revoked"}, "interaction": "old-row-input", "rule_outcomes": {"activation-guard": "unknown"}, "owner_receipt": null, "effect_count": 1}
+  ],
+  "translations": [
+    {"direction": "ozma-to-framework", "adapter": "shared-reference/1", "features": ["stable-entity-binding", "draft-state", "selection", "effect-ownership", "owner-reconciliation", "generation-remount", "revocation"], "expected": "same-normalized-state-events-rules-and-effect-count"},
+    {"direction": "framework-to-ozma", "adapter": "shared-reference/1", "features": ["stable-entity-binding", "draft-state", "selection", "effect-ownership", "owner-reconciliation", "generation-remount", "revocation"], "expected": "same-normalized-state-events-rules-and-effect-count"}
+  ],
+  "adapter_matrix": [
+    {"adapter": "html-static-form/1", "mode": "standalone", "direction": "import", "source_basis": "declared", "features": ["entity-identity", "selection", "local-draft", "discrete-submit"], "losses": [{"feature": "owner-confirmed-state", "verdict": "unsupported", "reason": "static form has no demonstrated owner readback"}], "verdict": "partial"},
+    {"adapter": "html-static-form/1", "mode": "standalone", "direction": "export", "source_basis": "declared", "features": ["entity-identity", "selection", "local-draft", "discrete-submit"], "losses": [{"feature": "owner-confirmed-state", "verdict": "unsupported", "reason": "cannot encode confirmed feedback in static markup"}], "verdict": "partial"},
+    {"adapter": "reactive-dom/1", "mode": "live", "direction": "import", "source_basis": "observed", "features": ["entity-identity", "selection", "local-draft", "revisioned-patch"], "losses": [{"feature": "effect-owner", "verdict": "unassessed", "reason": "no runtime bridge evidence in this SDK fixture"}], "verdict": "partial"},
+    {"adapter": "reactive-dom/1", "mode": "live", "direction": "export", "source_basis": "declared", "features": ["entity-identity", "selection", "local-draft"], "losses": [{"feature": "owner-confirmed-state", "verdict": "unassessed", "reason": "T2 live bridge is external and not qualified"}], "verdict": "partial"},
+    {"adapter": "terminal-model/1", "mode": "standalone", "direction": "import", "source_basis": "declared", "features": ["stable-row-identity", "selection", "local-draft", "typed-command"], "losses": [{"feature": "visual-placement", "verdict": "inapplicable", "reason": "terminal adapter has no graphical geometry"}], "verdict": "partial"},
+    {"adapter": "terminal-model/1", "mode": "standalone", "direction": "export", "source_basis": "declared", "features": ["stable-row-identity", "selection", "local-draft", "typed-command"], "losses": [{"feature": "continuous-feedback", "verdict": "unsupported", "reason": "typed CLI has no claimed continuous feedback channel"}], "verdict": "partial"},
+    {"adapter": "visual-capture/1", "mode": "snapshot", "direction": "import", "source_basis": "observed", "features": ["visible-labels", "approximate-geometry"], "losses": [{"feature": "executable-task", "verdict": "unsupported", "reason": "visual evidence cannot establish task binding or guard"}], "verdict": "partial"}
+  ],
+  "negatives": [
+    {"id": "duplicate-document-id", "mutation": "duplicate-intent-id", "expected": "refusal"},
+    {"id": "dangling-rule-subject", "mutation": "unknown-rule-subject", "expected": "refusal"},
+    {"id": "stale-binding-generation", "mutation": "old-confirmation-after-generation-change", "expected": "refusal"},
+    {"id": "unknown-rule-syntax", "mutation": "unsupported-predicate", "expected": "refusal"}
+  ]
+}

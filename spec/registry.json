@@ -12,7 +12,12 @@
     {"id":"org.ozma.network-flow-evidence/1","owner":"core","status":"draft","document":"schemas/core/network-flow-evidence-draft.schema.json","description":"Experimental scoped Network IR flow findings and evidence coverage."},
     {"id":"org.ozma.partial-device-import/1","owner":"device","status":"draft","document":"schemas/device/partial-import-v1.schema.json","description":"Partial device import"},
     {"id":"org.ozma.display-font/1","owner":"display","status":"draft","document":"schemas/display/font-v1.schema.json","description":"Display font documents"},
-    {"id":"org.ozma.display-report/1","owner":"display","status":"draft","document":"schemas/display/report-v1.schema.json","description":"Display translation reports"},
+    {"id":"org.ozma.display-report/1","owner":"display","status":"draft","document":"schemas/display/report-v1.schema.json","description":"Display translation reports."},
+    {"id":"org.ozma.interface-intent/1","owner":"display","status":"draft","document":"schemas/display/interface-intent-draft-1.schema.json","description":"Revision-bound application interaction obligations and alternatives; no tasks, grants, or state ownership."},
+    {"id":"org.ozma.interface-predicate/1","owner":"display","status":"draft","document":"schemas/display/interface-predicate-v1.schema.json","description":"Versioned declarative predicate names and witness requirements for interface intent."},
+    {"id":"org.ozma.interface-host-snapshot/1","owner":"display","status":"draft","document":"schemas/display/interface-host-snapshot-v1.schema.json","description":"Generation-bound host topology, input, feedback, accessibility and resource snapshot."},
+    {"id":"org.ozma.interface-resolution/1","owner":"display","status":"draft","document":"schemas/display/interface-resolution-v1.schema.json","description":"Auditable interface resolution decision, bindings, rule outcomes and residuals."},
+    {"id":"org.ozma.translation-evidence/1","owner":"display","status":"draft","document":"schemas/display/translation-evidence-v1.schema.json","description":"Directional adapter, source provenance, per-feature losses and rollback evidence."},
     {"id":"org.ozma.display-source/1","owner":"display","status":"draft","document":"schemas/display/source-v1.schema.json","description":"Display source documents"},
     {"id":"ozagia.ozma.inference.request.v1","owner":"core","status":"draft","document":"contracts/inference/request.schema.json","description":"Graph-only inference request."},
     {"id":"ozagia.ozma.inference.result.v1","owner":"core","status":"draft","document":"contracts/inference/result.schema.json","description":"Graph-only inference result."},
@@ -288,6 +293,41 @@
       "id": "https://ozma.io/schemas/display/report-v1.schema.json",
       "path": "schemas/display/report-v1.schema.json",
       "description": "Display translation/import report."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.dev/schemas/display/interface-intent-draft-1.schema.json",
+      "path": "schemas/display/interface-intent-draft-1.schema.json",
+      "description": "Revision-bound application interaction intent companion."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.dev/schemas/display/interface-predicate-v1.schema.json",
+      "path": "schemas/display/interface-predicate-v1.schema.json",
+      "description": "Predicate vocabulary and witness requirements."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.dev/schemas/display/interface-host-snapshot-v1.schema.json",
+      "path": "schemas/display/interface-host-snapshot-v1.schema.json",
+      "description": "Generation-bound host capability snapshot."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.dev/schemas/display/interface-resolution-v1.schema.json",
+      "path": "schemas/display/interface-resolution-v1.schema.json",
+      "description": "Interface intent resolution evidence."
+    },
+    {
+      "owner": "display",
+      "status": "draft",
+      "id": "https://ozma.dev/schemas/display/translation-evidence-v1.schema.json",
+      "path": "schemas/display/translation-evidence-v1.schema.json",
+      "description": "Directional translation evidence and per-feature loss record."
     }
   ]
 }
