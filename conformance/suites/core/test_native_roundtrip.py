@@ -129,11 +129,21 @@ class NativeRoundTrip(unittest.TestCase):
             self.assertEqual({r['status'] for r in row.values()}, {'fail'})
             self.assertIn('could not run', row['source-recovery']['detail'])
 
-    def test_dropping_adapter_fails_reject(self):
+    def test_dropping_adapter_fails_source_recovery_and_reject(self):
         rows = report(faulty('drop'))
-        # The dropper round-trips ordinary fixtures, so only the native
-        # reject vectors can expose it.
-        self.assertEqual(set(statuses(rows, 'source-recovery').values()), {'pass'})
+        # The Zigbee fixture also carries an optional opaque extension. A
+        # dropper loses it during ordinary recovery; every native reject
+        # vector separately shows that the required unknown construct was
+        # silently removed rather than rejected.
+        for dialect, row in rows.items():
+            with self.subTest(dialect=dialect):
+                expected = 'fail' if dialect == 'zigbee-ir/1' else 'pass'
+                self.assertEqual(row['source-recovery']['status'], expected)
+                if dialect == 'zigbee-ir/1':
+                    self.assertEqual(
+                        row['source-recovery']['detail'],
+                        'changed native state (bytes)',
+                    )
         for dialect, row in rows.items():
             with self.subTest(dialect=dialect):
                 result = row['reject-rather-than-drop']
