@@ -168,6 +168,24 @@ fn ozmaos_portable_app_a6_vector_verifies_with_sdk_provider() {
         )
         .unwrap();
 
+    // The shared OzmaOS profile verifies in the publisher domain, but its
+    // actual ML-DSA signature is bound to that domain's canonical prefix.
+    for foreign_domain in [
+        b"OZMAOS-CORE-GENERATION\0v2\0".as_slice(),
+        b"OZMAOS-TRIAL-OUTCOME\0v2\0".as_slice(),
+    ] {
+        let mut foreign_message = foreign_domain.to_vec();
+        foreign_message.extend_from_slice(&message[domain_bytes.len()..]);
+        assert!(default_providers()
+            .verify(
+                &AlgorithmId::ML_DSA_65,
+                &public_key,
+                &foreign_message,
+                &signature,
+            )
+            .is_err());
+    }
+
     assert!(matches!(
         domain_trust.verify_profile(
             default_providers(),
