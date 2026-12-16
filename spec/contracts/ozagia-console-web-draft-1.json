@@ -1,0 +1,22 @@
+{
+  "schema": "org.ozma.web-service/1", "contract": "ozagia-console", "revision": "draft-1",
+  "origin": "same-origin", "csrfHeader": "X-Ozagia-CSRF",
+  "routes": {
+    "session": {"method":"GET", "path":"/api/session", "status":200, "response":"json"},
+    "settings": {"method":"GET", "path":"/api/system/settings", "status":200, "response":"json"},
+    "status": {"method":"GET", "path":"/api/status", "status":200, "response":"json"},
+    "projects": {"method":"GET", "path":"/api/projects", "status":200, "response":"json"},
+    "goal": {"method":"GET", "path":"/api/goal", "status":200, "response":"json"},
+    "graph": {"method":"GET", "path":"/api/view", "status":200, "response":"json"},
+    "research": {"method":"GET", "path":"/api/research", "status":200, "response":"json"},
+    "runs": {"method":"GET", "path":"/api/runs", "status":200, "response":"json"},
+    "run": {"method":"GET", "path":"/api/runs/session", "status":200, "response":"json"},
+    "events": {"method":"GET", "path":"/api/runs/events", "status":200, "response":"snapshot-sse"},
+    "requests": {"method":"GET", "path":"/api/runs/requests", "status":200, "response":"json"},
+    "preview": {"method":"POST", "path":"/api/runs/preview", "status":200, "response":"json"},
+    "submit": {"method":"POST", "path":"/api/runs/submit", "status":201, "response":"json"},
+    "cancel": {"method":"POST", "path":"/api/runs/cancel", "status":201, "response":"json"},
+    "decide": {"method":"POST", "path":"/api/runs/requests/decide", "status":201, "response":"json"},
+    "withdraw": {"method":"POST", "path":"/api/runs/requests/cancel", "status":201, "response":"json"}
+  }
+}

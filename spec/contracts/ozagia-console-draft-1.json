@@ -1,0 +1,109 @@
+{
+  "schema":"org.ozma.service-contract/1", "id":"ozagia-console", "revision":"draft-1",
+  "operations": {
+    "session": {
+      "description":{"purpose":"Bootstrap the console principal. Keep CSRF material inside the trusted host."}, "pattern":"read",
+      "input":{"type":"object","additionalProperties":false},
+      "output":{"type":"object","required":["schema","signed_in","roles","writes","csrf"],"properties":{"schema":{"const":"ozagia.console.session.v1"},"signed_in":{"type":"boolean"},"roles":{"type":"object"},"writes":{"type":"boolean"},"csrf":{"type":["null","string"]}}},
+      "failures":{"http":{"type":"object"}},"assumes":[],"guarantees":["No session grant is inferred from presentation state."]
+    },
+    "settings": {
+      "description":{"purpose":"Inspect effective console settings."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false},
+      "output":{"type":"object","required":["sign_in","writes","projects"],"properties":{"sign_in":{"enum":["token","oidc"]},"writes":{"type":"boolean"},"projects":{"type":"integer","minimum":0}}},
+      "failures":{"http":{"type":"object"}},"assumes":["System access"],"guarantees":[]
+    },
+    "status": {
+      "description":{"purpose":"Inspect the workspace health report."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false,"properties":{"top":{"type":"integer","minimum":0,"maximum":50}}},
+      "output":{"type":"object","required":["schema","ok","errors"],"properties":{"schema":{"const":1},"ok":{"type":"boolean"},"errors":{"type":"array"}}},
+      "failures":{"http":{"type":"object"}},"assumes":[],"guarantees":[]
+    },
+    "projects": {
+      "description":{"purpose":"List visible projects or read one project workspace."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false,"properties":{"project_id":{"type":"string","pattern":"^[A-Za-z0-9]","not":{"pattern":"[^A-Za-z0-9_.:-]"},"maxLength":128},"limit":{"type":"integer","minimum":1,"maximum":100}}},
+      "output":{"type":"object","required":["schema","projects","project_count","local_writes"],"properties":{"schema":{"enum":["ozagia.project_workspace.list.v1","ozagia.project_workspace.detail.v1"]},"projects":{"type":"array"},"project_count":{"type":"integer","minimum":0},"local_writes":{"type":"boolean"}}},
+      "failures":{"http":{"type":"object"}},"assumes":["Viewer access for named projects"],"guarantees":["Visibility filtering precedes counts."]
+    },
+    "goal": {
+      "description":{"purpose":"Inspect one project goal, work and linked evidence."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false,"required":["project_id","intent_id"],"properties":{"project_id":{"$ref":"#/$defs/id"},"intent_id":{"$ref":"#/$defs/id"}},"$defs":{"id":{"type":"string","pattern":"^[A-Za-z0-9]","not":{"pattern":"[^A-Za-z0-9_.:-]"},"maxLength":128}}},
+      "output":{"type":"object","required":["schema","project_id","intent_id","work"],"properties":{"schema":{"const":"ozagia.console.goal.v1"},"project_id":{"type":"string"},"intent_id":{"type":"string"},"work":{"type":"array"}}},
+      "failures":{"http":{"type":"object"}},"assumes":["Project viewer"],"guarantees":[]
+    },
+    "graph": {
+      "description":{"purpose":"Project the indexed code graph through an aperture, not the setup graph."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false,"properties":{"aperture":{"type":"string","minLength":1},"depth":{"type":"integer","minimum":0,"maximum":32},"node":{"type":"string","minLength":1}}},
+      "output":{"type":"object","required":["schema","aperture","nodes","edges"],"properties":{"schema":{"const":1},"nodes":{"type":"array"},"edges":{"type":"array"}}},
+      "failures":{"http":{"type":"object"}},"assumes":["Existing graph"],"guarantees":[]
+    },
+    "research": {
+      "description":{"purpose":"Read an investigation view."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false,"required":["investigation"],"properties":{"investigation":{"type":"string","pattern":"^[A-Za-z0-9]","not":{"pattern":"[^A-Za-z0-9_.-]"},"maxLength":128},"view":{"enum":["library","fetch","screening","evidence","consensus","citation"]}}},
+      "output":{"type":"object","required":["schema","schema_name","view"],"properties":{"schema":{"const":1},"schema_name":{"const":"ozagia.research_ui.view"}}},
+      "failures":{"http":{"type":"object"}},"assumes":[],"guarantees":[]
+    },
+    "runs": {
+      "description":{"purpose":"List visible runs including service availability."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false},
+      "output":{"type":"object","required":["schema","available","runs","runs_truncated"],"properties":{"schema":{"const":"ozagia.console.runs.v1"},"available":{"type":"boolean"},"runs":{"type":"array"},"runs_truncated":{"type":"boolean"}}},
+      "failures":{"http":{"type":"object"}},"assumes":["Signed in"],"guarantees":["Unavailable is distinct from empty."]
+    },
+    "run": {
+      "description":{"purpose":"Inspect a visible run by session ID."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}}}},
+      "output":{"type":"object","required":["schema","session","state","busy"],"properties":{"schema":{"const":"ozagia.console.run.v1"},"session":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}},"state":{"type":"string"},"busy":{"type":"boolean"}}},
+      "failures":{"http":{"type":"object"}},"assumes":["Run visibility"],"guarantees":[]
+    },
+    "events": {
+      "description":{"purpose":"Watch full run snapshots until end or loss of access."},"pattern":"subscribe",
+      "input":{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}}}},
+      "output":{"type":"object","required":["event","data"],"additionalProperties":false,"properties":{"event":{"enum":["snapshot","problem","end"]},"data":{"type":"object"}},"oneOf":[
+        {"properties":{"event":{"const":"snapshot"},"data":{"required":["schema","session","state","busy"],"properties":{"schema":{"const":"ozagia.console.run.v1"},"session":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}},"state":{"type":"string"},"busy":{"type":"boolean"}}}}},
+        {"properties":{"event":{"const":"problem"},"data":{"required":["code","reason"]}}},
+        {"properties":{"event":{"const":"end"},"data":{"required":["reason"]}}}
+      ]},"failures":{"http":{"type":"object"}},"assumes":["Signed in"],"guarantees":["Recheck visibility through stream lifetime."]
+    },
+    "requests": {
+      "description":{"purpose":"Read visible pending run requests."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false},
+      "output":{"type":"object","required":["schema","requests","can_approve","truncated"],"properties":{"schema":{"const":"ozagia.console.run_requests.v1"},"requests":{"type":"array"},"can_approve":{"type":"boolean"},"truncated":{"type":"boolean"}}},
+      "failures":{"http":{"type":"object"}},"assumes":["Signed in"],"guarantees":[]
+    },
+    "preview": {
+      "description":{"purpose":"Preview a start or continuation without dispatch."},"pattern":"read",
+      "input":{"type":"object","additionalProperties":false,"required":["request","idempotency_key"],"properties":{
+        "request":{"type":"string","pattern":"\\S","maxLength":8000},"idempotency_key":{"type":"string","pattern":"^[A-Za-z0-9]","not":{"pattern":"[^A-Za-z0-9_.:-]"},"maxLength":128},
+        "session":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}},"timeout_seconds":{"type":"integer","minimum":1,"maximum":3600},"intent_id":{"type":"string","minLength":1,"maxLength":128},"omit_instruction":{"type":"boolean"}},"dependentRequired":{"omit_instruction":["intent_id"]}},
+      "output":{"type":"object","required":["schema","available"],"properties":{"schema":{"const":"ozagia.console.run_preview.v1"},"available":{"type":"boolean"}},"if":{"properties":{"available":{"const":true}}},"then":{"required":["binding_digest","policy_version","requires"]}},
+      "failures":{"http":{"type":"object"}},"assumes":["Console write perimeter"],"guarantees":["No run started."]
+    },
+    "submit": {
+      "description":{"purpose":"Submit the reviewed start or continuation, possibly creating an approval request."},"pattern":"write","effects":["run-or-request"],"repeatSafe":false,
+      "input":{"type":"object","additionalProperties":false,"required":["request","idempotency_key"],"properties":{
+        "request":{"type":"string","pattern":"\\S","maxLength":8000},"idempotency_key":{"type":"string","pattern":"^[A-Za-z0-9]","not":{"pattern":"[^A-Za-z0-9_.:-]"},"maxLength":128},
+        "session":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}},"timeout_seconds":{"type":"integer","minimum":1,"maximum":3600},"intent_id":{"type":"string","minLength":1,"maxLength":128},"omit_instruction":{"type":"boolean"},
+        "binding_digest":{"type":"string","minLength":64,"maxLength":64,"not":{"pattern":"[^0-9a-f]"}},"assurance_policy_version":{"type":"string"},"webauthn":{"type":"object"}},"dependentRequired":{"omit_instruction":["intent_id"]}},
+      "output":{"type":"object","required":["schema","replayed"],"properties":{"replayed":{"type":"boolean"}},"oneOf":[{"required":["session","state"],"properties":{"schema":{"const":"ozagia.console.run_submit.v1"}}},{"required":["request"],"properties":{"schema":{"const":"ozagia.console.run_request_created.v1"}}}]},
+      "failures":{"http":{"type":"object"},"uncertain":{"type":"object"}},"assumes":["Fresh preview and applicable assurance"],"guarantees":["A request is not a start."]
+    },
+    "cancel": {
+      "description":{"purpose":"Cancel an authorized active run."},"pattern":"write","effects":["cancel-run"],"repeatSafe":false,
+      "input":{"type":"object","additionalProperties":false,"required":["session"],"properties":{"session":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}}}},
+      "output":{"type":"object","required":["schema","session","cancelled"],"properties":{"schema":{"const":"ozagia.console.run_cancel.v1"},"cancelled":{"const":true}}},
+      "failures":{"http":{"type":"object"},"uncertain":{"type":"object"}},"assumes":["May control this run"],"guarantees":[]
+    },
+    "decide": {
+      "description":{"purpose":"Approve or reject the exact reviewed request."},"pattern":"write","effects":["decision","possible-run"],"repeatSafe":false,
+      "input":{"type":"object","additionalProperties":false,"required":["id","decision","binding_digest"],"properties":{"id":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}},"decision":{"enum":["approve","reject"]},"binding_digest":{"type":"string","minLength":64,"maxLength":64,"not":{"pattern":"[^0-9a-f]"}},"assurance_policy_version":{"type":"string"},"webauthn":{"type":"object"}}},
+      "output":{"type":"object","required":["schema","id","status"],"properties":{"schema":{"const":"ozagia.console.run_decision.v1"}}},
+      "failures":{"http":{"type":"object"},"uncertain":{"type":"object"}},"assumes":["Approver, fresh digest and assurance"],"guarantees":[]
+    },
+    "withdraw": {
+      "description":{"purpose":"Withdraw a pending run request."},"pattern":"write","effects":["cancel-request"],"repeatSafe":false,
+      "input":{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"string","minLength":32,"maxLength":32,"not":{"pattern":"[^0-9a-f]"}}}},
+      "output":{"type":"object","required":["schema","id","status"],"properties":{"schema":{"const":"ozagia.console.run_request_cancel.v1"}}},
+      "failures":{"http":{"type":"object"},"uncertain":{"type":"object"}},"assumes":["Original requester only"],"guarantees":[]
+    }
+  }
+}

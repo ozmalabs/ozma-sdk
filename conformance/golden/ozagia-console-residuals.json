@@ -1,0 +1,16 @@
+{
+  "scope": "Unbound console /api method-path pairs, inventory only. Never dispatch from this file.",
+  "GET": {
+    "workspace": ["actions", "apertures", "files", "resources", "testing/plan", "worktree"],
+    "identity": ["gate/assurance", "gate/policy", "webauthn/binding", "webauthn/credentials"],
+    "inference": ["system/inference", "system/inference/opencode", "system/inference/opencode/preview", "system/inference/preview"],
+    "project": ["attention", "intent/revision-detail", "project-registry", "project/intent-events", "project/return-to-work", "runner-activity", "site/summary"],
+    "research": ["research/investigation", "research/investigations", "research/node", "research/view"]
+  },
+  "POST": {
+    "identity": ["assurance/physical/begin", "assurance/reauth", "gate/policy", "gate/policy/preview", "webauthn/credentials/remove", "webauthn/register/begin", "webauthn/register/finish"],
+    "inference": ["system/inference/opencode/select", "system/inference/select"],
+    "project": ["approval/request", "attention/presented", "attention/snooze", "decision/record", "evidence/assurance", "evidence/record", "instruction/confirm", "intent/create", "intent/revise", "project-link", "project-registry", "work/add", "work/cancel", "work/finish", "work/interrupt", "work/queue-attempt", "work/start"],
+    "research": ["research/link", "research/unlink"]
+  }
+}

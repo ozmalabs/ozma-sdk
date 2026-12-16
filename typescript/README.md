@@ -68,6 +68,13 @@ against `spec/proto`. The generator options live in `../buf.gen.yaml`
 
 `scripts/check-generated.sh` regenerates and fails if `src/gen` differs from
 the committed files; CI runs it on every change. Never hand-edit `src/gen`.
+
+## Web services (draft)
+
+`webService` binds a reviewed service declaration to same-origin HTTP JSON
+requests and snapshot SSE event validation. See the [service profile and Ozagia
+example](../spec/prose/profiles/web-service.md) for the session and approval contract.
+
 ## WebMCP (draft)
 
 `webMcpBinding` exports one reviewed Ozma task or binds a matching live browser

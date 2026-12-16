@@ -1,0 +1,13 @@
+{
+  "schema":"org.ozma.presentation-hints/1", "app_id":"ozagia", "revision":"draft-1",
+  "bindings":[
+    {"surface":"web","task":"agentic.list","preferred":"run-dashboard"},
+    {"surface":"native","task":"agentic.list","preferred":"table"},
+    {"surface":"cli","task":"agentic.list","command":["runs","list"],"positional":[]},
+    {"surface":"cli","task":"agentic.inspect","command":["runs","inspect"],"positional":["id"]},
+    {"surface":"tui","task":"agentic.inspect","keys":["Enter"],"preferred":"inspector"},
+    {"surface":"web","task":"project.goal","preferred":"goal-card"},
+    {"surface":"web","task":"setup.settings","preferred":"settings-inspector"},
+    {"surface":"tui","task":"agentic.preview","preferred":"review"}
+  ]
+}

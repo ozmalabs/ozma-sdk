@@ -3,6 +3,7 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.web-service/1","owner":"core","status":"draft","document":"schemas/core/web-service-draft-1.schema.json","description":"Same-origin JSON and snapshot SSE binding for pinned service operations."},
     {"id":"org.ozma.application/1","owner":"display","status":"draft","document":"schemas/display/application-draft-1.schema.json","description":"Renderer-independent application, state and service tasks."},
     {"id":"org.ozma.interaction/1","owner":"display","status":"draft","document":"schemas/display/interaction-draft-1.schema.json","description":"Correlated application invocation, outcome and local state changes."},
     {"id":"org.ozma.presentation-hints/1","owner":"display","status":"draft","document":"schemas/display/presentation-hints-draft-1.schema.json","description":"Optional presentation choices for application tasks."},
@@ -201,6 +202,9 @@
     }
   ],
   "documents": [
+    {"id":"ozagia-console/draft-1","owner":"core","status":"draft","path":"contracts/ozagia-console-draft-1.json","description":"Ozagia console application services."},
+    {"id":"ozagia-console-web/draft-1","owner":"core","status":"draft","path":"contracts/ozagia-console-web-draft-1.json","description":"Ozagia console HTTP and run event bindings."},
+    {"id":"https://ozma.dev/specs/profiles/web-service.md","owner":"core","status":"draft","path":"prose/profiles/web-service.md","description":"HTTP/SSE projection, web service lifecycle and Ozagia integration."},
     {"id":"https://ozma.dev/specs/profiles/webmcp.md","owner":"display","status":"draft","path":"prose/profiles/webmcp.md","description":"Bidirectional, document-scoped WebMCP projection of reviewed application tasks."},
     {"id":"https://ozma.dev/specs/profiles/application-interaction.md","owner":"display","status":"draft","path":"prose/profiles/application-interaction.md","description":"Shared application semantics and reversible presentation bindings."},
     {"id":"https://ozma.dev/contracts/home-assistant-observation-draft-1.schema.json","owner":"core","status":"draft","path":"contracts/home-assistant-observation-draft-1.schema.json","description":"Scoped Home Assistant entity observation projection with connection generations and optional registry identity."},

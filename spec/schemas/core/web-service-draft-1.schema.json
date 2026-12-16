@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/web-service-draft-1.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "contract", "revision", "origin", "csrfHeader", "routes"],
+  "properties": {
+    "schema": {"const": "org.ozma.web-service/1"},
+    "contract": {"type": "string", "minLength": 1}, "revision": {"type": "string", "minLength": 1},
+    "origin": {"const": "same-origin"},
+    "csrfHeader": {"type": "string", "pattern": "^X-", "minLength": 3, "not": {"pattern": "[^A-Za-z0-9-]"}},
+    "routes": {"type": "object", "minProperties": 1, "propertyNames": {"minLength": 1}, "additionalProperties": {
+      "type": "object", "additionalProperties": false,
+      "required": ["method", "path", "status", "response"],
+      "properties": {
+        "method": {"enum": ["GET", "POST"]},
+        "path": {"type": "string", "pattern": "^/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$", "not": {"pattern": "[^a-zA-Z0-9_/-]"}},
+        "status": {"enum": [200, 201]},
+        "response": {"enum": ["json", "snapshot-sse"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"method": {"const": "GET"}}}, "then": {"properties": {"status": {"const": 200}}}},
+        {"if": {"properties": {"response": {"const": "snapshot-sse"}}}, "then": {"properties": {"method": {"const": "GET"}}}}
+      ]
+    }}
+  }
+}

@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+// Same-origin HTTP/SSE projection. No ambient endpoint selection or automatic retries.
+type Fields = Record<string, unknown>;
+type Route = {method: 'GET' | 'POST'; path: string; status: 200 | 201; response: 'json' | 'snapshot-sse'};
+type Binding = {schema: string; contract: string; revision: string; csrfHeader: string; origin: string; routes: Record<string, Route>};
+type Operation = {pattern: string; input: Fields; output: Fields; effects?: string[]};
+type Contract = {schema: string; id: string; revision: string; operations: Record<string, Operation>};
+type Check = (schema: Fields, value: unknown) => boolean;
+
+export class WebServiceError extends Error {
+  constructor(readonly status: number, readonly code: string, readonly uncertain: boolean) {
+    super(code);
+  }
+}
+
+/** Provide prevalidated SDK documents and a synchronous non-coercing offline validator. */
+export function webService(binding: Binding, service: Contract, check: Check) {
+  if (binding.schema !== 'org.ozma.web-service/1' || binding.origin !== 'same-origin' ||
+      service.schema !== 'org.ozma.service-contract/1' || binding.contract !== service.id ||
+      binding.revision !== service.revision || !binding.csrfHeader.startsWith('X-') ||
+      /[^A-Za-z0-9-]/.test(binding.csrfHeader)) throw new Error('Invalid web service binding');
+  const routes = new Map<string, {route: Route; op: Operation}>();
+  const endpoints = new Set<string>();
+  for (const [name, route] of Object.entries(binding.routes)) {
+    const op = service.operations[name];
+    const key = `${route.method} ${route.path}`;
+    if (!Object.hasOwn(service.operations, name) || !op || endpoints.has(key) ||
+        !/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(route.path) ||
+        /[^A-Za-z0-9_/-]/.test(route.path) ||
+        (route.response === 'snapshot-sse') !== (op.pattern === 'subscribe') ||
+        (route.method === 'GET' && (!['read', 'subscribe'].includes(op.pattern) || op.effects?.length))) {
+      throw new Error('Incompatible web service route');
+    }
+    endpoints.add(key);
+    routes.set(name, structuredClone({route, op}));
+  }
+  const csrfHeader = binding.csrfHeader;
+  function resolve(name: string, args: Fields) {
+    const target = routes.get(name);
+    if (!target || !check(target.op.input, args)) throw new Error('Invalid operation or arguments');
+    return target;
+  }
+  function path(route: Route, args: Fields) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(args)) {
+      if (!['string', 'number', 'boolean'].includes(typeof value)) throw new Error('Non-scalar query');
+      params.set(key, String(value));
+    }
+    return route.path + (params.size ? `?${params}` : '');
+  }
+  return {
+    async call(name: string, args: Fields, options: {
+      signal: AbortSignal;
+      approvePost?: (name: string, args: Fields) => Promise<{csrf: string} | {localOperator: true}>;
+    }): Promise<unknown> {
+      const body = structuredClone(args);
+      const {route, op} = resolve(name, body);
+      if (route.response !== 'json') throw new Error('Use the event binding');
+      const headers: Record<string, string> = {Accept: 'application/json'};
+      const post = route.method === 'POST';
+      const write = op.pattern !== 'read' || !!op.effects?.length;
+      options.signal.throwIfAborted();
+      if (post) {
+        const grant = await options.approvePost?.(name, structuredClone(body));
+        if (grant && 'csrf' in grant && grant.csrf) headers[csrfHeader] = grant.csrf;
+        else if (!grant || !('localOperator' in grant) || grant.localOperator !== true) throw new Error('POST denied');
+        headers['Content-Type'] = 'application/json';
+      }
+      options.signal.throwIfAborted();
+      let status = 0;
+      try {
+        const init = {
+          method: route.method, headers, credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+          cache: 'no-store', signal: options.signal, body: post ? JSON.stringify(body) : undefined,
+        } as const;
+        const response = await fetch(post ? route.path : path(route, body), init);
+        status = response.status;
+        if (response.headers.get('content-type')?.split(';')[0] !== 'application/json') throw new Error();
+        const value = await response.json();
+        options.signal.throwIfAborted();
+        if (status !== route.status) {
+          const failure = value as {ok?: boolean; error?: {code?: string}} | null;
+          const code = failure?.error?.code;
+          const rejected = status >= 400 && status < 500 && failure?.ok === false && typeof code === 'string';
+          throw new WebServiceError(status, rejected ? code : 'unexpected_response', write && !rejected);
+        }
+        if (!check(op.output, value)) throw new Error();
+        return value;
+      } catch (err) {
+        if (err instanceof WebServiceError) throw err;
+        throw new WebServiceError(status, write ? 'uncertain' : 'unavailable', write);
+      }
+    },
+    stream(name: string, args: Fields) {
+      const {route, op} = resolve(name, args);
+      if (route.response !== 'snapshot-sse') throw new Error('Expected a subscription');
+      const id = args.id;
+      let ended = false;
+      return {
+        url: path(route, args),
+        accept(event: string, data: string) {
+          if (ended) throw new Error('Stream ended');
+          const frame = {event, data: JSON.parse(data)};
+          if (!check(op.output, frame) || (event === 'snapshot' && id !== undefined && frame.data.session !== id)) {
+            throw new Error('Invalid stream frame');
+          }
+          if (event === 'end') ended = true;
+          return frame;
+        },
+      };
+    },
+  };
+}
