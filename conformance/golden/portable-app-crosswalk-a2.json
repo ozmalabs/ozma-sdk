@@ -1,15 +1,28 @@
 {
   "schema": "org.ozma.portable-app-crosswalk-a2/1",
-  "description": "Evidence join for the retained SDK dashboard manifest and portable runtime contract. This verifies manifest/schema boundaries and declared capability metadata only; it does not qualify an installer, runtime provider, storage backend, or host.",
+  "description": "Crosswalk between the retained SDK dashboard manifest and OzmaOS Core Dashboard consumer manifest. Schema, translation, digest-input unit checks and a fake-broker CLI smoke are distinct evidence; they do not qualify a production installer, native provider, storage backend or host lifecycle.",
   "sources": {
     "manifest": "examples/runtime/dashboard-portable-app-v1.json",
     "schema": "spec/schemas/runtime/portable-app-v1.schema.json",
     "profile": "spec/prose/profiles/portable-app-runtime.md",
     "sdk_example_context": "examples/authoring/README.md",
-    "ozmaos_dashboard_manifest": null,
+    "ozmaos_dashboard_manifest": {
+      "repository": "../ozmaos",
+      "repository_commit": "5f7a9510ee1174eb24115a8eea1e5510b7d6f739",
+      "manifest_path": "apps/core-dashboard-cli/app-manifest.json",
+      "manifest_git_blob": "cb76a1f72e46b0621b4ad7b5172fc58f4a8d450e",
+      "manifest_sha256": "b2a0b78aed72ac414951a2399e7f156a97ce2fdea19a54ed1028b15d1aee22f6",
+      "sdk_pin": "86be6a6230b714756cad06b2cd337ea3f339c535",
+      "consumer_test_sha": "eb05378f9c436ae48e963bee55eeeb3a3185f20d",
+      "consumer_helper_sha": "22fa2b3a157cc17f73a4a4c0cf9bbae48ec8291a",
+      "sdk_validator_compatibility": "14 focused SDK-pinned OzmaOS tests pass when OZMA_SDK_ROOT points at detached pin 86be6a6",
+      "cli_smoke": "apps/core-dashboard-cli/test.sh; fake broker; not native host qualification"
+    },
     "existing_envelopes": "conformance/golden/portable-app-runtime-v1.json",
     "existing_join": "conformance/golden/application-composition-join.json"
   },
+  "sdk_manifest": "examples/runtime/dashboard-portable-app-v1.json is a schema example, not the OzmaOS app; app_id, package digest, settings namespace, filesystem capability list and logging limits intentionally differ.",
+  "consumer_manifest_delta": "OzmaOS requires org.ozma.fs.read in addition to private settings and optional logging; portable-app schema validates the record but does not define grant mapping or package-hash inputs.",
   "manifest_expectations": {
     "app_id": "org.example.dashboard",
     "package_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -25,6 +38,11 @@
     {"name": "optional-logging-import-unavailable", "expectation": "report_unavailable_no_inference_of_grant"},
     {"name": "package-digest-substitution", "expectation": "authenticated_package_binding_unqualified_by_sdk_fixture"},
     {"name": "target-substitution", "expectation": "deployment_target_not_in_manifest_schema"}
+  ],
+  "migration_readers": [
+    {"revision": "86be6a6230b714756cad06b2cd337ea3f339c535", "direction": "old validator / its own fixture, current SDK example and current OS manifest", "result": "pass", "command": "python3 <detached-86be6-tools>/validate-portable-app.py <86be6-example>; then same validator against examples/runtime/dashboard-portable-app-v1.json and ../ozmaos/apps/core-dashboard-cli/app-manifest.json", "cases": 3},
+    {"revision": "5a99252da31e8d0be9aaa2a19b164635be9a4349", "direction": "old validator / its own fixture, current SDK example and current OS manifest", "result": "pass", "command": "python3 <detached-5a992-tools>/validate-portable-app.py <5a992-example>; then same validator against examples/runtime/dashboard-portable-app-v1.json and ../ozmaos/apps/core-dashboard-cli/app-manifest.json", "cases": 3},
+    {"revision": "38c45305efd67c95d306c7e090319b7a1058947f", "direction": "current validator / historical fixture JSON from both commits", "result": "pass", "command": "python3 tools/validate-portable-app.py <manifest extracted with git show>", "cases": 2}
   ],
   "unqualified_host_behaviors": [
     "crash/reopen durability",
