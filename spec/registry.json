@@ -3,6 +3,9 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.application/1","owner":"display","status":"draft","document":"schemas/display/application-draft-1.schema.json","description":"Renderer-independent application, state and service tasks."},
+    {"id":"org.ozma.interaction/1","owner":"display","status":"draft","document":"schemas/display/interaction-draft-1.schema.json","description":"Correlated application invocation, outcome and local state changes."},
+    {"id":"org.ozma.presentation-hints/1","owner":"display","status":"draft","document":"schemas/display/presentation-hints-draft-1.schema.json","description":"Optional presentation choices for application tasks."},
     {"id":"org.ozma.device-ir/1","owner":"device","status":"draft","document":"schemas/device/ir-v1.schema.json","description":"Device IR"},
     {"id":"org.ozma.spatial-presentation/1","owner":"display","status":"draft","document":"schemas/display/spatial-presentation-v1.schema.json","description":"World-frame effect sampling over scoped emitter placements."},
     {"id":"org.ozma.network-flow-evidence/1","owner":"core","status":"draft","document":"schemas/core/network-flow-evidence-draft.schema.json","description":"Experimental scoped Network IR flow findings and evidence coverage."},
@@ -198,6 +201,7 @@
     }
   ],
   "documents": [
+    {"id":"https://ozma.dev/specs/profiles/application-interaction.md","owner":"display","status":"draft","path":"prose/profiles/application-interaction.md","description":"Shared application semantics and reversible presentation bindings."},
     {"id":"https://ozma.dev/contracts/home-assistant-observation-draft-1.schema.json","owner":"core","status":"draft","path":"contracts/home-assistant-observation-draft-1.schema.json","description":"Scoped Home Assistant entity observation projection with connection generations and optional registry identity."},
     {"id":"https://ozma.dev/contracts/mqtt-lighting-v1.schema.json","owner":"core","status":"draft","path":"contracts/mqtt-lighting-v1.schema.json","description":"Scoped MQTT mapping for one lighting power interface."},
     {"id":"https://ozma.dev/specs/core/session-plan.md","owner":"core","status":"draft","path":"prose/core/session-plan.md","description":"C1 planning, authority revalidation, effect evidence, and runtime mappings."},

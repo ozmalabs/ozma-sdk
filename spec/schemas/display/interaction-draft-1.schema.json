@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/display/interaction-draft-1.schema.json",
+  "type": "object",
+  "required": ["schema", "app_id", "revision", "kind"],
+  "properties": {
+    "schema": {"const": "org.ozma.interaction/1"},
+    "app_id": {"$ref": "#/$defs/id"}, "revision": {"$ref": "#/$defs/id"},
+    "kind": {"enum": ["local", "invoke", "return", "fail"]}
+  },
+  "oneOf": [
+    {"properties": {"kind": {"const": "local"}, "slot": {"$ref": "#/$defs/id"}, "value": true}, "required": ["slot", "value"]},
+    {"$ref": "#/$defs/correlation", "properties": {"kind": {"const": "invoke"}, "arguments": {"type": "object"}}, "required": ["arguments"]},
+    {"$ref": "#/$defs/correlation", "properties": {"kind": {"const": "return"}, "value": true}, "required": ["value"]},
+    {"$ref": "#/$defs/correlation", "properties": {"kind": {"const": "fail"}, "error": {"$ref": "#/$defs/id"}, "detail": true}, "required": ["error", "detail"]}
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128, "not": {"pattern": "[\\u0000-\\u001f]"}},
+    "correlation": {"required": ["task", "request_id"], "properties": {"task": {"$ref": "#/$defs/id"}, "request_id": {"$ref": "#/$defs/id"}}}
+  }
+}

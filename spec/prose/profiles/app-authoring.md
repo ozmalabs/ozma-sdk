@@ -1,5 +1,8 @@
 # Draft profile: authoring widget sets and apps
 
+For tasks shared with web, native, terminal and noninteractive clients, see
+the optional [application and interaction profile](application-interaction.md).
+
 The SDK is the reference for third-party authoring. A widget set can define
 reusable content; an app can compose widgets into named windows and connect
 them to fabric capabilities. The authoring package is a portable source

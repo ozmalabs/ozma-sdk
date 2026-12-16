@@ -18,6 +18,8 @@ on:
       - 'tools/storage_reference.py'
       - 'tools/session_plan.py'
       - 'tools/application_identity.py'
+      - 'tools/application_interaction.py'
+      - 'rust/ozma-interaction/**'
       - 'tools/profile_reference.py'
       - 'tools/contract_ir.py'
       - 'tools/schema_registry.py'
@@ -54,6 +56,8 @@ on:
       - 'tools/storage_reference.py'
       - 'tools/session_plan.py'
       - 'tools/application_identity.py'
+      - 'tools/application_interaction.py'
+      - 'rust/ozma-interaction/**'
       - 'tools/profile_reference.py'
       - 'tools/contract_ir.py'
       - 'tools/schema_registry.py'
@@ -78,6 +82,17 @@ permissions:
   contents: read
 
 jobs:
+  application-bindings:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust/ozma-interaction
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: cargo test --locked
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --locked --target wasm32-unknown-unknown
+
   ozagia-repository-context:
     runs-on: ubuntu-latest
     timeout-minutes: 10

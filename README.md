@@ -41,7 +41,7 @@ spec/
   prose/              Device IR, display platform, widget and app authoring specs
   prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)
   openapi/            Published node and controller API snapshots (planned)
-rust/                 Reserved for planned contract crates and client
+rust/                 Draft ozma-interaction wire types for native and WASM
 typescript/           @ozma/sdk: committed protobuf-es bindings, tests (M3)
 python/               Installable Python contract bindings and local context client
 kotlin/ cpp/          Reserved for planned generated packages

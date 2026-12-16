@@ -1,0 +1,64 @@
+{
+  "application": {
+    "schema": "org.ozma.application/1", "app_id": "controller", "revision": "1",
+    "state": {
+      "selected": {"owner": "local", "value": {"type": ["string", "null"]}},
+      "nodes": {"owner": "service", "value": {"type": "array", "items": {"type": "string"}}},
+      "focus": {"owner": "service", "value": {"type": "string"}}
+    },
+    "tasks": {
+      "nodes.list": {"contract": "nodes", "revision": "1", "operation": "list", "permissions": ["nodes.read"], "confirmation": false, "updates": "nodes"},
+      "nodes.inspect": {"contract": "nodes", "revision": "1", "operation": "inspect", "permissions": ["nodes.read"], "confirmation": false},
+      "focus.activate": {"contract": "nodes", "revision": "1", "operation": "activate", "permissions": ["focus.activate"], "confirmation": true, "updates": "focus"}
+    }
+  },
+  "contracts": [{
+    "schema": "org.ozma.service-contract/1", "id": "nodes", "revision": "1",
+    "operations": {
+      "list": {
+        "description": {"purpose": "List visible nodes"}, "pattern": "read",
+        "input": {"type": "object", "properties": {}, "additionalProperties": false},
+        "output": {"type": "array", "items": {"type": "string"}},
+        "failures": {"denied": {"type": "string"}}, "assumes": [], "guarantees": []
+      },
+      "inspect": {
+        "description": {"purpose": "Inspect one node"}, "pattern": "read",
+        "input": {"type": "object", "required": ["node"], "properties": {"node": {"type": "string", "minLength": 1}}, "additionalProperties": false},
+        "output": {"type": "object", "required": ["online"], "properties": {"online": {"type": "boolean"}}, "additionalProperties": false},
+        "failures": {"denied": {"type": "string"}}, "assumes": [], "guarantees": []
+      },
+      "activate": {
+        "description": {"purpose": "Activate focus"}, "pattern": "write", "repeatSafe": false,
+        "input": {"type": "object", "required": ["node"], "properties": {"node": {"type": "string", "minLength": 1}}, "additionalProperties": false},
+        "output": {"type": "string"}, "failures": {"denied": {"type": "string"}, "uncertain": {"type": "string"}},
+        "assumes": ["Authorized and confirmed"], "guarantees": ["Returns the confirmed owner"]
+      }
+    }
+  }],
+  "hints": {
+    "schema": "org.ozma.presentation-hints/1", "app_id": "controller", "revision": "1",
+    "bindings": [
+      {"surface": "native", "task": "focus.activate", "preferred": "button", "label": "Activate focus", "widget": "node-card"},
+      {"surface": "web", "task": "focus.activate", "preferred": "button", "label": "Activate focus"},
+      {"surface": "tui", "task": "focus.activate", "keys": ["Enter"]},
+      {"surface": "cli", "task": "nodes.list", "command": ["nodes", "list"], "positional": []},
+      {"surface": "cli", "task": "nodes.inspect", "command": ["nodes", "inspect"], "positional": ["node"]},
+      {"surface": "cli", "task": "focus.activate", "command": ["focus", "activate"], "positional": ["node"]},
+      {"surface": "voice", "task": "focus.activate", "phrases": ["Switch to {node}"]},
+      {"surface": "device", "task": "focus.activate", "preferred": "physical-key"},
+      {"surface": "spatial", "task": "nodes.inspect", "preferred": "anchored-label"},
+      {"surface": "automation", "task": "nodes.list", "preferred": "structured"}
+    ]
+  },
+  "trace": [
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "invoke", "task": "nodes.list", "request_id": "1", "arguments": {}},
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "return", "task": "nodes.list", "request_id": "1", "value": ["desk"]},
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "local", "slot": "selected", "value": "desk"},
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "invoke", "task": "nodes.inspect", "request_id": "2", "arguments": {"node": "desk"}},
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "return", "task": "nodes.inspect", "request_id": "2", "value": {"online": true}},
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "invoke", "task": "focus.activate", "request_id": "3", "arguments": {"node": "desk"}},
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "fail", "task": "focus.activate", "request_id": "3", "error": "denied", "detail": "Not granted"},
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "invoke", "task": "focus.activate", "request_id": "4", "arguments": {"node": "desk"}},
+    {"schema": "org.ozma.interaction/1", "app_id": "controller", "revision": "1", "kind": "return", "task": "focus.activate", "request_id": "4", "value": "desk"}
+  ]
+}
