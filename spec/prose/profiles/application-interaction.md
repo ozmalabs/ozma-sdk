@@ -5,6 +5,9 @@ A local Rust application can execute under native widgets, browser WASM, a
 terminal or a noninteractive process. A remote application may use the same
 tasks; execution location is independent of display, input and transport.
 
+The proposed [interface intent profile](interface-intent.md) binds mandatory
+operational constraints to application revisions separately from optional hints.
+
 ## The four layers
 
 1. [Application](../../schemas/display/application-draft-1.schema.json) defines

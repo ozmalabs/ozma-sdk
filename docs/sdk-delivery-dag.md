@@ -61,6 +61,9 @@ named consumer; they are not completed by SDK tests.
 
 ## Milestone 2 — shared Rust and application delivery
 
+Companion workstream: [interface intent and bidirectional framework translation](interface-intent-plan.md)
+defines I0–I5, T0–T4 and IQ, with evidence feeding A3–A5 and Q1/Q2.
+
 | ID | State | Needs | Owner | Deliverable and acceptance |
 |---|---|---|---|---|
 | R1 | candidate | C0 | SDK + OzmaOS + controller | Immutable A5 source is available read-only at `../ozma-wt/sdk-a5`, branch `controller-migration/a5-shared-crates`, HEAD `7d965693da470a75a5b1d917247410177eeb4d53`; integrated from pinned `92d81b1c799d0f88a1fe8bce3b8fa915c3ef03cb` via `git archive`, not a floating reference. Provenance and scope in the candidate `rust/README.md`: broker/peer codecs were source-diff checked against OzmaOS `f2861715d5ac667550f83036b41ceb851a5ad9ce` (the source dirs are unchanged from `8fbc3f4d8`); signing source is from Ozma `d6e7d653728b6174a34d6c07e556f8682bbe3425`, then adapted to remove AGPL runtime dependency; crypto-suite is new SDK code. Crate manifests and per-crate licenses say MIT, `NOTICE` claims copyright-holder relicensing, and dependency tree is RustCrypto/AWS-LC plus serde/etc., not `ozma-crypto`. No component registry, dynamic driver, CORE ABI/version or signing binaries were moved; wire/source/API changes and non-ABI status are detailed in ledger below. SDK workspace `cargo test --locked` passed. Two consumer source-level checks passed (B1 candidate capability build and focused B1 tests; isolated clean OzmaOS `f286171` archive wired to candidate paths and 24 broker/app-session tests passed). Formal provenance/legal approval and two-consumer change review remain before promotion. |

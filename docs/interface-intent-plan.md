@@ -1,0 +1,58 @@
+# Interface intent and translation delivery plan
+
+2026-12-17 · Proposed extension to the [delivery DAG](sdk-delivery-dag.md).
+[Draft specification](../spec/prose/profiles/interface-intent.md). All nodes
+below are open. These are separate evidence gates, not changes to the original
+28-node counts. Start with fixtures against pinned candidates; require actual
+consumer evidence before marking an integration qualified.
+
+## Shared pilot and oracle
+
+Use two nodes both labelled Studio in different meshes. Initially A is active,
+B is selectable. Select B, edit a draft, change layout and reorder rows. B stays
+selected, A active, draft intact, zero effects. Disable B before confirmation:
+refuse. Re-enable under a new revision: old confirmation fails. Confirm freshly
+and activate once. Lose the reply, then reconcile from the owner: B becomes
+active with exactly one effect. Remount with reused row IDs and revoke access:
+old input fails, hidden values disappear. Repeat in both translation directions.
+
+Record instance, scoped entity, generation, state before/after, normalized
+interaction, rule outcomes, owner receipt and effect count for each step.
+Compare authorized traces with the headless core, allowing presentation-only
+differences. A refused unsupported step is a negative test, not parity.
+
+## Work packages
+
+| ID | Needs | Lead | Deliverable and exit check |
+|---|---|---|---|
+| I0 | A1 candidate | SDK | Pin application, identity, authoring, attention and translation examples. Map reused fields and gaps. Register draft companion, vocabulary, host snapshot and resolution evidence schemas with offline references. Validate positive pilot and duplicate, dangling, stale and unknown-rule negatives. |
+| I1 | I0 | SDK | Contract IR codecs and independent reference checker. Round-trip both revision directions, preserve opaque fields, refuse downgrade that loses a guard. Exercise all/any, inactive and unknown conditions, alternatives and unassessed witnesses. |
+| I2 | I1, R2 candidate | SDK + controller | Portable Rust resolver and verifier, native and WASM. Test zero-step reachability, split vs indivisible groups, single writer with mirrored views, continuous feedback, held input on remap and preference stability. Distinguish conflict, unknown and budget exhaustion. |
+| T0 | I0 | SDK | Directional adapter matrix, capture/provenance and per-feature loss records. Pin static, reactive, terminal and visual inputs. Test static effect vs reactive read-only, stale review and inferred control refusal. |
+| T1 | T0, I1 | SDK | Inert HTML form and Qt Designer `.ui` subsets. Round-trip unchanged bytes; edit labels, ranges and disabled state; independently parse both outputs. Preserve unknown extensions or refuse conflicts. Signal-only handlers stay unbound. |
+| T2 | T0, I1 | Ozagia + SDK | Live Svelte/DOM bridge on a non-production console slice. Test snapshot/patch gaps, focus, property-only changes, duplicate events, reorder, reconnect, permission loss and exactly one owner effect. Compare source-driven and Ozma-driven transitions. |
+| I3 | I2, A3 pilot | Controller | Same Rust core headless, native Widget IR, locally executing browser WASM, PTY and piped CLI. Run shared trace; change theme and topology during editing. Demonstrate local navigation offline and explicit refusal of unmet continuous feedback. |
+| I4 | I2, A2 pilot | OzmaOS | Advertise topology, input, feedback, audience and mode changes. Disconnect a display during handoff; verify no dual writer, no stale activation and redaction. Record memory, latency and fallback on an 8 GB class host; identify simulations. |
+| I5 | I2, media owner fixture | Media | Bind playback, decoder and audio destination by identity. Remove a turning encoder, change destination and withdraw a feedback channel. Verify confirmed state, cancelled deltas, no retargeting and partial availability. |
+| T3 | T1, T2, I3 | SDK + consumer leads | Import → Ozma → different target and back, including a typed CLI source. Supply explicit test handlers for executable subsets. Compare edited outputs and traces; reject static-only live feedback, visual-only activation and source-dependent standalone claims. |
+| T4 | T3, I4 | OzmaOS + platform owners | Qualify AT-SPI, UI Automation and macOS AX separately on native hosts. Verify exported accessibility semantics and live source actions, revocation and opaque regions. Keep untested platforms unassessed. |
+| IQ | I3–I5, T3, Q1/Q2 readers | SDK + consumers | Publish candidate evidence locally by adapter, version, direction, host and mode. Independent reader checks binding witnesses and traces, including deliberately corrupted evidence. Require T4 separately for each native bridge claim. |
+
+## Execution and handoff
+
+1. SDK starts I0 and the shared trace. Consumers can prepare captured fixtures
+   and expected refusals in parallel. Keep framework dependencies optional and
+   out of the portable core. Assign one owner per shared fixture.
+2. After I0, run I1 and T0 in parallel. After I1, parallelize resolver, static
+   import and live bridge work as their other prerequisites permit. Feed I3
+   evidence into A3, T2 into A4 and browser-specific checks into A5. Existing
+   A3/A4/A5 gates do not depend on IQ; avoid circular prerequisites.
+3. Each lead records exact source and adapter revisions, command, environment,
+   fixture digest, expected and actual traces, residuals and rollback path in
+   its own ledger. Link evidence here before changing a node to candidate.
+   Qualification needs independent review; human usability and accessibility
+   trials remain distinct from machine trace checks.
+4. Roll back by disabling the candidate adapter, retiring bindings and returning
+   to the original authorized surface if still valid. Never replay actions or
+   downgrade required semantics. Existing publication, main merge, tag and
+   production pin approvals remain in force.
