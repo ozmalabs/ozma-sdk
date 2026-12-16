@@ -13,6 +13,8 @@ third parties can build on Ozma without adopting the runtime's license.
 
 Start with the [building blocks and qualification plan](docs/contract-coherence.md)
 for a map of public interfaces, compatibility rules and cross-profile tests.
+The [SDK delivery DAG](docs/sdk-delivery-dag.md) tracks owners, dependencies,
+acceptance evidence and release order across consumers.
 
 The [portable application delivery plan](docs/portable-app-roadmap.md) tracks
 manifest compatibility, shared provider tests and planned client tooling.
