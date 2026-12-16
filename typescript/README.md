@@ -68,3 +68,8 @@ against `spec/proto`. The generator options live in `../buf.gen.yaml`
 
 `scripts/check-generated.sh` regenerates and fails if `src/gen` differs from
 the committed files; CI runs it on every change. Never hand-edit `src/gen`.
+## WebMCP (draft)
+
+`webMcpBinding` exports one reviewed Ozma task or binds a matching live browser
+tool. See the [profile and usage](../spec/prose/profiles/webmcp.md) for the
+required validator, authorization callbacks, browser API variants and lifetime.
