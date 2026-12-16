@@ -67,13 +67,11 @@ depends on AGPL code; the runtime consumes the SDK.
 
 ## TypeScript
 
-[`typescript/`](typescript/README.md) publishes `@ozma/sdk` (MIT) with generated
-`protobuf-es` bindings for `ozma.v1`. Generated modules are committed, so
-consumers do not need `buf`:
-
-```bash
-npm install @ozma/sdk @bufbuild/protobuf
-```
+[`typescript/`](typescript/README.md) contains the unpublished local package
+`@ozma/sdk` (MIT), with generated `protobuf-es` bindings for `ozma.v1`.
+It is not available from public npm. Install from a pinned SDK checkout and
+follow the local package instructions in the TypeScript guide. Generated
+modules are committed, so consumers do not need `buf`.
 
 ```ts
 import { create, toBinary } from "@bufbuild/protobuf";

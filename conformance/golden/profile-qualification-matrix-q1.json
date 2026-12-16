@@ -1,7 +1,7 @@
 {
   "suite": "org.ozma.profile-qualification-matrix/1",
   "revision": "Q1",
-  "source": {"repository": "ozma-sdk", "commit": "c2a30fe13dab7721f0ae5307ba1b4d68595d70e8", "commit_status": "baseline before sdk-coherence-01 implementation commits; rows record scoped test commands and unknown native/fault outcomes"},
+  "source": {"repository": "ozma-sdk", "commit": "74819644e0ebe571937f43c9e369717e451061d2", "commit_status": "integrated local candidate; test evidence remains scoped and native/fault provider outcomes remain unknown"},
   "verdicts": ["fail", "not_applicable", "not_run", "pass", "unknown"],
   "identity_kinds": {"correlation": "Request/response linkage only; not durable idempotency.", "trace": "Event sequence or trace identity only.", "receipt": "Attributable provider/enforcement evidence only.", "replay": "Replay attempt identity only; distinct from trace, correlation and receipt."},
   "qualification_fields": ["schema", "fixture", "native", "fault"],
