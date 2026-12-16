@@ -18,6 +18,10 @@ Core v1 includes item read/CAS, read-only FS projection, typed relational scan, 
 
 ## SDK work packages
 
+Use the [cross-profile acceptance rules](contract-coherence.md#data-and-device-qualification)
+when preparing D1–D10 vectors. The [authority cases](../conformance/golden/authority-boundaries.json)
+seed D2 negative-path tests. They exercise fixture decisions, not a D3 provider.
+
 ### D0 — Record the compatibility baseline
 
 Pin the integration commit, existing [OzmaFS](../spec/prose/profiles/ozmafs.md) contracts, [storage graph](../spec/prose/profiles/storage-graph.md), [Storage IR](../spec/prose/profiles/storage-ir.md) and [Fabric assurance](../spec/prose/core/fabric-assurance.md) revisions. Compare the downstream FS0 pin `292e4c2` with the integration commit; record additions and incompatibilities. Retain the original storage vectors and run [OzmaFS](../conformance/suites/core/test_ozmafs.py) and [storage query](../conformance/suites/core/test_storage_query.py) tests before extending them. Record profile, operation, host requirements, equality rules, fixture digests and known gaps. Do not reinterpret old identifiers.

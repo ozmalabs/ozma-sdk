@@ -11,6 +11,11 @@ Items below describe planned work and confer no provider qualification.
 
 ## 1. Close the manifest gap
 
+Follow the [application composition and rollout checks](contract-coherence.md#application-composition-and-rollout).
+The later OzmaOS `4d679ef` Dashboard manifest validates against SDK `f0126b9`;
+the earlier mismatch below is historical. Shape validation alone does not
+establish an `org.ozma.fs.read` operation binding or its host enforcement.
+
 At SDK `0dfbc50` the runtime suite passed six tests. The same validator
 rejected the Dashboard manifest from OzmaOS `c55b0af`. Reproduce from the SDK
 checkout with an adjacent OS checkout for manual diagnosis only.

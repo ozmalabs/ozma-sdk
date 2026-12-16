@@ -5,7 +5,8 @@ from copy import deepcopy
 from pathlib import Path
 
 from jsonschema import Draft202012Validator as Validator
-from referencing import Registry
+from referencing import Registry, Resource
+from schema_registry import load_registry
 
 
 def schema(name):
@@ -18,7 +19,15 @@ HINTS = schema('display/presentation-hints-draft-1')
 EVENT = schema('display/interaction-draft-1')
 SERVICE = schema('core/service-contract-v1')
 WIDGET = schema('display/ir-v1')
-OFFLINE = Registry()
+def offline_registry():
+    """Use only packaged schema resources from this exact SDK snapshot."""
+    paths = load_registry(Path(__file__).resolve().parents[1] / 'spec')
+    resources = {p: Resource.from_contents(json.loads(p.read_text()))
+                 for p in set(paths.values()) if p and p.name.endswith('.schema.json')}
+    return Registry().with_resources((key, resources[p]) for key, p in paths.items() if p in resources)
+
+
+OFFLINE = offline_registry()
 
 
 def require(ok, reason):
@@ -44,6 +53,12 @@ class Application:
             ops = catalog.get((task['contract'], task['revision']), {})
             require(task['operation'] in ops, 'unresolved operation')
             op = ops[task['operation']]
+            signature = op['input']
+            if isinstance(signature, dict) and 'type' in signature:
+                types = signature['type']
+                require('object' in (types if isinstance(types, list) else [types]),
+                        'named argument projection required')
+            require(signature is not False, 'impossible operation input')
             self.operations[name] = op
             if 'updates' in task:
                 slot = self.slots.get(task['updates'], {})
@@ -137,7 +152,7 @@ class Application:
             Validator(op['failures'][event['error']], registry=OFFLINE).validate(event['detail'])
 
     def replay(self, trace):
-        state, pending, seen = {}, {}, set()
+        state, pending, seen, updating = {}, {}, set(), set()
         for event in trace:
             self.validate(event)
             kind = event['kind']
@@ -145,14 +160,20 @@ class Application:
                 state[event['slot']] = event['value']
                 continue
             key, task = event['request_id'], event['task']
+            slot = self.tasks[task].get('updates')
             if kind == 'invoke':
                 require(key not in seen, 'duplicate invocation')
+                if slot is not None:
+                    require(slot not in updating, 'concurrent slot update requires revision evidence')
+                    updating.add(slot)
                 pending[key] = task
                 seen.add(key)
             else:
                 require(pending.pop(key, None) == task, 'unmatched outcome')
-                if kind == 'return' and 'updates' in self.tasks[task]:
-                    state[self.tasks[task]['updates']] = event['value']
+                if slot is not None:
+                    updating.remove(slot)
+                    if kind == 'return':
+                        state[slot] = event['value']
         return state, pending
 
     def invoke(self, name, args, request_id):

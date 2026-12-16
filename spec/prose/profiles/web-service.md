@@ -16,6 +16,8 @@ web service itself; [WebMCP](webmcp.md) is optional tool presentation.
   Parse numbers and booleans according to the input schema. POST carries one
   UTF-8 JSON object. Refuse ambiguous members, redirects and undeclared inputs.
   A POST can be a preview: HTTP method alone does not determine effects.
+  Only an explicit `effects: []` on a read permits classifying a lost reply as
+  effect-free. Existing reviewed GET mappings are not proof of safe replay.
 - The browser supplies session cookies to the same origin. Never put credentials
   in URLs, task inputs, fixtures, model context or storage logs. Host verifies
   Origin, principal, role, target and policy independently of the client.

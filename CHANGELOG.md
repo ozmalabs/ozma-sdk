@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add draft application, interaction and presentation hints, WebMCP and
+  HTTP/SSE bindings, Ozagia console fixtures and Rust wire types.
+- **Breaking (draft):** service dispatch session/principal leases require
+  qualified `{mesh,id}` scopes. Preserve mesh strings and exclusive instance
+  IDs. Upgrade bare IDs only with authoritative mesh evidence.
+- Resolve the packaged storage schema offline, index native service revisions,
+  refuse explicit scalar-only tasks without an adapter and serialize reference
+  replay updates per slot. Omitted effects no longer imply read-only WebMCP
+  hints or an effect-free lost HTTP response.
+
 - Add draft C1 planning, admission and effective feedback, and a live
   instance/window/presentation identity companion to Application Graph v1.
 - Add conformance for graph Control, direct-owner incident response, and

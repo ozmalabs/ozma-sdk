@@ -58,7 +58,9 @@ export function webService(binding: Binding, service: Contract, check: Check) {
       if (route.response !== 'json') throw new Error('Use the event binding');
       const headers: Record<string, string> = {Accept: 'application/json'};
       const post = route.method === 'POST';
-      const write = op.pattern !== 'read' || !!op.effects?.length;
+      // The reviewed binding selects the verb. Only an explicit empty effect
+      // list makes a lost read reply known to be effect-free.
+      const write = op.pattern !== 'read' || op.effects?.length !== 0;
       options.signal.throwIfAborted();
       if (post) {
         const grant = await options.approvePost?.(name, structuredClone(body));

@@ -21,7 +21,7 @@ schemas supplied by a discovered page as trusted application contracts.
 | Ozma → browser | Browser → Ozma |
 |---|---|
 | Name = task key, description = operation purpose. Copy input and output schemas. | Require exactly one matching name, expected origin and source window, and structurally equal schemas. Preserve the actual `Tool` handle. Ignore prose and annotations for policy. |
-| `readOnlyHint` only for reads without declared effects. `consequentialHint` for other operations or confirmation. | Keep the pinned task's original permissions, confirmation and service binding. A discovered tool never grants a right or adds a new task. |
+| `readOnlyHint` only for reads with explicit `effects: []`. Omission means unknown. `consequentialHint` for other operations or confirmation. | Keep the pinned task's original permissions, confirmation and service binding. A discovered tool never grants a right or adds a new task. |
 | Callback validates input, allocates an interaction ID and asks the host to authorize before dispatch. Return just validated output; reject failed calls without private service diagnostics. | Submit validated arguments only after approval; parse `executeTool` JSON text and check the result. The host correlates the returned value to its own request ID. |
 
 The binding is deliberately **not a lossless service export**. Preserve the

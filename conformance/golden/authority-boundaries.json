@@ -1,0 +1,14 @@
+{
+  "read": [
+    {"id":"Q02-active", "at":19, "outcome":"observed"},
+    {"id":"Q02-foreign-mesh", "at":19, "sessionMesh":"other", "outcome":"denied"},
+    {"id":"Q03-denied", "at":19, "effect":"prohibit", "outcome":"denied"},
+    {"id":"Q09-revoked", "at":19, "bindingStatus":"revoked", "outcome":"denied"},
+    {"id":"Q09-expired", "at":20, "outcome":"denied"}
+  ],
+  "receipt": [
+    {"id":"Q04-same-instance", "instance":"first", "outcome":"committed"},
+    {"id":"Q03-other-instance", "instance":"second", "outcome":"denied"},
+    {"id":"Q09-withdrawn", "instance":"first", "revoked":true, "outcome":"denied"}
+  ]
+}

@@ -12,7 +12,9 @@ tasks; execution location is independent of display, input and transport.
    exact `(contract, revision, operation)` in a pinned
    [service contract](../../schemas/core/service-contract-v1.schema.json).
    Use its purpose, input, output, failures, effects, assumptions and recovery
-   rules. Inputs in this profile are named objects. Use `inputFrom` for
+   rules. Inputs in this profile are named objects. Require an explicit adapter
+   for scalar signatures; never guess the wrapper field name. Resolve packaged
+   schema references offline from the same snapshot. Use `inputFrom` for
    service dependencies. Bind a successful result to `updates` only when the
    destination is service-owned and its value schema matches the output.
 2. [Interaction](../../schemas/display/interaction-draft-1.schema.json) is a
@@ -55,6 +57,9 @@ state. Do not reuse a request ID within an instance/session. Correlate each
 terminal outcome to one outstanding task and ID; reject stale or duplicate
 responses. A correlation ID is not a durable idempotency guarantee. Serialize
 updates to the same slot or use provider revisions to exclude stale writes.
+The reference trace reader has no provider revision evidence, so it rejects a
+second outstanding update to one slot. It does not determine whether a failed
+operation is safe to retry.
 On lost replies reconcile against the provider before another mutation. Never
 replay a trace against a live provider. On disconnect mark cached state stale;
 on sign-out discard caller-specific state. Retain the same selected entity,

@@ -202,6 +202,11 @@
     }
   ],
   "documents": [
+    {"id":"binding-generation-management/draft-1","owner":"core","status":"draft","path":"contracts/generation-management-draft-1.json","description":"Binding generation changes and recovery."},
+    {"id":"git-graph/draft-1","owner":"core","status":"draft","path":"contracts/git-graph-draft-1.json","description":"Native Git graph operations."},
+    {"id":"item-catalog/draft-1","owner":"core","status":"draft","path":"contracts/item-catalog-draft-1.json","description":"Snapshot item enumeration."},
+    {"id":"item-store/draft-1","owner":"core","status":"draft","path":"contracts/item-store-draft-1.json","description":"Item revisions, commits and receipts."},
+    {"id":"storage-open/draft-1","owner":"core","status":"draft","path":"contracts/storage-open-draft-1.json","description":"Pinned or following storage handles."},
     {"id":"ozagia-console/draft-1","owner":"core","status":"draft","path":"contracts/ozagia-console-draft-1.json","description":"Ozagia console application services."},
     {"id":"ozagia-console-web/draft-1","owner":"core","status":"draft","path":"contracts/ozagia-console-web-draft-1.json","description":"Ozagia console HTTP and run event bindings."},
     {"id":"https://ozma.dev/specs/profiles/web-service.md","owner":"core","status":"draft","path":"prose/profiles/web-service.md","description":"HTTP/SSE projection, web service lifecycle and Ozagia integration."},

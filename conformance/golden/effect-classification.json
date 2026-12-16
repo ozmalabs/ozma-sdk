@@ -1,0 +1,6 @@
+[
+  {"case":"unspecified", "operation":{"pattern":"read"}, "readOnly":false},
+  {"case":"declared-pure", "operation":{"pattern":"read","effects":[]}, "readOnly":true},
+  {"case":"metered", "operation":{"pattern":"read","effects":["debit-quota"]}, "readOnly":false},
+  {"case":"write", "operation":{"pattern":"write","effects":[]}, "readOnly":false}
+]

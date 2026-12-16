@@ -11,6 +11,9 @@ third parties can build on Ozma without adopting the runtime's license.
 
 ## Status
 
+Start with the [building blocks and qualification plan](docs/contract-coherence.md)
+for a map of public interfaces, compatibility rules and cross-profile tests.
+
 The [portable application delivery plan](docs/portable-app-roadmap.md) tracks
 manifest compatibility, shared provider tests and planned client tooling.
 
@@ -40,7 +43,7 @@ spec/
   registry.json       Every org.ozma.*/N schema id, owner and status
   prose/              Device IR, display platform, widget and app authoring specs
   prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)
-  openapi/            Published node and controller API snapshots (planned)
+  openapi/            Reviewed controller HTTP subset; node snapshot pending
 rust/                 Draft ozma-interaction wire types for native and WASM
 typescript/           @ozma/sdk: committed protobuf-es bindings, tests (M3)
 python/               Installable Python contract bindings and local context client
@@ -91,7 +94,7 @@ The draft package validator checks Widget IR, logical window composition and
 binding references without a running controller.
 
 The SDK is mounted in `ozmalabs/ozma` as the `sdk/` git submodule, pinned to a
-release tag. Contributors change contracts here, then bump the submodule there.
+reviewed commit. Contributors change contracts here, then bump the submodule there.
 
 ## Roadmap
 

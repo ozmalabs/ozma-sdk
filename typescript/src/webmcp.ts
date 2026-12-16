@@ -72,7 +72,7 @@ export function webMcpBinding(
   const op = service.operations[task.operation]!;
   if (!record(op.input) || op.input.type !== 'object' || !record(op.output) ||
       !['read', 'write', 'call'].includes(op.pattern)) throw new Error('Unsupported WebMCP signature');
-  const read = op.pattern === 'read' && !op.effects?.length;
+  const read = op.pattern === 'read' && op.effects?.length === 0;
   const policy = structuredClone(task);
   const identity = { app_id: app.app_id, revision: app.revision, task: name };
   const descriptor: Descriptor = structuredClone({

@@ -13,6 +13,16 @@ small fixture oracle,
 not a production resolver or a normative implementation algorithm. Outcomes
 described by provider doubles are not evidence of physical performance.
 
+For a standalone negative-path check, run `python -m unittest discover -s
+conformance/suites/core -p test_authority_boundaries.py` and `node --test
+conformance/suites/core/authority-consumer.mjs`. Both consume
+[`authority-boundaries.json`](../../golden/authority-boundaries.json). Apply each
+read override independently to `scoped-access-read.json`, using the fixture
+clock and original pinned revision A. Receipt cases use one authorized instance
+(`first`) and an existing `request-1`; revoked or foreign callers must get the
+same denial even for a missing ID. These are bounded Q02/Q03/Q04/Q09 examples,
+not proof of lease enforcement, crash durability or independent host behavior.
+
 Run the standalone JavaScript lighting consumer with
 `node --test conformance/suites/core/lighting-consumer.mjs` (Node 20).
 It reads the same golden vectors without importing the Python oracle or runtime.

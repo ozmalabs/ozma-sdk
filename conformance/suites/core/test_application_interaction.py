@@ -49,6 +49,31 @@ class ApplicationInteraction(unittest.TestCase):
             with self.assertRaises((ValueError, ValidationError)):
                 self.model.from_rpc(external | extra)
 
+    def test_service_catalog_and_storage_profile_join(self):
+        index = load_registry(ROOT / 'spec')
+        for path in (ROOT / 'spec/contracts').glob('*.json'):
+            service = json.loads(path.read_text())
+            if service.get('schema') == 'org.ozma.service-contract/1':
+                self.assertEqual(index[service['id'] + '/' + service['revision']], path)
+        service = json.loads(index['storage-open/draft-1'].read_text())
+        task = dict(contract=service['id'], revision=service['revision'], operation='open',
+                    confirmation=False, permissions=['storage.read'])
+        model = Application(self.app | {'tasks': {'open': task}}, [service])
+        target = dict(schema='org.ozma.storage-reference/1', authority='mesh', collection='project',
+                      item='notes', selection={'kind': 'head'})
+        args = dict(requestId='open-1', target=target, mode='follow')
+        model.invoke('open', args, 'open-1')
+        with self.assertRaises(ValidationError):
+            model.invoke('open', args | {'target': target | {'authority': ''}}, 'open-2')
+        with self.assertRaisesRegex(ValueError, 'named argument projection'):
+            Application(self.app | {'tasks': {'read': task | {'operation': 'read'}}}, [service])
+
+    def test_slot_serialization(self):
+        first, failed, second, result = self.trace[5:]
+        with self.assertRaisesRegex(ValueError, 'concurrent slot'):
+            self.model.replay([first, second, result, result | {'request_id': first['request_id']}])
+        self.assertEqual(self.model.replay([first, failed, second, result]), ({'focus': 'desk'}, {}))
+
     def test_widget_preserves_legacy_document(self):
         widget = json.loads((ROOT / 'conformance/roundtrip/fixtures/widget.json').read_text())
         for event in self.trace:
