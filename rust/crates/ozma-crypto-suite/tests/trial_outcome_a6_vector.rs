@@ -143,7 +143,7 @@ fn ozmaos_trial_outcome_a6_vector_verifies_with_separate_domain_trust() {
             .valid_between(Some(1_899_999_999), Some(1_900_000_001)),
         )
         .unwrap();
-    let trial_policy = policy(&registry);
+    let trial_policy = policy(registry);
     let trial_trust = DomainTrust::new("trial-outcome", trial_policy.clone(), trust).unwrap();
     let builder = |algorithm: &AlgorithmEntry, key_id: &str| {
         assert_eq!(algorithm.id, AlgorithmId::ML_DSA_65);
