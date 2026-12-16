@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "ozma-broker-contracts"
+description = "Target-neutral Ozma local broker wire types and handler contracts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
