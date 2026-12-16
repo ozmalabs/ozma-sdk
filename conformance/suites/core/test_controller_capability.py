@@ -482,7 +482,7 @@ class CapabilityWire(unittest.TestCase):
 
     def test_draft_abi(self):
         self.assertEqual(cc.DRAFT_ABI, {'major': 1, 'minor': 0})
-        self.assertEqual(cc.ABI, WIRE['core']['contract'])
+        self.assertEqual(cc.ABI, WIRE['revision_9']['core']['contract'])
         self.assertEqual(cc.negotiate(WIRE['core']['contract'], cc.DRAFT_ABI), cc.DRAFT_ABI)
 
     def test_receipt_scopes(self):
@@ -1735,10 +1735,9 @@ class Revision8Manifest(unittest.TestCase):
                     self.assertTrue(verify(doc, sig, trust[(sig['algorithm'], sig['key_id'])]), name)
 
     def test_abi(self):
-        self.assertEqual(cc.ABI, {'major': 1, 'minor': 5})
-        self.assertEqual(MEDIA['contract'], cc.ABI)
-        self.assertEqual(R8M['core']['contract'], cc.ABI)
-        self.assertEqual(WIRE['core']['contract'], cc.ABI)
+        revision_8_abi = {'major': 1, 'minor': 5}
+        self.assertEqual(MEDIA['contract'], revision_8_abi)
+        self.assertEqual(R8M['core']['contract'], revision_8_abi)
         self.assertEqual(cc.abi15_manifest_features(SESSION), [])
         self.assertEqual(cc.abi15_manifest_features(TYPED), [])
         self.assertEqual(cc.abi15_manifest_features(MEDIA),
@@ -1801,9 +1800,6 @@ class Revision8Objects(unittest.TestCase):
     def test_abi(self):
         doc = patched(MEDIA_DOC, [{'path': ['manifest', 'objects'], 'value': [R8M['objects']['type']]}])
         self.assertIn('objects', cc.abi15_manifest_features(doc['manifest']))
-        for name in ('objectType', 'objectGrantee', 'objectGrant', 'objectAcl'):
-            self.assertIn(name, json.loads(cc.MANIFEST_SCHEMA.read_text())['$defs'])
-
     def test_acl_shapes_are_schema_valid(self):
         schema = json.loads(cc.MANIFEST_SCHEMA.read_text())
         spec = R8M['objects']
@@ -1868,6 +1864,52 @@ class Revision8Objects(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 cc.check_objects('example.media', objects)
             self.assertIn(reason, str(caught.exception))
+
+
+R9W = WIRE['revision_9']
+
+
+class Revision9Credentials(unittest.TestCase):
+    def test_edge_preserves_order_and_strips_every_source(self):
+        spec = R9W['credential_context']
+        route = spec['route']
+        for row in spec['cases']:
+            with self.subTest(row['name']):
+                credentials, headers, query = cc.edge_credentials(route, row['headers'], row['query'])
+                self.assertEqual(credentials, row['expect_credentials'])
+                self.assertEqual(headers, row['expect_headers'])
+                self.assertEqual(query, row['expect_query'])
+
+    def test_context_order_validation_and_abi_gate(self):
+        spec = R9W['credential_context']
+        route = spec['route']
+        cc.check_context(route, spec['valid_context'], minor=6)
+        for row in spec['invalid_contexts']:
+            with self.subTest(row['name']):
+                run(self, lambda: cc.check_context(route, row['context'], minor=6) or 'ok', row['expect'])
+        run(self, lambda: cc.check_context(route, spec['valid_context'], minor=5) or 'ok', 'invalid_request')
+        single_source = copy.deepcopy(route)
+        single_source['credential']['sources'] = single_source['credential']['sources'][:1]
+        single_value = {'credential': spec['valid_context']['credentials'][0]}
+        self.assertIsNone(cc.check_context(single_source, single_value, minor=6))
+
+    def test_wire_feature_gate_and_redaction(self):
+        spec = R9W['credential_context']
+        context = spec['valid_context']
+        env = {'operation': 'http', 'payload': {'context': context}}
+        self.assertEqual(cc.abi16_features(env), ['http context credentials'])
+        run(self, lambda: cc.check_abi(env, 5) or 'ok', 'invalid_request')
+        self.assertIsNone(cc.check_abi(env, 6))
+        logged = cc.log_view(parse(spec['log']['text']))
+        serialized = json.dumps(logged)
+        for secret in spec['log']['secrets']:
+            self.assertNotIn(secret, serialized)
+        self.assertEqual(logged['payload']['context']['credential']['value'], cc.REDACTED)
+        self.assertTrue(all(item['value'] == cc.REDACTED
+                            for item in logged['payload']['context']['credentials']))
+        for name in ('objectType', 'objectGrantee', 'objectGrant', 'objectAcl'):
+            self.assertIn(name, json.loads(cc.MANIFEST_SCHEMA.read_text())['$defs'])
+
 
 
 class Revision8Wire(unittest.TestCase):

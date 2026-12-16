@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ozma.dev/schemas/core/capability-wire-v1.schema.json",
   "title": "Controller capability wire frame (draft)",
-  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind. Contract ABI 1.0 to 1.5 (revisions 4 to 8; 1.5 adds no frame field); a field of a minor is never sent on a connection that negotiated a lower one.",
+  "description": "One JSON frame between the controller core and a capability process. The envelope is the OzmaOS broker request/response; operation names the message kind. Contract ABI 1.0 to 1.6 (revisions 4 to 9); a field of a minor is never sent on a connection that negotiated a lower one.",
   "oneOf": [
     {
       "$ref": "#/$defs/request"
@@ -176,12 +176,21 @@
         "credential": {
           "$ref": "#/$defs/credential"
         },
+        "credentials": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/credential"
+          },
+          "description": "ABI 1.6. Every present value from a credential route's declared sources, in declaration order. Omitted when no source is present. The first entry is also supplied as credential for source compatibility."
+        },
         "auth_failed": {
           "const": true,
           "description": "ABI 1.4, only on a route with browser_session optional: the request carried an ozma_session cookie that names no valid session (unknown, expired or revoked, a user without scopes, or several different values). Never with a principal. The handler decides; the edge answered nothing itself."
         }
       },
-      "description": "Set by the core. The only source of authority for a forwarded request. On a route with auth none it is empty, except for client_cert on a client_cert route; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read, and on ABI 1.1 auth_method. On ABI 1.2, a credential route adds credential, the token the edge took from the route's declared source, beside a principal or alone on an auth none route. On ABI 1.4, a route with browser_session optional is auth none and may still carry a browser-session user principal (with scopes, session and auth_method browser_session), or auth_failed without one.",
+      "description": "Set by the core. The only source of authority for a forwarded request. On a route with auth none it is empty, except for client_cert on a client_cert route; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read, and on ABI 1.1 auth_method. On ABI 1.2, a credential route adds credential, the first present token from the route's declared source, beside a principal or alone on an auth none route. On ABI 1.6, credentials also contains every present declared source in order, so the handler can validate fallback sources after rejecting an earlier value; credential remains the first entry for compatibility. On ABI 1.4, a route with browser_session optional is auth none and may still carry a browser-session user principal (with scopes, session and auth_method browser_session), or auth_failed without one.",
       "dependentRequired": {
         "principal": [
           "scopes"

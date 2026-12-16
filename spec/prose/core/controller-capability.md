@@ -1,4 +1,4 @@
-# Controller capabilities — draft 1, revision 8
+# Controller capabilities — draft 1, revision 9
 
 A controller capability is one separately packaged part of the Ozma
 controller: audio, media, a terminal service and so on. The controller core
@@ -43,7 +43,11 @@ routes; see [Revision 7](#revision-7) and [ABI 1.4](#abi-14). Revision 8
 defines contract ABI 1.5: the response content types an edge forward may
 pass and per-object permissions for objects a capability provides; it also fixes the content type of passed typed node errors at every
 ABI and says how read-only storage leases name operator-provisioned trees;
-see [Revision 8](#revision-8) and [ABI 1.5](#abi-15).
+see [Revision 8](#revision-8) and [ABI 1.5](#abi-15). Revision 9 defines
+contract ABI 1.6: credential routes preserve every present declared source in
+order in `context.credentials`, while keeping `context.credential` as the
+first-value compatibility field; see [Revision 9](#revision-9) and
+[ABI 1.6](#abi-16).
 
 ## Manifest
 
@@ -890,6 +894,24 @@ and is not admitted by a core serving less. The 1.5 fields are:
 content type or keep object permissions refuses the manifest instead of
 passing the node's type unchecked or leaving objects open to every reader.
 
+### ABI 1.6
+
+Revision 9 defines ABI 1.6. On a credential route, the core sends each present
+declared source as an entry in `context.credentials`, in the route's source
+declaration order. It also keeps `context.credential` equal to the first
+entry for compatibility with single-value handlers. A 1.6 capability that
+needs fallback validation must read `credentials`; the singular field cannot
+represent later sources. A source absent from the request contributes no
+entry. If none is present, both context fields are omitted. The edge removes
+every declared source from the forwarded request regardless of presence and
+never logs any value.
+
+A manifest that relies on multiple present credential sources declares
+contract minor 6. A core below 1.6 cannot admit it; the capability must not
+infer that the array was empty from an older core that only forwards the
+first source. Single-source routes keep their existing `credential` behavior
+and receive a one-entry `credentials` array on a 1.6 connection.
+
 ### http and stream
 
 An `http` payload carries `route` (the route ID the core matched), `method`,
@@ -1697,11 +1719,14 @@ tokens. A route declares one with `credential` (ABI 1.2):
   never parses bodies, and a token in a body reaches the handler as body
   bytes, which no log records.
 - The edge removes every listed source from the forwarded headers and
-  query and puts the first present one into `context.credential`
-  `{kind, in, name, value}`. It never forwards it as `authorization`, as
-  another header or in the query. Without a present source the request is
-  forwarded without `credential`, and the handler answers as it does for a
-  missing token (the legacy 401 bodies stay the capability's).
+  query. On ABI 1.2–1.5, it puts only the first present source into
+  `context.credential` `{kind, in, name, value}`. On ABI 1.6, it also puts
+  every present source into `context.credentials` in declaration order, and
+  `context.credential` remains equal to the first entry. It never forwards
+  any source as `authorization`, another header or a query parameter. Without
+  a present source the request is forwarded without either context field, and
+  the handler answers as it does for a missing token (the legacy 401 bodies
+  stay the capability's).
 - `credential` is allowed on an `auth: none` route, where the context holds
   only `credential` (and `client_cert` on a client-certificate route), and
   on an authenticated route beside the principal. It is never the
@@ -1713,13 +1738,16 @@ tokens. A route declares one with `credential` (ABI 1.2):
 - A set is admitted only when local policy lists each credential route,
   `{"credential_routes": {"<capability>": ["<route id>", ...]}}`, beside the
   `unauthenticated` listing an `auth: none` write route already needs.
-- The capability rechecks: a `credential` in the context of a route that
-  declares none, or of another `kind` or from an undeclared source, is
-  `invalid_request`; so is `credential` on a 1.0 or 1.1 connection.
+- The capability rechecks: a `credential` or `credentials` in the context of
+  a route that declares none, or an entry of another `kind` or from an
+  undeclared source, is `invalid_request`; so is either field on a connection
+  whose negotiated minor does not support it. On ABI 1.6, entries must be
+  unique and ordered as their declared sources, and `credential` must equal
+  the first `credentials` entry.
 - `value` is a secret. The edge, the core and capability SDKs never log it,
   in access logs, frame traces, error messages or audit records; they may
   record `kind`, `in` and `name`, and an SDK's representation of a context
-  shows the value redacted. The receipt digest covers the context like the
+  shows each value redacted. The receipt digest covers the context like the
   rest of the payload; a digest reveals nothing of the value.
 
 C1's core-local `capability_credential_routes` class and its
@@ -2312,6 +2340,38 @@ trees. The vectors pin the manifest and grant forms.
 | 4 | Permissions on one object | Route scope only; every reader sees every object | ABI 1.5 manifest `objects` (types and actions); the core keeps an owner and grants per object; admin, owner or an unexpired grant (principal or role) allows; `share` holders delegate only what they hold |
 | — | ABI | 1.4 | 1.5, negotiated; no new frame field |
 
+## Revision 9
+
+Revision 9 changes revision 8 as follows. It defines ABI 1.6 and adds the
+`http.context.credentials` wire field. Existing manifest signatures and route
+credential declarations remain valid; only capabilities that require every
+present source declare ABI minor 6. ABI 1.0–1.5 connections never carry the
+new field.
+
+On an ABI 1.6 credential route, the edge walks declared `credential.sources`
+in order. For each source that is present and valid for its declared scheme,
+it appends `{kind, in, name, value}` to `context.credentials`. It removes all
+declared credential sources from forwarded headers and query parameters,
+including absent, malformed-scheme, and otherwise unused sources. It does
+not log or forward the source values. The existing `context.credential`
+remains equal to the first array entry to preserve the old convenience API;
+capabilities that need fallback authentication must validate the array and
+must not treat the first entry as authoritative by itself.
+
+The array has one to four entries, contains no duplicate source, follows the
+manifest's source order, and all entries use the route's declared `kind`. If
+no source is present, both `credential` and `credentials` are omitted. A
+capability rechecks the entire list against the route declaration before
+using any value. SDK debug representations redact every value; receipt
+digests continue to cover the full context.
+
+### Revision 9 summary
+
+| # | Area | Revision 8 | Revision 9 |
+|---|---|---|---|
+| 1 | Multiple credential sources on one route | Only the first present source was sent as `context.credential` | ABI 1.6 `context.credentials` carries every present source in declaration order; the first stays in `context.credential` for compatibility; all sources are stripped from forwarded requests and redacted |
+| — | ABI | 1.5 | 1.6, negotiated; capabilities relying on fallback validation require minor 6 |
+
 ## Pending joint review
 
 These parts of draft 1 are known to change. They wait for the joint review
@@ -2461,6 +2521,11 @@ read-only storage lease manifests and grants, `objects` in manifests and
 sets (ABI 1.5 gating, grammar, `read` required, one provider per type), the
 permission outcomes (admin, owner, principal and role grants, expiry,
 undeclared actions) and grant changes (owner, admin, `share` holders, limits).
+For revision 9 it checks ABI 1.6 gating of `http.context.credentials`,
+declaration-order extraction of all present sources, omission when none is
+present, stripping of every source from the forwarded request, parity of the
+singular compatibility field with the first array entry, source-list
+validation in the capability recheck, and redaction of every value.
 
 The [conformance suite](../../../conformance/suites/core/test_controller_capability.py)
 runs the [manifest vectors](../../../conformance/golden/controller-capability-v1.json)

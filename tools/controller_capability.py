@@ -58,7 +58,7 @@ ABI_1_4 = {'major': 1, 'minor': 4}
 # Revision 8 adds the 1.5 features (additive, manifest only): route
 # forward.content_types, the response content types an edge forward may pass, and
 # objects, the object types whose per-object permissions the core keeps.
-ABI = {'major': 1, 'minor': 5}
+ABI = {'major': 1, 'minor': 6}
 # Object permissions (revision 8): type and action grammar, the action that lets a
 # grantee manage grants, and the bounds of one object's grant list.
 OBJECT_TYPE = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}')
@@ -1469,7 +1469,7 @@ def resolve_route(docs, method, path, core=None, upgrade=False):
     return next((row for row in top if row[1].get('kind', want) == want), top[0])
 
 
-def check_context(route, context):
+def check_context(route, context, minor=None):
     """The core's context against the route's auth. An auth none route gets no
     principal; any other route needs a principal of a kind the route accepts
     (principals, default user) granted the route's scope or a higher one.
@@ -1481,6 +1481,25 @@ def check_context(route, context):
     (true) only there and only without a principal."""
     if 'client_cert' in context and 'client_cert' not in route:
         raise Fault('invalid_request', f'route {route["id"]} does not take a client certificate')
+    if 'credentials' in context:
+        declared = route.get('credential')
+        got = context['credentials']
+        if declared is None or minor is not None and minor < 6:
+            raise Fault('invalid_request', f'route {route["id"]} does not take credential lists')
+        sources = [(source['in'], source['name']) for source in declared['sources']]
+        positions = []
+        for item in got:
+            source = (item['in'], item['name'])
+            if item['kind'] != declared['kind'] or source not in sources:
+                raise Fault('invalid_request', f'route {route["id"]} credential list has an undeclared source')
+            positions.append(sources.index(source))
+        if not positions or positions != sorted(set(positions)):
+            raise Fault('invalid_request', f'route {route["id"]} credential list is not uniquely ordered')
+        if context.get('credential') != got[0]:
+            raise Fault('invalid_request', f'route {route["id"]} credential is not the first list entry')
+    elif ('credential' in context and minor is not None and minor >= 6
+          and len(route.get('credential', {}).get('sources', [])) > 1):
+        raise Fault('invalid_request', f'route {route["id"]} ABI 1.6 multi-source credential needs a credentials list')
     if 'credential' in context:
         declared = route.get('credential')
         got = context['credential']
@@ -1747,6 +1766,13 @@ def abi14_features(env):
     return []
 
 
+def abi16_features(env):
+    """The ABI 1.6 wire field: all present HTTP credential sources."""
+    if env['operation'] == 'http' and 'credentials' in env['payload'].get('context', {}):
+        return ['http context credentials']
+    return []
+
+
 def check_abi(env, minor):
     """invalid_request for a field of a minor above the connection's: 1.1 at
     minor 0, 1.2 below minor 2, 1.4 below minor 4. (The 1.3 field, a fault code,
@@ -1757,6 +1783,8 @@ def check_abi(env, minor):
         raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.2')
     if minor < 4 and (used := abi14_features(env)):
         raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.4')
+    if minor < 6 and (used := abi16_features(env)):
+        raise Fault('invalid_request', f'{", ".join(used)} needs contract ABI 1.6')
 
 
 def check_hello_result(result, minor):
@@ -1898,7 +1926,7 @@ def check_inbound(manifest, env, minor=None):
         if best is None or best[1] is None or best[1]['id'] != route['id']:
             raise Fault('not_found', f'{p["path"]} resolves to route {best[1]["id"]}, not {route["id"]}')
         check_body_headers(p)
-        check_context(route, p['context'])
+        check_context(route, p['context'], minor=minor)
     elif env['operation'] == 'rpc':
         if not any((c['contract'], c['major']) == (p['contract'], p['major']) for c in manifest['provides']):
             raise Fault('unsupported', f'{p["contract"]}/{p["major"]} is not provided')
@@ -2873,22 +2901,20 @@ def edge_response_headers(capability, route_id, headers, policy=None, plain_http
 REDACTED = '<redacted>'
 
 
-def edge_credential(route, headers, query):
-    """The edge on a credential route (ABI 1.2): (credential or None, headers, query).
+def edge_credentials(route, headers, query):
+    """The ABI 1.6 edge result: all present credentials, sanitized headers/query.
 
-    Every declared source is removed from the forwarded headers and query; the
-    first present source, in declaration order, becomes context.credential. A
-    bearer source whose value lacks the Bearer scheme counts as absent. Without a
-    present source the request is forwarded without a credential, and the handler
-    answers as it would for a missing token."""
+    Credentials preserve declaration order. Every declared source is removed
+    from the forwarded request even when absent or unused. A bearer source
+    whose value lacks the Bearer scheme counts as absent. Repeated values for
+    one source contribute only the first matching value, as in ABI 1.2.
+    """
     declared = route['credential']
-    found = None
+    found = []
     names = {s['name'] for s in declared['sources'] if s['in'] == 'header'}
     params = {s['name'] for s in declared['sources'] if s['in'] == 'query'}
     pairs = [p for p in query.split('&') if p]
     for source in declared['sources']:
-        if found is not None:
-            break
         if source['in'] == 'header':
             for name, value in headers:
                 if name.lower() != source['name']:
@@ -2898,18 +2924,24 @@ def edge_credential(route, headers, query):
                     scheme, _, token = value.partition(' ')
                     value = token.strip() if scheme.lower() == 'bearer' else ''
                 if value:
-                    found = {'kind': declared['kind'], 'in': 'header', 'name': source['name'], 'value': value}
+                    found.append({'kind': declared['kind'], 'in': 'header', 'name': source['name'], 'value': value})
                 break
         else:
             for pair in pairs:
                 key, _, value = pair.partition('=')
                 if key == source['name'] and value:
                     from urllib.parse import unquote
-                    found = {'kind': declared['kind'], 'in': 'query', 'name': key, 'value': unquote(value)}
+                    found.append({'kind': declared['kind'], 'in': 'query', 'name': key, 'value': unquote(value)})
                     break
     out_headers = [[n.lower(), v] for n, v in headers if n.lower() not in names]
     out_query = '&'.join(p for p in pairs if p.partition('=')[0] not in params)
     return found, out_headers, out_query
+
+
+def edge_credential(route, headers, query):
+    """The ABI 1.2 compatibility view: the first credential, headers, query."""
+    credentials, out_headers, out_query = edge_credentials(route, headers, query)
+    return (credentials[0] if credentials else None), out_headers, out_query
 
 
 def _cookie_values(headers, name):
@@ -3029,12 +3061,13 @@ def object_change_grant(declared, acl, who, grantee, actions, now_ms, expires_at
 
 
 def log_view(env):
-    """A frame as any log, trace or error message may show it: context.credential.value
-    replaced by REDACTED (kind, in and name stay). Nothing logs the raw value."""
+    """Redact singular and plural credential values from any logged frame."""
     import copy
     view = copy.deepcopy(env)
     credential = view.get('payload', {}).get('context', {}).get('credential')
     if credential is not None:
+        credential['value'] = REDACTED
+    for credential in view.get('payload', {}).get('context', {}).get('credentials', []):
         credential['value'] = REDACTED
     return view
 
