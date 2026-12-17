@@ -91,6 +91,64 @@ The actual multiplexer policy must be discovered, not assumed. See the
 [resize and continuity pilot](terminal-resize.md) for local viewport changes,
 coalesced PTY requests and independent native layouts.
 
+## Terminal as a presentation preference (proposed)
+
+`terminal` describes a preferred experience: fast keyboard interaction,
+readable output, selection, history and composition with other tools. It does
+not require monospace text, a PTY, a local process or a particular transport.
+Resolve three questions independently: where state and actions live, what the
+source exposes, and how this viewer wants to interact. A remote native app
+can have a local terminal presentation; a local VT application can occupy one
+region of a rich remote workspace. A terminal emulator is needed only for
+regions whose behaviour actually depends on terminal emulation.
+
+### Mixed content and typography
+
+Resolve by region, not by a session-wide rich/plain switch. A native session
+may interleave flowing paragraphs, headings, emphasis, inline code, tables,
+diagnostics, command input, interactive views and opaque VT or video regions.
+Reuse [Document IR](document-ir.md) for typed blocks, spans, links and logical
+anchors, [font roles](../display-platform/fonts.md) for typography, and
+[interface intent](interface-intent.md) for controls and obligations. Reuse the
+application's state and effect bindings. A terminal theme may prefer dense
+text and shortcuts while a desktop theme presents the same objects as widgets.
+
+| Source contract | Viewer freedom | Invariant |
+|---|---|---|
+| Flowing prose | Proportional family, size, weight, spacing, emphasis, reflow | Text, reading order, accessible meaning and selection anchors |
+| Source or command | Code face, syntax styling, soft wrapping, line numbers | Exact source when copied; no inserted wrap breaks, prompts or decorations |
+| Addressed cells | Local glyph substitution, zoom, padding, clipping | Cell advances, wide/combining characters, cursor and mouse coordinates |
+| Semantic task or result | Inline status, expandable detail, table, widget or plain summary | Stable identity, confirmed state, guards and permitted operations |
+| Pixel surface | Scale, letterbox or embed | Pixels are not evidence of executable semantics |
+
+Font family, role, weight, relative size, colour, variation axes and ligatures
+are hints by default. Prefer role-based hints such as body, code and diagnostic;
+honour local readability, accessibility and trust policy. A missing face falls
+back locally. A font hint neither downloads an asset nor changes a PTY's
+coordinate contract. Distinguish a mandatory warning from its preferred red
+bold styling. Keep trusted host indications outside program-controlled styling.
+
+Existing byte streams need no new markup. Keep the VT parser authoritative
+for addressed cells; do not infer Markdown or actions from arbitrary output.
+Optional recognized annotations must be removable without corrupting the base
+view. Native sources can supply structured content directly; derive an inert
+plain-text projection for search, logging and plain clients, and retain a
+separate machine-readable result for pipelines. Never replay control sequences
+from a copied transcript. Links and commands require explicit activation.
+If a required interaction has no equivalent, report it rather than treating a
+text rendering as a working control.
+
+**Pilot:** show one Ozagia reply with proportional prose, a copy-exact shell
+command, a live build status and an embedded legacy editor. Resize two viewers
+independently and change font scale mid-stream. Keep reading position, draft,
+selection and status identity stable. Only the authorized editor region may
+request a PTY resize. Present the relayout as one [coherent scene](terminal-resize.md).
+Verify a plain client conveys failure without colour and copying never executes.
+
+These are proposed resolution semantics, not additional v1 `representation`
+values. Use a negotiated, versioned companion for native content; retain the
+existing v1 representation for legacy peers and describe any lost capabilities.
+
 ## Styles
 
 A style selects endpoints whose `attributes` contain every pair in `select`
