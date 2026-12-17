@@ -11,6 +11,60 @@ KVM routing is one application. The runtime (controller, nodes, agents)
 is AGPL-3.0; this repository is the *interface*, deliberately permissive so
 third parties can build on Ozma without adopting the runtime's license.
 
+## One application, multiple interfaces
+
+An Ozma application defines state and tasks independently of the controls used
+to operate it. For example, selecting a node changes local state. Activating
+that node is a separate service request. Changing the layout, restoring a
+draft or navigating a list must never send that request.
+
+The [application and interaction draft](spec/prose/profiles/application-interaction.md)
+defines how those pieces fit together:
+
+| Layer | What it describes |
+|---|---|
+| Application IR | Typed state, who owns it, and tasks bound to specific service operations |
+| Interaction IR | Local edits, explicit invocations, results and failures |
+| Presentation hints | Optional labels, ordering, controls and key bindings |
+| Host presentation | Native Ozma widgets, a browser interface, terminal views or CLI commands |
+
+The goal is to run the same Rust application core in native, terminal and
+command-line hosts and **locally in the browser via WebAssembly**. A live view
+of a remote application is a separate deployment option. The optional
+[WebMCP bridge](spec/prose/profiles/webmcp.md) exposes selected tasks to browser
+tools; it does not grant permission to run them.
+
+### Try the shared interaction example
+
+From the repository root, with Rust and Cargo installed:
+
+```sh
+cargo test --locked --manifest-path rust/ozma-interaction/Cargo.toml --test hosts
+```
+
+The [host tests](rust/ozma-interaction/tests/hosts.rs) read the same
+[application, hints and interaction trace](conformance/golden/application-interaction.json).
+They check wire round trips and demonstrate how a `clap` command and a
+`ratatui` selection resolve to the same task. For graphical applications,
+start with the [widget and app quickstart](examples/authoring/README.md).
+
+### Proposed: interface intent and framework translation
+
+The next design step separates **requirements** from preferences. An app
+could require playback status and its target to remain visible together,
+prefer a physical volume control and allow status on a second display. The
+host and theme would choose a suitable presentation and report requirements
+they cannot meet. Mirroring status would not give a second operator control.
+
+The proposed adapters cover both static definitions (HTML forms and Qt
+Designer files) and live applications (starting with Svelte and the DOM).
+Import and export would be assessed separately. A translation must say
+whether it runs independently, relies on the original application for actions,
+or provides a read-only snapshot. Recovering the original markup alone does
+not prove that the translated controls behave the same way.
+
+These capabilities are under review, not part of the current SDK release.
+
 ## Status
 
 Start with the [building blocks and qualification plan](docs/contract-coherence.md)
@@ -31,8 +85,9 @@ Pin the specifications to an SDK tag; see [VERSION](VERSION). The runtime
 
 **Implementation targets:** the [reference index](spec/README.md) identifies
 contract revisions, encoded boundaries and evidence by profile.
-**Available here:** TypeScript protocol bindings and adoption planning, Python
-contract and authoring tools, examples and conformance fixtures.
+**Available here:** TypeScript protocol bindings, Python contract and authoring
+tools, [draft Rust interaction types](rust/ozma-interaction/), examples and
+conformance fixtures.
 **Qualification targets:** Fabric assurance, provider commissioning and other
 draft profiles have only the evidence listed in the index.
 
@@ -47,7 +102,7 @@ spec/
   registry.json       Every org.ozma.*/N schema id, owner and status
   prose/              Device IR, display platform, widget and app authoring specs
   prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)
-  openapi/            Reviewed controller HTTP subset; node snapshot pending
+  openapi/            Reviewed controller HTTP subset; node snapshot pending; controller API coverage notes
 rust/                 Draft ozma-interaction wire types for native and WASM
 typescript/           @ozma/sdk: committed protobuf-es bindings, tests (M3)
 python/               Installable Python contract bindings and local context client
@@ -96,7 +151,9 @@ For authoring and clean-checkout setup, see the [widget set and app quickstart](
 The SDK is mounted in `ozmalabs/ozma` as the `sdk/` git submodule, pinned to a
 reviewed commit. Contributors change contracts here, then bump the submodule there.
 
-## Roadmap
+## Further reading
 
-See the specification in the main repository:
-`internal/specs/sdk.ozma-sdk.md` (M0–M5).
+- [Specification index](spec/README.md) — profile revisions and qualification evidence.
+- [Application authoring](spec/prose/profiles/app-authoring.md) — required semantics and presentation alternatives.
+- [Web services](spec/prose/profiles/web-service.md) — HTTP requests and server-sent events.
+- [Portable application runtime](spec/prose/profiles/portable-app-runtime.md) — application packaging and host contracts.
