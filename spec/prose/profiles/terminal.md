@@ -149,6 +149,41 @@ These are proposed resolution semantics, not additional v1 `representation`
 values. Use a negotiated, versioned companion for native content; retain the
 existing v1 representation for legacy peers and describe any lost capabilities.
 
+### Beyond the terminal: a playable workspace (design case)
+
+A 3D game can be a complete interactive client of the same application. For
+example, walk through a workshop, hear two agents discussing a blocked build,
+ask one to explain it and hand a candidate to the other for review. The agent
+can initiate dialogue, point to the affected component and answer follow-ups
+against the same task history available from a plain terminal. The application
+need not contain workshop, character, camera or animation logic.
+
+Keep three kinds of state distinct:
+
+* **Application:** agent identity, actual activity, task revision, decisions,
+  evidence and effect receipts. Multiple avatars can represent one agent;
+  creating a representation must not spawn another worker or model call.
+* **Shared interaction:** participants, conversation, selected referents and
+  intentional gestures such as pointing. Bind “review this” to a scoped object
+  and revision at the gesture, not whichever object is closest at dispatch.
+  A listener using text can receive a named reference instead of coordinates.
+* **Presentation:** positions, animation, voice, scene dressing and local play.
+  A character walking between rooms does not indicate task progress. If play
+  itself has shared consequences, declare those as application state explicitly.
+
+Render and simulate locally between semantic updates. Pausing the game, losing
+visibility or unloading an area does not suspend the actual workers. A nearby
+character may voice an authorized attention request; proximity is neither an
+audience grant nor acknowledgement. Preserve a direct path to urgent decisions
+when characters are distant, audio is disabled or traversal is inaccessible.
+
+**Cross-view test:** one participant points to a change in the workshop while
+another inspects the same reference in a terminal. A replacement revision arrives
+before the handoff. Both views retain the original referent and show the change;
+neither dispatches silently. A fresh, authorized handoff produces one review
+request and one shared receipt. Switch the first participant to text mid-dialogue
+and continue without restarting the agent or replaying the request.
+
 ## Styles
 
 A style selects endpoints whose `attributes` contain every pair in `select`
