@@ -65,6 +65,10 @@ Runtime claims remain subject to their own named gates.
 
 ## Milestone 2 — shared Rust and application delivery
 
+The [World Graph and interactive workspace delivery plan](world-workspace-plan.md)
+tracks WW0, TR1–3, WG1–3, PW1–4 and WQ as a separate companion DAG. Use
+its shared-session, screen timing and physical-twin cases for consumer evidence.
+
 Companion workstream: [interface intent and bidirectional framework translation](interface-intent-plan.md)
 defines I0–I5, T0–T4 and IQ, with evidence feeding A3–A5 and Q1/Q2.
 

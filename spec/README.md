@@ -2,6 +2,11 @@
 
 ## Reference index
 
+[World Graph and interactive workspaces, draft 1](prose/profiles/world-graph.md)
+joins scoped physical, logical and simulated subjects with terminal and spatial
+views. Prose proposal; [pilot evidence and open gates](../docs/world-workspace-plan.md)
+do not establish a new wire version or production twin support.
+
 The [portable application delivery plan](../docs/portable-app-roadmap.md) tracks
 manifest compatibility, shared provider tests and planned client tooling.
 

@@ -93,6 +93,9 @@ coalesced PTY requests and independent native layouts.
 
 ## Terminal as a presentation preference (proposed)
 
+See [World Graph and interactive workspaces](world-graph.md) for physical
+objects, scenario branches, shared actors, nested views and effect boundaries.
+
 `terminal` describes a preferred experience: fast keyboard interaction,
 readable output, selection, history and composition with other tools. It does
 not require monospace text, a PTY, a local process or a particular transport.

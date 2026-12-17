@@ -8,6 +8,10 @@ consumer evidence before marking an integration qualified.
 
 ## Shared pilot and oracle
 
+The [world and workspace track](world-workspace-plan.md) extends this trace
+to mixed terminals, illustrated conversations, embodied agents and physical
+objects. Its evidence gates are separate from I0–I5 and T0–T4.
+
 Use two nodes both labelled Studio in different meshes. Initially A is active,
 B is selectable. Select B, edit a draft, change layout and reorder rows. B stays
 selected, A active, draft intact, zero effects. Disable B before confirmation:
