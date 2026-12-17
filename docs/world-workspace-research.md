@@ -25,7 +25,7 @@ site visitors within a week. This is evidence of interest, not a controlled
 estimate of beauty's effect on adoption. Autonomous actors also attacked each
 other, causing real applications to disappear. For Ozma, retain the invitation
 and make the pairing ordinary authoring: reuse a game host and a process
-provider, with explicit bindings for the actions that may cross between them.
+provider. Resolve actions through shared roles without a process-to-arena map.
 
 | Source | Mechanism | Consequence for Ozma |
 |---|---|---|

@@ -17,6 +17,23 @@ contracts or claim that runtime implementations already conform.
 | Aperture | A scoped selection or bound. Authoring specificity, policy admission, build reduction and evidence disclosure have distinct semantics. An empty disclosure scope does not mean unrestricted access. |
 | Residual | An unmet requirement or decision-relevant evidence gap, its cause and available recourse. Missing, withheld, stale and verified absent are distinct. |
 
+## Composition without pairwise integration
+
+**N × M is the space of possible combinations, never the integration burden.**
+Each producer describes its subjects, facts, operations and obligations once
+against shared semantics. Each consumer describes the roles it accepts, what
+it can realize and what it requires. Resolve from those declarations, intent
+and policy. Adding either endpoint MUST NOT require editing the other side or
+authoring a mapping for each pair. A required pair-specific configuration file,
+generated translator or prompt recreates the same problem as bespoke code.
+
+Test a compatible producer and consumer developed independently and previously
+unknown to one another. Their first use must work from their own declarations.
+Optional artistic choices can specialize a working result. If required meaning
+is missing, report the precise gap; extend the reusable vocabulary or endpoint
+capability rather than guessing from names or adding a pair exception. This
+does not imply every combination is meaningful or qualified for every use.
+
 ## Intent and authority
 
 Room-level coverage uses evidence for the selected pass. A final observation

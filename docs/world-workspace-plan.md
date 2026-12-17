@@ -51,12 +51,13 @@ Use the [worked review](world-workspace-ge-review.md) at the existing gates:
 
 ## First runs and evidence boundaries
 
-**PW1/PW2 authoring test:** give a second author an existing game host, a
-process fixture and the same actions used by a process table. Deliver a playable
-arena by changing only mappings and assets. Record any required host, provider
-or glue code as a composition gap. Account for first-time adapter work separately
-from the marginal effort of a new pairing. Reuse the arena with a second source
-to expose hidden process-specific logic. Replay PID reuse, unsolicited actor
+**PW1/PW2 unseen pairing test:** independently supply a process fixture, a job
+fixture, a table and an arena supporting the same declared roles. Freeze the
+endpoints and resolver. Hold back one combination until qualification. Select
+it with no new mapping, asset, prompt, code or configuration beyond choosing
+the view. Check identity, available actions and receipts. Fail for hidden pair
+lookups or mandatory generated glue. Remove one required role and verify an
+explicit gap rather than invented semantics. Replay PID reuse, unsolicited actor
 damage and one deliberate stop against the fixture; only the last may request
 an effect on the current target. This is an open test, not workshop evidence.
 

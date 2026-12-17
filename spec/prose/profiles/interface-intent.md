@@ -110,6 +110,11 @@ the owner using the operation's recovery contract.
 
 ## 5. Framework translation
 
+Apply [composition without pairwise integration](../core/reference.md#composition-without-pairwise-integration).
+Import describes the source in shared terms; export realizes those terms for
+its target. An HTML importer must not acquire a Qt branch when a Qt exporter
+arrives. Test an unseen composition and report losses against the obligations.
+
 Declare import and export support separately per adapter version, dialect,
 feature and execution mode. Static versus generated source, runtime mutability
 and effect ownership are independent. A static form can submit a real request.

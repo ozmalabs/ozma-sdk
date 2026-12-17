@@ -169,9 +169,11 @@ semantics, resource needs and fallback. Mappings are declarative proposals;
 no authority comes from a theme. The same task can be a work order in a game,
 a typed reference in a terminal, a node in a diagram or a spoken question.
 
-**Composition test: a playable process manager.** Given a process provider and
-a compatible game host, an author SHOULD be able to connect them by mapping
-existing roles and actions alone. A process instance becomes an actor, its
+**Composition test: a playable process manager.** Follow the [no-pair rule](../core/reference.md#composition-without-pairwise-integration).
+The provider describes identified members, groups, measurements, lifecycle
+and scoped actions. The arena independently realizes members as actors, groups
+as rooms, measurements as visual cues and actions as interactions. Neither
+declares the other. Selecting the arena must suffice. A process becomes an actor, its
 host a room, memory use a size cue, CPU use a movement cue and sleep a pose.
 Inspect, reprioritize and stop bind to the same operations as the list view.
 The creative work is choosing the metaphor and its expression. The package
