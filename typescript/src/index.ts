@@ -23,3 +23,4 @@ export * from "./gen/ozma/v1/version_pb.js";
 export * from "./adoption.js";
 export * from "./webmcp.js";
 export * from "./web-service.js";
+export * from "./detection.js";

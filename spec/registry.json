@@ -25,6 +25,10 @@
     {"id":"org.ozma.storage-reference/1","owner":"core","status":"draft","document":"schemas/core/storage-reference-v1.schema.json","description":"Scoped logical storage identity selecting a head, immutable revision or live source incarnation."},
     {"id":"org.ozma.mapping-bootstrap/1","owner":"core","status":"draft","description":"Rendezvous selector for the mapping bootstrap exchange that selects one mapping descriptor per attachment (spec/prose/protocol/mapping-bootstrap-v1.md)."},
     {"id":"org.ozma.bpf-frame-mapping/1","owner":"core","status":"draft","description":"Mapping descriptor profile whose frame codec is a BPF program under codec ABI v1 (spec/prose/protocol/bpf-frame-mapping-v1.md)."},
+    {"id":"org.ozma.media-format/1","owner":"media","status":"draft","document":"schemas/media/format-v1.schema.json","description":"Revision-bound media container and uniquely identified tracks with typed property evidence, unknown values and preserved conflicts."},
+    {"id":"org.ozma.media-transform-capability/1","owner":"media","status":"draft","document":"schemas/media/transform-capability-v1.schema.json","description":"Input/output media predicates, declared transformation effects and loss, execution resources, latency and verification scope."},
+    {"id":"org.ozma.media-transform-plan/1","owner":"media","status":"draft","document":"schemas/media/transform-plan-v1.schema.json","description":"Ordered media transform capabilities selected for one source-to-target representation, with aggregate loss, latency and resource budgets."},
+    {"id":"org.ozma.zigbee-ir/1","owner":"core","status":"draft","document":"schemas/core/zigbee-ir-v1.schema.json","description":"Provider-native-preserving Zigbee state IR and explicit migration boundary."},
     {"id":"org.ozma.service-dispatch/1","owner":"core","status":"draft","document":"schemas/core/service-dispatch-v1.schema.json","description":"Host service units, on-demand dispatchers, instances and resource leases, with native unit definitions kept for round trip."},
     {"id":"org.ozma.resource-lease/1","owner":"core","status":"draft","document":"schemas/core/resource-lease-v1.schema.json","description":"Bounded host-local resource lease requests and lifecycle reports; the host lease authority remains authoritative."},
     {"id":"org.ozma.device-management/1","owner":"core","status":"draft","document":"schemas/core/device-management-v1.schema.json","description":"Device configuration, compliance, app, update and script intents with include/exclude targeting, remote actions and per-device status."},
@@ -41,6 +45,7 @@
     {"id":"org.ozma.application-identity/1","owner":"display","status":"draft","document":"schemas/display/application-identity-draft-1.schema.json","description":"Application Graph v1 companion for running instances, logical windows, and presentation bindings."},
     {"id":"org.ozma.boot-integrity-claim/1","owner":"security","status":"draft","document":"schemas/core/boot-integrity-claim-v1.schema.json","description":"Evidence envelope for appraised operating mode, active/standby generations and governed transitions; not an attestation format."},
     {"id":"org.ozma.adoption-path/1","owner":"device","status":"draft","document":"schemas/device/adoption-path-v1.schema.json","description":"Provider requirements and evidence for resource commissioning."},
+    {"id":"org.ozma.detection-profile/1","owner":"device","status":"draft","document":"schemas/device/detection-profile-v1.schema.json","description":"Observer signal matches and candidate commissioning path hints; no setup authority."},
     {
       "id": "org.ozma.authoring-package/1",
       "owner": "display",

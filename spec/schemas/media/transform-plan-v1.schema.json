@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/media/transform-plan-v1.schema.json",
+  "title": "Ozma Media Transform Plan v1",
+  "description": "An ordered, admitted sequence of transform capabilities from one observed media representation to an exact target representation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "source", "target", "steps", "total_quality_loss", "estimated_latency_ms", "total_resources"],
+  "properties": {
+    "schema": {"const": "org.ozma.media-transform-plan/1"},
+    "source": {"$ref": "#/$defs/Predicate"},
+    "target": {"$ref": "#/$defs/Predicate"},
+    "steps": {"type": "array", "items": {"$ref": "#/$defs/Step"}},
+    "total_quality_loss": {"type": "number", "minimum": 0, "maximum": 1},
+    "estimated_latency_ms": {"type": "number", "minimum": 0},
+    "total_resources": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z0-9][A-Za-z0-9:._/-]*$"},
+      "additionalProperties": {"type": "number", "minimum": 0}
+    },
+    "extensions": {
+      "type": "object", "propertyNames": {"pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*$"},
+      "additionalProperties": {"type": "object"}
+    }
+  },
+  "$defs": {
+    "Predicate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["track_kind", "properties"],
+      "properties": {
+        "track_kind": {"enum": ["video", "audio", "subtitle"]},
+        "properties": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {"anyOf": [
+            {"type": ["string", "number", "integer", "boolean"]},
+            {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": ["string", "number", "integer", "boolean"]}}
+          ]}
+        }
+      }
+    },
+    "Step": {
+      "type": "object", "additionalProperties": false,
+      "description": "One complete org.ozma.media-transform-capability/1 document. Consumers validate it with that schema.",
+      "required": ["schema", "capability_id", "revision", "provider", "execution_instance", "operation", "input", "output", "effects", "resources", "latency", "verification"],
+      "properties": {
+        "schema": {"const": "org.ozma.media-transform-capability/1"},
+        "capability_id": {"type": "string", "minLength": 1},
+        "revision": {"type": "string", "minLength": 1},
+        "provider": {"type": "string", "minLength": 1},
+        "execution_instance": {"type": "string", "minLength": 1},
+        "operation": {"enum": ["passthrough", "remux", "video_encode", "audio_encode", "color_convert", "tone_map", "subtitle_convert", "subtitle_burn_in"]},
+        "input": {"$ref": "#/$defs/Predicate"},
+        "output": {"$ref": "#/$defs/Predicate"},
+        "preconditions": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "effects": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+        "resources": {"type": "array", "items": {"type": "object"}},
+        "latency": {"type": "object"},
+        "verification": {"type": "object"},
+        "extensions": {"type": "object"}
+      }
+    }
+  }
+}

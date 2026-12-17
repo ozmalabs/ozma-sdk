@@ -1,0 +1,23 @@
+{
+  "schema": "org.ozma.media-transform-capability/1",
+  "capability_id": "ffmpeg-color-convert-sdr-8bit",
+  "revision": "ffmpeg-build:6.1.1:inventory:sha256-abc123",
+  "provider": "ffmpeg",
+  "execution_instance": "host:media-worker-1",
+  "operation": "color_convert",
+  "input": {"track_kind": "video", "properties": {"codec": "h264", "pixel_format": "yuv420p", "color_primaries": "bt709", "transfer_characteristics": "bt709", "matrix_coefficients": "bt709"}},
+  "output": {"track_kind": "video", "properties": {"codec": "h264", "pixel_format": "yuv420p", "color_primaries": "bt2020", "transfer_characteristics": "bt709", "matrix_coefficients": "bt2020nc"}},
+  "preconditions": ["source properties have fresh probe evidence", "hdr metadata is explicitly absent"],
+  "effects": [
+    {"property": "video.color_primaries", "effect": "change", "quality_loss": "not_applicable", "evidence": {"source": "fixture:color-roundtrip", "observed_at": "2026-12-12T00:00:00Z"}},
+    {"property": "video.matrix_coefficients", "effect": "change", "quality_loss": "not_applicable", "evidence": {"source": "fixture:color-roundtrip", "observed_at": "2026-12-12T00:00:00Z"}},
+    {"property": "video.codec", "effect": "preserve", "quality_loss": "none"},
+    {"property": "video.geometry", "effect": "preserve", "quality_loss": "none"},
+    {"property": "audio.tracks", "effect": "preserve", "quality_loss": "none"},
+    {"property": "subtitle.tracks", "effect": "preserve", "quality_loss": "none"},
+    {"property": "quality.perceptual", "effect": "change", "quality_loss": "bounded", "quality_loss_bound": 0.02, "evidence": {"source": "fixture:color-roundtrip", "observed_at": "2026-12-12T00:00:00Z"}}
+  ],
+  "resources": [{"resource_id": "host:media-worker-1:cpu", "amount": 1, "unit": "cpu_cores", "evidence": {"source": "configuration:worker-capacity", "observed_at": "2026-12-12T00:00:00Z"}}],
+  "latency": {"estimate_ms": 1500, "basis": "measured", "evidence": {"source": "fixture:color-roundtrip", "observed_at": "2026-12-12T00:00:00Z"}},
+  "verification": {"status": "locally_verified", "scope": "synthetic-sdr-fixture:ffmpeg-6.1.1", "evidence": {"source": "fixture:color-roundtrip", "observed_at": "2026-12-12T00:00:00Z"}}
+}

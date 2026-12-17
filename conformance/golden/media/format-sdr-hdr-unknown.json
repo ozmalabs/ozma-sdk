@@ -1,0 +1,318 @@
+{
+  "schema": "org.ozma.media-format/1",
+  "source_revision": "fixture:film-cut-a:r1",
+  "container": {
+    "state": "known",
+    "value": "matroska",
+    "evidence": {
+      "basis": "probed",
+      "source": "ffprobe:7.1",
+      "observed_at": "2026-12-12T00:00:00Z"
+    }
+  },
+  "tracks": [
+    {
+      "track_id": "video-0",
+      "kind": "video",
+      "codec": {
+        "state": "known",
+        "value": "hevc",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "profile": {
+        "state": "known",
+        "value": "Main 10",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "level": {
+        "state": "known",
+        "value": "5.1",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "tier": {
+        "state": "unknown",
+        "reason": "probe_unsupported"
+      },
+      "pixel_format": {
+        "state": "known",
+        "value": "yuv420p10le",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "width": {
+        "state": "known",
+        "value": 3840,
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "height": {
+        "state": "known",
+        "value": 2160,
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "frame_rate": {
+        "state": "known",
+        "value": 23.976,
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "frame_rate_mode": {
+        "state": "unknown",
+        "reason": "not_observed"
+      },
+      "interlace": {
+        "state": "unknown",
+        "reason": "not_observed"
+      },
+      "chroma_subsampling": {
+        "state": "known",
+        "value": "4:2:0",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "bit_depth": {
+        "state": "known",
+        "value": 10,
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "bitrate_bps": {
+        "state": "unknown",
+        "reason": "not_observed"
+      },
+      "color": {
+        "primaries": {
+          "state": "known",
+          "value": "bt2020",
+          "evidence": {
+            "basis": "probed",
+            "source": "ffprobe:7.1",
+            "observed_at": "2026-12-12T00:00:00Z"
+          }
+        },
+        "transfer": {
+          "state": "known",
+          "value": "smpte2084",
+          "evidence": {
+            "basis": "probed",
+            "source": "ffprobe:7.1",
+            "observed_at": "2026-12-12T00:00:00Z"
+          }
+        },
+        "matrix": {
+          "state": "known",
+          "value": "bt2020nc",
+          "evidence": {
+            "basis": "probed",
+            "source": "ffprobe:7.1",
+            "observed_at": "2026-12-12T00:00:00Z"
+          }
+        },
+        "range": {
+          "state": "unknown",
+          "reason": "not_observed"
+        }
+      },
+      "hdr": {
+        "present": {
+          "state": "known",
+          "value": true,
+          "evidence": {
+            "basis": "probed",
+            "source": "ffprobe:7.1",
+            "observed_at": "2026-12-12T00:00:00Z"
+          }
+        },
+        "format": {
+          "state": "known",
+          "value": "hdr10",
+          "evidence": {
+            "basis": "probed",
+            "source": "ffprobe:7.1",
+            "observed_at": "2026-12-12T00:00:00Z"
+          }
+        },
+        "dolby_vision_profile": {
+          "state": "unknown",
+          "reason": "not_observed"
+        },
+        "mastering_display": {
+          "state": "unknown",
+          "reason": "not_observed"
+        },
+        "content_light": {
+          "state": "unknown",
+          "reason": "not_observed"
+        },
+        "dynamic_metadata": {
+          "state": "unknown",
+          "reason": "not_observed"
+        },
+        "dolby_vision_level": {
+          "state": "unknown",
+          "reason": "not_observed"
+        },
+        "dolby_vision_compatibility_id": {
+          "state": "unknown",
+          "reason": "not_observed"
+        },
+        "dolby_vision_rpu_present": {
+          "state": "unknown",
+          "reason": "not_observed"
+        },
+        "dolby_vision_base_layer_present": {
+          "state": "unknown",
+          "reason": "not_observed"
+        },
+        "dolby_vision_enhancement_layer_present": {
+          "state": "unknown",
+          "reason": "not_observed"
+        }
+      }
+    },
+    {
+      "track_id": "audio-en",
+      "kind": "audio",
+      "language": {
+        "state": "known",
+        "value": "en",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "codec": {
+        "state": "known",
+        "value": "eac3",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "profile": {
+        "state": "unknown",
+        "reason": "not_observed"
+      },
+      "sample_rate": {
+        "state": "known",
+        "value": 48000,
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "channel_layout": {
+        "state": "known",
+        "value": "5.1",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "bit_depth": {
+        "state": "unknown",
+        "reason": "probe_unsupported"
+      },
+      "bitrate_bps": {
+        "state": "unknown",
+        "reason": "not_observed"
+      },
+      "loudness_lufs": {
+        "state": "unknown",
+        "reason": "not_observed"
+      }
+    },
+    {
+      "track_id": "subtitle-en-forced",
+      "kind": "subtitle",
+      "language": {
+        "state": "known",
+        "value": "en",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "role": {
+        "state": "known",
+        "value": "forced",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "codec": {
+        "state": "known",
+        "value": "subrip",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "representation": {
+        "state": "known",
+        "value": "text",
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "forced": {
+        "state": "known",
+        "value": true,
+        "evidence": {
+          "basis": "probed",
+          "source": "ffprobe:7.1",
+          "observed_at": "2026-12-12T00:00:00Z"
+        }
+      },
+      "sdh": {
+        "state": "unknown",
+        "reason": "not_observed"
+      },
+      "rendering": {
+        "state": "unknown",
+        "reason": "not_observed"
+      }
+    }
+  ]
+}

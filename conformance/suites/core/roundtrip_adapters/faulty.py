@@ -27,7 +27,9 @@ PROFILES = json.loads((ROUNDTRIP / 'profiles.json').read_text())
 
 
 def unknown(value):
-    return isinstance(value, str) and value.startswith('future')
+    # Keep opaque provider extensions such as `future_extension`; remove only
+    # deliberately unknown obligations used by the reject vectors.
+    return isinstance(value, str) and value.startswith(('future_required', 'future-required-'))
 
 
 def discard(value):
