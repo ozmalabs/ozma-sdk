@@ -155,12 +155,33 @@ including simulation versus operation in speech and plain text, not colour alone
 
 ## 3. Interactive workspaces and embodied agents
 
+Beauty, play and familiarity can do work **before the first interaction**.
+A striking view can invite someone to approach, explore, learn or show another
+person. A plain view that serves an experienced operator equally fast can lose
+that invitation. Where attraction is the purpose, include people who have not
+yet chosen to use the application. Timing only those who started excludes the
+very difference at issue. Enjoyment can also be the desired outcome itself.
+
 Resolve [application tasks](application-interaction.md) and [interface intent](interface-intent.md)
 per viewer. A presentation package declares selectors, mappings of entities,
 relations and events to actors, locations, objects, cues and actions, required
 semantics, resource needs and fallback. Mappings are declarative proposals;
 no authority comes from a theme. The same task can be a work order in a game,
 a typed reference in a terminal, a node in a diagram or a spoken question.
+
+**Composition test: a playable process manager.** Given a process provider and
+a compatible game host, an author SHOULD be able to connect them by mapping
+existing roles and actions alone. A process instance becomes an actor, its
+host a room, memory use a size cue, CPU use a movement cue and sleep a pose.
+Inspect, reprioritize and stop bind to the same operations as the list view.
+The creative work is choosing the metaphor and its expression. The package
+need not enumerate OS processes, implement signals or patch the renderer.
+The provider need not know that an arena exists.
+
+Only an explicitly bound operator action can request a process effect. Ambient
+collisions, autonomous combat and despawning are local play. Bind to the host
+and process incarnation, never a reusable PID alone. A stopped animation is
+not evidence of process exit. Show refusal or pending status in the same view.
 
 | State owner | Examples | Continuity rule |
 |---|---|---|

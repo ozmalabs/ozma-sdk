@@ -18,6 +18,15 @@ The last column specifies what to test, including where a mapping breaks.
 
 ## Embodiment and nested interfaces
 
+[Dennis Chao, *Doom as an Interface for Process Management*, CHI 2001](https://www.cs.unm.edu/~dlchao/flake/doom/chi/chi.html)
+describes psDooM, a game modification mapping processes to actors and damage
+to priority changes or termination. Chao reports tens of thousands of daily
+site visitors within a week. This is evidence of interest, not a controlled
+estimate of beauty's effect on adoption. Autonomous actors also attacked each
+other, causing real applications to disappear. For Ozma, retain the invitation
+and make the pairing ordinary authoring: reuse a game host and a process
+provider, with explicit bindings for the actions that may cross between them.
+
 | Source | Mechanism | Consequence for Ozma |
 |---|---|---|
 | [Comic Chat, SIGGRAPH 1996](https://grail.cs.washington.edu/wp-content/uploads/2015/08/comics.pdf) and [Microsoft's retrospective](https://opensource.microsoft.com/blog/2026/07/16/microsoft-comic-chat-is-now-open-source/) | Conversations become panels, actors, balloons and expressions. | PW1: test a radically different visual grammar on unchanged messages. Inferred mood is decoration. Check authorship, order, accessibility and transcript recovery across viewers. |

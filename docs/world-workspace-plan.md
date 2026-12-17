@@ -51,6 +51,20 @@ Use the [worked review](world-workspace-ge-review.md) at the existing gates:
 
 ## First runs and evidence boundaries
 
+**PW1/PW2 authoring test:** give a second author an existing game host, a
+process fixture and the same actions used by a process table. Deliver a playable
+arena by changing only mappings and assets. Record any required host, provider
+or glue code as a composition gap. Account for first-time adapter work separately
+from the marginal effort of a new pairing. Reuse the arena with a second source
+to expose hidden process-specific logic. Replay PID reuse, unsolicited actor
+damage and one deliberate stop against the fixture; only the last may request
+an effect on the current target. This is an open test, not workshop evidence.
+
+**WQ invitation test:** compare first encounters with the table and arena,
+including people who walk past. Ask what drew them in and what they discovered.
+Separate initial interest, enjoyment, understanding and operational accuracy.
+Record novelty or familiarity as rival explanations for any advantage.
+
 1. Start TR1 and WW0 independently. Use the recorded three-client case
    (338×87, 172×48, 95×51; tmux 3.4 `latest`, no advertised `Sync`) as one
    fixture, not universal defaults. Compare local, multiplexed and VPN paths
