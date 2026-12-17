@@ -7,6 +7,21 @@
   endpoints, credentials, or grants. Both manifests are valid without a
   `representation` section; renderer defaults then apply.
 
+For a clean local checkout, create an isolated environment and install the
+SDK's test-only authoring dependencies before validating either package:
+
+```sh
+python3 -m venv /tmp/ozma-authoring-env
+/tmp/ozma-authoring-env/bin/python -m pip install -r tools/authoring-requirements.txt
+/tmp/ozma-authoring-env/bin/python tools/validate-authoring.py examples/authoring/*.json
+```
+
+The requirements file is for SDK validation, not an app runtime dependency.
+Install the SDK Python package separately with `python -m pip install ./python`;
+its packaged contract bindings have no runtime dependencies. `@ozma/sdk` is a
+separate local TypeScript tarball, not published to npm; see the
+[TypeScript install guide](../../typescript/README.md).
+
 From the SDK root, install the validation dependencies in an isolated Python
 environment with `python3 -m pip install -r tools/authoring-requirements.txt`,
 then run `python3 tools/validate-authoring.py examples/authoring/*.json`.
