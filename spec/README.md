@@ -1,5 +1,8 @@
 # `spec/` — canonical Ozma interface contracts
 
+Ozma's core is **[intent and attention](prose/core/reference.md#intent-and-attention)**:
+what someone wants to happen, and what needs their attention along the way.
+
 ## Reference index
 
 Use [well-formedness across profiles](prose/core/reference.md#well-formedness-across-profiles)
@@ -26,6 +29,8 @@ not the entire catalog by default.
 | [OzmaDS, draft 1](prose/profiles/ozmads.md) | General data service proposal; OzmaFS remains the file view | [D0–D13 and extension gates](../docs/ozmads-roadmap.md); no generic provider qualification |
 | [Service dispatch, draft 1](prose/core/service-dispatch.md) | `org.ozma.service-dispatch/1` | Synthetic systemd socket activation and mesh-admitted GPU dispatch; systemd unit byte round trip; no live service-manager qualification |
 | [Host resource lease, draft 1](prose/core/resource-lease.md) | `org.ozma.resource-lease/1` | `docs/resource-lease-integration.md`; offline multi-resource admission, fencing and reclamation vectors; no live host enforcement qualification |
+
+| [Controller capabilities, draft 1 revision 8 (ABI 1.5)](prose/core/controller-capability.md) | `org.ozma.controller-capability/1`, `org.ozma.capability-wire/1`; service dispatch; signature sets and policy from `org.ozma.crypto-suite/1` and `org.ozma.crypto-policy/1` | [Manifest](../conformance/golden/controller-capability-v1.json) and [wire](../conformance/golden/capability-wire-v1.json) vectors with test-key signatures; no capability host or worker qualification |
 | [Device management, draft 1](prose/core/device-management.md) | `org.ozma.device-management/1` | Intune intent parity mapping; synthetic targeting, approval and capture cases; no live tenant or enforcement qualification |
 | [Software inventory, draft 1](prose/core/software-inventory.md) | `org.ozma.software-inventory/1` | Synthetic Steam, Store, dpkg and winget snapshot; byte round trip; no live source qualification |
 | [Service catalog, draft 1](prose/core/service-catalog.md) | `org.ozma.service-catalog/1` | Synthetic store, thaw and GPU power-on planning cases; no store or power provider qualification |
@@ -45,6 +50,9 @@ not the entire catalog by default.
 | [Document IR, draft model](prose/profiles/document-ir.md) | Native document models, semantic projections, anchors and fidelity | Structured-text qualification plan; schema and codecs pending |
 | [Media IR, draft model](prose/profiles/media-ir.md) | Native media, live captures, metadata, spatial/temporal anchors, previews and icons | Media binding qualification plan; schema and providers pending |
 | [Native service contracts and Contract IR](prose/core/service-contract.md) | `org.ozma.service-contract/1`, `org.ozma.contract-ir/1` | JSON reconstruction and synthetic cross-binding coverage outcomes; no general dialect equivalence claim |
+
+| [Fulfillment declarations, draft 1](prose/core/fulfillment-declaration.md) | `org.ozma.fulfillment-declaration/1` | [SDK discovery vectors](../conformance/golden/fulfillment-discovery.json) and exact-match pilot bindings; no general composition or freshness qualification |
+| [Intent planning services, draft 1](prose/core/intent-planning.md) | `org.ozma.planner-offer/1`; Core, service contracts, fulfillment declarations and Control | SDK discovery vectors; local planner substitution and invalid-proposal fixtures; no remote planner wire qualification |
 | [Resource adoption](prose/profiles/resource-adoption.md) | `org.ozma.adoption-path/1`, `org.ozma.detection-profile/1` | TypeScript detection and planning, including [LIFX Matter and legacy AP paths](prose/profiles/lifx-onboarding.md); no hardware qualification |
 | [Fabric fulfillment and assurance, draft 1](prose/core/fabric-assurance.md) | Core, Control, service contracts and transport graph; no new wire encoding | Architecture and ten acceptance criteria; composition proofs and performance qualification pending |
 | [Reference core, draft 1](prose/core/reference.md) | No new wire encoding | [Core fixtures](../conformance/suites/core/README.md), exercised subsets only |
@@ -66,6 +74,7 @@ not the entire catalog by default.
 | [Home Assistant mesh coverage, draft 1](prose/profiles/home-assistant.md) | [Scoped observation record](contracts/home-assistant-observation-draft-1.schema.json); Core, infrastructure and Control | [Synthetic observation vectors](../conformance/golden/home-assistant-observation-draft.json); full runtime coverage pending |
 | [Incident response, draft 1](prose/profiles/incident-response.md) | Attention, temporal intent and Control | [Synthetic direct-owner replay](../conformance/golden/incident-direct-owner-draft.json); runtime durability and paging qualification pending |
 | [Zigbee IR and provider plan, draft 1](prose/profiles/zigbee-ir.md) | Provider-neutral Zigbee state and migration contract; no runtime qualification | [Round-trip fixture](../conformance/roundtrip/fixtures/zigbee-ir.json); no provider adapter qualification |
+| [Media continuity, draft 1](prose/profiles/media-continuity.md) | Core, temporal intent, attention and Control; no playlist or playout wire encoding | [Synthetic intent revision and handoff trace](../conformance/golden/intent-attention-evening.json); no live playout, receiver or catalogue qualification |
 | [Communication, draft 1](prose/profiles/communication.md) | Core, attention, Control and transport | Draft semantics; no live bridge qualification |
 | [Correlated host hardware, draft 1](prose/profiles/host-hardware.md) | Core; synthetic normalized reports | [Hardware vectors](../conformance/golden/host-hardware-draft.json), no provider qualification |
 | [Signal routing, draft 1](prose/profiles/routing.md) | Core, transport graph; existing session protocol retains its own encoding | [Synthetic admission and ranking](../conformance/golden/signal-routing-draft.json); no portable media-router conformance claim |
@@ -74,6 +83,7 @@ not the entire catalog by default.
 | [Network, draft 1](prose/profiles/network.md) | Core and transport graph; experimental [`org.ozma.network-flow-evidence/1`](prose/core/network-flow-evidence-draft.md); no provider wire changes | Synthetic cutover and Linux/RouterOS fixture inference; no live forwarding qualification |
 | [App authoring, draft 1](prose/profiles/app-authoring.md) | Core, Widget IR, Application Graph; `org.ozma.authoring-package/1` | [Source vectors](../conformance/golden/authoring-package-draft.json) exercised by Python and TypeScript; scripted representation assessments; no runtime installation claim |
 | [Portable app runtime, draft 1](prose/profiles/portable-app-runtime.md) | Core identity and Control/security lifecycle; `org.ozma.portable-app/1`; private settings are distinct from object storage | Envelope schema vectors; provider semantics and host qualification pending |
+| [Crypto suite and policy, draft 1](prose/core/crypto-suite.md) | `org.ozma.crypto-suite/1`, `org.ozma.crypto-policy/1`; signing domains for component, update, portable-app, core-generation, trial-outcome and capability signatures | [KAT vectors](../conformance/golden/crypto-kat-v1.json) on two Rust backends; [policy vectors](../conformance/golden/crypto-policy-v1.json) in Python and Rust; no HSM, KMS or peer interoperability qualification |
 
 Prose defines semantics; schemas, Protobuf and API descriptions define their
 encoded boundaries. A contradiction blocks publication until reconciled.

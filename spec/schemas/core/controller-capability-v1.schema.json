@@ -1,0 +1,1320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/controller-capability-v1.schema.json",
+  "title": "Controller capability manifest (draft)",
+  "description": "Manifest of one Ozma controller capability with a set of signatures. Extends the ozma-component manifest. Does not itself grant authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "manifest",
+    "signatures"
+  ],
+  "properties": {
+    "schema": {
+      "const": "org.ozma.controller-capability/1"
+    },
+    "manifest": {
+      "$ref": "#/$defs/manifest"
+    },
+    "signatures": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/signature"
+      },
+      "description": "Independent signatures over the manifest. Which algorithms and how many are required is verifier policy."
+    }
+  },
+  "$defs": {
+    "objectType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "actions"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Object type, the type of a core resourceRef {type, id}."
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "contains": {
+            "const": "read"
+          },
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "description": "Actions the capability checks on objects of this type. read is required (lists are filtered by it); share lets a grantee manage grants of the actions it holds."
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "objectGrantee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "user",
+            "node",
+            "service",
+            "role"
+          ],
+          "description": "A principal kind, or role: every user whose core role is id."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "objectGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grantee",
+        "actions"
+      ],
+      "properties": {
+        "grantee": {
+          "$ref": "#/$defs/objectGrantee"
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
+        },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "objectAcl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "grants"
+      ],
+      "properties": {
+        "owner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "user",
+                "node",
+                "service"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "grants": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/objectGrant"
+          }
+        }
+      },
+      "description": "Revision 8. The permissions of one object as the core keeps them; core contract payloads reference this shape."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "semver": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "abi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "major",
+        "minor"
+      ],
+      "properties": {
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "minor": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "contractName": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)+$",
+      "description": "Dotted name of a contract or topic: two or more segments of [a-z0-9][a-z0-9_-]*, for example org.ozma.controller.audio or org.ozma.controller.core.node.token_changed."
+    },
+    "provided": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "major",
+        "minor"
+      ],
+      "properties": {
+        "contract": {
+          "$ref": "#/$defs/contractName"
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "minor": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "required": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "major",
+        "min_minor"
+      ],
+      "properties": {
+        "contract": {
+          "$ref": "#/$defs/contractName"
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "min_minor": {
+          "$ref": "#/$defs/count"
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/methodName"
+          },
+          "description": "Methods of the contract the capability calls. When present the core denies any other method; when absent every method of the contract may be called."
+        }
+      }
+    },
+    "topic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topic",
+        "major"
+      ],
+      "properties": {
+        "topic": {
+          "$ref": "#/$defs/contractName"
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "path",
+        "methods",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ]
+          }
+        },
+        "auth": {
+          "enum": [
+            "required",
+            "none"
+          ],
+          "default": "required",
+          "description": "none: the core forwards the request without authenticating it and the context has no principal, except an optional browser-session principal on a browser_session route (ABI 1.4). Admitted only when local policy allows it."
+        },
+        "scope": {
+          "enum": [
+            "read",
+            "write",
+            "admin"
+          ],
+          "description": "Lowest scope the core requires before it forwards a matching request; admin includes write, which includes read. Required unless auth is none, and absent then."
+        },
+        "kind": {
+          "enum": [
+            "http",
+            "websocket"
+          ],
+          "description": "A websocket route keeps no receipt; its upgrade must have no effect beyond opening the socket."
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300000,
+          "description": "Deadline of a forwarded request and acknowledgement deadline of its stream frames. Default 30000."
+        },
+        "max_body_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824,
+          "description": "Larger bodies are answered with HTTP 413: by the edge before dispatch, or in an Ok result once a streamed body passes it."
+        },
+        "principals": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "user",
+              "node"
+            ]
+          },
+          "description": "ABI 1.1. Principal kinds the edge authenticates on this route. Default [\"user\"]. \"node\" admits a per-node or the controller-wide node credential and forwards a node principal. Not with auth none."
+        },
+        "client_cert": {
+          "enum": [
+            "optional",
+            "required"
+          ],
+          "description": "ABI 1.1. The edge puts the TLS client certificate it verified into context.client_cert. required: a request without one is answered 401 by the edge. Allowed with auth none."
+        },
+        "max_message_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216,
+          "description": "ABI 1.1, websocket routes only. Largest WebSocket message in either direction, sent as fragments of at most 32 KiB (stream continues). Default 32768; a larger message closes the socket with 1009."
+        },
+        "credential": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "sources"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "description": "The capability's name for the credential type, for example mesh_enrollment or share_grant. Copied to context.credential.kind."
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "in",
+                  "name"
+                ],
+                "properties": {
+                  "in": {
+                    "enum": [
+                      "header",
+                      "query"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._~-]{1,64}$",
+                    "description": "Header name (lowercase) or query parameter name."
+                  },
+                  "scheme": {
+                    "const": "bearer",
+                    "description": "Header sources only: the value must start with the Bearer scheme (case-insensitive), which the edge removes; a value without it counts as absent."
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "in": {
+                          "const": "query"
+                        }
+                      }
+                    },
+                    "then": {
+                      "not": {
+                        "required": [
+                          "scheme"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "description": "Where the edge looks, in order; the first present source is forwarded, and every listed source is removed from the forwarded request."
+            }
+          },
+          "description": "ABI 1.2. A credential the capability's handler verifies itself (one-time enrollment, share grant, component or publisher token). The edge forwards it only as context.credential, never as a header or query parameter, and never logs it. Admitted only when local policy credential_routes lists the route."
+        },
+        "forward": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "errors": {
+              "enum": [
+                "map",
+                "relay"
+              ],
+              "default": "map",
+              "description": "map: node 401 and 403 become 502 node_credential_rejected; a node error a pass_typed matcher accepts keeps its status and bytes (ABI 1.3); a node error document with a detail member keeps its status and detail; other node errors become 502 'Node returned HTTP n'. relay: node statuses and bodies are relayed except 401 and 403, which are always mapped. An unreachable node is 502 'Node unreachable' in both."
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "keep": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                  },
+                  "description": "Node response headers the edge passes on. Default content-type, cache-control, etag, last-modified, content-range, accept-ranges, content-disposition."
+                },
+                "add": {
+                  "type": "object",
+                  "maxProperties": 16,
+                  "propertyNames": {
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 1024
+                  },
+                  "description": "Headers the edge sets on the response, replacing node values."
+                }
+              }
+            },
+            "content_types": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$"
+              },
+              "description": "ABI 1.5. Media types (lowercase type/subtype, no parameters or wildcards) of the node bodies the edge passes, other than typed documents: successes and, under errors relay, relayed errors. The node must send one content-type whose media type is listed; the edge sends the listed value and otherwise answers 502 node_content_type_rejected without the node's body. 204 and 304 pass without a content type. Every answer on the route carries x-content-type-options: nosniff. headers.add may not set content-type or x-content-type-options beside it."
+            },
+            "pass_typed": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "$ref": "#/$defs/typedErrorMatcher"
+              },
+              "description": "ABI 1.3, errors map only. Typed node error documents the edge passes with their status, bytes and the kept and added headers instead of mapping them; from revision 8 always as content-type application/json, whatever headers.keep and headers.add say about content-type. Checked in order; the first that lists the status and whose body predicate accepts the document wins. Never applies to a node 401 or 403, or to a body over 64 KiB, with a content-encoding, or not strict JSON."
+            }
+          },
+          "description": "ABI 1.2. Edge-forward response policy for answers that carry ozma-node-forward: how the edge turns the node's response into the client's without the bytes crossing the capability. pass_typed is ABI 1.3, content_types ABI 1.5."
+        },
+        "browser_session": {
+          "const": "optional",
+          "description": "ABI 1.4. Only on an auth none http route whose methods are all GET, HEAD or OPTIONS, and admitted only when local policy browser_session_optional lists the route. The edge validates the ozma_session cookie against the core's session store when the request carries it: a valid session adds the user principal, its current scopes, session and auth_method browser_session to the context; an invalid one adds auth_failed true and no principal; without the cookie the context has neither. The edge never answers 401 or 403 for the session, the cookie is never forwarded, and the route has no scope."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "auth"
+            ],
+            "properties": {
+              "auth": {
+                "const": "none"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "scope"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "scope"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "auth"
+            ],
+            "properties": {
+              "auth": {
+                "const": "none"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "principals"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "websocket"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "max_message_bytes"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "browser_session"
+            ]
+          },
+          "then": {
+            "required": [
+              "auth"
+            ],
+            "properties": {
+              "auth": {
+                "const": "none"
+              },
+              "kind": {
+                "const": "http"
+              },
+              "methods": {
+                "items": {
+                  "enum": [
+                    "GET",
+                    "HEAD",
+                    "OPTIONS"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "use",
+        "access"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "device",
+            "port",
+            "storage",
+            "secret",
+            "setting",
+            "network",
+            "host-network",
+            "host-service"
+          ],
+          "description": "host-network and host-service (ABI 1.1) are placeholder kinds for typed operations of a privileged host provider; they are admitted only when local policy lists the lease, and grant no raw privilege."
+        },
+        "name": {
+          "$ref": "#/$defs/text",
+          "description": "What is leased, for example tcp:7381, a storage area, a secret handle, a settings key or, for network, a label for the outbound use."
+        },
+        "use": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "share_within": {
+          "enum": [
+            "session",
+            "principal",
+            "mesh"
+          ]
+        },
+        "access": {
+          "enum": [
+            "read",
+            "read-write"
+          ]
+        },
+        "egress": {
+          "$ref": "#/$defs/egress"
+        },
+        "overlap": {
+          "enum": [
+            "forbid",
+            "allow"
+          ],
+          "description": "ABI 1.1. Whether two generations may hold the lease at once during a hot update. Default forbid for exclusive storage, device, port, host-network and host-service leases, allow otherwise. forbid makes the update a hand-off: the old generation drains and releases, the epoch increments, then the new generation is granted the lease."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "use": {
+                "const": "shared"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "share_within"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "share_within"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "network"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "egress"
+            ],
+            "properties": {
+              "access": {
+                "const": "read-write"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "egress"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "origin": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "in-tree"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "publisher"
+          ],
+          "properties": {
+            "kind": {
+              "const": "third-party"
+            },
+            "publisher": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      ]
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "contract",
+        "implementation",
+        "origin",
+        "entrypoint",
+        "provides",
+        "requires",
+        "routes",
+        "events",
+        "resources",
+        "dispatch"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "contract": {
+          "$ref": "#/$defs/abi",
+          "description": "Capability contract ABI the capability was built against. Draft 1 defines ABI 1.0; revision 4 defines 1.1, revision 5 1.2, revision 6 1.3, revision 7 1.4, revision 8 1.5 and revision 9 1.6. A manifest using a 1.x field declares minor x or later."
+        },
+        "implementation": {
+          "enum": [
+            "rust-inproc",
+            "rust-process",
+            "python-process"
+          ]
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        },
+        "entrypoint": {
+          "$ref": "#/$defs/text"
+        },
+        "artifact_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "worker_group": {
+          "$ref": "#/$defs/id",
+          "description": "Python capabilities with the same group share one worker process."
+        },
+        "provides": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/provided"
+          }
+        },
+        "requires": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/required"
+          }
+        },
+        "routes": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/route"
+          }
+        },
+        "events": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "publish",
+            "subscribe"
+          ],
+          "properties": {
+            "publish": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "$ref": "#/$defs/topic"
+              }
+            },
+            "subscribe": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "$ref": "#/$defs/subscription"
+              }
+            }
+          }
+        },
+        "resources": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/lease"
+          }
+        },
+        "dispatch": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "template",
+            "instance_key"
+          ],
+          "properties": {
+            "template": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "revision"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/text"
+                },
+                "revision": {
+                  "$ref": "#/$defs/text"
+                }
+              },
+              "description": "Template in an org.ozma.service-dispatch/1 document."
+            },
+            "instance_key": {
+              "enum": [
+                "singleton",
+                "per-session"
+              ]
+            }
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "health_timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60000
+            },
+            "drain_timeout_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 600000
+            },
+            "ping_interval_ms": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000,
+              "description": "ABI 1.1. Interval of the liveness ping. Default 10000."
+            },
+            "ping_timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 60000,
+              "description": "ABI 1.1. Deadline of one ping; less than ping_interval_ms. Default 5000."
+            }
+          }
+        },
+        "host_routes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/hostRoute"
+          }
+        },
+        "objects": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/objectType"
+          },
+          "description": "ABI 1.5. Object types this capability provides whose per-object permissions the core keeps (revision 8, Object permissions): an owner and grants of declared actions to principals or roles. One provider per type in a set."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "properties": {
+                  "kind": {
+                    "const": "third-party"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "artifact_sha256"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "implementation": {
+                "const": "python-process"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "worker_group"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "key_id",
+        "signature"
+      ],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9.-]*(\\+[a-z0-9][a-z0-9.-]*)*$",
+          "description": "Signature algorithm ID registered in org.ozma.crypto-suite/1. A + joins the parts of a composite."
+        },
+        "key_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 2,
+          "pattern": "^([0-9a-f]{2})+$",
+          "description": "Lowercase hexadecimal signature bytes."
+        }
+      }
+    },
+    "methodName": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$",
+      "description": "RPC method name: one or more dotted segments of [a-z0-9][a-z0-9_-]*, for example set_volume or focus.activate."
+    },
+    "subscription": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topic",
+        "major"
+      ],
+      "properties": {
+        "topic": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)+(\\.\\*)?$",
+          "description": "A topic name, or a topic name followed by .* to match every topic with one or more further segments."
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(/|(/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}))*/([A-Za-z0-9._~-]+|\\{[a-z_][a-z0-9_]*\\}|\\{[a-z_][a-z0-9_]*:path\\})/?)$",
+      "description": "Path template matched exactly against the raw path. A {name} segment matches one non-empty segment; a final {name:path} segment matches one or more non-empty segments. ABI 1.1: the root template \"/\" and a template ending in \"/\" (trailing slash, also after a tail) match only raw paths ending in \"/\". No template has an empty segment elsewhere."
+    },
+    "egress": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "protocol",
+            "host",
+            "port"
+          ],
+          "properties": {
+            "protocol": {
+              "enum": [
+                "tcp",
+                "udp",
+                "http",
+                "https"
+              ]
+            },
+            "host": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253,
+              "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|\\[[0-9a-f:.]+\\])$",
+              "description": "Lowercase DNS name, IPv4 address or bracketed IPv6 address."
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "protocol",
+            "cidr",
+            "ports"
+          ],
+          "properties": {
+            "protocol": {
+              "enum": [
+                "tcp",
+                "udp",
+                "http",
+                "https"
+              ]
+            },
+            "cidr": {
+              "type": "string",
+              "maxLength": 49,
+              "pattern": "^([0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}|[0-9a-f:.]+/[0-9]{1,3})$",
+              "description": "IPv4 or IPv6 network in CIDR notation, host bits zero, for example 0.0.0.0/0 or fd00::/8."
+            },
+            "ports": {
+              "$ref": "#/$defs/portRanges"
+            }
+          },
+          "description": "ABI 1.2. A destination range: every address of the network and the listed ports."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "profile"
+          ],
+          "properties": {
+            "profile": {
+              "$ref": "#/$defs/id",
+              "description": "Named egress profile defined by local policy, for destinations known only at run time."
+            }
+          }
+        }
+      ],
+      "description": "Outbound destination of a network lease."
+    },
+    "hostPattern": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$",
+      "description": "Lowercase DNS name with at least two labels, or *. followed by one: the wildcard matches one or more further labels, never the suffix itself."
+    },
+    "hostRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "host",
+        "listener",
+        "mode"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "host": {
+          "$ref": "#/$defs/hostPattern"
+        },
+        "listener": {
+          "$ref": "#/$defs/id",
+          "description": "ID of one of this manifest's port leases."
+        },
+        "mode": {
+          "enum": [
+            "redirect",
+            "forward"
+          ]
+        },
+        "require_session": {
+          "type": "boolean",
+          "default": false,
+          "description": "Validate the browser session (auth.browser_session) before the hand-off."
+        }
+      },
+      "description": "ABI 1.1. A Host name the capability claims at the edge, admitted only by local policy host_routes."
+    },
+    "portRanges": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to"
+            ],
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          }
+        ]
+      },
+      "description": "Ports or inclusive ranges; {from: 1, to: 65535} is every port."
+    },
+    "typedErrorMatcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "body"
+      ],
+      "properties": {
+        "status": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 400,
+                "maximum": 599,
+                "not": {
+                  "enum": [
+                    401,
+                    403
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "integer",
+                    "minimum": 400,
+                    "maximum": 599
+                  },
+                  "to": {
+                    "type": "integer",
+                    "minimum": 400,
+                    "maximum": 599
+                  }
+                }
+              }
+            ]
+          },
+          "description": "Node error statuses, or inclusive ranges {from, to} within 400-599. 401 and 403 may not be listed; a range that spans them still never passes them."
+        },
+        "body": {
+          "$ref": "#/$defs/typedErrorBody"
+        }
+      },
+      "description": "ABI 1.3. One typed-error matcher of forward.pass_typed."
+    },
+    "typedErrorBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "required"
+      ],
+      "properties": {
+        "type": {
+          "const": "object"
+        },
+        "required": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "properties": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/typedErrorProperty"
+          }
+        }
+      },
+      "description": "ABI 1.3. A JSON Schema 2020-12 subset evaluated by the edge on the node's error document: an object with the required members whose listed members match their property schemas. Every keyword means what JSON Schema says."
+    },
+    "typedErrorProperty": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "type": {
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "null",
+            "object",
+            "array"
+          ]
+        },
+        "const": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 256
+            },
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "pattern": {
+          "type": "string",
+          "pattern": "^\\^(?:(?:[A-Za-z0-9_-]|\\\\\\.){1,64}|\\((?:[A-Za-z0-9_-]|\\\\\\.){1,64}(?:\\|(?:[A-Za-z0-9_-]|\\\\\\.){1,64}){0,7}\\))$",
+          "description": "A literal prefix test: ^lit or ^(lit|lit...), up to eight literals of [A-Za-z0-9_-] and \\\\. (a dot). Only with type string."
+        }
+      },
+      "description": "ABI 1.3. A property schema of a typed-error body predicate: type, const, enum and a prefix pattern; nothing nested."
+    }
+  }
+}

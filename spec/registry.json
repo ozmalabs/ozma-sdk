@@ -31,6 +31,10 @@
     {"id":"org.ozma.zigbee-ir/1","owner":"core","status":"draft","document":"schemas/core/zigbee-ir-v1.schema.json","description":"Provider-native-preserving Zigbee state IR and explicit migration boundary."},
     {"id":"org.ozma.service-dispatch/1","owner":"core","status":"draft","document":"schemas/core/service-dispatch-v1.schema.json","description":"Host service units, on-demand dispatchers, instances and resource leases, with native unit definitions kept for round trip."},
     {"id":"org.ozma.resource-lease/1","owner":"core","status":"draft","document":"schemas/core/resource-lease-v1.schema.json","description":"Bounded host-local resource lease requests and lifecycle reports; the host lease authority remains authoritative."},
+    {"id":"org.ozma.planner-offer/1","owner":"core","status":"draft","document":"schemas/core/planner-offer-v1.schema.json","description":"Scoped advertised planning operation, supported outcome profile references and proposal time budget."},
+    {"id":"org.ozma.fulfillment-declaration/1","owner":"core","status":"draft","document":"schemas/core/fulfillment-declaration-v1.schema.json","description":"Scoped outcome contribution linked to a provider operation and evidence type."},
+    {"id":"org.ozma.controller-capability/1","owner":"core","status":"draft","document":"schemas/core/controller-capability-v1.schema.json","description":"Controller capability manifest with a signature set: contract ABI, implementation, provided and required contracts, scoped routes, event topics, lease requests and dispatch template."},
+    {"id":"org.ozma.capability-wire/1","owner":"core","status":"draft","document":"schemas/core/capability-wire-v1.schema.json","description":"Length-prefixed broker-envelope frames between the controller core and capability processes: hello, http, stream, rpc, event and lifecycle."},
     {"id":"org.ozma.device-management/1","owner":"core","status":"draft","document":"schemas/core/device-management-v1.schema.json","description":"Device configuration, compliance, app, update and script intents with include/exclude targeting, remote actions and per-device status."},
     {"id":"org.ozma.software-inventory/1","owner":"core","status":"draft","document":"schemas/core/software-inventory-v1.schema.json","description":"Per-host installed software snapshot with source-native identity, update ownership and source operations."},
     {"id":"org.ozma.service-catalog/1","owner":"core","status":"draft","document":"schemas/core/service-catalog-v1.schema.json","description":"Possible services and hardware with availability, open-ended activation steps, costs and per-state power draw."},
@@ -44,6 +48,8 @@
     {"id":"org.ozma.session-plan/1","owner":"core","status":"draft","document":"schemas/core/session-plan-draft-1.schema.json","description":"Experimental C1 session plan, target-local admission selection, and correlated effective feedback."},
     {"id":"org.ozma.application-identity/1","owner":"display","status":"draft","document":"schemas/display/application-identity-draft-1.schema.json","description":"Application Graph v1 companion for running instances, logical windows, and presentation bindings."},
     {"id":"org.ozma.boot-integrity-claim/1","owner":"security","status":"draft","document":"schemas/core/boot-integrity-claim-v1.schema.json","description":"Evidence envelope for appraised operating mode, active/standby generations and governed transitions; not an attestation format."},
+    {"id":"org.ozma.crypto-suite/1","owner":"security","status":"draft","document":"schemas/core/crypto-suite-v1.schema.json","description":"Algorithm registry by purpose (IDs, compact codes, sizes, class, status, transitions) and the signing-domain table; algorithm-tagged keys and signature sets."},
+    {"id":"org.ozma.crypto-policy/1","owner":"security","status":"draft","document":"schemas/core/crypto-policy-v1.schema.json","description":"Verifier and negotiation policy: allowed algorithms in preference order, signature-set rule, windows, forbidden list and bounded legacy opt-ins."},
     {"id":"org.ozma.adoption-path/1","owner":"device","status":"draft","document":"schemas/device/adoption-path-v1.schema.json","description":"Provider requirements and evidence for resource commissioning."},
     {"id":"org.ozma.detection-profile/1","owner":"device","status":"draft","document":"schemas/device/detection-profile-v1.schema.json","description":"Observer signal matches and candidate commissioning path hints; no setup authority."},
     {
@@ -335,6 +341,27 @@
       "id": "https://ozma.dev/schemas/display/translation-evidence-v1.schema.json",
       "path": "schemas/display/translation-evidence-v1.schema.json",
       "description": "Directional translation evidence and per-feature loss record."
+    },
+    {
+      "owner": "security",
+      "status": "draft",
+      "id": "https://ozma.dev/specs/core/crypto-suite.md",
+      "path": "prose/core/crypto-suite.md",
+      "description": "Crypto agility: algorithm registry, policy, signature sets, key identity, negotiation and signing domains."
+    },
+    {
+      "owner": "security",
+      "status": "draft",
+      "id": "https://ozma.dev/specs/crypto/algorithms-v1.json",
+      "path": "crypto/algorithms-v1.json",
+      "description": "Registry document (org.ozma.crypto-suite/1) revision 1."
+    },
+    {
+      "owner": "security",
+      "status": "draft",
+      "id": "https://ozma.dev/specs/crypto/policy-default-v1.json",
+      "path": "crypto/policy-default-v1.json",
+      "description": "SDK default crypto policy (org.ozma.crypto-policy/1)."
     }
   ]
 }

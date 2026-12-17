@@ -1,0 +1,13 @@
+{
+  "initial": {"presentation": "speech-1", "download": "download-1"},
+  "steps": [
+    {"request":"stop", "reachable":["clarify_target","continue_speech","download_completes"], "selected":"clarify_target", "simple":{"kind":"question","text":"Stop the reply or cancel the download?","ref":"$q1"}},
+    {"request":"yes", "reply_to":"$q1", "reachable":["clarify_target"], "selected":"clarify_target", "simple":{"kind":"clarify","text":"Please name the target."}},
+    {"request":"stop talking", "reachable":["stop_speech","download_completes"], "selected":"stop_speech", "simple":{"kind":"stopped","text":"Speech stopped.","ref":"speech-1"}},
+    {"request":"cancel download", "reachable":["confirm_cancel"], "selected":"confirm_cancel", "simple":{"kind":"question","text":"Cancel the download?","ref":"$q2"}},
+    {"request":"yes", "reply_to":"$q1", "reachable":["clarify_question"], "selected":"clarify_question", "simple":{"kind":"clarify","text":"Which current question do you mean?"}},
+    {"request":"yes", "reply_to":"$q2", "reachable":["withhold_cancel"], "selected":"withhold_cancel", "simple":{"kind":"denied","text":"Cancellation not authorized.","ref":"download-1"}},
+    {"request":"cancel download", "reachable":["confirm_cancel"], "selected":"confirm_cancel", "simple":{"kind":"question","text":"Cancel the download?","ref":"$q3"}},
+    {"request":"yes", "reply_to":"$q3", "grant":"download-1", "reachable":["cancel_download"], "selected":"cancel_download", "simple":{"kind":"cancelled","text":"Download cancelled.","ref":"download-1"}}
+  ]
+}

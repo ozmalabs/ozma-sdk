@@ -1,0 +1,24 @@
+{
+  "planner": {
+    "schema": "org.ozma.planner-offer/1",
+    "valid": {"scope":"home","id":"local-planner","operation":{"contract":"planning","revision":"1","name":"propose"},"outcomes":["live-view@1"],"timeout":2},
+    "invalid": [
+      {"path":["operation","revision"],"value":""},
+      {"path":["outcomes"],"value":[]},
+      {"path":["timeout"],"value":0},
+      {"path":["timeout"],"value":31},
+      {"path":["permission"],"value":"allow-all"}
+    ]
+  },
+  "fulfillment": {
+    "schema": "org.ozma.fulfillment-declaration/1",
+    "valid": {"scope":"home","id":"door-view","revision":"1","provider":"camera","outcome":"live-view@1","subject":"front-door","operation":{"contract":"views","revision":"2","name":"play"},"evidence":"advancing-video","destination":"hall-display"},
+    "invalid": [
+      {"path":["operation"],"value":{"contract":"views","name":"play"}},
+      {"path":["outcome"],"value":""},
+      {"path":["evidence"],"value":null},
+      {"path":["destination"],"value":123},
+      {"path":["grant"],"value":"allow-all"}
+    ]
+  }
+}
