@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ozma · Workshop</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <strong><i>⬡</i> OZMA <span>/ Workshop</span></strong
+      ><small id="source">Connecting…</small><button id="switch">Text view</button>
+    </header>
+    <main>
+      <section id="scene" aria-label="Workshop floor">
+        <canvas
+          id="game"
+          tabindex="0"
+          aria-label="WASD or arrows to move. E to talk to the nearest engineer."
+        ></canvas>
+        <div id="caption"></div>
+        <div id="tips">WASD · Walk　 E · Talk　 T · Terminal</div>
+        <form id="console" hidden>
+          <input
+            id="line"
+            aria-label="Workshop terminal"
+            placeholder="list, point 1, ask why…"
+            autocomplete="off"
+          /><button>Run</button><button type="button" id="leave">Back</button>
+        </form>
+      </section>
+      <aside>
+        <section class="board">
+          <div class="line">
+            <label for="task">WORK ORDER</label><button id="advance">Simulate revision</button>
+          </div>
+          <select id="task">
+            <option value="">Point to a task…</option>
+          </select>
+          <div id="detail"></div>
+          <div id="actions">
+            <button id="latest" hidden>Inspect latest</button
+            ><button id="review" disabled>Hand to Rue</button>
+          </div>
+        </section>
+        <nav>
+          <button id="build">Pip · Build</button><button id="reviewer">Rue · Review</button
+          ><button id="voice" aria-pressed="false">Voice off</button>
+        </nav>
+        <div id="history" role="log" aria-live="polite"></div>
+        <div id="notice" role="status"></div>
+        <footer>
+          <div class="line">
+            <button id="why">What’s blocking it?</button><button id="status">Status?</button
+            ><span id="count"></span>
+          </div>
+          <form>
+            <input
+              id="question"
+              maxlength="500"
+              autocomplete="off"
+              placeholder="Ask Pip…"
+              aria-label="Message"
+            /><button>Send</button>
+          </form>
+        </footer>
+      </aside>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

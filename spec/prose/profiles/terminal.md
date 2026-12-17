@@ -184,6 +184,11 @@ neither dispatches silently. A fresh, authorized handoff produces one review
 request and one shared receipt. Switch the first participant to text mid-dialogue
 and continue without restarting the agent or replaying the request.
 
+[Workshop pilot](../../../examples/workshop/README.md): the terminal on the desk
+and an external CLI share commands and project the same state as the room.
+The display is a projection of application data, not a capture of the scene
+containing it. Focusing the terminal changes the camera, not the session.
+
 ## Styles
 
 A style selects endpoints whose `attributes` contain every pair in `select`

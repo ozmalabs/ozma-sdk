@@ -1,0 +1,268 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+:root {
+  color-scheme: dark;
+  font: 15px/1.45 system-ui;
+  color: #ecf1f4;
+  background: #101a25;
+  --mint: #70e7ca;
+  --gold: #ffca6a;
+  --line: #324352;
+}
+body {
+  margin: 0;
+}
+header,
+nav,
+form,
+.line,
+#actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+header {
+  height: 64px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+strong {
+  letter-spacing: 2px;
+}
+i {
+  font-style: normal;
+  color: var(--mint);
+  font-size: 21px;
+}
+span,
+small {
+  color: #afc4d0;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+small {
+  margin-left: auto;
+}
+button,
+input,
+select {
+  font: inherit;
+  min-width: 0;
+  color: inherit;
+  background: #213342;
+  padding: 9px 12px;
+  border: 1px solid #415565;
+  border-radius: 9px;
+}
+button,
+select {
+  cursor: pointer;
+}
+button:hover:enabled {
+  border-color: var(--mint);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+main {
+  display: grid;
+  grid-template-columns: 1fr minmax(355px, 31%);
+  height: calc(100dvh - 64px);
+}
+#scene {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 45%, #394c5c, #111d2b 80%);
+}
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline-offset: -4px;
+}
+#caption,
+#tips {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #101b27ed;
+  padding: 9px 16px;
+  border-radius: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+#caption {
+  top: 4%;
+  width: max-content;
+  max-width: 88%;
+  border: 1px solid #65727a;
+}
+#tips {
+  bottom: 3%;
+  font: 12px monospace;
+  color: #dbe3ef;
+  white-space: nowrap;
+}
+aside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: #152330;
+  border-left: 1px solid var(--line);
+}
+.board,
+footer,
+nav,
+#history {
+  padding: 16px;
+}
+.board,
+nav {
+  border-bottom: 1px solid var(--line);
+}
+.line {
+  justify-content: space-between;
+}
+label {
+  color: var(--mint);
+  font: 700 12px monospace;
+  letter-spacing: 2px;
+}
+select {
+  width: 100%;
+  margin: 10px 0;
+}
+#detail {
+  color: #bfd0dd;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  max-height: 12vh;
+  overflow: auto;
+  white-space: pre-line;
+}
+#actions {
+  margin-top: 10px;
+}
+#review,
+form button {
+  color: #0d2926;
+  background: var(--mint);
+  font-weight: 650;
+}
+#latest {
+  color: var(--gold);
+}
+nav button,
+.line button {
+  font-size: 13px;
+  padding: 6px 9px;
+}
+nav button[aria-pressed='true'] {
+  color: var(--gold);
+  border-color: currentColor;
+}
+#voice {
+  margin-left: auto;
+}
+#history {
+  flex: 1;
+  min-height: 100px;
+  overflow: auto;
+}
+article {
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+b {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+.review b {
+  color: var(--mint);
+}
+.user {
+  text-align: right;
+  color: #b6d2ea;
+}
+.user b {
+  color: inherit;
+}
+.system,
+#notice {
+  color: var(--gold);
+}
+#notice {
+  padding: 0 16px;
+}
+footer {
+  border-top: 1px solid var(--line);
+}
+form {
+  margin-top: 12px;
+}
+input {
+  flex: 1;
+}
+#count {
+  font-size: 12px;
+}
+.text main {
+  display: block;
+  max-width: 850px;
+  margin: auto;
+}
+.text #scene {
+  display: none;
+}
+.text aside {
+  height: 100%;
+}
+@media (max-width: 850px) {
+  header {
+    font-size: 12px;
+    padding: 0 9px;
+    gap: 5px;
+  }
+  strong span {
+    display: none;
+  }
+  main {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+  #scene {
+    height: 48dvh;
+    min-height: 320px;
+  }
+  aside {
+    height: 70dvh;
+    min-height: 540px;
+  }
+  #tips {
+    font-size: 10px;
+  }
+  #caption {
+    font-size: 12px;
+  }
+  .text aside {
+    height: calc(100dvh - 64px);
+  }
+}
+#console {
+  position: absolute;
+  bottom: 4%;
+  left: 5%;
+  width: 90%;
+  font: 14px monospace;
+}
