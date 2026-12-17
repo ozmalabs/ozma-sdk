@@ -37,7 +37,23 @@
     "expectedDenied": 2,
     "requestTemplate": {"requestId": "client-1", "expectedHostEpoch": 4, "owner": {"mesh": "mesh-a", "id": "worker-a"}, "taskClaim": {"source": "ozagia-bootstrap", "taskId": "B3", "claimEpoch": 9, "claimReceipt": "task-claim-receipt-9"}, "workloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "resources": {"cpuMillis": 1000, "memoryBytes": 6442450944, "processCount": 1, "storageBytes": 1024}, "retainedSharedMemoryBytes": 0, "ttlMs": 60000, "minimumEnforcement": "hard"},
     "expectedMaximumHeldBytes": 19327352832,
-    "reason": "20 GiB observed minus 2 GiB system reserve leaves 18 GiB; claims are serialized by one durable host authority"
+    "reason": "20 GiB observed minus 2 GiB system reserve leaves 18 GiB; claims are serialized by one durable host authority",
+    "comparison": {
+      "sameBurstClientCount": 5,
+      "sameBurstClaimBytesPerClient": 6442450944,
+      "withReserveBytes": 2147483648,
+      "withReserveGranted": 3,
+      "withoutReserveBytes": 0,
+      "withoutReserveGranted": 3,
+      "displacedWorkItemsBothPolicies": 2,
+      "displacedDemandBytesBothPolicies": 12884901888,
+      "unclaimedBytesWithReserve": 2147483648,
+      "unclaimedBytesWithoutReserve": 2147483648,
+      "remainingBudgetAfterThreeGrantsWithReserve": 0,
+      "remainingBudgetAfterThreeGrantsWithoutReserve": 2147483648,
+      "recoveryBenefit": "not established by burst denials; requires receiver recovery outcome",
+      "displacement": "two synthetic 6-GiB work items deferred; not observed production work"
+    }
   },
   "lifecycle": {
     "events": [
@@ -55,6 +71,18 @@
     "releaseRequiresNewerFenceAndDrainedEffects": true,
     "retainedMemoryRequiresExplicitHostReclamation": true,
     "partialVectorFailureLeavesNoReservation": true,
-    "concurrentRequestsSerializeAgainstOneCapacityRevision": true
+    "concurrentRequestsSerializeAgainstOneCapacityRevision": true,
+    "recovery": {
+      "leaseReleasedAtMs": 3100,
+      "releasedLeaseBytes": 2147483648,
+      "retainedSharedMemoryBytesAfterRelease": 2147483648,
+      "hostReclamationReceipt": {"allocationId": "shm-recovered-1", "bytes": 1073741824, "reportId": "reclaim-partial-1", "hostEpoch": 4, "fencingToken": 9},
+      "retainedSharedMemoryBytesAfterPartialRecovery": 1073741824,
+      "capacityObservationBeforeRecoveryBytes": 10737418240,
+      "capacityObservationAfterRecoveryBytes": 11811160064,
+      "recoveryBytesObserved": 1073741824,
+      "mustNotInferRecoveredMemoryFromRelease": true,
+      "displacedWork": {"workId": "build-6", "requestedBytes": 6442450944, "state": "deferred", "resumeAuthorized": false}
+    }
   }
 }

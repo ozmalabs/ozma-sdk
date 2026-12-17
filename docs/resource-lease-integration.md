@@ -77,6 +77,29 @@ Target B3 in
   or prove B3 restart/transfer.
 
 ## Current qualification boundary
+keeps five 6-GiB clients, 20-GiB observed availability, order and other model
+inputs fixed, changing only reserve (2 GiB versus zero). The executable command
+`python -m unittest conformance.suites.core.test_resource_lease -v` passes 10
+cases. Both policies admit 3/5 and synthetically defer two work items / 12 GiB.
+Without reserve 2 GiB of usable budget remains; with reserve it is zero. The
+scenario measures admission and synthetic displaced demand only. It does not
+establish reserve recovery benefit, recipient service, or justified reserve
+removal. Lifecycle evidence distinguishes a released 2-GiB lease, 2 GiB of
+shared memory retained after release, 1 GiB of partial reclamation, 1 GiB
+still retained, and a separate 1-GiB increase in host-observed available
+capacity. Reclamation alone does not enlarge the observed ceiling; fresh
+observation is required. Deferred work is not automatically resumed. Neither
+recovery, OOM prevention nor production displacement was measured at a host or
+receiver; testing checkpoint/migration and real recipient recovery remains an
+external host/consumer qualification.
+
+The Graphic Equalisation guidance in `spec/prose/core/reference.md` and the
+current lease contribution note in `spec/prose/core/resource-lease.md` were
+updated concurrently by another SDK contributor. These lease evidence changes
+use that guidance and do not replace or commit the contributor's other profile
+and DAG edits. OzmaOS renewal and Ozagia B3 integration remain external owners;
+this checkpoint changes no sibling repository.
+
 
 The executable fixture requests five 6-GiB claims against 20 GiB observed with
 2 GiB system reserve; effective capacity is 18 GiB, so exactly three grants

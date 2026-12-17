@@ -40,6 +40,25 @@ without a partial grant.
 For every dimension, admission uses checked arithmetic and reserves the whole
 vector in one host-coordinator transaction before effects:
 
+Reserve contribution is not inferred from denial counts. The offline burst
+comparison holds request count (5), per-client demand (6 GiB), observation
+(20 GiB), client order, expiry and task mix constant; it changes only reserve
+(2 GiB versus 0). Both yield three grants and two deferred synthetic jobs
+because four 6-GiB claims require 24 GiB. The measured displacement is two
+items / 12 GiB of deferred demand in each policy; receiver impact and recovery
+benefit remain unknown. This counterexample says only that the reserve does
+not alter this burst's admitted count. It does not show that the reserve never
+protects another recovery obligation.
+
+A release report and an allocation-reclamation report are separate evidence.
+After release, non-retained lease amounts may stop counting as held, but the
+retained segment stays charged. Even a confirmed partial reclamation does not
+increase the observed-capacity ceiling. Install a fresh host capacity
+observation after reclamation; the observation delta, baseline and timing are
+the evidence of actual returned headroom. The fixture deliberately identifies
+recovery bytes and post-release retained bytes separately and labels them
+synthetic, not host measurements.
+
 `effective_budget = observed_available - system_reserve`
 
 `held = sum(all leases not confirmed released) + retained shared allocations`

@@ -64,6 +64,7 @@ class HostLeaseAuthorityModel:
     now_ms: int = 0
     leases: dict[str, Lease] = field(default_factory=dict)
     retained: dict[str, tuple[int, str, int, str]] = field(default_factory=dict)
+    reclamation_receipts: dict[str, tuple[str, int, int, str]] = field(default_factory=dict)
     receipts: dict[str, tuple[Claim, str]] = field(default_factory=dict)
     _next_lease: int = 1
     _next_fence: int = 1
@@ -96,9 +97,9 @@ class HostLeaseAuthorityModel:
             total += lease.request.resources[dimension] if lease.phase != "released" else 0
             declared = lease.request.retained_shared_memory_bytes
             if declared:
-                reclaimed = sum(row[0] for row in self.retained.values()
-                                if row[1] == lease.lease_id and row[3] == "reclaimed")
-                total += max(0, declared - reclaimed)
+                reports = [row for row in self.retained.values() if row[1] == lease.lease_id]
+                total += (sum(row[0] for row in reports if row[3] == "retained")
+                          if reports else declared)
         return total
 
     def admit(self, claim: Claim) -> Lease:
@@ -220,17 +221,45 @@ class HostLeaseAuthorityModel:
             self.revision += 1
 
     def confirm_reclamation(self, allocation_id: str, *, host_epoch: int,
-                             lease_id: str, fencing_token: int) -> None:
+                             lease_id: str, fencing_token: int,
+                             bytes_reclaimed: int | None = None,
+                             report_id: str | None = None) -> None:
         with self._lock:
             row = self.retained.get(allocation_id)
             lease = self.leases.get(lease_id)
-            if (row is None or row[1:3] != (lease_id, fencing_token)
-                    or host_epoch != self.host_epoch or lease is None
-                    or lease.host_epoch != host_epoch or lease.accepted_fencing_token != fencing_token):
-                raise LeaseError("stale or mismatched reclamation receipt")
-            if row[3] == "reclaimed":
+            report_id = report_id or allocation_id
+            prior = self.reclamation_receipts.get(report_id)
+            receipt = (allocation_id, row[0] if bytes_reclaimed is None and row else
+                       (bytes_reclaimed if bytes_reclaimed is not None else 0),
+                       fencing_token, lease_id)
+            if prior:
+                if prior != receipt:
+                    raise LeaseError("reclamation report ID conflict")
                 return
-            self.retained[allocation_id] = (row[0], row[1], row[2], "reclaimed")
+            if (row is None or row[1:3] != (lease_id, fencing_token) or row[3] != "retained"
+                    or host_epoch != self.host_epoch or lease is None
+                    or lease.host_epoch != host_epoch or lease.accepted_fencing_token != fencing_token
+                    or type(receipt[1]) is not int or not 0 < receipt[1] <= row[0]):
+                raise LeaseError("stale or mismatched reclamation receipt")
+            remaining = row[0] - receipt[1]
+            self.retained[allocation_id] = (remaining, row[1], row[2],
+                                            "retained" if remaining else "reclaimed")
+            self.reclamation_receipts[report_id] = receipt
+            self.revision += 1
+
+    def refresh_capacity(self, *, host_epoch: int, observed_at_ms: int,
+                         valid_until_ms: int, available: Mapping[str, int]) -> None:
+        """Install a newer host observation; never infer it from lease release."""
+        with self._lock:
+            if (host_epoch != self.host_epoch or observed_at_ms < self.now_ms
+                    or valid_until_ms <= observed_at_ms
+                    or set(available) != set(DIMENSIONS)
+                    or any(type(value) is not int or not 0 <= value <= MAX_AMOUNT
+                           for value in available.values())):
+                raise LeaseError("invalid or stale host capacity observation")
+            self.observed = dict(available)
+            self.now_ms = observed_at_ms
+            self.capacity_valid_until_ms = valid_until_ms
             self.revision += 1
 
     def advance_epoch(self) -> None:

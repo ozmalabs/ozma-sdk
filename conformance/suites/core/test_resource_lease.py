@@ -56,6 +56,35 @@ class ResourceLease(unittest.TestCase):
         self.assertEqual(5 - len(granted), VECTOR["scenario"]["expectedDenied"])
         self.assertLessEqual(sum(x.request.resources["memoryBytes"] for x in granted), 18 * GIB)
 
+    def test_equal_burst_with_and_without_reserve_and_displaced_work(self):
+        results = {}
+        for label, reserve in (("with", 2 * GIB), ("without", 0)):
+            service = authority(memory=20 * GIB, reserve=reserve)
+            granted = 0
+            denied_work = []
+            for index in range(1, 6):
+                try:
+                    service.admit(claim(f"{label}-client-{index}", memory=6 * GIB,
+                                        revision=service.revision))
+                    granted += 1
+                except LeaseError as error:
+                    self.assertIn("capacity exceeded: memoryBytes", str(error))
+                    denied_work.append((f"burst-{index}", 6 * GIB))
+            results[label] = (granted, len(denied_work), sum(item[1] for item in denied_work))
+        self.assertEqual(results["with"], (3, 2, 12 * GIB))
+        self.assertEqual(results["without"], results["with"])
+        self.assertEqual(VECTOR["scenario"]["comparison"]["displacedWorkItemsBothPolicies"], 2)
+        self.assertEqual(VECTOR["scenario"]["comparison"]["displacedDemandBytesBothPolicies"], 12 * GIB)
+        comparison = VECTOR["scenario"]["comparison"]
+        self.assertEqual(comparison["sameBurstClientCount"] * comparison["sameBurstClaimBytesPerClient"], 30 * GIB)
+        self.assertEqual(comparison["withReserveBytes"] - comparison["withoutReserveBytes"], 2 * GIB)
+        self.assertEqual(comparison["remainingBudgetAfterThreeGrantsWithReserve"], 0)
+        self.assertEqual(comparison["remainingBudgetAfterThreeGrantsWithoutReserve"], 2 * GIB)
+        self.assertEqual(comparison["withReserveGranted"], comparison["withoutReserveGranted"])
+        self.assertEqual(comparison["displacedWorkItemsBothPolicies"], 5 - comparison["withReserveGranted"])
+        self.assertEqual(VECTOR["lifecycle"]["recovery"]["retainedSharedMemoryBytesAfterRelease"], 2 * GIB)
+        self.assertEqual(VECTOR["lifecycle"]["recovery"]["recoveryBytesObserved"], GIB)
+
     def test_concurrent_clients_serialize_and_never_overbook(self):
         service = authority(memory=38 * GIB, reserve=2 * GIB)
         def request(index):
@@ -145,16 +174,32 @@ class ResourceLease(unittest.TestCase):
         token = service.expire_and_fence(lease.lease_id)
         service.confirm_release(lease.lease_id, host_epoch=4, fencing_token=token,
                                 effects_drained=True)
+        # Process exit and host release do not release the separately retained
+        # segment. No recovery observation has yet been made.
         with self.assertRaisesRegex(LeaseError, "memoryBytes"):
             service.admit(claim("after-death", memory=7 * GIB, revision=service.revision))
         service.record_retained_allocation("shm-1", lease.lease_id, token, 2 * GIB)
+        with self.assertRaisesRegex(LeaseError, "memoryBytes"):
+            service.admit(claim("before-recovery", memory=7 * GIB, revision=service.revision))
         service.confirm_reclamation("shm-1", host_epoch=4, lease_id=lease.lease_id,
-                                    fencing_token=token)
+                                    fencing_token=token, bytes_reclaimed=GIB,
+                                    report_id="reclaim-one")
         service.confirm_reclamation("shm-1", host_epoch=4, lease_id=lease.lease_id,
-                                    fencing_token=token)
-        service.admit(claim("after-reclaim", memory=7 * GIB, revision=service.revision))
-        with self.assertRaisesRegex(LeaseError, "receipt"):
-            service.record_retained_allocation("shm-1", lease.lease_id, token, GIB)
+                                    fencing_token=token, bytes_reclaimed=GIB,
+                                    report_id="reclaim-one")
+        self.assertEqual(service._held("memoryBytes"), GIB)
+        with self.assertRaisesRegex(LeaseError, "memoryBytes"):
+            service.admit(claim("reclamation-is-not-capacity", memory=8 * GIB,
+                                revision=service.revision))
+        service.refresh_capacity(host_epoch=4, observed_at_ms=service.now_ms,
+                                 valid_until_ms=service.now_ms + 1000,
+                                 available=service.observed | {"memoryBytes": 10 * GIB + GIB})
+        service.admit(claim("after-observed-recovery", memory=7 * GIB,
+                            revision=service.revision))
+        with self.assertRaisesRegex(LeaseError, "reclamation report ID conflict"):
+            service.confirm_reclamation("shm-1", host_epoch=4, lease_id=lease.lease_id,
+                                        fencing_token=token, bytes_reclaimed=GIB // 4,
+                                        report_id="reclaim-one")
 
     def test_minimum_enforcement_refuses_weaker_backend(self):
         service = authority()
