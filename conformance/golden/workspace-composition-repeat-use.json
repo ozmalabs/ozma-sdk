@@ -1,0 +1,40 @@
+{
+  "schema": "org.ozma.workspace-composition-repeat-use/1",
+  "evidenceClass": "offline-fixture",
+  "contractRevision": "frozen-workspace-role-contract/1",
+  "policyRevision": "frozen-safe-default/1",
+  "compatibility": {
+    "requiredRoles": ["inspect", "activity", "lifecycle", "named-actions"],
+    "sources": [
+      {"id": "process-p", "implementation": "proc-v2", "labels": ["PID", "STATE", "SIGNALS"], "roles": ["inspect", "activity", "lifecycle", "named-actions"], "actions": ["stop"], "effects": ["signal-current-incarnation"]},
+      {"id": "job-j", "implementation": "build-v7", "labels": ["BUILD", "QUEUE", "CANCEL"], "roles": ["inspect", "activity", "lifecycle", "named-actions"], "actions": ["cancel"], "effects": ["cancel-current-job"]}
+    ],
+    "views": [
+      {"id": "table-t", "implementation": "grid-v3", "labels": ["Name", "Status", "Available operations"], "roles": ["inspect", "activity", "lifecycle", "named-actions"], "accessibleAlternatives": ["linear-list", "keyboard-navigation"]},
+      {"id": "arena-a", "implementation": "scene-v9", "labels": ["Identity", "Pulse", "Timeline", "Action affordance"], "roles": ["inspect", "activity", "lifecycle", "named-actions"], "accessibleAlternatives": ["linear-list", "keyboard-navigation"]}
+    ],
+    "heldOutPairs": [["process-p", "arena-a"], ["job-j", "table-t"]],
+    "pairSpecificRules": [],
+    "resolverEditsAfterFreeze": 0,
+    "endpointGlueEditsAfterFreeze": 0,
+    "promptOrAssetEditsAfterFreeze": 0,
+    "qualificationOnlyWork": ["author and test role contract", "hold out pair combinations"],
+    "negativeControl": {"removeRole": "named-actions", "expected": "explicit-gap", "retainInspect": true, "offerUnsupportedActions": false}
+  },
+  "repeatUse": {
+    "safeDefault": {"path": "cold", "operation": "read-owner-default", "supportsProbes": 0, "planSearches": 0, "setupOperations": 1, "serialRoundTrips": 1, "effects": 0, "restarts": 0, "receiverOutput": "default-readable"},
+    "warm": {"path": "after-teardown", "operation": "read-remembered-choice", "supportsProbes": 0, "planSearches": 0, "setupOperations": 1, "serialRoundTrips": 1, "effects": 0, "restarts": 0, "receiverOutput": "same-remembered-choice"},
+    "afterRestart": {"path": "after-coordinator-restart", "operation": "read-persisted-choice-and-revalidate-owner", "supportsProbes": 0, "planSearches": 0, "setupOperations": 1, "serialRoundTrips": 1, "effects": 0, "restarts": 1, "receiverOutput": "same-remembered-choice"},
+    "active": {"path": "while-active", "operation": "continue-satisfied-intent", "supportsProbes": 0, "planSearches": 0, "setupOperations": 0, "serialRoundTrips": 0, "effects": 0, "restarts": 0, "receiverOutput": "same-active-session"},
+    "unrelatedChanged": {"path": "after-unrelated-edit", "operation": "reuse-choice-revalidate-owner", "supportsProbes": 0, "planSearches": 0, "setupOperations": 0, "serialRoundTrips": 1, "effects": 0, "restarts": 0, "receiverOutput": "same-choice"},
+    "incompatibleChanged": {"path": "after-incompatible-relevant-change", "operation": "reject-stale-choice-search-fallback", "supportsProbes": 0, "planSearches": 1, "setupOperations": 1, "serialRoundTrips": 2, "effects": 0, "restarts": 0, "receiverOutput": "explicit-gap-no-effect"},
+    "lostReply": {"path": "after-effect-owner-accepted-but-reply-lost", "operation": "reconcile-same-operation-id", "supportsProbes": 0, "planSearches": 0, "setupOperations": 0, "serialRoundTrips": 2, "effects": 1, "restarts": 0, "receiverOutput": "one-correlated-receipt"},
+    "unsafeToTry": {"path": "unverified-target-incarnation", "operation": "check-current-incarnation-before-effect", "supportsProbes": 0, "planSearches": 0, "setupOperations": 0, "serialRoundTrips": 1, "effects": 0, "restarts": 0, "receiverOutput": "refused-stale-target"}
+  },
+  "limitations": [
+    "Counts are synthetic test-oracle values, not measured wire traces.",
+    "Setup and owner validation are not counted as support-only probes.",
+    "The offline model does not establish authentication, transport costs, concurrency, host restart behavior, or receiver recovery latency.",
+    "One held-out success is evidence for this fixture slice, not a general scaling proof."
+  ]
+}

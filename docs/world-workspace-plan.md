@@ -58,8 +58,21 @@ First exercise the unseen pairing below. Then replay the [repeat-use cases](comp
 through a counting test provider. Record discovery calls, attempted effects,
 restarts, refusals and receiver-visible results. Include an unsafe-to-try case
 where a check is required. Report fixture and real host coverage separately.
-These experiments can proceed independently of live admission. Leave the
-existing PW, RL1 and consumer qualification gates open pending their own proof.
+These experiments can proceed independently of live admission. SDK offline
+checkpoint on `review/contract-coherence`: `conformance/golden/workspace-composition-repeat-use.json`
+plus `conformance/suites/core/test_workspace_composition_repeat_use.py` and
+`conformance/suites/core/workspace_repeat_use.py` exercise the held-out role
+pairings and counted safe-default, warm, restart, active, unrelated-change,
+incompatible-change, lost-reply and stale-incarnation cases. Exact focused
+command: `python -m unittest conformance.suites.core.test_workspace_composition_repeat_use
+conformance.suites.core.test_application_composition_join
+conformance.suites.core.test_service_dispatch -v` → 21 passed.
+This is offline fixture-oracle evidence only: endpoint freeze/no-glue is
+self-declared test input, counts are synthetic, and no actual request, host
+restart, receiver effect, latency or transport was observed. The experiment
+supports only the frozen role-contract slice, not general independent
+composition. Leave PW, RL1 and consumer qualification gates open pending their
+own proof.
 
 **PW1/PW2 unseen pairing test:** independently supply a process fixture, a job
 fixture, a table and an arena supporting the same declared roles. Freeze the
