@@ -61,6 +61,10 @@ explicit gap rather than invented semantics. Replay PID reuse, unsolicited actor
 damage and one deliberate stop against the fixture; only the last may request
 an effect on the current target. This is an open test, not workshop evidence.
 
+Use the [independent composition experiment](composition-without-pairs-research.md#first-falsifiable-experiment)
+to predeclare compatibility, test a new endpoint on each side, and account for
+hidden profile or prompt work separately from qualification and runtime costs.
+
 **WQ invitation test:** compare first encounters with the table and arena,
 including people who walk past. Ask what drew them in and what they discovered.
 Separate initial interest, enjoyment, understanding and operational accuracy.

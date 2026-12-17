@@ -19,6 +19,8 @@ contracts or claim that runtime implementations already conform.
 
 ## Composition without pairwise integration
 
+See [research, counterexamples and the frozen-contract experiment](../../../docs/composition-without-pairs-research.md).
+
 **N × M is the space of possible combinations, never the integration burden.**
 Each producer describes its subjects, facts, operations and obligations once
 against shared semantics. Each consumer describes the roles it accepts, what
