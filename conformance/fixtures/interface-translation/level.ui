@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0"><class>Form</class><widget class="QWidget" name="Form"><widget class="QLabel" name="label"><property name="text"><string>Level</string></property><property name="buddy"><cstring>level</cstring></property></widget><widget class="QSpinBox" name="level"><property name="minimum"><number>1</number></property><property name="maximum"><number>9</number></property><property name="enabled"><bool>true</bool></property></widget></widget><resources/><connections/></ui>

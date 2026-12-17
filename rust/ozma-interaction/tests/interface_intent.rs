@@ -142,6 +142,24 @@ fn candidate_resolution_is_stable_and_skips_inadmissible_plans() {
     assert_eq!(forward.selected_index, Some(1));
     assert_eq!(reverse.selected_index, Some(0));
     assert_eq!(forward.result.bindings, reverse.result.bindings);
+    let limited = resolve_candidates(
+        &f["intent"],
+        &snapshot,
+        &witnesses(),
+        vec![good.clone(), bindings(1, true, 1)],
+        1,
+    );
+    assert_eq!(limited.selected_index, None);
+    assert_eq!(limited.result.verdict, Verdict::BudgetExhausted);
+    let none = resolve_candidates(
+        &f["intent"],
+        &snapshot,
+        &witnesses(),
+        vec![bindings(1, true, 1)],
+        128,
+    );
+    assert_eq!(none.selected_index, None);
+    assert_eq!(none.result.verdict, Verdict::Conflict);
 }
 
 #[test]

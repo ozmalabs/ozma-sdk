@@ -8,9 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from interface_translation import Unsupported, import_html, import_qt
 
-HTML = b'<!doctype html>\n<form><label for="level">Level</label><input id="level" type="number" min="1" max="9"></form>\n'
-QT = b'''<?xml version="1.0" encoding="UTF-8"?>
-<ui version="4.0"><class>Form</class><widget class="QWidget" name="Form"><widget class="QLabel" name="label"><property name="text"><string>Level</string></property><property name="buddy"><cstring>level</cstring></property></widget><widget class="QSpinBox" name="level"><property name="minimum"><number>1</number></property><property name="maximum"><number>9</number></property><property name="enabled"><bool>true</bool></property></widget></widget><resources/><connections/></ui>'''
+HTML = (Path(__file__).resolve().parents[2] / "fixtures/interface-translation/level.html").read_bytes()
+QT = (Path(__file__).resolve().parents[2] / "fixtures/interface-translation/level.ui").read_bytes()
 
 
 class _Counter(HTMLParser):
@@ -53,6 +52,17 @@ class InterfaceTranslation(unittest.TestCase):
         self.assertEqual(spin.findtext("property[@name='maximum']/number"), "8")
         self.assertEqual(spin.findtext("property[@name='enabled']/bool"), "false")
         self.assertEqual(import_qt(result).label, "Output & <safe>")
+
+    def test_qt_opaque_extension_survives_edit(self):
+        extended = QT.replace(b"<resources/>", b'<resources/><vendor-extension token="opaque"><payload>keep</payload></vendor-extension>')
+        form = import_qt(extended)
+        form.edit(label="Changed")
+        output = form.export()
+        root = ET.fromstring(output)
+        extension = root.find("vendor-extension")
+        self.assertIsNotNone(extension)
+        self.assertEqual(extension.get("token"), "opaque")
+        self.assertEqual(extension.findtext("payload"), "keep")
 
     def test_active_or_unbound_content_is_refused(self):
         with self.assertRaises(Unsupported):

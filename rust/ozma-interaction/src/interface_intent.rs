@@ -455,6 +455,17 @@ pub fn resolve_candidates(
     candidates: Vec<Vec<Binding>>,
     budget_per_candidate: usize,
 ) -> CandidateResolution {
+    if candidates.len() > budget_per_candidate {
+        return CandidateResolution {
+            selected_index: None,
+            result: Resolution {
+                verdict: Verdict::BudgetExhausted,
+                rules: Vec::new(),
+                bindings: Vec::new(),
+                evaluations: 0,
+            },
+        };
+    }
     let mut ordered: Vec<_> = candidates.into_iter().enumerate().collect();
     ordered.sort_by_key(|(_, bindings)| {
         bindings
