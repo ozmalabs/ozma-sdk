@@ -221,6 +221,55 @@ fn group_check(
     Ok((conflict, unknown))
 }
 
+fn valid_references(intent: &Value) -> bool {
+    let mut ids = BTreeSet::new();
+    for collection in ["content", "controls", "tasks", "groups", "rules"] {
+        let Some(items) = intent.get(collection).and_then(Value::as_array) else {
+            return false;
+        };
+        for item in items {
+            let Some(id) = item.get("id").and_then(Value::as_str) else {
+                return false;
+            };
+            if !ids.insert((collection, id)) {
+                return false;
+            }
+        }
+    }
+    let mut subjects = BTreeSet::new();
+    for collection in ["content", "controls", "tasks"] {
+        for item in intent[collection].as_array().into_iter().flatten() {
+            let Some(id) = item.get("id").and_then(Value::as_str) else {
+                return false;
+            };
+            subjects.insert(id);
+        }
+    }
+    for rule in intent["rules"].as_array().into_iter().flatten() {
+        let Some(refs) = rule.get("subjects").and_then(Value::as_array) else {
+            return false;
+        };
+        if refs
+            .iter()
+            .any(|r| r.as_str().is_none_or(|id| !subjects.contains(id)))
+        {
+            return false;
+        }
+    }
+    for group in intent["groups"].as_array().into_iter().flatten() {
+        let Some(refs) = group.get("members").and_then(Value::as_array) else {
+            return false;
+        };
+        if refs
+            .iter()
+            .any(|r| r.as_str().is_none_or(|id| !subjects.contains(id)))
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// Check a proposed resolution without selecting targets or granting effects.
 /// Unknown and missing evidence never admit a `must` rule. The budget counts
 /// each expression node and group inspected; exhaustion is distinct from conflict.
@@ -233,6 +282,14 @@ pub fn verify(
 ) -> Resolution {
     let mut steps = 0;
     let mut rules = Vec::new();
+    if !valid_references(intent) {
+        return Resolution {
+            verdict: Verdict::Refused,
+            rules,
+            bindings,
+            evaluations: steps,
+        };
+    }
     let mut failed_must = false;
     let mut uncertain = false;
     let empty = Vec::new();

@@ -54,6 +54,41 @@ fn bindings(generation: u64, split: bool, writers: usize) -> Vec<Binding> {
 }
 
 #[test]
+fn duplicate_and_dangling_intent_references_refuse() {
+    let mut f = fixture();
+    let snapshot = {
+        let mut s = f["host_snapshot"].clone();
+        s["selected"]["enabled"] = serde_json::json!(true);
+        s
+    };
+    f["intent"]["rules"][0]["subjects"] = serde_json::json!(["missing-subject"]);
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Refused
+    );
+    let mut f = fixture();
+    f["intent"]["content"].as_array_mut().unwrap()[1]["id"] = serde_json::json!("selected-studio");
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Refused
+    );
+}
+
+#[test]
 fn shared_pilot_must_guard_and_group_admit() {
     let f = fixture();
     let mut snapshot = f["host_snapshot"].clone();
