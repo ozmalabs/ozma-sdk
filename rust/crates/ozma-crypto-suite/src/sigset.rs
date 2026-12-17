@@ -226,6 +226,14 @@ pub enum SetRejection {
     Forbidden(AlgorithmId),
     #[error("domain string {0:?} does not belong to this signing domain")]
     WrongDomain(String),
+    #[error(
+        "profile '{profile}' version {version} is not registered for signing domain '{domain}'"
+    )]
+    WrongProfile {
+        domain: String,
+        version: u32,
+        profile: String,
+    },
     #[error("framing {0:?} is implemented by the owning format, not this crate")]
     UnsupportedFraming(Framing),
     #[error("policy rule {rule:?} not met")]
@@ -449,6 +457,55 @@ impl DomainTrust {
         };
         if !matches!(framing, Framing::SuiteByteV2 | Framing::AlgorithmIdV1) {
             return Err(SetRejection::UnsupportedFraming(framing));
+        }
+        evaluate(
+            &self.policy,
+            &self.trust,
+            providers,
+            entries,
+            &format.algorithms,
+            now,
+            &message,
+        )
+    }
+
+    /// Verify a signature set for an owner-defined profile-specific format.
+    ///
+    /// The `version` and `profile` must select a registered
+    /// [`Framing::OzmaosProfile`] format in this [`DomainTrust`]'s domain.
+    /// The owner supplies the exact signed-message builder; this crate still
+    /// enforces the format's algorithm set, the configured policy, trusted
+    /// keys, key validity windows, provider verification, and policy rule.
+    /// The callback MUST implement the selected profile's canonical framing
+    /// and bind every field required by that profile.
+    pub fn verify_profile<F>(
+        &self,
+        providers: &Providers,
+        version: u32,
+        profile: &str,
+        entries: &[SignatureEntry],
+        now: u64,
+        message: F,
+    ) -> Result<SetVerdict, SetRejection>
+    where
+        F: Fn(&AlgorithmEntry, &str) -> Vec<u8>,
+    {
+        let domain = self
+            .policy
+            .registry()
+            .signing_domain(&self.domain)
+            .expect("checked in new");
+        let format = domain
+            .formats
+            .iter()
+            .find(|format| format.version == version && format.profile.as_deref() == Some(profile))
+            .ok_or_else(|| SetRejection::WrongProfile {
+                domain: self.domain.clone(),
+                version,
+                profile: profile.to_owned(),
+            })?;
+        if format.framing != Framing::OzmaosProfile {
+            return Err(SetRejection::UnsupportedFraming(format.framing));
         }
         evaluate(
             &self.policy,
