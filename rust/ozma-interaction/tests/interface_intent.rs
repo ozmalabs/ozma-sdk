@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MIT
+use ozma_interaction::interface_intent::{verify, Binding, Outcome, Verdict, Witness};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+fn fixture() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../conformance/golden/interface-intent-i0.json"
+    ))
+    .unwrap()
+}
+
+fn witnesses() -> BTreeMap<(String, String), Witness> {
+    [
+        (
+            "reachable",
+            "activate-studio",
+            serde_json::json!({"actions": 0}),
+        ),
+        (
+            "feedback-confirmed",
+            "activate-studio",
+            serde_json::json!({"source": "owner-receipt", "deadline_ms": 5000}),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, subject, arguments)| {
+        (
+            (name.to_owned(), subject.to_owned()),
+            Witness {
+                outcome: Outcome::Satisfied,
+                arguments,
+            },
+        )
+    })
+    .collect()
+}
+
+fn bindings(generation: u64, split: bool, writers: usize) -> Vec<Binding> {
+    vec![
+        Binding {
+            subject: "selected-studio".into(),
+            surface: "surface-b".into(),
+            generation,
+            writer: writers > 0,
+        },
+        Binding {
+            subject: "activate-studio".into(),
+            surface: if split { "surface-other" } else { "surface-b" }.into(),
+            generation,
+            writer: writers > 1,
+        },
+    ]
+}
+
+#[test]
+fn shared_pilot_must_guard_and_group_admit() {
+    let f = fixture();
+    let mut snapshot = f["host_snapshot"].clone();
+    snapshot["selected"]["enabled"] = serde_json::json!(true);
+    let result = verify(
+        &f["intent"],
+        &snapshot,
+        &witnesses(),
+        bindings(1, false, 1),
+        128,
+    );
+    assert_eq!(result.verdict, Verdict::Admitted);
+    assert_eq!(result.rules.len(), 1);
+    assert_eq!(result.rules[0].outcome, Outcome::Satisfied);
+}
+
+#[test]
+fn split_writers_stale_generation_and_unknown_fail_closed() {
+    let f = fixture();
+    let mut snapshot = f["host_snapshot"].clone();
+    snapshot["selected"]["enabled"] = serde_json::json!(true);
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(1, true, 1),
+            128
+        )
+        .verdict,
+        Verdict::Conflict
+    );
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(2, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Refused
+    );
+    let missing = BTreeMap::new();
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &missing,
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Unknown
+    );
+    let mut wrong_arguments = witnesses();
+    wrong_arguments
+        .get_mut(&("reachable".into(), "activate-studio".into()))
+        .unwrap()
+        .arguments = serde_json::json!({"actions": 1});
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &wrong_arguments,
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Unknown
+    );
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &f["host_snapshot"],
+            &witnesses(),
+            bindings(1, false, 1),
+            0
+        )
+        .verdict,
+        Verdict::BudgetExhausted
+    );
+}
+
+#[test]
+fn must_condition_false_refuses_and_unknown_condition_is_not_admitted() {
+    let f = fixture();
+    let mut snapshot = f["host_snapshot"].clone();
+    snapshot["selected"]["enabled"] = serde_json::json!(false);
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Admitted
+    );
+    snapshot.as_object_mut().unwrap().remove("selected");
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Unknown
+    );
+    snapshot
+        .as_object_mut()
+        .unwrap()
+        .insert("selected".into(), serde_json::json!({"enabled": true}));
+    let violated: BTreeMap<_, _> = [(
+        "reachable".into(),
+        "activate-studio".into(),
+        Witness {
+            outcome: Outcome::Violated,
+            arguments: serde_json::json!({"actions": 0}),
+        },
+    )]
+    .into_iter()
+    .map(|(n, s, w)| ((n, s), w))
+    .collect();
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &violated,
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Conflict
+    );
+}
+
+#[test]
+fn writer_exclusivity_rejects_zero_or_multiple_writers() {
+    let f = fixture();
+    let mut snapshot = f["host_snapshot"].clone();
+    snapshot["selected"]["enabled"] = serde_json::json!(true);
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(1, false, 0),
+            128
+        )
+        .verdict,
+        Verdict::Admitted
+    );
+    let mut two_writers = bindings(1, false, 1);
+    two_writers[1].writer = true;
+    assert_eq!(
+        verify(&f["intent"], &snapshot, &witnesses(), two_writers, 128).verdict,
+        Verdict::Conflict
+    );
+}

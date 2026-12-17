@@ -38,6 +38,17 @@ differences. A refused unsupported step is a negative test, not parity.
 | T4 | T3, I4 | OzmaOS + platform owners | Qualify AT-SPI, UI Automation and macOS AX separately on native hosts. Verify exported accessibility semantics and live source actions, revocation and opaque regions. Keep untested platforms unassessed. |
 | IQ | I3–I5, T3, Q1/Q2 readers | SDK + consumers | Publish candidate evidence locally by adapter, version, direction, host and mode. Independent reader checks binding witnesses and traces, including deliberately corrupted evidence. Require T4 separately for each native bridge claim. |
 
+## Local SDK checkpoint — I2 native/WASM verifier
+
+State remains `candidate` for SDK-local reference checks; this does not establish a controller consumer, renderer, host authority or qualified integration.
+
+| Work | Revision and command | Result and limitation |
+|---|---|---|
+| I2 Rust verifier | Code `rust/ozma-interaction/src/interface_intent.rs`, tests `rust/ozma-interaction/tests/interface_intent.rs`; fixture `conformance/golden/interface-intent-i0.json`, SHA-256 `f8fe548623351207c2d6899e4bf29f54418210d2251eefb77ec7fb9e48749fa3`. `TMPDIR=/applications/data/projects/ozmadev/.sdk-delivery-build/tmp CARGO_TARGET_DIR=/applications/data/projects/ozmadev/.sdk-delivery-build/target cargo test --locked --manifest-path rust/Cargo.toml -p ozma-interaction --test interface_intent` → 4 passed; same env `cargo check --locked --manifest-path rust/Cargo.toml -p ozma-interaction --target wasm32-unknown-unknown` → passed. | Bounded candidate verifier checks snapshot conditions, typed known-predicate witness arguments, mandatory fail-closed outcomes, group same-surface/writer-conflict evidence and generation freshness; conflict, unknown, budget exhaustion and stale binding are distinct. Not a candidate selector/optimizer, renderer evidence, production rule checker or consumer qualification. Preference stability, continuous feedback delivery, opaque contract downgrade, true mirror-vs-writer surface model and zero-step reachability solver remain unimplemented; I2 stays open. |
+| T1 bounded source adapters | `tools/interface_translation.py`, `conformance/suites/core/test_interface_translation.py`; `python3 -m unittest conformance.suites.core.test_interface_translation -v` → 4 passed. | Inert subset: one labelled numeric HTML input and one buddy-linked Qt `QSpinBox`. Both return original bytes for unchanged export and re-parse edited label/range/disabled state with an independent stdlib parser. Active HTML script/event handler, Qt signal connection and unsafe numeric edit refuse. Not a general HTML/Qt parser, executable task binding, preserved lossless source edit for all opaque extensions, or framework consumer qualification. T1 remains open pending wider corpus and external consumer evidence. |
+
+### Local SDK checkpoint — I0, I1 and T0
+
 ## Local SDK checkpoint — I0, I1 and T0
 
 State remains `candidate` for local review only; these rows do not change the
@@ -45,15 +56,17 @@ original delivery-DAG node count or qualify any host/provider.
 
 | Work | Revision and command | Result and limitation |
 |---|---|---|
-| I0 shared intent and trace | SDK candidate `review/contract-coherence`; fixture `conformance/golden/interface-intent-i0.json`, SHA-256 `f8fe548623351207c2d6899e4bf29f54418210d2251eefb77ec7fb9e48749fa3`; predicate vocabulary SHA-256 `6f2638483410e7d8f607eae7d85bb73ba061d8eabdf7cad1b845ae857f0638a8`. `python3 -m unittest conformance.suites.core.test_interface_intent_i0 -v`. | Draft companion, vocabulary, generation-bound host snapshot, resolution and directional translation-evidence schemas registered in `spec/registry.json`; fixture references application, identity, authoring, attention and existing source/report examples offline. Duplicate ID, dangling reference, stale generation, unknown predicate, revocation and exactly-one-effect/owner-reconciliation cases pass. Both directions are represented by the normalized trace; adapters are declared candidate inputs/losses, not independent translation runs. Result is schema/reference evidence only, not a renderer/provider qualification. |
+| I0 shared intent and trace | SDK commit `025969f299d83e4dd892fed785a282759ce569f6` on `review/contract-coherence`; fixture `conformance/golden/interface-intent-i0.json`, SHA-256 `f8fe548623351207c2d6899e4bf29f54418210d2251eefb77ec7fb9e48749fa3`; predicate vocabulary SHA-256 `6f2638483410e7d8f607eae7d85bb73ba061d8eabdf7cad1b845ae857f0638a8`. `python3 -m unittest conformance.suites.core.test_interface_intent_i0 -v`. | Draft companion, vocabulary, generation-bound host snapshot, resolution and directional translation-evidence schemas registered in `spec/registry.json`; fixture references application, identity, authoring, attention and existing source/report examples offline. Duplicate ID, dangling reference, stale generation, unknown predicate, revocation and exactly-one-effect/owner-reconciliation cases pass. Both directions are represented by the normalized trace; adapters are declared candidate inputs/losses, not independent translation runs. Result is schema/reference evidence only, not a renderer/provider qualification. |
 | I1 reference semantics | `python3 -m unittest conformance.suites.core.test_interface_intent_i1 -v`. | Independent Python oracle exercises all/any precedence, unknown/unassessed witnesses, inactive vs unknown conditions, mandatory fail-closed, opaque field preservation, and refusal when downgrade removes a `must` guard. No production codec or cross-language reader yet. |
 | T0 directional matrix | Included in I0 shared fixture, validated by `test_interface_intent_i0.py`. | Static HTML import/export, reactive DOM import/export, terminal import/export and visual snapshot import are recorded per mode and direction. Explicit losses separate `unsupported`, `unassessed` and `inapplicable`; none is marked admitted. This is a planning/evidence matrix, not source capture or adapter execution. |
 
 Follow-up: one named consumer must add its independently captured source and
 normalized expected/actual trace to the shared fixture before claiming parity.
-Keep I2/I3/I4/I5/T1–T4/IQ open until their named owner supplies the required
-runtime or consumer evidence. I0/I1/T0 can proceed without altering the
-existing R1/R2, G1/G2, Q1/Q2 or release approvals.
+Keep I3/I4/I5/T1–T4/IQ open until their named owner supplies required runtime or
+consumer evidence. I2's Rust code is a candidate verifier, not a resolver,
+production rule checker or consumer qualification. T1's bounded parser/editor
+is candidate subset evidence, not general HTML/Qt interchange. Existing R1/R2,
+G1/G2, Q1/Q2 and release approvals are unchanged.
 
 ## Execution and handoff
 
