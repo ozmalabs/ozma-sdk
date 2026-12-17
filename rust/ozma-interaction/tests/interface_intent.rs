@@ -57,7 +57,7 @@ fn bindings(generation: u64, split: bool, writers: usize) -> Vec<Binding> {
 
 #[test]
 fn missing_or_ambiguous_mandatory_bindings_are_not_admitted() {
-    let mut f = fixture();
+    let f = fixture();
     let mut snapshot = f["host_snapshot"].clone();
     snapshot["selected"]["enabled"] = serde_json::json!(true);
     assert_eq!(
