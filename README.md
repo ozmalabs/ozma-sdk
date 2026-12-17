@@ -89,9 +89,7 @@ context declaration and shared graph-only inference artifacts.
 
 ## Using the SDK from the Ozma repository
 
-For authoring, see the [widget set and app quickstart](examples/authoring/README.md).
-The draft package validator checks Widget IR, logical window composition and
-binding references without a running controller.
+For authoring and clean-checkout setup, see the [widget set and app quickstart](examples/authoring/README.md); its validator checks Widget IR, logical window composition and binding references offline. For service clients, follow the reviewed [web-service profile](spec/prose/profiles/web-service.md) and its [TypeScript example](spec/prose/profiles/web-service.md#consumer-and-evidence); routes and effects come from trusted bindings, not inferred operation names. For device claims, start with the [characterization examples](examples/device-characterization/) and [profile](spec/prose/profiles/device-characterization.md), then run `python3 -m unittest conformance.suites.device.test_characterization -v`. For providers, use the [Python repository-context client guide](python/README.md) and its isolated SDK/provider environment command; passing that fixture does not qualify unrelated provider operations. TypeScript and Python packages are local checkout installs only; see the package install notes above and in [Python](python/README.md).
 
 The SDK is mounted in `ozmalabs/ozma` as the `sdk/` git submodule, pinned to a
 reviewed commit. Contributors change contracts here, then bump the submodule there.
