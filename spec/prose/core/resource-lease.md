@@ -65,6 +65,14 @@ the charge in a recovery hold; uncertainty is not a reclamation receipt.
 
 ## Lifecycle and reports
 
+Apply the [core contribution test](reference.md#well-formedness-across-profiles)
+to reserve policy. Compare incoming demand before admission, deferred or
+denied work, outstanding commitments and observed service at the receiver.
+Zero OOMs alone cannot establish either a useful reserve or wasted capacity.
+Replay the same burst with a smaller reserve and a feasible substitute such as
+checkpointing in isolation. Check recovery deadline, displaced work and actual
+reclamation after release. A hypothetical saving is never usable headroom.
+
 - `active`: host authority granted the full vector; start effects are still
   subject to the normal host workload coordinator and authority checks.
 - Renewal is a compare-and-swap against host epoch, lease epoch, fencing token,

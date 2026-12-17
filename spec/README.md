@@ -2,6 +2,11 @@
 
 ## Reference index
 
+Use [well-formedness across profiles](prose/core/reference.md#well-formedness-across-profiles)
+when deciding what a contract, implementation or test needs to preserve.
+The [worked review](../docs/world-workspace-ge-review.md) includes both an
+omitted distinction and an unnecessary invalidation in the same pilot.
+
 [World Graph and interactive workspaces, draft 1](prose/profiles/world-graph.md)
 joins scoped physical, logical and simulated subjects with terminal and spatial
 views. Prose proposal; [pilot evidence and open gates](../docs/world-workspace-plan.md)

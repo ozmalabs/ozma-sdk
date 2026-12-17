@@ -151,6 +151,15 @@ sources as well as targets.
 
 ## 6. Evidence and evolution
 
+Apply [core well-formedness](../core/reference.md#well-formedness-across-profiles)
+per obligation in each translation direction. Compare what the recipient can
+distinguish and do in time, including accessible alternatives. A collapsed
+warning must remain discoverable before the decision; an unreachable source
+field is insufficient. Preserve the experience or mechanism when requested.
+Test both an unrelated layout change that should retain a draft and a changed
+target that must invalidate consent. Record losses separately from native
+round-trip results. Do not infer user preference from speed or click counts.
+
 Each resolution records input identities and revisions, active rules, chosen
 bindings and generations, witnesses per predicate and alternative, preference
 tradeoffs, affected scopes and residuals. Distinguish `admitted`, `partial`

@@ -57,6 +57,34 @@ assessment must not rewrite what was knowable when a decision was made.
 Report uncertainty when it affects the decision, not merely because a finer
 model is possible. Advice and inferred practices do not authorize actions.
 
+### Well-formedness across profiles
+
+Apply [Graphic Equalisation](../../../docs/world-workspace-ge-review.md) to
+the claimed work, including prevention, recovery, understanding and experience.
+Name the recipient, decision or consequence, deadline and conditions. A means
+is a requirement only if the commitment depends on that means (e.g. a live
+source rather than a recording). Ask what has since come to depend on it.
+
+* **Adequacy:** check at the recipient. A sender receipt establishes delivery
+  only to its stated boundary. Distinguish unknown, pending, failed and verified
+  effects. Look upstream of correction before interpreting zero incidents.
+* **Contribution:** trace expenditure through a relation to the work. Consider
+  writes, retention, repeated search and changes with no path to the recipient.
+  Test removal or substitution against a rival explanation. An idle reserve may
+  supply a guarantee; a busy component may contribute nothing to it.
+* **Comparative efficiency:** compare admissible alternatives including the
+  current arrangement. Include inquiry, transition, contention, failure and
+  upkeep over the relevant horizon. Report costs by party where no agreed
+  exchange exists. Local savings do not prove an overall improvement.
+
+For decisions, use the [whole-group test](../profiles/world-graph.md#what-a-representation-must-preserve).
+Stop refining when an acceptable response is established and further inquiry
+cannot justify its cost or meet another obligation. An omitted recipient,
+constraint or alternative calls for revising the question and reassessing
+affected conclusions, not just gathering more of the same data. Keep prior
+evidence interpretable under its original brief. Reuse a qualified policy for
+routine cases; this introduces no mandatory envelope or per-event deliberation.
+
 ## Profiles and conformance
 
 The [lighting setup profile](../profiles/local-lighting.md) is the first

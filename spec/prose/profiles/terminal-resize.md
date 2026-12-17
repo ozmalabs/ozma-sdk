@@ -59,6 +59,14 @@ heuristic repaint detection, not the need for synchronized display presentation.
 
 ## Evidence still needed
 
+Compare immediate paint and bounded hold on the same delayed stream. Inject
+a warning during resize and a final update after the last geometry request.
+Check reading position, time to the warning, its availability to assistive
+output, stale-input refusal and final convergence for each viewer. A frozen
+frame can score zero blanks. Count interrupted redraws before correction and
+report the cost of holding frames alongside the reader benefit. See the
+[core criteria](../core/reference.md#well-formedness-across-profiles).
+
 `rust/ozma-interaction/src/terminal_resize.rs` provides the policy and scene
 mailbox, not a GPU renderer. Exercise the same TUI locally, through tmux, then
 through the VPN with three different client sizes. Inject delay, uneven chunking,
