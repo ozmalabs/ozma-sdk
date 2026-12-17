@@ -58,6 +58,12 @@ pub struct Resolution {
     pub evaluations: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CandidateResolution {
+    pub selected_index: Option<usize>,
+    pub result: Resolution,
+}
+
 fn field<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     path.split('.')
         .try_fold(root, |value, part| value.get(part))
@@ -197,8 +203,11 @@ fn group_check(
             .iter()
             .filter(|b| members.contains(&b.subject.as_str()))
             .collect();
+        let complete = members
+            .iter()
+            .all(|member| assigned.iter().any(|binding| binding.subject == *member));
         if relations.contains("same-surface") || relations.contains("indivisible") {
-            if assigned.len() < members.len() {
+            if !complete {
                 unknown = true;
             } else if assigned
                 .iter()
@@ -211,7 +220,7 @@ fn group_check(
             }
         }
         if relations.contains("writer-exclusivity") {
-            if assigned.len() < members.len() {
+            if !complete {
                 unknown = true;
             } else if assigned.iter().filter(|b| b.writer).count() > 1 {
                 conflict = true;
@@ -221,7 +230,42 @@ fn group_check(
     Ok((conflict, unknown))
 }
 
+fn snapshot_matches_application(intent: &Value, snapshot: &Value) -> bool {
+    let Some(application_revision) = intent
+        .pointer("/application/revision")
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    snapshot.get("schema").and_then(Value::as_str) == Some("org.ozma.interface-host-snapshot/1")
+        && snapshot
+            .get("instance")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+        && snapshot.get("generation").and_then(Value::as_u64).is_some()
+        && snapshot.get("state_revision").and_then(Value::as_str) == Some(application_revision)
+        && snapshot
+            .get("snapshot_id")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+        && snapshot
+            .get("policy_revision")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+        && snapshot
+            .get("preference_revision")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+}
+
 fn valid_references(intent: &Value) -> bool {
+    if intent.get("schema").and_then(Value::as_str) != Some("org.ozma.interface-intent/1")
+        || intent.get("profile_revision").and_then(Value::as_str) != Some("draft-1")
+        || intent.get("predicate_vocabulary").and_then(Value::as_str)
+            != Some("org.ozma.interface-predicate/1")
+    {
+        return false;
+    }
     let mut ids = BTreeSet::new();
     for collection in ["content", "controls", "tasks", "groups", "rules"] {
         let Some(items) = intent.get(collection).and_then(Value::as_array) else {
@@ -282,7 +326,7 @@ pub fn verify(
 ) -> Resolution {
     let mut steps = 0;
     let mut rules = Vec::new();
-    if !valid_references(intent) {
+    if !valid_references(intent) || !snapshot_matches_application(intent, snapshot) {
         return Resolution {
             verdict: Verdict::Refused,
             rules,
@@ -366,9 +410,24 @@ pub fn verify(
     let stale = bindings
         .iter()
         .any(|b| snapshot.get("generation").and_then(Value::as_u64) != Some(b.generation));
+    let known_subjects: BTreeSet<_> = ["content", "controls", "tasks"]
+        .into_iter()
+        .flat_map(|collection| intent[collection].as_array().into_iter().flatten())
+        .filter_map(|item| item.get("id").and_then(Value::as_str))
+        .collect();
+    let topology = snapshot.get("topology").and_then(Value::as_array);
+    let invalid_binding = bindings.iter().any(|binding| {
+        !known_subjects.contains(binding.subject.as_str())
+            || topology.is_none_or(|entries| {
+                !entries.iter().any(|entry| {
+                    entry.get("id").and_then(Value::as_str) == Some(binding.surface.as_str())
+                        && entry.get("availability").and_then(Value::as_str) == Some("available")
+                })
+            })
+    });
     let verdict = if conflict || failed_must {
         Verdict::Conflict
-    } else if stale {
+    } else if stale || invalid_binding {
         Verdict::Refused
     } else if uncertain || group_unknown {
         Verdict::Unknown
@@ -382,5 +441,57 @@ pub fn verify(
         rules,
         bindings,
         evaluations: steps,
+    }
+}
+
+/// Select the lexicographically first admissible binding plan. Candidates are
+/// expected to be generated from the host snapshot; this function performs no
+/// discovery, authority checks, rendering, or effect dispatch. The caller's
+/// order is ignored so tie-breaking is stable across producers.
+pub fn resolve_candidates(
+    intent: &Value,
+    snapshot: &Value,
+    witnesses: &BTreeMap<(String, String), Witness>,
+    candidates: Vec<Vec<Binding>>,
+    budget_per_candidate: usize,
+) -> CandidateResolution {
+    let mut ordered: Vec<_> = candidates.into_iter().enumerate().collect();
+    ordered.sort_by_key(|(_, bindings)| {
+        bindings
+            .iter()
+            .map(|b| (b.subject.clone(), b.surface.clone(), b.generation, b.writer))
+            .collect::<Vec<_>>()
+    });
+    let mut best: Option<(usize, Resolution)> = None;
+    let mut result_verdict = Verdict::Refused;
+    for (index, bindings) in ordered {
+        let result = verify(intent, snapshot, witnesses, bindings, budget_per_candidate);
+        if result.verdict == Verdict::Admitted {
+            best = Some((index, result));
+            break;
+        }
+        result_verdict = match (result_verdict, result.verdict) {
+            (_, Verdict::BudgetExhausted) => Verdict::BudgetExhausted,
+            (Verdict::BudgetExhausted, _) => Verdict::BudgetExhausted,
+            (_, Verdict::Unknown) => Verdict::Unknown,
+            (Verdict::Unknown, _) => Verdict::Unknown,
+            (Verdict::Refused, Verdict::Conflict) => Verdict::Conflict,
+            (current, _) => current,
+        };
+    }
+    match best {
+        Some((selected_index, result)) => CandidateResolution {
+            selected_index: Some(selected_index),
+            result,
+        },
+        None => CandidateResolution {
+            selected_index: None,
+            result: Resolution {
+                verdict: result_verdict,
+                rules: Vec::new(),
+                bindings: Vec::new(),
+                evaluations: 0,
+            },
+        },
     }
 }

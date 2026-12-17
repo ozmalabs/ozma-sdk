@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
-use ozma_interaction::interface_intent::{verify, Binding, Outcome, Verdict, Witness};
+use ozma_interaction::interface_intent::{
+    resolve_candidates, verify, Binding, Outcome, Verdict, Witness,
+};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -54,6 +56,32 @@ fn bindings(generation: u64, split: bool, writers: usize) -> Vec<Binding> {
 }
 
 #[test]
+fn incompatible_profile_and_unavailable_surface_refuse() {
+    let f = fixture();
+    let mut snapshot = f["host_snapshot"].clone();
+    snapshot["selected"]["enabled"] = serde_json::json!(true);
+    let mut intent = f["intent"].clone();
+    intent["profile_revision"] = serde_json::json!("future-draft");
+    assert_eq!(
+        verify(&intent, &snapshot, &witnesses(), bindings(1, false, 1), 128).verdict,
+        Verdict::Refused
+    );
+    let mut snapshot = snapshot;
+    snapshot["topology"][0]["availability"] = serde_json::json!("unavailable");
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Refused
+    );
+}
+
+#[test]
 fn duplicate_and_dangling_intent_references_refuse() {
     let mut f = fixture();
     let snapshot = {
@@ -86,6 +114,34 @@ fn duplicate_and_dangling_intent_references_refuse() {
         .verdict,
         Verdict::Refused
     );
+}
+
+#[test]
+fn candidate_resolution_is_stable_and_skips_inadmissible_plans() {
+    let f = fixture();
+    let mut snapshot = f["host_snapshot"].clone();
+    snapshot["selected"]["enabled"] = serde_json::json!(true);
+    let good = bindings(1, false, 1);
+    let split = bindings(1, true, 1);
+    let forward = resolve_candidates(
+        &f["intent"],
+        &snapshot,
+        &witnesses(),
+        vec![split.clone(), good.clone()],
+        128,
+    );
+    let reverse = resolve_candidates(
+        &f["intent"],
+        &snapshot,
+        &witnesses(),
+        vec![good.clone(), split],
+        128,
+    );
+    assert_eq!(forward.result.verdict, Verdict::Admitted);
+    assert_eq!(reverse.result.verdict, Verdict::Admitted);
+    assert_eq!(forward.selected_index, Some(1));
+    assert_eq!(reverse.selected_index, Some(0));
+    assert_eq!(forward.result.bindings, reverse.result.bindings);
 }
 
 #[test]

@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from interface_translation import Unsupported, import_html, import_qt
 
-HTML = b'<!doctype html>\n<form><label>Level</label><input type="number" min="1" max="9"></form>\n'
+HTML = b'<!doctype html>\n<form><label for="level">Level</label><input id="level" type="number" min="1" max="9"></form>\n'
 QT = b'''<?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0"><class>Form</class><widget class="QWidget" name="Form"><widget class="QLabel" name="label"><property name="text"><string>Level</string></property><property name="buddy"><cstring>level</cstring></property></widget><widget class="QSpinBox" name="level"><property name="minimum"><number>1</number></property><property name="maximum"><number>9</number></property><property name="enabled"><bool>true</bool></property></widget></widget><resources/><connections/></ui>'''
 
@@ -37,7 +37,7 @@ class InterfaceTranslation(unittest.TestCase):
         result = form.export()
         parser = _Counter(); parser.feed(result.decode())
         self.assertEqual("".join(parser.labels), "Output & <safe>")
-        self.assertEqual(parser.inputs, [{"type": "number", "min": "2", "max": "8", "disabled": ""}])
+        self.assertEqual(parser.inputs, [{"id": "level", "type": "number", "min": "2", "max": "8", "disabled": ""}])
         self.assertEqual(import_html(result).label, "Output & <safe>")
 
     def test_qt_unchanged_bytes_and_edited_output_independently_parses(self):
@@ -60,8 +60,8 @@ class InterfaceTranslation(unittest.TestCase):
         with self.assertRaises(Unsupported):
             import_html(b'<form><label onclick="run()">x</label><input type="number"></form>')
         with self.assertRaises(Unsupported):
-            import_html(b'<form><label>x</label><input type="number" onclick="run()"></form>')
-        form = import_html(b'<form><label>x</label><input type="number"></form>')
+            import_html(b'<form><label for="x">x</label><input id="x" type="number" onclick="run()"></form>')
+        form = import_html(b'<form><label for="x">x</label><input id="x" type="number"></form>')
         with self.assertRaises(Unsupported):
             form.edit(on_click="run")
         active_qt = QT.replace(b"<resources/>", b"<resources/><connections><connection><sender>level</sender><signal>valueChanged(int)</signal><receiver>Form</receiver><slot>accept()</slot></connection></connections>")
@@ -72,3 +72,7 @@ class InterfaceTranslation(unittest.TestCase):
         form.edit(minimum='1" onclick="run()')
         with self.assertRaises(Unsupported):
             form.export()
+        inverted = import_html(HTML)
+        inverted.edit(minimum="10", maximum="2")
+        with self.assertRaises(Unsupported):
+            inverted.export()
