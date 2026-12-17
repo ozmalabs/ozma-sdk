@@ -12,6 +12,8 @@
   replay updates per slot. Omitted effects no longer imply read-only WebMCP
   hints or an effect-free lost HTTP response.
 
+- Add a draft instruction map schema (`ozagia.instruction_map.v0`) with strict
+  and proposal modes, checked against Ozagia's validator and corpus.
 - Add draft C1 planning, admission and effective feedback, and a live
   instance/window/presentation identity companion to Application Graph v1.
 - Add conformance for graph Control, direct-owner incident response, and
