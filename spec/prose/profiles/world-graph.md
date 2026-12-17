@@ -26,6 +26,31 @@ application and project graph identities. The existing [Physical Scene IR](../..
 describes a display viewport, not a building or an inventory. [Spatial sampling](spatial-presentation.md)
 consumes resolved geometry, not the authority to place or operate equipment.
 
+## What a representation must preserve
+
+A claim of adequacy MUST name the work, recipients, conditions and time at
+which it matters. Include any valued experience, causal path, prevention or
+recovery guarantee. Showing a simulation of a live feed is not equivalent to
+receiving that feed, even if all displayed pixels agree. An illustrated room
+may itself be the requested experience. A transcript can preserve the facts
+while losing that experience. Report equivalence by obligation.
+
+For a finite decision brief, group admitted histories by what the recipient
+can actually distinguish in time. For **each whole group** there MUST be at
+least one action acceptable in every history in it, and a proposed decision
+MUST belong to that intersection. Otherwise obtain another distinction, find
+an acceptable alternative or report the unresolved decision. A revision hash
+can detect change without explaining what changed. Preserve a path to required
+detail or disclose the loss. A decision-sufficient projection does not relax
+native round-trip, evidence, access or retention obligations.
+
+Qualify separately whether the work reaches its recipient (**adequacy**),
+which expenditures contribute to it (**well-formedness**) and whether another
+admissible arrangement serves it at lower cost (**comparative efficiency**).
+Reopen the brief when a recipient, alternative or commitment was omitted.
+These are review questions, not mandatory per-frame metadata. See the
+[Graphic Equalisation review](../../../docs/world-workspace-ge-review.md).
+
 ## 1. World records
 
 | Record | Minimum meaning |

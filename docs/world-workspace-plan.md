@@ -11,6 +11,27 @@ belong in the Rust runtime and hosts; SDK owns shared contracts and fixtures.
 The [research comparison](world-workspace-research.md) maps external systems
 to the cases below. Use its negative cases as well as its successful mappings.
 
+## Graphic Equalisation acceptance checks
+
+Use the [worked review](world-workspace-ge-review.md) at the existing gates:
+
+* **WW0 / WG1:** write the question without prescribing a renderer or solution.
+  Name recipients, obligations, histories, acceptable actions, observations and
+  who pays over what period. Check the three-way Queen example, then introduce
+  an omitted recipient. Distinguish learning a fact from revising the question.
+* **TR2 / TR3 / PW2:** replay the interrupted redraw, hidden suffix and unrelated
+  edit cases. Test both a changed dependency and a genuinely independent edit.
+  Require recovery of decisive detail or explicit insufficiency. Verify one
+  receipt per owner-defined operation, not one per presentation or refresh.
+* **WG3 / PW3 / PW4:** disconnect the effect recipient after acceptance. Check
+  the missing outcome is detectable. Observe pressure upstream of prevention
+  and test recovery with a substitute before pricing unused capacity as waste.
+* **PW1 / WQ:** compare no change, removal and substitution, then combined load.
+  Report adequacy, contribution and relative cost separately. Mark each valued
+  path proposed, testable or established under named conditions. Record contrary
+  evidence and the condition for reversing the choice. Trace parity alone cannot
+  close these gates.
+
 ## Delivery order
 
 | ID | Needs | Lead | Deliverable and acceptance |
