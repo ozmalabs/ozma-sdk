@@ -56,6 +56,42 @@ fn bindings(generation: u64, split: bool, writers: usize) -> Vec<Binding> {
 }
 
 #[test]
+fn missing_or_ambiguous_mandatory_bindings_are_not_admitted() {
+    let mut f = fixture();
+    let mut snapshot = f["host_snapshot"].clone();
+    snapshot["selected"]["enabled"] = serde_json::json!(true);
+    assert_eq!(
+        verify(&f["intent"], &snapshot, &witnesses(), vec![], 128).verdict,
+        Verdict::Unknown
+    );
+    let mut duplicate = bindings(1, false, 1);
+    duplicate.push(duplicate[0].clone());
+    assert_eq!(
+        verify(&f["intent"], &snapshot, &witnesses(), duplicate, 128).verdict,
+        Verdict::Conflict
+    );
+}
+
+#[test]
+fn unimplemented_group_semantics_are_not_admitted() {
+    let mut f = fixture();
+    let mut snapshot = f["host_snapshot"].clone();
+    snapshot["selected"]["enabled"] = serde_json::json!(true);
+    f["intent"]["groups"][0]["relations"] = serde_json::json!(["mirroring"]);
+    assert_eq!(
+        verify(
+            &f["intent"],
+            &snapshot,
+            &witnesses(),
+            bindings(1, false, 1),
+            128
+        )
+        .verdict,
+        Verdict::Unknown
+    );
+}
+
+#[test]
 fn incompatible_profile_and_unavailable_surface_refuse() {
     let f = fixture();
     let mut snapshot = f["host_snapshot"].clone();

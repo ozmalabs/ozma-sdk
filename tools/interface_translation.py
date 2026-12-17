@@ -49,7 +49,9 @@ class _FormParser(HTMLParser):
         self.labels = []
         self.label_targets = []
         self.controls = []
+        self.form_depth = 0
         self.form_count = 0
+        self.label_depth = 0
         self.unsafe = False
 
     def handle_starttag(self, tag, attrs):
@@ -67,14 +69,22 @@ class _FormParser(HTMLParser):
         if any(name.lower().startswith("on") for name in attrs):
             raise Unsupported("HTML event handlers are not task bindings")
         if tag == "label":
-            if self.stack:
+            if self.label_depth:
                 raise Unsupported("nested labels are unsupported")
+            if not self.form_depth:
+                raise Unsupported("labels outside a form are unsupported")
+            self.label_depth = 1
             self.stack.append(attrs.get("for"))
         if tag == "form":
+            if self.form_depth:
+                raise Unsupported("nested forms are unsupported")
+            self.form_depth = 1
             self.form_count += 1
             if any(name in attrs for name in ("action", "method", "target", "name")):
                 raise Unsupported("form submission semantics are unbound")
         if tag == "input":
+            if not self.form_depth:
+                raise Unsupported("controls outside a form are unsupported")
             if any(name in attrs for name in ("form", "formaction", "formmethod", "formtarget")):
                 raise Unsupported("external form binding is unbound")
             if attrs.get("type", "text") not in {"text", "number", "checkbox", "range"}:
@@ -84,6 +94,11 @@ class _FormParser(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "label" and self.stack:
             self.label_targets.append(self.stack.pop())
+            self.label_depth = 0
+        if tag == "form":
+            if not self.form_depth:
+                raise Unsupported("unmatched form close")
+            self.form_depth = 0
 
     def handle_data(self, data):
         if self.stack and data.strip():
@@ -103,8 +118,8 @@ def import_html(source: bytes) -> Form:
     parser = _FormParser()
     parser.feed(_decode(source))
     parser.close()
-    if parser.unsafe or parser.form_count != 1 or len(parser.controls) != 1 or len(parser.labels) != 1:
-        raise Unsupported("requires one labelled inert input in exactly one form")
+    if parser.unsafe or parser.form_depth or parser.label_depth or parser.form_count != 1 or len(parser.label_targets) != 1 or len(parser.controls) != 1 or len(parser.labels) != 1:
+        raise Unsupported("requires one labelled inert input in exactly one closed form")
     control = parser.controls[0]
     if control.get("type", "text") not in {"number", "range"}:
         raise Unsupported("range edits require numeric input")
@@ -190,6 +205,10 @@ def _edit_qt(source: bytes, edits: dict[str, str | bool]) -> bytes:
         node.text = str(edits["label"])
     for key, value in edits.items():
         if key == "label": continue
+        if key == "disabled" and type(value) is not bool:
+            raise Unsupported("disabled edit must be boolean")
+        if key != "disabled" and not isinstance(value, str):
+            raise Unsupported(f"{key} edit must be text")
         target, prop, child = targets[key]
         node = target.find(f"property[@name='{prop}']/{child}")
         if node is None: raise Unsupported(f"missing {prop} property")

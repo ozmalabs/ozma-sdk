@@ -63,6 +63,8 @@ class InterfaceTranslation(unittest.TestCase):
         self.assertIsNotNone(extension)
         self.assertEqual(extension.get("token"), "opaque")
         self.assertEqual(extension.findtext("payload"), "keep")
+        with self.assertRaises(Unsupported):
+            import_qt(QT.replace(b"<connections/>", b"<connections><connection/></connections>"))
 
     def test_active_or_unbound_content_is_refused(self):
         with self.assertRaises(Unsupported):
@@ -74,6 +76,14 @@ class InterfaceTranslation(unittest.TestCase):
         form = import_html(b'<form><label for="x">x</label><input id="x" type="number"></form>')
         with self.assertRaises(Unsupported):
             form.edit(on_click="run")
+        with self.assertRaises(Unsupported):
+            import_html(b'<form><label for="first">Level</label><input id="first" type="number"><input id="second" type="number"></form>')
+        with self.assertRaises(Unsupported):
+            import_html(b'<label for="level">Level</label><form><input id="level" type="number"></form>')
+        with self.assertRaises(Unsupported):
+            import_html(b'<form><label for="level">Level</label><input id="level" type="number"></form><form></form>')
+        with self.assertRaises(Unsupported):
+            import_html(b'<form><label for="level">Level</label><input id="level" type="number" min="9" max="1"></form>')
         active_qt = QT.replace(b"<resources/>", b"<resources/><connections><connection><sender>level</sender><signal>valueChanged(int)</signal><receiver>Form</receiver><slot>accept()</slot></connection></connections>")
         with self.assertRaises(Unsupported):
             import_qt(active_qt)

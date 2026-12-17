@@ -199,6 +199,13 @@ fn group_check(
             .flatten()
             .filter_map(Value::as_str)
             .collect();
+        const IMPLEMENTED: &[&str] = &["same-surface", "writer-exclusivity"];
+        if relations
+            .iter()
+            .any(|relation| !IMPLEMENTED.contains(relation))
+        {
+            unknown = true;
+        }
         let assigned: Vec<_> = bindings
             .iter()
             .filter(|b| members.contains(&b.subject.as_str()))
@@ -206,7 +213,7 @@ fn group_check(
         let complete = members
             .iter()
             .all(|member| assigned.iter().any(|binding| binding.subject == *member));
-        if relations.contains("same-surface") || relations.contains("indivisible") {
+        if relations.contains("same-surface") {
             if !complete {
                 unknown = true;
             } else if assigned
@@ -336,6 +343,7 @@ pub fn verify(
     }
     let mut failed_must = false;
     let mut uncertain = false;
+    let mut active_must_subjects = BTreeSet::new();
     let empty = Vec::new();
     for rule in intent
         .get("rules")
@@ -366,6 +374,15 @@ pub fn verify(
             };
         }
         let condition = evaluate_condition(rule.get("condition"), snapshot);
+        if strength == Some("must") && condition == Condition::Active {
+            active_must_subjects.extend(
+                rule.get("subjects")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            );
+        }
         let outcome = match condition {
             Condition::Inactive => Outcome::Satisfied,
             _ => match rule.get("expression") {
@@ -407,6 +424,19 @@ pub fn verify(
             }
         }
     };
+    let mut binding_counts = BTreeMap::<&str, usize>::new();
+    for binding in &bindings {
+        *binding_counts.entry(&binding.subject).or_default() += 1;
+    }
+    if binding_counts.values().any(|count| *count > 1) {
+        uncertain = true;
+    }
+    if active_must_subjects
+        .iter()
+        .any(|subject| !binding_counts.contains_key(subject))
+    {
+        uncertain = true;
+    }
     let stale = bindings
         .iter()
         .any(|b| snapshot.get("generation").and_then(Value::as_u64) != Some(b.generation));
