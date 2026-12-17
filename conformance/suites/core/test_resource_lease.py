@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: MIT
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import sys
+import unittest
+
+from jsonschema import Draft202012Validator
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools"))
+from resource_lease import Claim, HostLeaseAuthorityModel, LeaseError
+
+SCHEMA = json.loads((ROOT / "spec/schemas/core/resource-lease-v1.schema.json").read_text())
+VECTOR = json.loads((ROOT / "conformance/golden/resource-lease-v1.json").read_text())
+GIB = 1 << 30
+DIMS = ("cpuMillis", "memoryBytes", "processCount", "storageBytes")
+
+
+def claim(request_id, *, memory, retained=0, epoch=4, revision=1, task_epoch=7):
+    return Claim(request_id, epoch, revision, ("mesh-a", "worker-a"),
+                 ("ozagia-bootstrap", f"task-{request_id}", task_epoch), "a" * 64,
+                 {"cpuMillis": 1000, "memoryBytes": memory, "processCount": 1,
+                  "storageBytes": 1024}, retained, 1000, "hard")
+
+
+def authority(*, memory=20 * GIB, reserve=2 * GIB):
+    return HostLeaseAuthorityModel(
+        "ozmaos-node-a", 4, 1,
+        {"cpuMillis": 8000, "memoryBytes": memory, "processCount": 100,
+         "storageBytes": 100 * GIB},
+        {"cpuMillis": 1000, "memoryBytes": reserve, "processCount": 5,
+         "storageBytes": GIB},
+        {dimension: "hard" for dimension in DIMS}, now_ms=1000,
+        capacity_valid_until_ms=2000)
+
+
+class ResourceLease(unittest.TestCase):
+    def test_schema_and_oom_vector(self):
+        Draft202012Validator.check_schema(SCHEMA)
+        Draft202012Validator(SCHEMA).validate(VECTOR["contract"])
+        request = {"request": VECTOR["scenario"]["requestTemplate"], "expectedRevision": 1}
+        self.assertEqual(request["request"]["expectedHostEpoch"], VECTOR["contract"]["hostEpoch"])
+        service = authority()
+        Draft202012Validator(SCHEMA).validate({**VECTOR["contract"], "requests": [request]})
+        Draft202012Validator(SCHEMA).validate({**VECTOR["contract"],
+                                              "events": VECTOR["lifecycle"]["events"]})
+        granted = []
+        for index in range(1, 6):
+            try:
+                granted.append(service.admit(claim(f"client-{index}", memory=6 * GIB,
+                                                   revision=service.revision)))
+            except LeaseError as error:
+                self.assertIn("capacity exceeded: memoryBytes", str(error))
+        self.assertEqual(len(granted), VECTOR["scenario"]["expectedGranted"])
+        self.assertEqual(5 - len(granted), VECTOR["scenario"]["expectedDenied"])
+        self.assertLessEqual(sum(x.request.resources["memoryBytes"] for x in granted), 18 * GIB)
+
+    def test_concurrent_clients_serialize_and_never_overbook(self):
+        service = authority(memory=38 * GIB, reserve=2 * GIB)
+        def request(index):
+            for _ in range(10):
+                try:
+                    expected = service.revision
+                    return service.admit(claim(f"parallel-{index}", memory=6 * GIB,
+                                               revision=expected)).lease_id
+                except LeaseError as error:
+                    if "revision conflict" not in str(error):
+                        return None
+            return None
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            first = list(pool.map(request, range(5)))
+        self.assertEqual(sum(value is not None for value in first), 5)
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            second = list(pool.map(request, range(5, 10)))
+        self.assertEqual(sum(value is not None for value in second), 1)
+        self.assertEqual(service._held("memoryBytes"), 36 * GIB)
+
+    def test_full_vector_failure_is_atomic_and_retry_is_bound(self):
+        service = authority()
+        bad = claim("partial", memory=19 * GIB)
+        with self.assertRaisesRegex(LeaseError, "memoryBytes"):
+            service.admit(bad)
+        self.assertEqual(service.leases, {})
+        self.assertEqual(service.revision, 1)
+        original = claim("same", memory=GIB)
+        self.assertEqual(service.admit(original), service.admit(original))
+        with self.assertRaisesRegex(LeaseError, "idempotency conflict"):
+            service.admit(claim("same", memory=2 * GIB))
+
+    def test_system_reserve_and_stale_capacity(self):
+        service = authority(memory=8 * GIB, reserve=2 * GIB)
+        service.admit(claim("fit", memory=6 * GIB))
+        with self.assertRaisesRegex(LeaseError, "memoryBytes"):
+            service.admit(claim("reserve", memory=1, revision=service.revision))
+        service = authority()
+        service.now_ms = 2001
+        with self.assertRaisesRegex(LeaseError, "observation expired"):
+            service.admit(claim("stale", memory=1))
+
+    def test_stale_epochs_and_task_claim_cannot_renew(self):
+        service = authority()
+        lease = service.admit(claim("renew", memory=GIB))
+        updated = service.renew(lease.lease_id, host_epoch=4, lease_epoch=1,
+                                fencing_token=lease.fencing_token, task_claim_epoch=7,
+                                expected_revision=service.revision, ttl_ms=1500)
+        self.assertEqual(updated.lease_epoch, 2)
+        for values in (
+            dict(host_epoch=4, lease_epoch=1, task_claim_epoch=7),
+            dict(host_epoch=4, lease_epoch=2, task_claim_epoch=8),
+            dict(host_epoch=3, lease_epoch=2, task_claim_epoch=7),
+        ):
+            with self.assertRaisesRegex(LeaseError, "stale or inactive"):
+                service.renew(lease.lease_id, fencing_token=lease.fencing_token,
+                              expected_revision=service.revision, ttl_ms=1000, **values)
+        service.advance_epoch()
+        with self.assertRaisesRegex(LeaseError, "stale or inactive"):
+            service.renew(lease.lease_id, host_epoch=4, lease_epoch=2,
+                          fencing_token=lease.fencing_token, task_claim_epoch=7,
+                          expected_revision=service.revision, ttl_ms=1000)
+        self.assertEqual(lease.phase, "recovery_hold")
+
+    def test_expiry_fence_and_release_require_drain_ack(self):
+        service = authority(memory=8 * GIB, reserve=2 * GIB)
+        lease = service.admit(claim("expire", memory=6 * GIB))
+        service.now_ms = lease.expires_at_ms
+        self.assertFalse(service.authorize(lease.lease_id, host_epoch=4, lease_epoch=1,
+                                           fencing_token=lease.fencing_token, task_claim_epoch=7))
+        token = service.expire_and_fence(lease.lease_id)
+        with self.assertRaisesRegex(LeaseError, "mismatch or undrained"):
+            service.confirm_release(lease.lease_id, host_epoch=4,
+                                    fencing_token=token, effects_drained=False)
+        with self.assertRaisesRegex(LeaseError, "capacity exceeded"):
+            service.admit(claim("still-held", memory=1, revision=service.revision))
+        service.confirm_release(lease.lease_id, host_epoch=4,
+                                fencing_token=token, effects_drained=True)
+        service.admit(claim("after-drain", memory=6 * GIB, revision=service.revision))
+
+    def test_process_death_does_not_reclaim_shared_memory(self):
+        service = authority(memory=10 * GIB, reserve=2 * GIB)
+        lease = service.admit(claim("shared", memory=2 * GIB, retained=2 * GIB))
+        service.now_ms = lease.expires_at_ms
+        self.assertFalse(service.authorize(lease.lease_id, host_epoch=4, lease_epoch=1,
+                                           fencing_token=lease.fencing_token, task_claim_epoch=7))
+        token = service.expire_and_fence(lease.lease_id)
+        service.confirm_release(lease.lease_id, host_epoch=4, fencing_token=token,
+                                effects_drained=True)
+        with self.assertRaisesRegex(LeaseError, "memoryBytes"):
+            service.admit(claim("after-death", memory=7 * GIB, revision=service.revision))
+        service.record_retained_allocation("shm-1", lease.lease_id, token, 2 * GIB)
+        service.confirm_reclamation("shm-1", host_epoch=4, lease_id=lease.lease_id,
+                                    fencing_token=token)
+        service.confirm_reclamation("shm-1", host_epoch=4, lease_id=lease.lease_id,
+                                    fencing_token=token)
+        service.admit(claim("after-reclaim", memory=7 * GIB, revision=service.revision))
+        with self.assertRaisesRegex(LeaseError, "receipt"):
+            service.record_retained_allocation("shm-1", lease.lease_id, token, GIB)
+
+    def test_minimum_enforcement_refuses_weaker_backend(self):
+        service = authority()
+        service.enforcement["memoryBytes"] = "best_effort"
+        with self.assertRaisesRegex(LeaseError, "enforcement below requested minimum"):
+            service.admit(claim("requires-hard-memory", memory=GIB))
+        best_effort = Claim(**(claim("accept-best-effort", memory=GIB).__dict__ |
+                               {"minimum_enforcement": "best_effort"}))
+        self.assertEqual(service.admit(best_effort).phase, "active")
+
+    def test_task_claim_is_not_a_host_lease(self):
+        task_claim = VECTOR["scenario"]["requests"][0]
+        self.assertNotIn("hostEpoch", task_claim)
+        self.assertNotIn("leaseEpoch", task_claim)
+        self.assertNotIn("fencingToken", task_claim)
+
+
+if __name__ == "__main__":
+    unittest.main()

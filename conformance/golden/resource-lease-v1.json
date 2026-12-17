@@ -1,0 +1,60 @@
+{
+  "contract": {
+    "schema": "org.ozma.resource-lease/1",
+    "host": "ozmaos-node-a",
+    "hostEpoch": 4,
+    "revision": 1,
+    "capacity": {
+      "observedAtMs": 1000,
+      "validUntilMs": 2000,
+      "available": {"cpuMillis": 8000, "memoryBytes": 21474836480, "processCount": 100, "storageBytes": 107374182400},
+      "systemReserve": {"cpuMillis": 1000, "memoryBytes": 2147483648, "processCount": 5, "storageBytes": 1073741824},
+      "enforcement": {"cpuMillis": "hard", "memoryBytes": "hard", "processCount": "hard", "storageBytes": "hard"}
+    },
+    "requests": [], "leases": [], "retainedAllocations": [], "events": []
+  },
+  "schema": "org.ozma.resource-lease/1",
+  "host": "ozmaos-node-a",
+  "hostEpoch": 4,
+  "revision": 1,
+  "capacity": {
+    "observedAtMs": 1000,
+    "validUntilMs": 2000,
+    "available": {"cpuMillis": 8000, "memoryBytes": 21474836480, "processCount": 100, "storageBytes": 107374182400},
+    "systemReserve": {"cpuMillis": 1000, "memoryBytes": 2147483648, "processCount": 5, "storageBytes": 1073741824},
+    "enforcement": {"cpuMillis": "hard", "memoryBytes": "hard", "processCount": "hard", "storageBytes": "hard"}
+  },
+  "scenario": {
+    "name": "five-clients-20GiB-free-6GiB-each",
+    "requests": [
+      {"requestId": "client-1", "memoryBytes": 6442450944},
+      {"requestId": "client-2", "memoryBytes": 6442450944},
+      {"requestId": "client-3", "memoryBytes": 6442450944},
+      {"requestId": "client-4", "memoryBytes": 6442450944},
+      {"requestId": "client-5", "memoryBytes": 6442450944}
+    ],
+    "expectedGranted": 3,
+    "expectedDenied": 2,
+    "requestTemplate": {"requestId": "client-1", "expectedHostEpoch": 4, "owner": {"mesh": "mesh-a", "id": "worker-a"}, "taskClaim": {"source": "ozagia-bootstrap", "taskId": "B3", "claimEpoch": 9, "claimReceipt": "task-claim-receipt-9"}, "workloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "resources": {"cpuMillis": 1000, "memoryBytes": 6442450944, "processCount": 1, "storageBytes": 1024}, "retainedSharedMemoryBytes": 0, "ttlMs": 60000, "minimumEnforcement": "hard"},
+    "expectedMaximumHeldBytes": 19327352832,
+    "reason": "20 GiB observed minus 2 GiB system reserve leaves 18 GiB; claims are serialized by one durable host authority"
+  },
+  "lifecycle": {
+    "events": [
+      {"kind": "renew", "leaseId": "host-lease-1", "hostEpoch": 4, "leaseEpoch": 1, "fencingToken": 1, "taskClaimEpoch": 9, "expectedRevision": 2, "ttlMs": 60000},
+      {"kind": "fence", "leaseId": "host-lease-1", "hostEpoch": 4, "leaseEpoch": 2, "previousFencingToken": 1, "requiredFencingToken": 2, "reason": "expired"},
+      {"kind": "enforcement", "leaseId": "host-lease-1", "resource": "memoryBytes", "strength": "hard", "source": "ozmaos-cgroup-v2", "observedAtMs": 2000, "detailDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+      {"kind": "release", "leaseId": "host-lease-1", "hostEpoch": 4, "leaseEpoch": 2, "acceptedFencingToken": 2, "effectsDrained": true, "reportId": "drain-report-2"},
+      {"kind": "reclaim", "allocationId": "shm-1", "hostEpoch": 4, "leaseId": "host-lease-1", "fencingToken": 2, "bytes": 536870912, "reclaimedAtMs": 2100, "reportId": "shm-reclaim-1"}
+    ],
+    "renewalAdvancesLeaseEpoch": true,
+    "staleLeaseEpochRejected": true,
+    "staleHostEpochRejected": true,
+    "expiryDeniesUseButRetainsCapacity": true,
+    "processDeathDoesNotReclaimSharedMemory": true,
+    "releaseRequiresNewerFenceAndDrainedEffects": true,
+    "retainedMemoryRequiresExplicitHostReclamation": true,
+    "partialVectorFailureLeavesNoReservation": true,
+    "concurrentRequestsSerializeAgainstOneCapacityRevision": true
+  }
+}
