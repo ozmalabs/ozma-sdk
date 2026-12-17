@@ -66,6 +66,27 @@ identify supported operations and revision, required grants, and the evidence
 each operation can actually return. A prepared or reserved pipeline is not
 necessarily admitted or active. Never infer activation from preparation alone.
 
+## First use, repeat use and change
+
+Apply [do not repeat settled work](../core/reference.md#do-not-repeat-settled-work).
+For “show this camera here”, distinguish four cases:
+
+| Available knowledge | Next step | Unnecessary work |
+|---|---|---|
+| First use, acceptable baseline and safe rejection | Request playback with the baseline as the candidate; validate at the owner | Enumerate every supported format before trying one |
+| Reopen after success, same relevant conditions | Propose the effective setting that worked, subject to current intent | Repeat the successful search or start with a worse generic default |
+| Already playing, continuing intent satisfied | Keep the route; attach a view if needed and permitted | Restart, reserve twice or interrupt another viewer |
+| Decoder changes, selected format definitely refused | Use the returned constraint to reconsider the affected hop and dependent choices | Discard unrelated knowledge or retry the same rejected candidate in a loop |
+
+Distinguish a required profile baseline from a likely preference. Prior success
+means the requested result was observed at the relevant boundary, not merely
+that setup returned success. Scope remembered choices to relevant identities,
+content, policy and operating conditions. Reuse across unrelated revisions;
+do not transfer a private choice across principals or rely on a recycled address.
+If a refusal concerns access, do not probe formats to circumvent it. If the
+reply is lost, reconcile with the owner. Existing plan approval, freshness,
+lease and protocol requirements still apply. A candidate hint cannot renew them.
+
 ## Evidence and switches
 
 Keep source, subject/binding, observation time, coverage and freshness

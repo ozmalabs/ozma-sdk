@@ -4,6 +4,21 @@
 the relevant profile. This index does not promote existing drafts to stable
 contracts or claim that runtime implementations already conform.
 
+## Design ethos
+
+> **Easy things automatic. Hard things easy. Amazing things possible.**
+
+Use the same request to test all three: “Show this camera here.”
+
+* **Easy things automatic.** Start with a suitable default, remember what
+  worked and keep what is already working. What work can disappear entirely?
+* **Hard things easy.** If the route breaks, resolve the changed constraint.
+  Ask the person only for a choice that matters to them, such as whether extra
+  delay is acceptable. What complexity still falls on the wrong participant?
+* **Amazing things possible.** Let “here” be a screen inside a virtual workshop
+  invented years after the camera shipped. Can the two work together without
+  anyone having to engineer that particular combination?
+
 ## Common model
 
 | Term | Meaning |
@@ -35,6 +50,34 @@ Optional artistic choices can specialize a working result. If required meaning
 is missing, report the precise gap; extend the reusable vocabulary or endpoint
 capability rather than guessing from names or adding a pair exception. This
 does not imply every combination is meaningful or qualified for every use.
+
+## Do not repeat settled work
+
+Independent composition removes work across partners. Continuity removes work
+across uses. **What would a fresh answer change before the next action?** If
+nothing, omit the inquiry. Do not require every use to start with discovery,
+negotiation, plan reconstruction or a new session. Apply this rule recursively:
+moving a probe from the caller into a broker does not eliminate it.
+
+* If a continuing intent is already satisfied with sufficient current evidence,
+  leave it running. A new one-shot operation is not a continuing intent.
+* Honor explicit choices and hard constraints. Prefer a still-applicable known
+  good setting over a generic expectation, absent a reason to change. On first
+  contact a profile default alone may suffice to choose what to try. Neither
+  expectation nor history establishes present support, admission or permission.
+* Where rejection is cheap and has no effect, request the desired operation
+  directly and let the owner check its preconditions as part of execution.
+  A separate support query is unnecessary. Where trying could cause harm,
+  consume a scarce resource or violate an obligation, obtain the missing fact
+  first. Retain required checks; avoid redundant exchanges to perform them.
+* On a relevant change or definite refusal, repair only the affected decision.
+  Prefer existing feedback to additional polling. Bound recovery and distinguish
+  refusal from an unknown outcome. Do not replay an uncertain effect.
+
+Account for the cost of remembering, checking and maintaining state as well as
+the work avoided. A default can outperform a cache that requires contacting a
+remote service. No universal cache, heartbeat or always-open path is required.
+See [signal routing examples](../profiles/routing.md#first-use-repeat-use-and-change).
 
 ## Intent and authority
 

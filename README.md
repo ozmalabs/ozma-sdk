@@ -1,5 +1,7 @@
 # Ozma SDK
 
+> **Easy things automatic. Hard things easy. Amazing things possible.**
+
 **MIT-licensed specifications, schemas and authoring libraries for building
 Ozma widgets, applications, modules, device definitions and clients — in any
 language.**

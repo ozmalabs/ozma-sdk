@@ -108,6 +108,52 @@ choices. The defect is needing new knowledge **of how those two implementations
 work together** before a compatible choice can work. Separate that cost from
 the cost of art, routing, policy, discovery and integration testing.
 
+## The time dimension: pay for a change, not every use
+
+Eliminating pair adapters still permits a perfectly generic system to repeat
+the same expensive conversation forever. Compare `K` uses with `D` relevant
+changes. Aim to make discovery and selection track unresolved changes rather
+than uses. There can be **zero** preliminary support requests even on first
+use. This is not an O(D) claim about media delivery, authentication, concurrent
+admission or the cost of detecting change.
+
+Three different ways to save work:
+
+* **Avoid the question.** A good default with cheap, side-effect-free rejection
+  lets the first useful request also test the assumption. A remembered setting
+  can improve the choice. HTTP [If-Match](https://www.rfc-editor.org/rfc/rfc9110#section-13.1.1)
+  illustrates checking a precondition at the owner in the request itself.
+* **Reuse the answer.** Keep the last effective choice at the appropriate
+  scope, or derive it from evidence already carried by normal traffic. Cache
+  only what costs less to retain than to recover. A historical success supplies
+  a candidate, not an assertion about a new resource incarnation.
+* **Preserve the result.** Keep a useful existing route when feasible. Compare
+  its idle bandwidth, energy, privacy and lease costs with reopening. A stopped
+  route can still leave a useful remembered preference.
+
+**RTSP comparison.** Instrument an actual cold and repeated player trace.
+`OPTIONS → DESCRIBE → SETUP → PLAY` is a possible trace, not a mandatory four
+round trips. [RTSP 2.0 §13](https://www.rfc-editor.org/rfc/rfc7826#section-13)
+separates method discovery, presentation description, transport/session setup
+and playback. A client may already have a description; SETUP can offer transport
+alternatives. [Pipelining](https://www.rfc-editor.org/rfc/rfc7826#section-18.33)
+can overlap requests. Overlapping work, eliminating it and retaining the session
+are different savings. A new upstream RTSP session still needs its protocol
+setup even when Ozma already knows a working selection. Charge that work to
+the route. Avoiding a probe does not require replayable transport early data;
+see [TLS 1.3 §8](https://www.rfc-editor.org/rfc/rfc8446#section-8).
+
+**Replay test:** run the same request cold, after teardown, while active,
+after an unrelated edit, after an incompatible change and after a lost reply.
+Include a costly or irreversible operation where a preliminary check is justified.
+Count support-only probes, full plan searches, setup operations, serial round
+trips, bytes and time to first usable receiver output on both sides of the
+bridge. Record idle costs and failed attempts too. Require zero support-only
+probes on the safe default and applicable warm paths, zero restarts for an
+already satisfied continuing intent, bounded recovery and no duplicate effects.
+Report mandatory legacy work separately. These are proposed gates, not measured
+RTSP performance or claims about the current Ozma runtime.
+
 ## First falsifiable experiment
 
 1. Publish the role contract, supported outcomes and rejection cases before
