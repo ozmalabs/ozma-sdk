@@ -1,0 +1,36 @@
+name: Media profile conformance
+
+on:
+  push:
+    paths:
+      - 'conformance/golden/media/**'
+      - 'conformance/suites/media/**'
+      - 'spec/schemas/media/**'
+      - 'spec/prose/profiles/media-format.md'
+      - 'spec/registry.json'
+      - 'spec/README.md'
+      - '.github/workflows/media-conformance.yml'
+  pull_request:
+    paths:
+      - 'conformance/golden/media/**'
+      - 'conformance/suites/media/**'
+      - 'spec/schemas/media/**'
+      - 'spec/prose/profiles/media-format.md'
+      - 'spec/registry.json'
+      - 'spec/README.md'
+      - '.github/workflows/media-conformance.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  schema-and-fact-semantics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'jsonschema>=4.22,<5'
+      - run: python3 -m unittest discover -s conformance/suites/media -v
+      - run: python3 -m unittest discover -s conformance/suites/core -p 'test_snapshot.py' -v

@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/media/format-v1.schema.json",
+  "title": "Ozma Media Format v1",
+  "description": "A revision-bound container and track description with explicit property evidence and unknown states.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "source_revision", "container", "tracks"],
+  "properties": {
+    "schema": {"const": "org.ozma.media-format/1"},
+    "source_revision": {"type": "string", "minLength": 1},
+    "container": {"$ref": "#/$defs/StringFact"},
+    "delivery": {"$ref": "#/$defs/Delivery"},
+    "tracks": {
+      "type": "array",
+      "description": "Track IDs must be unique within this source revision; conforming consumers reject duplicates.",
+      "items": {"oneOf": [
+        {"$ref": "#/$defs/VideoTrack"},
+        {"$ref": "#/$defs/AudioTrack"},
+        {"$ref": "#/$defs/TextTrack"},
+        {"$ref": "#/$defs/MetadataTrack"}
+      ]}
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Provider or profile extensions namespaced by reverse-DNS owner.",
+      "propertyNames": {"pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*$"},
+      "additionalProperties": {"type": "object"}
+    }
+  },
+  "$defs": {
+    "Evidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["basis", "source", "observed_at"],
+      "properties": {
+        "basis": {"enum": ["declared", "probed", "measured", "inferred"]},
+        "source": {"type": "string", "minLength": 1},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "observed_at": {"type": "string", "format": "date-time"},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "reference": {"type": "string", "minLength": 1}
+      }
+    },
+    "UnknownFact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "reason"],
+      "properties": {
+        "state": {"const": "unknown"},
+        "reason": {"enum": ["not_observed", "probe_unsupported", "redacted", "not_applicable"]}
+      }
+    },
+    "StringConflictFact": {"type": "object", "additionalProperties": false, "required": ["state", "claims"], "properties": {"state": {"const": "conflict"}, "claims": {"type": "array", "minItems": 2, "items": {"type": "object", "additionalProperties": false, "required": ["value", "evidence"], "properties": {"value": {"type": "string", "minLength": 1}, "evidence": {"$ref": "#/$defs/Evidence"}}}}}},
+    "PositiveIntegerConflictFact": {"type": "object", "additionalProperties": false, "required": ["state", "claims"], "properties": {"state": {"const": "conflict"}, "claims": {"type": "array", "minItems": 2, "items": {"type": "object", "additionalProperties": false, "required": ["value", "evidence"], "properties": {"value": {"type": "integer", "minimum": 1}, "evidence": {"$ref": "#/$defs/Evidence"}}}}}},
+    "NonNegativeIntegerConflictFact": {"type": "object", "additionalProperties": false, "required": ["state", "claims"], "properties": {"state": {"const": "conflict"}, "claims": {"type": "array", "minItems": 2, "items": {"type": "object", "additionalProperties": false, "required": ["value", "evidence"], "properties": {"value": {"type": "integer", "minimum": 0}, "evidence": {"$ref": "#/$defs/Evidence"}}}}}},
+    "PositiveNumberConflictFact": {"type": "object", "additionalProperties": false, "required": ["state", "claims"], "properties": {"state": {"const": "conflict"}, "claims": {"type": "array", "minItems": 2, "items": {"type": "object", "additionalProperties": false, "required": ["value", "evidence"], "properties": {"value": {"type": "number", "exclusiveMinimum": 0}, "evidence": {"$ref": "#/$defs/Evidence"}}}}}},
+    "NumberConflictFact": {"type": "object", "additionalProperties": false, "required": ["state", "claims"], "properties": {"state": {"const": "conflict"}, "claims": {"type": "array", "minItems": 2, "items": {"type": "object", "additionalProperties": false, "required": ["value", "evidence"], "properties": {"value": {"type": "number"}, "evidence": {"$ref": "#/$defs/Evidence"}}}}}},
+    "BooleanConflictFact": {"type": "object", "additionalProperties": false, "required": ["state", "claims"], "properties": {"state": {"const": "conflict"}, "claims": {"type": "array", "minItems": 2, "items": {"type": "object", "additionalProperties": false, "required": ["value", "evidence"], "properties": {"value": {"type": "boolean"}, "evidence": {"$ref": "#/$defs/Evidence"}}}}}},
+    "StringFact": {"oneOf": [
+      {"type": "object", "additionalProperties": false, "required": ["state", "value", "evidence"], "properties": {"state": {"const": "known"}, "value": {"type": "string", "minLength": 1}, "evidence": {"$ref": "#/$defs/Evidence"}}},
+      {"$ref": "#/$defs/UnknownFact"}, {"$ref": "#/$defs/StringConflictFact"}
+    ]},
+    "PositiveIntegerFact": {"oneOf": [
+      {"type": "object", "additionalProperties": false, "required": ["state", "value", "evidence"], "properties": {"state": {"const": "known"}, "value": {"type": "integer", "minimum": 1}, "evidence": {"$ref": "#/$defs/Evidence"}}},
+      {"$ref": "#/$defs/UnknownFact"}, {"$ref": "#/$defs/PositiveIntegerConflictFact"}
+    ]},
+    "NonNegativeIntegerFact": {"oneOf": [
+      {"type": "object", "additionalProperties": false, "required": ["state", "value", "evidence"], "properties": {"state": {"const": "known"}, "value": {"type": "integer", "minimum": 0}, "evidence": {"$ref": "#/$defs/Evidence"}}},
+      {"$ref": "#/$defs/UnknownFact"}, {"$ref": "#/$defs/NonNegativeIntegerConflictFact"}
+    ]},
+    "PositiveNumberFact": {"oneOf": [
+      {"type": "object", "additionalProperties": false, "required": ["state", "value", "evidence"], "properties": {"state": {"const": "known"}, "value": {"type": "number", "exclusiveMinimum": 0}, "evidence": {"$ref": "#/$defs/Evidence"}}},
+      {"$ref": "#/$defs/UnknownFact"}, {"$ref": "#/$defs/PositiveNumberConflictFact"}
+    ]},
+    "BooleanFact": {"oneOf": [
+      {"type": "object", "additionalProperties": false, "required": ["state", "value", "evidence"], "properties": {"state": {"const": "known"}, "value": {"type": "boolean"}, "evidence": {"$ref": "#/$defs/Evidence"}}},
+      {"$ref": "#/$defs/UnknownFact"}, {"$ref": "#/$defs/BooleanConflictFact"}
+    ]},
+    "JsonFact": {"oneOf": [
+      {"type": "object", "additionalProperties": false, "required": ["state", "value", "evidence"], "properties": {"state": {"const": "known"}, "value": {"not": {"type": "null"}}, "evidence": {"$ref": "#/$defs/Evidence"}}},
+      {"$ref": "#/$defs/UnknownFact"},
+      {"type": "object", "additionalProperties": false, "required": ["state", "claims"], "properties": {"state": {"const": "conflict"}, "claims": {"type": "array", "minItems": 2, "items": {"type": "object", "additionalProperties": false, "required": ["value", "evidence"], "properties": {"value": {"not": {"type": "null"}}, "evidence": {"$ref": "#/$defs/Evidence"}}}}}}
+    ]},
+    "ChoiceFact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "value", "evidence"],
+      "properties": {
+        "state": {"const": "known"},
+        "value": {"type": "string", "minLength": 1},
+        "evidence": {"$ref": "#/$defs/Evidence"}
+      }
+    },
+    "EnumFact": {"oneOf": [
+      {"$ref": "#/$defs/ChoiceFact"},
+      {"$ref": "#/$defs/UnknownFact"}, {"$ref": "#/$defs/StringConflictFact"}
+    ]},
+    "Color": {
+      "type": "object", "additionalProperties": false,
+      "required": ["primaries", "transfer", "matrix", "range"],
+      "properties": {
+        "primaries": {"$ref": "#/$defs/StringFact"},
+        "transfer": {"$ref": "#/$defs/StringFact"},
+        "matrix": {"$ref": "#/$defs/StringFact"},
+        "range": {"$ref": "#/$defs/StringFact"}
+      }
+    },
+    "Hdr": {
+      "type": "object", "additionalProperties": false,
+      "required": ["present", "format", "dolby_vision_profile", "dolby_vision_level", "dolby_vision_compatibility_id", "dolby_vision_rpu_present", "dolby_vision_base_layer_present", "dolby_vision_enhancement_layer_present", "mastering_display", "content_light", "dynamic_metadata"],
+      "properties": {
+        "present": {"$ref": "#/$defs/BooleanFact"},
+        "format": {"$ref": "#/$defs/StringFact"},
+        "dolby_vision_profile": {"$ref": "#/$defs/PositiveIntegerFact"},
+        "dolby_vision_level": {"$ref": "#/$defs/PositiveIntegerFact"},
+        "dolby_vision_compatibility_id": {"$ref": "#/$defs/NonNegativeIntegerFact"},
+        "dolby_vision_rpu_present": {"$ref": "#/$defs/BooleanFact"},
+        "dolby_vision_base_layer_present": {"$ref": "#/$defs/BooleanFact"},
+        "dolby_vision_enhancement_layer_present": {"$ref": "#/$defs/BooleanFact"},
+        "mastering_display": {"$ref": "#/$defs/JsonFact"},
+        "content_light": {"$ref": "#/$defs/JsonFact"},
+        "dynamic_metadata": {"$ref": "#/$defs/JsonFact"}
+      }
+    },
+    "Delivery": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "protocol": {"$ref": "#/$defs/StringFact"},
+        "segmentation": {"$ref": "#/$defs/StringFact"},
+        "encryption_state": {"$ref": "#/$defs/StringFact"},
+        "seekable": {"$ref": "#/$defs/BooleanFact"},
+        "live_window_ms": {"$ref": "#/$defs/NonNegativeIntegerFact"}
+      }
+    },
+    "TrackBase": {
+      "type": "object",
+      "required": ["track_id", "kind"],
+      "properties": {
+        "track_id": {"type": "string", "minLength": 1},
+        "language": {"$ref": "#/$defs/StringFact"},
+        "role": {"$ref": "#/$defs/StringFact"}
+      }
+    },
+    "VideoTrack": {
+      "allOf": [
+        {"$ref": "#/$defs/TrackBase"},
+        {"type": "object", "additionalProperties": false,
+           "required": ["kind", "codec", "profile", "level", "tier", "pixel_format", "width", "height", "frame_rate", "frame_rate_mode", "interlace", "chroma_subsampling", "bit_depth", "bitrate_bps", "color", "hdr"],
+         "properties": {
+           "track_id": {"type": "string", "minLength": 1}, "kind": {"const": "video"},
+           "language": {"$ref": "#/$defs/StringFact"}, "role": {"$ref": "#/$defs/StringFact"},
+           "codec": {"$ref": "#/$defs/StringFact"}, "profile": {"$ref": "#/$defs/StringFact"}, "level": {"$ref": "#/$defs/JsonFact"}, "tier": {"$ref": "#/$defs/StringFact"},
+           "pixel_format": {"$ref": "#/$defs/StringFact"}, "width": {"$ref": "#/$defs/PositiveIntegerFact"}, "height": {"$ref": "#/$defs/PositiveIntegerFact"},
+           "frame_rate": {"$ref": "#/$defs/PositiveNumberFact"}, "frame_rate_mode": {"$ref": "#/$defs/EnumFact"}, "interlace": {"$ref": "#/$defs/EnumFact"},
+           "chroma_subsampling": {"$ref": "#/$defs/StringFact"}, "bit_depth": {"$ref": "#/$defs/PositiveIntegerFact"}, "bitrate_bps": {"$ref": "#/$defs/NonNegativeIntegerFact"},
+           "color": {"$ref": "#/$defs/Color"}, "hdr": {"$ref": "#/$defs/Hdr"}
+         }}
+      ]
+    },
+    "AudioTrack": {
+      "allOf": [
+        {"$ref": "#/$defs/TrackBase"},
+        {"type": "object", "additionalProperties": false,
+         "required": ["kind", "codec", "profile", "sample_rate", "channel_layout", "bit_depth", "bitrate_bps", "loudness_lufs"],
+         "properties": {
+           "track_id": {"type": "string", "minLength": 1}, "kind": {"const": "audio"},
+           "language": {"$ref": "#/$defs/StringFact"}, "role": {"$ref": "#/$defs/StringFact"},
+           "codec": {"$ref": "#/$defs/StringFact"}, "profile": {"$ref": "#/$defs/StringFact"}, "sample_rate": {"$ref": "#/$defs/PositiveIntegerFact"},
+           "channel_layout": {"$ref": "#/$defs/StringFact"}, "bit_depth": {"$ref": "#/$defs/PositiveIntegerFact"}, "bitrate_bps": {"$ref": "#/$defs/NonNegativeIntegerFact"},
+           "loudness_lufs": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["state", "value", "evidence"], "properties": {"state": {"const": "known"}, "value": {"type": "number"}, "evidence": {"$ref": "#/$defs/Evidence"}}}, {"$ref": "#/$defs/UnknownFact"}, {"$ref": "#/$defs/NumberConflictFact"}]}
+         }}
+      ]
+    },
+    "TextTrack": {
+      "allOf": [
+        {"$ref": "#/$defs/TrackBase"},
+        {"type": "object", "additionalProperties": false,
+         "required": ["kind", "codec", "representation", "forced", "sdh", "rendering"],
+         "properties": {
+           "track_id": {"type": "string", "minLength": 1}, "kind": {"enum": ["subtitle", "caption"]},
+           "language": {"$ref": "#/$defs/StringFact"}, "role": {"$ref": "#/$defs/StringFact"},
+           "codec": {"$ref": "#/$defs/StringFact"}, "representation": {"$ref": "#/$defs/EnumFact"},
+           "forced": {"$ref": "#/$defs/BooleanFact"}, "sdh": {"$ref": "#/$defs/BooleanFact"},
+           "rendering": {"$ref": "#/$defs/EnumFact"}
+         }}
+      ]
+    },
+    "MetadataTrack": {
+      "allOf": [
+        {"$ref": "#/$defs/TrackBase"},
+        {"type": "object", "additionalProperties": false,
+         "required": ["kind", "codec"],
+         "properties": {
+           "track_id": {"type": "string", "minLength": 1}, "kind": {"const": "metadata"},
+           "language": {"$ref": "#/$defs/StringFact"}, "role": {"$ref": "#/$defs/StringFact"}, "codec": {"$ref": "#/$defs/StringFact"}
+         }}
+      ]
+    }
+  }
+}

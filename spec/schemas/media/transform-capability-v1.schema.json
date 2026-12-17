@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/media/transform-capability-v1.schema.json",
+  "title": "Ozma Media Transform Capability v1",
+  "description": "One declared transformation from an input predicate to an output predicate, with loss, resource, timing and verification evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "capability_id", "revision", "provider", "execution_instance", "operation", "input", "output", "effects", "resources", "latency", "verification"],
+  "properties": {
+    "schema": {"const": "org.ozma.media-transform-capability/1"},
+    "capability_id": {"type": "string", "minLength": 1},
+    "revision": {"type": "string", "minLength": 1},
+    "provider": {"type": "string", "minLength": 1},
+    "execution_instance": {"type": "string", "minLength": 1},
+    "operation": {"enum": ["passthrough", "remux", "video_encode", "audio_encode", "color_convert", "tone_map", "subtitle_convert", "subtitle_burn_in"]},
+    "input": {"$ref": "#/$defs/Predicate"},
+    "output": {"$ref": "#/$defs/Predicate"},
+    "preconditions": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "effects": {
+      "type": "array", "minItems": 1,
+      "items": {"$ref": "#/$defs/Effect"}
+    },
+    "resources": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/Resource"},
+      "uniqueItems": true
+    },
+    "latency": {"$ref": "#/$defs/Latency"},
+    "verification": {"$ref": "#/$defs/Verification"},
+    "extensions": {
+      "type": "object", "propertyNames": {"pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*$"},
+      "additionalProperties": {"type": "object"}
+    }
+  },
+  "$defs": {
+    "Predicate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["track_kind", "properties"],
+      "properties": {
+        "track_kind": {"enum": ["video", "audio", "subtitle", "caption", "metadata"]},
+        "properties": {
+          "type": "object",
+          "description": "Required property values; absent fields are unconstrained, while unknown never satisfies a named value.",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {"anyOf": [
+            {"type": ["string", "number", "integer", "boolean"]},
+            {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": ["string", "number", "integer", "boolean"]}}
+          ]}
+        }
+      }
+    },
+    "Effect": {
+      "type": "object", "additionalProperties": false,
+      "required": ["property", "effect", "quality_loss"],
+      "properties": {
+        "property": {"type": "string", "minLength": 1},
+        "effect": {"enum": ["preserve", "change", "drop", "unknown"]},
+        "quality_loss": {"enum": ["none", "lossless", "bounded", "unbounded", "not_applicable", "unknown"]},
+        "quality_loss_bound": {"type": "number", "minimum": 0, "maximum": 1},
+        "evidence": {"$ref": "#/$defs/Evidence"}
+      },
+      "allOf": [
+        {"if": {"required": ["quality_loss"], "properties": {"quality_loss": {"const": "bounded"}}}, "then": {"required": ["quality_loss_bound"]}},
+        {"if": {"required": ["quality_loss"], "properties": {"quality_loss": {"const": "none"}}}, "then": {"properties": {"quality_loss_bound": {"const": 0}}}}
+      ]
+    },
+    "Resource": {
+      "type": "object", "additionalProperties": false,
+      "required": ["resource_id", "amount", "unit"],
+      "properties": {
+        "resource_id": {"type": "string", "minLength": 1},
+        "amount": {"type": "number", "exclusiveMinimum": 0},
+        "unit": {"enum": ["bytes", "bytes_per_second", "cpu_cores", "gpu_units", "memory_bytes", "sessions"]},
+        "evidence": {"$ref": "#/$defs/Evidence"}
+      }
+    },
+    "Latency": {
+      "type": "object", "additionalProperties": false,
+      "required": ["estimate_ms", "basis", "evidence"],
+      "properties": {
+        "estimate_ms": {"type": "integer", "minimum": 0},
+        "basis": {"enum": ["declared", "measured"]},
+        "evidence": {"$ref": "#/$defs/Evidence"}
+      }
+    },
+    "Evidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "observed_at"],
+      "properties": {
+        "source": {"type": "string", "minLength": 1},
+        "observed_at": {"type": "string", "format": "date-time"},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "reference": {"type": "string", "minLength": 1}
+      }
+    },
+    "Verification": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {"enum": ["declared", "discovered", "locally_verified", "qualified"]},
+        "evidence": {"$ref": "#/$defs/Evidence"},
+        "scope": {"type": "string", "minLength": 1}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"enum": ["locally_verified", "qualified"]}}}, "then": {"required": ["evidence", "scope"]}}
+      ]
+    }
+  }
+}

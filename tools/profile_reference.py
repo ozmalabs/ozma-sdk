@@ -87,10 +87,16 @@ def hottest_group(group, at, missing):
     return {"coverage": coverage, "value": value, "contributors": sorted(readings)}
 
 
-def can_switch(preference, offer, *, authorized, seek_generation, prepared_generation, pause_ms):
+def can_switch(preference, offer, *, authorized, seek_generation, prepared_generation, pause_ms,
+               same_session, current_grant_active, target_grant_id, position_ms,
+               target_position_ms, required_tracks_preserved):
     return (offer['representation'] == preference['upgradeWhenReady']
             and offer['edition'] == preference['edition'] and offer['state'] == 'ready'
             and authorized and prepared_generation == seek_generation
+            and same_session and current_grant_active
+            and target_grant_id == offer.get('grantId') and bool(target_grant_id)
+            and position_ms is not None and position_ms == target_position_ms
+            and required_tracks_preserved
             and 0 <= pause_ms <= preference['maxInterruptionMs'])
 
 

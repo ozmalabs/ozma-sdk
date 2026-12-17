@@ -115,6 +115,13 @@ The runtime currently has only a version-scoped opaque snapshot boundary in
    application layer, not just embedding the server. The upstream manifest
    declares Apache-2.0, but pin and re-audit a commit before forking or copying.
    Do not treat the snapshot boundary as a qualified restore.
+   The runtime now contains a small WebSocket frame client pinned to upstream
+   commit `b846c8e7092d3a545561f5bf79f7d50784f28cda`, plus tested header and
+   COBS framing helpers. It is not yet an operational Ziggurat provider: it
+   now decodes response headers/status and queues asynchronous event and
+   notification frames while awaiting the matching request response. It still
+   does not implement persistence/provisioning, run ZCL, or project graph
+   resources, and has no live server/radio test.
    `ozma-zigbee` now has an initial typed durable-network-state model for
    network identity, security keys/counters, per-device link keys and children.
    It is an Ozma-owned candidate format, not yet proven equivalent to
