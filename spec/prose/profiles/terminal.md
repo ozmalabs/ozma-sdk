@@ -79,13 +79,17 @@ owner. Hosts must not hide input-capable observers from someone typing.
 
 | Policy | Size |
 |---|---|
-| `smallest` | Per dimension, the smallest attached presentation (tmux default) |
+| `smallest` | Per dimension, the smallest participating input presentation |
 | `latest` | The presentation with the greatest `lastActive` |
 | `fixed` | `fixedSize`, changed only by `sizeOwner`; others letterbox or scale |
 
 The size is recomputed on attach, detach, activity change and admitted resize
 requests. A resize from an `observe` presentation, or under `fixed` from a
 presentation other than the owner, is denied and changes nothing.
+
+The actual multiplexer policy must be discovered, not assumed. See the
+[resize and continuity pilot](terminal-resize.md) for local viewport changes,
+coalesced PTY requests and independent native layouts.
 
 ## Styles
 
