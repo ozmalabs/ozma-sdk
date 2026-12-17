@@ -51,6 +51,16 @@ Use the [worked review](world-workspace-ge-review.md) at the existing gates:
 
 ## First runs and evidence boundaries
 
+### 18 December SDK priority
+
+Run two small offline experiments before adding further presentation features.
+First exercise the unseen pairing below. Then replay the [repeat-use cases](composition-without-pairs-research.md#the-time-dimension-pay-for-a-change-not-every-use)
+through a counting test provider. Record discovery calls, attempted effects,
+restarts, refusals and receiver-visible results. Include an unsafe-to-try case
+where a check is required. Report fixture and real host coverage separately.
+These experiments can proceed independently of live admission. Leave the
+existing PW, RL1 and consumer qualification gates open pending their own proof.
+
 **PW1/PW2 unseen pairing test:** independently supply a process fixture, a job
 fixture, a table and an arena supporting the same declared roles. Freeze the
 endpoints and resolver. Hold back one combination until qualification. Select
