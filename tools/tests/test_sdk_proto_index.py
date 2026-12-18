@@ -149,16 +149,34 @@ message Outer {
 
         descriptor_set = self._descriptor_set()
         encoded = descriptor_set.SerializeToString()
-        # FieldDescriptorProto.type is field 5 (tag 0x28); 999 is an unknown enum value.
+        # Same-width substitution preserves every enclosing length prefix.
         self.assertEqual(encoded.count(b'\x28\x09'), 1)
-        unknown_type = encoded.replace(b'\x28\x09', b'\x28\xe7\x07', 1)
-        with self.assertRaisesRegex(ValueError, 'invalid FileDescriptorSet'):
+        unknown_type = encoded.replace(b'\x28\x09', b'\x28\x7f', 1)
+        descriptor_pb2.FileDescriptorSet.FromString(unknown_type)
+        with self.assertRaisesRegex(ValueError, 'missing protobuf field type or label'):
             self._index_mutation(unknown_type)
 
         descriptor_set = self._descriptor_set()
         descriptor_set.file[0].message_type[0].field[0].oneof_index = 4
         with self.assertRaisesRegex(ValueError, 'out-of-range protobuf oneof index'):
             self._index_mutation(descriptor_set)
+
+    def test_invalid_presence_and_implementation_reserved_numbers(self):
+        for syntax in ('proto2', 'proto3'):
+            data = self._descriptor_set(syntax)
+            message = data.file[0].message_type[0]
+            message.oneof_decl.add(name='_value')
+            message.field[0].oneof_index = 0
+            message.field[0].proto3_optional = True
+            if syntax == 'proto3':
+                message.field.add(name='other', number=2, type=9, label=1, oneof_index=0)
+            with self.subTest(syntax=syntax), self.assertRaisesRegex(ValueError, 'synthetic oneof'):
+                self._index_mutation(data)
+        for number in (19000, 19999):
+            data = self._descriptor_set()
+            data.file[0].message_type[0].field[0].number = number
+            with self.assertRaisesRegex(ValueError, 'implementation-reserved'):
+                self._index_mutation(data)
 
     def test_reserved_number_and_duplicate_reserved_name_reject(self):
         descriptor_set = self._descriptor_set()

@@ -2,6 +2,7 @@
 """Deterministic index of protobuf wire facts from a FileDescriptorSet."""
 import base64
 import hashlib
+from collections import Counter
 from pathlib import PurePosixPath
 
 from google.protobuf import descriptor_pb2
@@ -22,7 +23,7 @@ def _enum_name(enum_type, value, context):
         raise ValueError(f'unsupported protobuf enum value {value} at {context}') from exc
 
 
-def _index_message(message, package, parent, file_name, identities):
+def _index_message(message, package, parent, file_name, identities, syntax):
     _require(bool(message.name), f'missing protobuf message name in {file_name}')
     local_name = '.'.join(part for part in (parent, message.name) if part)
     qualified = '.'.join(part for part in (package, local_name) if part)
@@ -32,6 +33,7 @@ def _index_message(message, package, parent, file_name, identities):
     oneof_names = [oneof.name for oneof in message.oneof_decl]
     _require(all(name for name in oneof_names) and len(oneof_names) == len(set(oneof_names)),
              f'ambiguous oneof identity in {qualified}')
+    members = Counter(f.oneof_index for f in message.field if f.HasField('oneof_index'))
     fields = []
     field_names = set()
     field_numbers = set()
@@ -42,19 +44,24 @@ def _index_message(message, package, parent, file_name, identities):
         _require(field.HasField('number') and field.number > 0,
                  f'invalid protobuf field number at {context}')
         _require(field.number <= 536870911, f'protobuf field number exceeds maximum at {context}')
+        _require(not 19000 <= field.number <= 19999, f'implementation-reserved field number at {context}')
         _require(field.number not in field_numbers, f'ambiguous protobuf field number: {qualified}.{field.number}')
         _require(field.HasField('type') and field.HasField('label'),
                  f'missing protobuf field type or label at {context}')
         field_type = _enum_name(descriptor_pb2.FieldDescriptorProto.Type, field.type, context)
         field_label = _enum_name(descriptor_pb2.FieldDescriptorProto.Label, field.label, context)
+        _require(syntax != 'proto3' or field_label != 'LABEL_REQUIRED',
+                 f'required field in proto3 at {context}')
         oneof = None
         if field.HasField('oneof_index'):
             _require(0 <= field.oneof_index < len(oneof_names),
                      f'out-of-range protobuf oneof index at {context}')
             oneof = oneof_names[field.oneof_index]
+            _require(field_label == 'LABEL_OPTIONAL', f'invalid oneof label at {context}')
         proto3_optional = bool(field.proto3_optional)
-        _require(not proto3_optional or oneof is not None,
-                 f'proto3_optional field lacks synthetic oneof at {context}')
+        _require(not proto3_optional or (syntax == 'proto3' and oneof is not None
+                                         and members[field.oneof_index] == 1),
+                 f'invalid proto3_optional synthetic oneof at {context}')
         fields.append({
             'name': field.name,
             'number': field.number,
@@ -69,7 +76,7 @@ def _index_message(message, package, parent, file_name, identities):
 
     reserved_ranges = []
     for value in message.reserved_range:
-        _require(value.start > 0 and value.end > value.start,
+        _require(0 < value.start < value.end <= 536870912,
                  f'invalid reserved field range in {qualified}')
         reserved_ranges.append({'start': value.start, 'end': value.end})
     reserved_ranges.sort(key=lambda item: (item['start'], item['end']))
@@ -95,7 +102,7 @@ def _index_message(message, package, parent, file_name, identities):
     }
     nested = []
     for child in message.nested_type:
-        nested.append(_index_message(child, package, local_name, file_name, identities))
+        nested.append(_index_message(child, package, local_name, file_name, identities, syntax))
     result['nested_messages'] = sorted(nested, key=lambda item: item['name'])
     return result
 
@@ -131,7 +138,7 @@ def index_descriptor_set(descriptor_set):
         if hasattr(source, 'edition') and source.HasField('edition'):
             raise ValueError(f'unsupported protobuf edition in {name}')
         package = source.package
-        messages = [_index_message(message, package, '', name, message_identities)
+        messages = [_index_message(message, package, '', name, message_identities, syntax)
                     for message in source.message_type]
         serialized = source.SerializeToString(deterministic=True)
         files.append({
