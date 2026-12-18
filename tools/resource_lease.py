@@ -75,10 +75,14 @@ class HostLeaseAuthorityModel:
 
     def _validate_claim(self, claim: Claim) -> None:
         if (not ID_PATTERN.fullmatch(claim.request_id)
+                or type(claim.expected_host_epoch) is not int
+                or type(claim.expected_revision) is not int
+                or type(claim.ttl_ms) is not int
                 or claim.expected_host_epoch < 1 or claim.expected_revision < 1
                 or any(not isinstance(x, str) or not ID_PATTERN.fullmatch(x)
                        for x in (*claim.owner, *claim.task_claim[:2]))
-                or claim.task_claim[2] < 1 or len(claim.resources) != len(DIMENSIONS)
+                or type(claim.task_claim[2]) is not int or claim.task_claim[2] < 1
+                or len(claim.resources) != len(DIMENSIONS)
                 or set(claim.resources) != set(DIMENSIONS)
                 or any(type(v) is not int or not 0 <= v <= MAX_AMOUNT for v in claim.resources.values())
                 or not any(claim.resources.values())
@@ -142,6 +146,9 @@ class HostLeaseAuthorityModel:
     def authorize(self, lease_id: str, *, host_epoch: int, lease_epoch: int,
                   fencing_token: int, task_claim_epoch: int) -> bool:
         with self._lock:
+            if any(type(value) is not int for value in
+                   (host_epoch, lease_epoch, fencing_token, task_claim_epoch)):
+                return False
             lease = self.leases.get(lease_id)
             return bool(lease and lease.phase == "active"
                         and host_epoch == self.host_epoch == lease.host_epoch
@@ -157,7 +164,10 @@ class HostLeaseAuthorityModel:
             lease = self.leases.get(lease_id)
             if lease is None:
                 raise LeaseError("unknown host lease")
-            if (host_epoch != self.host_epoch or lease.host_epoch != host_epoch
+            if (any(type(value) is not int for value in
+                    (host_epoch, lease_epoch, fencing_token, task_claim_epoch,
+                     expected_revision, ttl_ms))
+                    or host_epoch != self.host_epoch or lease.host_epoch != host_epoch
                     or lease_epoch != lease.lease_epoch or fencing_token != lease.fencing_token
                     or task_claim_epoch != lease.request.task_claim[2]
                     or expected_revision != self.revision or lease.phase != "active"

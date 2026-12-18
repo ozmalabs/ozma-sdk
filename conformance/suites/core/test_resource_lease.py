@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 import json
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 import sys
 import unittest
@@ -116,6 +117,49 @@ class ResourceLease(unittest.TestCase):
         self.assertEqual(service.admit(original), service.admit(original))
         with self.assertRaisesRegex(LeaseError, "idempotency conflict"):
             service.admit(claim("same", memory=2 * GIB))
+
+    def test_admit_exact_integer_identity_fields_before_idempotent_replay(self):
+        service = authority()
+        original = claim("exact-fields", memory=GIB)
+        lease = service.admit(original)
+        before = (dict(service.leases), dict(service.receipts), service.revision,
+                  service._next_lease, service._next_fence)
+        for field, invalid in (
+            ("expected_host_epoch", True), ("expected_host_epoch", 4.0),
+            ("expected_revision", True), ("expected_revision", 1.0),
+            ("ttl_ms", True), ("ttl_ms", 1000.0),
+        ):
+            with self.subTest(field=field, invalid=invalid):
+                with self.assertRaisesRegex(LeaseError, "invalid bounded"):
+                    service.admit(replace(original, **{field: invalid}))
+                self.assertEqual((service.leases, service.receipts, service.revision,
+                                  service._next_lease, service._next_fence), before)
+        self.assertIs(service.admit(original), lease)
+
+    def test_authorize_and_renew_reject_integer_aliases_without_mutation(self):
+        service = authority()
+        lease = service.admit(claim("exact-authorize-renew", memory=GIB))
+        valid = dict(host_epoch=4, lease_epoch=1, fencing_token=lease.fencing_token,
+                     task_claim_epoch=7)
+        before = (lease.lease_epoch, lease.expires_at_ms, service.revision)
+        for field, invalid in (("host_epoch", True), ("lease_epoch", 1.0),
+                               ("fencing_token", float(lease.fencing_token)),
+                               ("task_claim_epoch", 7.0)):
+            with self.subTest(authorize_field=field):
+                self.assertFalse(service.authorize(lease.lease_id, **(valid | {field: invalid})))
+                self.assertEqual((lease.lease_epoch, lease.expires_at_ms, service.revision), before)
+
+        renewal = valid | {"expected_revision": service.revision, "ttl_ms": 1500}
+        for field, invalid in (
+            ("host_epoch", 4.0), ("lease_epoch", True),
+            ("fencing_token", float(lease.fencing_token)),
+            ("task_claim_epoch", True), ("expected_revision", float(service.revision)),
+            ("ttl_ms", 1500.0),
+        ):
+            with self.subTest(renew_field=field):
+                with self.assertRaisesRegex(LeaseError, "stale or inactive"):
+                    service.renew(lease.lease_id, **(renewal | {field: invalid}))
+                self.assertEqual((lease.lease_epoch, lease.expires_at_ms, service.revision), before)
 
     def test_system_reserve_and_stale_capacity(self):
         service = authority(memory=8 * GIB, reserve=2 * GIB)
