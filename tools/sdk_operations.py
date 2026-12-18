@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Deterministic offline index of service-contract operations."""
 import json
-from pathlib import Path
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+
+from jsonschema import Draft202012Validator
 
 import sdk_graph as graph
 import sdk_record_fields
@@ -97,6 +98,8 @@ def build_index(root=ROOT):
             or not isinstance(registry.get('documents'), list)):
         raise ValueError('invalid schema registry for operation index')
 
+    # Use the SDK's own dialect and bundled metaschema, never a validator supplied by a contract.
+    validator = Draft202012Validator(_read_json(ROOT / 'spec/schemas/core/service-contract-v1.schema.json'))
     contracts = []
     seen_ids = set()
     seen_contracts = set()
@@ -107,7 +110,7 @@ def build_index(root=ROOT):
             raise ValueError(f'duplicate schema ID: {row["id"]}')
         seen_ids.add(row['id'])
         if 'path' not in row:
-            continue
+            raise ValueError(f'missing registry document path: {row["id"]}')
         name = row['path']
         if (not isinstance(name, str) or not name or '\\' in name
                 or PurePosixPath(name).is_absolute() or PurePosixPath(name).as_posix() != name
@@ -116,7 +119,7 @@ def build_index(root=ROOT):
         path = (spec / name).resolve()
         if not path.is_relative_to(spec.resolve()) or not path.is_file():
             raise ValueError(f'invalid registry document path: {name}')
-        if not name.startswith('contracts/') or path.suffix != '.json':
+        if path.suffix != '.json':
             continue
         contract = _read_json(path)
         if not isinstance(contract, dict) or contract.get('schema') != CONTRACT_SCHEMA:
@@ -146,14 +149,18 @@ def build_index(root=ROOT):
                 facts[keyword] = _operation_fact(operation, keyword, keyword_pointer)
             contracts.append({
                 'contract_id': identity,
-            'contract_id_pointer': '/id',
+                'contract_id_pointer': '/id',
                 'revision': revision,
-            'revision_pointer': '/revision',
+                'revision_pointer': '/revision',
                 'schema_path': 'spec/' + name,
                 'operation': operation_name,
                 'pointer': operation_pointer,
                 'facts': facts,
             })
+
+        error = next(validator.iter_errors(contract), None)
+        if error is not None:
+            raise ValueError(f'invalid service contract {name} at {error.json_path}: {error.validator}')
 
     contracts.sort(key=lambda item: (item['contract_id'], item['revision'], item['operation'],
                                      item['schema_path']))

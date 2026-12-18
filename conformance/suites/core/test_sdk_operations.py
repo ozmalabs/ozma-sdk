@@ -41,6 +41,8 @@ class SDKOperations(unittest.TestCase):
                 },
             },
         }
+        for operation in contract['operations'].values():
+            operation.update(description={'purpose': 'Offline test'}, assumes=[], guarantees=[])
         contract_path.write_text(json.dumps(contract))
         (spec / 'registry.json').write_text(json.dumps({
             'schemas': [],
@@ -124,6 +126,37 @@ class SDKOperations(unittest.TestCase):
             self.assertIs(item['facts']['failures']['entries'][0]['schema']['source']['const'], False)
             self.assertIs(item['facts']['profiles']['value'][0]['required'], False)
             self.assertEqual(item['facts']['inputFrom']['value']['resultField'], 'next')
+
+    def test_cleaning_contracts_and_external_profile_requirement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            spec = root / 'spec'
+            spec.mkdir()
+            rows = []
+            for name in ('cleaning-job', 'cleaning-status'):
+                path = ROOT / f'conformance/golden/{name}-contract.json'
+                contract = json.loads(path.read_text())
+                (spec / path.name).write_bytes(path.read_bytes())
+                rows.append({'id': name + '/' + contract['revision'], 'path': path.name})
+            (spec / 'registry.json').write_text(json.dumps({'schemas': [], 'documents': rows}))
+            result = operations.build_index(root)
+            self.assertEqual(len(result['operations']), 2)
+            coverage = self._operation(result, 'coverage', 'cleaning-status')['facts']
+            self.assertEqual(coverage['inputFrom']['value']['resultField'], 'passId')
+            path = spec / rows[0]['path']
+            job = json.loads(path.read_text())
+            start = job['operations']['start']
+            del start['repeatSafe']
+            path.write_text(json.dumps(job))
+            item = self._operation(operations.build_index(root), 'start', 'cleaning-job')
+            self.assertFalse(item['facts']['repeatSafe']['present'])
+            start.update(pattern='external', profiles=[dict(language='x', artifact='local', required=False)])
+            path.write_text(json.dumps(job))
+            with self.assertRaisesRegex(ValueError, 'contains'):
+                operations.build_index(root)
+            start['profiles'][0]['required'] = True
+            path.write_text(json.dumps(job))
+            self.assertEqual(len(operations.build_index(root)['operations']), 2)
 
     def test_malformed_contract_operation_facts_fail_closed(self):
         mutations = [
