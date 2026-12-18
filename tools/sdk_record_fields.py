@@ -11,6 +11,7 @@ BOUND_KEYS = (
     'minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'maxProperties',
     'minContains', 'maxContains',
 )
+COMPOSITION_KEYS = ('allOf', 'oneOf', 'anyOf')
 
 
 def _read_json(path):
@@ -36,25 +37,63 @@ def _literal_refs(schema, pointer):
     return sorted(found, key=lambda item: (item['pointer'], str(item['value'])))
 
 
-def _index_field(name, schema, pointer, required):
+def _schema_projection(schema, pointer):
     if not isinstance(schema, (dict, bool)):
         raise ValueError(f'field schema must be an object or boolean: {pointer}')
+    if isinstance(schema, bool):
+        return {
+            'schema_kind': 'boolean',
+            'boolean_schema': schema,
+            'declared_type': {'present': False},
+            'default': {'present': False},
+            'const': {'present': False},
+            'enum': {'present': False},
+            'bounds': {},
+            'refs': [],
+            'branches': {},
+        }
+
     result = {
+        'schema_kind': 'object',
+        'declared_type': {'present': 'type' in schema},
+        'default': {'present': 'default' in schema},
+        'const': {'present': 'const' in schema},
+        'enum': {'present': 'enum' in schema},
+        'bounds': {key: schema[key] for key in BOUND_KEYS if key in schema},
+        'refs': [],
+        'branches': {},
+    }
+    for field, keyword in [('declared_type', 'type'), ('default', 'default'),
+                           ('const', 'const'), ('enum', 'enum')]:
+        if keyword in schema:
+            result[field]['value'] = schema[keyword]
+    for keyword in COMPOSITION_KEYS:
+        if keyword not in schema:
+            continue
+        alternatives = schema[keyword]
+        if not isinstance(alternatives, list) or not alternatives:
+            raise ValueError(f'malformed {keyword} alternatives at {pointer}/{keyword}')
+        branches = []
+        for index, alternative in enumerate(alternatives):
+            branch_pointer = f'{pointer}/{keyword}/{index}'
+            if not isinstance(alternative, (dict, bool)):
+                raise ValueError(f'malformed {keyword} branch at {branch_pointer}')
+            branches.append({
+                'pointer': branch_pointer,
+                'schema': _schema_projection(alternative, branch_pointer),
+            })
+        result['branches'][keyword] = branches
+    result['refs'] = _literal_refs(schema, pointer)
+    return result
+
+
+def _index_field(name, schema, pointer, required):
+    return {
         'name': name,
         'pointer': pointer,
         'required': required,
-        'declared_type': {'present': isinstance(schema, dict) and 'type' in schema},
-        'default': {'present': isinstance(schema, dict) and 'default' in schema},
-        'bounds': {},
-        'refs': _literal_refs(schema, pointer),
+        **_schema_projection(schema, pointer),
     }
-    if isinstance(schema, dict):
-        if 'type' in schema:
-            result['declared_type']['value'] = schema['type']
-        if 'default' in schema:
-            result['default']['value'] = schema['default']
-        result['bounds'] = {key: schema[key] for key in BOUND_KEYS if key in schema}
-    return result
 
 
 def build_index(root=ROOT):

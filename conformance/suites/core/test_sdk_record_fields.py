@@ -28,6 +28,16 @@ class SDKRecordFields(unittest.TestCase):
                     'optional': {'type': 'integer', 'minimum': 0},
                     'a/b~c': {'type': 'null', 'default': None},
                     'recursive': {'allOf': [{'$ref': '#/$defs/record'}]},
+                    'trueSchema': True,
+                    'falseSchema': False,
+                    'alternatives': {
+                        'oneOf': [
+                            {'type': 'string', 'minLength': 2, 'default': None,
+                             'const': None, 'enum': [None, 'x'], '$ref': '#/$defs/record'},
+                            {'anyOf': [True, False, {'type': 'integer', 'maximum': 5,
+                                                     '$ref': '#/$defs/record'}]},
+                        ],
+                    },
                 },
                 'required': ['required'],
             }},
@@ -68,6 +78,12 @@ class SDKRecordFields(unittest.TestCase):
             'pointer': '/$defs/lease/properties/hostEpoch/$ref',
             'value': '#/$defs/positive',
         }])
+        control = next(record for record in first['records'] if record['rule_id'] == 'interface.control')
+        target = self._field(control, 'target')
+        self.assertEqual([branch['pointer'] for branch in target['branches']['oneOf']], [
+            '/$defs/control/properties/target/oneOf/0',
+            '/$defs/control/properties/target/oneOf/1',
+        ])
 
     def test_escaped_field_pointer_recursive_ref_and_absent_default(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -90,6 +106,59 @@ class SDKRecordFields(unittest.TestCase):
                 'pointer': '/$defs/record/properties/recursive/allOf/0/$ref',
                 'value': '#/$defs/record',
             }])
+
+    def test_boolean_schemas_and_ordered_nested_alternatives_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, _ = self._fixture_root(directory)
+            record = fields.build_index(root)['records'][0]
+
+            for name, expected in [('trueSchema', True), ('falseSchema', False)]:
+                projected = self._field(record, name)
+                self.assertEqual(projected['schema_kind'], 'boolean')
+                self.assertIs(projected['boolean_schema'], expected)
+                self.assertEqual(projected['declared_type'], {'present': False})
+
+            alternatives = self._field(record, 'alternatives')
+            branches = alternatives['branches']['oneOf']
+            self.assertEqual([branch['pointer'] for branch in branches], [
+                '/$defs/record/properties/alternatives/oneOf/0',
+                '/$defs/record/properties/alternatives/oneOf/1',
+            ])
+            first = branches[0]['schema']
+            self.assertEqual(first['declared_type'], {'present': True, 'value': 'string'})
+            self.assertEqual(first['bounds'], {'minLength': 2})
+            self.assertEqual(first['default'], {'present': True, 'value': None})
+            self.assertEqual(first['const'], {'present': True, 'value': None})
+            self.assertEqual(first['enum'], {'present': True, 'value': [None, 'x']})
+            self.assertEqual(first['refs'], [{
+                'pointer': '/$defs/record/properties/alternatives/oneOf/0/$ref',
+                'value': '#/$defs/record',
+            }])
+
+            nested = branches[1]['schema']['branches']['anyOf']
+            self.assertEqual([branch['pointer'] for branch in nested], [
+                '/$defs/record/properties/alternatives/oneOf/1/anyOf/0',
+                '/$defs/record/properties/alternatives/oneOf/1/anyOf/1',
+                '/$defs/record/properties/alternatives/oneOf/1/anyOf/2',
+            ])
+            self.assertIs(nested[0]['schema']['boolean_schema'], True)
+            self.assertIs(nested[1]['schema']['boolean_schema'], False)
+            self.assertEqual(nested[2]['schema']['bounds'], {'maximum': 5})
+            self.assertEqual(nested[2]['schema']['refs'][0]['value'], '#/$defs/record')
+
+    def test_malformed_union_containers_and_branches_are_rejected(self):
+        malformed = [None, {}, 'bad', [], [42]]
+        for keyword in ('oneOf', 'anyOf'):
+            for value in malformed:
+                with self.subTest(keyword=keyword, value=value), tempfile.TemporaryDirectory() as directory:
+                    root, schema_path, schema = self._fixture_root(directory)
+                    changed = copy.deepcopy(schema)
+                    changed['$defs']['record']['properties']['alternatives'] = {keyword: value}
+                    schema_path.write_text(json.dumps(changed))
+                    message = (f'malformed {keyword} branch' if value == [42]
+                               else f'malformed {keyword} alternatives')
+                    with self.assertRaisesRegex(ValueError, message):
+                        fields.build_index(root)
 
     def test_selection_uses_graph_pointer_syntax_and_unique_ids(self):
         with tempfile.TemporaryDirectory() as directory:
