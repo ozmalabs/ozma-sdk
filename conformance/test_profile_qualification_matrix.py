@@ -91,10 +91,12 @@ def validate(matrix):
         if qualification["fixture"] == "pass" and row["fixture"]["path"] is None:
             raise ValueError(f"{row['profile']}: fixture pass requires fixture path")
         for evidence in row["evidence"]:
-            if not evidence.get("command") or not evidence.get("result") or "observed_at_utc" not in evidence or not evidence.get("environment"):
-                raise ValueError(f"{row['profile']}: evidence requires exact command/result/time/environment")
-            if not evidence.get("evidence_scope"):
-                raise ValueError(f"{row['profile']}: evidence scope is required")
+            if not isinstance(evidence, dict):
+                raise ValueError(f"{row['profile']}: evidence record must be an object")
+            for field in ("command", "result", "observed_at_utc", "environment", "evidence_scope"):
+                value = evidence.get(field)
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{row['profile']}: evidence {field} must be a nonblank string")
         if not isinstance(row["skip_reason"], str) or not row["skip_reason"] or "expires" not in row:
             raise ValueError(f"{row['profile']}: skip reason and expiry are explicit, including unknown")
         if set(row["identities"]) != {"correlation", "trace", "receipt", "replay"}:
@@ -158,6 +160,35 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
         row["fixture"] = dict(row["fixture"], sha256="0" * 64)
         with self.assertRaisesRegex(ValueError, "fixture sha256 mismatch"):
             validate(dict(matrix, rows=[row]))
+
+    def test_evidence_required_fields_reject_blank_and_nonstring_values(self):
+        required = ("command", "result", "observed_at_utc", "environment", "evidence_scope")
+        for field in required:
+            for value in (None, "", " \t\n", 0, False, {}):
+                with self.subTest(field=field, value=value):
+                    matrix = json.loads(MATRIX.read_text())
+                    row = next(item for item in matrix["rows"] if item["evidence"])
+                    record = dict(row["evidence"][0])
+                    record[field] = value
+                    row["evidence"] = [record]
+                    with self.assertRaisesRegex(ValueError, f"evidence {field} must be a nonblank string"):
+                        validate(matrix)
+
+    def test_evidence_records_must_be_objects(self):
+        for record in (None, "command", 1, True, [], ["command"]):
+            with self.subTest(record=record):
+                matrix = json.loads(MATRIX.read_text())
+                row = next(item for item in matrix["rows"] if item["evidence"])
+                row["evidence"] = [record]
+                with self.assertRaisesRegex(ValueError, "evidence record must be an object"):
+                    validate(matrix)
+
+    def test_explicit_unknown_evidence_strings_remain_valid(self):
+        matrix = json.loads(MATRIX.read_text())
+        row = next(item for item in matrix["rows"] if item["evidence"])
+        row["evidence"] = [{field: "unknown" for field in (
+            "command", "result", "observed_at_utc", "environment", "evidence_scope") }]
+        validate(matrix)
 
 
 if __name__ == "__main__":
