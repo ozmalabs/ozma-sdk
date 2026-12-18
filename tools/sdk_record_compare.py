@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Offline structural comparison of selected schema records and local ref targets."""
 import math
-from urllib.parse import unquote, urlsplit
+import re
+from urllib.parse import unquote
 
 import sdk_graph as graph
 
@@ -40,16 +41,16 @@ def _validate_json(value, path=''):
 
 def _local_pointer(reference):
     _require(isinstance(reference, str), 'reference value must be a string')
-    parsed = urlsplit(reference)
-    _require(reference.startswith('#') and not parsed.scheme and not parsed.netloc and not parsed.path,
+    _require(reference.startswith('#') and not re.search(r'[#\x00-\x20\x7f]|%(?![0-9a-fA-F]{2})', reference[1:]),
              f'external or unsupported reference: {reference!r}')
-    fragment = unquote(parsed.fragment)
+    fragment = unquote(reference[1:], errors='strict')
     _require(fragment == '' or fragment.startswith('/'),
              f'unsupported non-pointer reference: {reference!r}')
     return fragment
 
 
 def _reachable_targets(document, selected_pointer):
+    _require(isinstance(selected_pointer, str), 'selected pointer must be a string')
     selected = graph.pointer(document, selected_pointer)
     _require(isinstance(selected, dict), f'selected record must be a schema object: {selected_pointer}')
     targets = {selected_pointer: selected}
@@ -59,16 +60,15 @@ def _reachable_targets(document, selected_pointer):
         current_pointer = pending.pop()
         current_schema = targets[current_pointer]
         try:
-            references = list(graph.references(current_schema))
-        except (TypeError, ValueError) as exc:
+            references = list(graph.references(current_schema, current_pointer))
+        except (AttributeError, TypeError, ValueError) as exc:
             raise ValueError(f'unsupported schema while resolving refs at {current_pointer}: {exc}') from exc
         for at, reference in references:
             target_pointer = _local_pointer(reference)
             try:
                 target = graph.pointer(document, target_pointer)
             except (TypeError, ValueError) as exc:
-                source = current_pointer + at
-                raise ValueError(f'unresolved local reference at {source}: {reference!r}') from exc
+                raise ValueError(f'unresolved local reference at {at}: {reference!r}') from exc
             _require(isinstance(target, (dict, bool)),
                      f'local reference does not target a schema: {reference!r}')
             if target_pointer not in visited:
@@ -121,7 +121,8 @@ def compare_records(left_document, left_pointer, right_document, right_pointer):
     right_root = right_targets[right_pointer]
     changed = _changed_paths(left_root, right_root)
 
-    target_pointers = (set(left_targets) | set(right_targets)) - {left_pointer, right_pointer}
+    # A selected root on one side can be a separate reachable target on the other.
+    target_pointers = (set(left_targets) - {left_pointer}) | (set(right_targets) - {right_pointer})
     for pointer in sorted(target_pointers):
         if pointer not in left_targets or pointer not in right_targets:
             changed.add(pointer)

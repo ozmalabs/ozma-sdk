@@ -70,6 +70,23 @@ class SDKRecordCompare(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     compare.compare_records(document, '/record', document, '/record')
 
+    def test_target_matching_other_root_is_still_compared(self):
+        left = {'a': {'$ref': '#/b'}, 'b': {'type': 'string'}}
+        right = {'b': {'$ref': '#/b'}}
+        for args in [(left, '/a', right, '/b'), (right, '/b', left, '/a')]:
+            self.assertEqual(compare.compare_records(*args)['changed_paths'], ['/b/$ref', '/b/type'])
+
+    def test_invalid_fragment_cannot_alias_an_existing_key(self):
+        for ref, key in [('#/%FF', '\ufffd'), ('#/%zz', '%zz'), ('#/a\nb', 'ab')]:
+            document = {'record': {'$ref': ref}, key: {}}
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                compare.compare_records(document, '/record', document, '/record')
+
+    def test_nested_resource_scope_at_target_is_not_a_document_root(self):
+        document = {'record': {'$ref': '#/target'}, 'target': {'$id': 'nested'}}
+        with self.assertRaisesRegex(ValueError, 'unsupported schema'):
+            compare.compare_records(document, '/record', document, '/record')
+
     def test_unsupported_reference_scope_fails_closed(self):
         document = {'record': {'properties': {'nested': {'$id': 'nested'}}}}
         with self.assertRaisesRegex(ValueError, 'unsupported schema'):
