@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Reject repeated object names before JSON.parse's last-member-wins behavior can
 // hide conflicting provider values from schema and subject checks.
 export function parseUniqueJson(text: string): unknown {

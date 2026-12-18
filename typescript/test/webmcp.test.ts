@@ -110,8 +110,8 @@ test('reverse WebMCP replies reject duplicate keys and accept distinct nested ke
   await assert.rejects(run(trace[7], async () => true), /Duplicate JSON member/);
   reply = '{"key":1,"\\u006bey":2}';
   await assert.rejects(run(trace[7], async () => true), /Duplicate JSON member/);
-  reply = '{"outer":{"left":1,"right":2}}';
-  assert.deepEqual(await run(trace[7], async () => true), {outer: {left: 1, right: 2}});
+  reply = '{"key":1,"outer":{"key":2}}';
+  assert.deepEqual(await run(trace[7], async () => true), {key: 1, outer: {key: 2}});
 });
 
 test('portable fallback and exact service pin', async () => {
