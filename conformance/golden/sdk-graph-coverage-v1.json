@@ -1,0 +1,47 @@
+{
+  "format": "org.ozma.sdk-graph-coverage/1",
+  "rules": [
+    {
+      "id": "application.task",
+      "subject": "org.ozma.application/1",
+      "pointer": "/properties/tasks/additionalProperties",
+      "dependencies": ["org.ozma.service-contract/1"]
+    },
+    {
+      "id": "interface.application",
+      "subject": "org.ozma.interface-intent/1",
+      "pointer": "/$defs/application",
+      "dependencies": ["org.ozma.application/1"]
+    },
+    {
+      "id": "interface.control",
+      "subject": "org.ozma.interface-intent/1",
+      "pointer": "/$defs/control",
+      "dependencies": ["org.ozma.interaction/1"]
+    },
+    {
+      "id": "resource.lease",
+      "subject": "org.ozma.resource-lease/1",
+      "pointer": "/$defs/lease",
+      "dependencies": []
+    },
+    {
+      "id": "resource.observation",
+      "subject": "org.ozma.resource-lease/1",
+      "pointer": "/$defs/enforcement",
+      "dependencies": []
+    },
+    {
+      "id": "resource.event",
+      "subject": "org.ozma.resource-lease/1",
+      "pointer": "/$defs/enforcementEvent",
+      "dependencies": []
+    },
+    {
+      "id": "instruction.acceptance",
+      "subject": "ozagia.instruction_map.v0",
+      "pointer": "/$defs/acceptance",
+      "dependencies": []
+    }
+  ]
+}

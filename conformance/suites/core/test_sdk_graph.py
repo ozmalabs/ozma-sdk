@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import copy
 import json
 from pathlib import Path
 import shutil
@@ -14,10 +15,6 @@ import sdk_graph as graph
 
 
 class SDKGraph(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.snapshot = graph.build()
-
     def test_offline_determinism_and_impact(self):
         self.assertEqual(self.snapshot, graph.build())
         impacted = graph.impact(self.snapshot, 'org.ozma.service-contract/1')
@@ -32,6 +29,79 @@ class SDKGraph(unittest.TestCase):
         self.assertEqual(self.snapshot['nodes']['org.ozma.display/1']['kind'], 'marker')
         with self.assertRaisesRegex(ValueError, 'unknown node'):
             graph.impact(self.snapshot, 'display')
+
+    @staticmethod
+    def _assert_reviewed_coverage(snapshot, expected):
+        rules = expected['rules']
+        expected_by_id = {rule['id']: rule for rule in rules}
+        if len(expected_by_id) != len(rules):
+            raise AssertionError('coverage fixture contains duplicate invariant IDs')
+        invariant_ids = {
+            key.removeprefix('invariant:')
+            for key, node in snapshot['nodes'].items()
+            if node.get('kind') == 'invariant'
+        }
+        if invariant_ids != set(expected_by_id):
+            raise AssertionError(f'invariant IDs differ: {invariant_ids} != {set(expected_by_id)}')
+        for rule_id, rule in expected_by_id.items():
+            key = 'invariant:' + rule_id
+            node = snapshot['nodes'][key]
+            if node.get('pointer') != rule['pointer']:
+                raise AssertionError(f'{key} pointer differs')
+            constrains = [edge for edge in snapshot['edges']
+                          if edge['source'] == key and edge['kind'] == 'constrains']
+            if {(edge['target'], edge['detail']) for edge in constrains} != {
+                    (rule['subject'], rule['pointer'])}:
+                raise AssertionError(f'{key} subject or constrains pointer differs')
+            dependencies = {
+                edge['target'] for edge in snapshot['edges']
+                if edge['source'] == rule['subject'] and edge['kind'] == 'depends_on'
+                and edge['detail'] == key
+            }
+            if dependencies != set(rule['dependencies']):
+                raise AssertionError(f'{key} semantic dependencies differ')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.snapshot = graph.build()
+        cls.coverage = json.loads(
+            (ROOT / 'conformance/golden/sdk-graph-coverage-v1.json').read_text())
+        if cls.coverage.get('format') != 'org.ozma.sdk-graph-coverage/1':
+            raise AssertionError('unsupported reviewed graph coverage fixture')
+
+    def test_reviewed_graph_coverage_matches_built_graph(self):
+        self._assert_reviewed_coverage(self.snapshot, self.coverage)
+
+    def test_reviewed_graph_coverage_rejects_drift(self):
+        cases = []
+        removed = copy.deepcopy(self.snapshot)
+        del removed['nodes']['invariant:resource.event']
+        cases.append(('removed invariant', removed))
+
+        added = copy.deepcopy(self.snapshot)
+        added['nodes']['invariant:unexpected'] = {'kind': 'invariant'}
+        cases.append(('added invariant', added))
+
+        retargeted_subject = copy.deepcopy(self.snapshot)
+        for edge in retargeted_subject['edges']:
+            if edge['source'] == 'invariant:interface.application' and edge['kind'] == 'constrains':
+                edge['target'] = 'org.ozma.application/1'
+        cases.append(('retargeted subject', retargeted_subject))
+
+        retargeted_pointer = copy.deepcopy(self.snapshot)
+        retargeted_pointer['nodes']['invariant:interface.application']['pointer'] = '/$defs/control'
+        cases.append(('retargeted pointer', retargeted_pointer))
+
+        lost_dependency = copy.deepcopy(self.snapshot)
+        lost_dependency['edges'] = [edge for edge in lost_dependency['edges'] if not (
+            edge['source'] == 'org.ozma.application/1' and edge['kind'] == 'depends_on'
+            and edge['target'] == 'org.ozma.service-contract/1'
+            and edge['detail'] == 'invariant:application.task')]
+        cases.append(('lost dependency', lost_dependency))
+
+        for name, snapshot in cases:
+            with self.subTest(name=name), self.assertRaises(AssertionError):
+                self._assert_reviewed_coverage(snapshot, self.coverage)
 
     def test_observation_and_event_are_not_interchangeable(self):
         schema = json.loads((ROOT / 'spec/schemas/core/resource-lease-v1.schema.json').read_text(),
