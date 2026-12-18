@@ -205,6 +205,18 @@ class ResourceLease(unittest.TestCase):
                                     fencing_token=token, effects_drained=False)
         with self.assertRaisesRegex(LeaseError, "capacity exceeded"):
             service.admit(claim("still-held", memory=1, revision=service.revision))
+        before_release = (lease.phase, lease.accepted_fencing_token, service.revision)
+        for kwargs in (
+            {"host_epoch": True}, {"host_epoch": 4.0},
+            {"fencing_token": True}, {"fencing_token": float(token)},
+            {"effects_drained": 1}, {"effects_drained": "true"},
+            {"effects_drained": None},
+        ):
+            arguments = {"host_epoch": 4, "fencing_token": token, "effects_drained": True}
+            arguments.update(kwargs)
+            with self.subTest(release=kwargs), self.assertRaisesRegex(LeaseError, "mismatch or undrained"):
+                service.confirm_release(lease.lease_id, **arguments)
+            self.assertEqual((lease.phase, lease.accepted_fencing_token, service.revision), before_release)
         service.confirm_release(lease.lease_id, host_epoch=4,
                                 fencing_token=token, effects_drained=True)
         service.admit(claim("after-drain", memory=6 * GIB, revision=service.revision))
@@ -223,6 +235,15 @@ class ResourceLease(unittest.TestCase):
         with self.assertRaisesRegex(LeaseError, "memoryBytes"):
             service.admit(claim("after-death", memory=7 * GIB, revision=service.revision))
         service.record_retained_allocation("shm-1", lease.lease_id, token, 2 * GIB)
+        before_replay = (dict(service.retained), service.revision)
+        for invalid_fence in (True, float(token)):
+            with self.subTest(retained_replay_fence=invalid_fence):
+                with self.assertRaisesRegex(LeaseError, "retained memory"):
+                    service.record_retained_allocation("shm-1", lease.lease_id,
+                                                       invalid_fence, 2 * GIB)
+                self.assertEqual((service.retained, service.revision), before_replay)
+        service.record_retained_allocation("shm-1", lease.lease_id, token, 2 * GIB)
+        self.assertEqual((service.retained, service.revision), before_replay)
         with self.assertRaisesRegex(LeaseError, "memoryBytes"):
             service.admit(claim("before-recovery", memory=7 * GIB, revision=service.revision))
         service.confirm_reclamation("shm-1", host_epoch=4, lease_id=lease.lease_id,

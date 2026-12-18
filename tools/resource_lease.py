@@ -205,10 +205,12 @@ class HostLeaseAuthorityModel:
                         effects_drained: bool) -> None:
         with self._lock:
             lease = self.leases[lease_id]
-            if (lease.phase != "fencing" or host_epoch != self.host_epoch
+            if (type(host_epoch) is not int or type(fencing_token) is not int
+                    or effects_drained is not True
+                    or lease.phase != "fencing" or host_epoch != self.host_epoch
                     or lease.host_epoch != host_epoch or fencing_token is None
                     or fencing_token < (lease.required_fencing_token or 0)
-                    or fencing_token <= lease.fencing_token or not effects_drained):
+                    or fencing_token <= lease.fencing_token):
                 raise LeaseError("fence acknowledgement mismatch or undrained effects")
             lease.phase = "released"
             lease.accepted_fencing_token = fencing_token
@@ -219,7 +221,8 @@ class HostLeaseAuthorityModel:
                                    fencing_token: int, byte_count: int) -> None:
         with self._lock:
             lease = self.leases[lease_id]
-            if (lease.phase != "released" or lease.accepted_fencing_token != fencing_token
+            if (type(fencing_token) is not int
+                    or lease.phase != "released" or lease.accepted_fencing_token != fencing_token
                     or not lease.effects_drained or type(byte_count) is not int
                     or byte_count <= 0 or byte_count > lease.request.retained_shared_memory_bytes):
                 raise LeaseError("retained memory is not host-reclaimed")
