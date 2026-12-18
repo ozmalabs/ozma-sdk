@@ -35,7 +35,18 @@ class SDKRecordFields(unittest.TestCase):
                             {'type': 'string', 'minLength': 2, 'default': None,
                              'const': None, 'enum': [None, 'x'], '$ref': '#/$defs/record'},
                             {'anyOf': [True, False, {'type': 'integer', 'maximum': 5,
-                                                     '$ref': '#/$defs/record'}]},
+                                                     '$ref': '#/$defs/record'}, {
+                                'type': 'object',
+                                'required': ['falseTag', 'a/b~tag'],
+                                'properties': {
+                                    'missingTag': {'type': 'string', 'enum': ['x']},
+                                    'nullTag': {'const': None},
+                                    'falseTag': {'const': False},
+                                    'zeroTag': {'enum': [0]},
+                                    'a/b~tag': {'const': 0, 'enum': [None, False, 0]},
+                                    'ordinary': {'type': 'string'},
+                                },
+                            }]},
                         ],
                     },
                 },
@@ -140,11 +151,86 @@ class SDKRecordFields(unittest.TestCase):
                 '/$defs/record/properties/alternatives/oneOf/1/anyOf/0',
                 '/$defs/record/properties/alternatives/oneOf/1/anyOf/1',
                 '/$defs/record/properties/alternatives/oneOf/1/anyOf/2',
+                '/$defs/record/properties/alternatives/oneOf/1/anyOf/3',
             ])
             self.assertIs(nested[0]['schema']['boolean_schema'], True)
             self.assertIs(nested[1]['schema']['boolean_schema'], False)
             self.assertEqual(nested[2]['schema']['bounds'], {'maximum': 5})
             self.assertEqual(nested[2]['schema']['refs'][0]['value'], '#/$defs/record')
+
+            candidates = nested[3]['schema']['tag_candidates']
+            self.assertEqual([candidate['name'] for candidate in candidates], [
+                'a/b~tag', 'falseTag', 'missingTag', 'nullTag', 'zeroTag',
+            ])
+            candidate_by_name = {candidate['name']: candidate for candidate in candidates}
+            self.assertTrue(candidate_by_name['a/b~tag']['required'])
+            self.assertEqual(candidate_by_name['a/b~tag']['pointer'],
+                             '/$defs/record/properties/alternatives/oneOf/1/anyOf/3/properties/a~1b~0tag')
+            self.assertEqual(candidate_by_name['a/b~tag']['const']['pointer'],
+                             candidate_by_name['a/b~tag']['pointer'] + '/const')
+            self.assertFalse(candidate_by_name['missingTag']['const']['present'])
+            self.assertEqual(candidate_by_name['nullTag']['const'], {
+                'present': True, 'pointer': candidate_by_name['nullTag']['pointer'] + '/const',
+                'value': None,
+            })
+            self.assertEqual(candidate_by_name['falseTag']['const']['value'], False)
+            self.assertEqual(candidate_by_name['zeroTag']['enum']['value'], [0])
+
+            restored = json.loads(json.dumps(candidates))
+            restored_by_name = {candidate['name']: candidate for candidate in restored}
+            self.assertFalse(restored_by_name['missingTag']['const']['present'])
+            self.assertIsNone(restored_by_name['nullTag']['const']['value'])
+            self.assertIs(restored_by_name['falseTag']['const']['value'], False)
+            self.assertEqual(type(restored_by_name['a/b~tag']['const']['value']), int)
+            self.assertEqual(restored_by_name['a/b~tag']['const']['value'], 0)
+
+    def test_nested_union_tag_mutations_update_value_and_required_membership(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, schema_path, schema = self._fixture_root(directory)
+
+            def find_candidate():
+                record = fields.build_index(root)['records'][0]
+                nested = self._field(record, 'alternatives')['branches']['oneOf'][1]
+                nested = nested['schema']['branches']['anyOf'][3]['schema']
+                return next(item for item in nested['tag_candidates'] if item['name'] == 'a/b~tag')
+
+            initial = find_candidate()
+            self.assertTrue(initial['required'])
+            self.assertEqual(initial['const']['value'], 0)
+
+            changed = copy.deepcopy(schema)
+            branch = changed['$defs']['record']['properties']['alternatives']['oneOf'][1]
+            tag_object = branch['anyOf'][3]
+            tag_object['properties']['a/b~tag']['const'] = None
+            tag_object['required'].remove('a/b~tag')
+            schema_path.write_text(json.dumps(changed))
+
+            mutated = find_candidate()
+            self.assertFalse(mutated['required'])
+            self.assertIsNone(mutated['const']['value'])
+            self.assertEqual(mutated['pointer'], initial['pointer'])
+
+    def test_malformed_inline_tag_evidence_is_rejected(self):
+        mutations = [
+            ('properties', [], 'malformed properties object'),
+            ('required', 'tag', 'malformed required list'),
+            ('enum', [], 'malformed enum'),
+        ]
+        for keyword, value, message in mutations:
+            with self.subTest(keyword=keyword), tempfile.TemporaryDirectory() as directory:
+                root, schema_path, schema = self._fixture_root(directory)
+                changed = copy.deepcopy(schema)
+                branch = changed['$defs']['record']['properties']['alternatives']['oneOf'][1]
+                tagged_object = branch['anyOf'][3]
+                if keyword == 'properties':
+                    tagged_object['properties'] = value
+                elif keyword == 'required':
+                    tagged_object['required'] = value
+                else:
+                    tagged_object['properties']['zeroTag']['enum'] = value
+                schema_path.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, message):
+                    fields.build_index(root)
 
     def test_malformed_union_containers_and_branches_are_rejected(self):
         malformed = [None, {}, 'bad', [], [42]]

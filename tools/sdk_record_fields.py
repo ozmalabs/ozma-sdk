@@ -12,6 +12,12 @@ BOUND_KEYS = (
     'minContains', 'maxContains',
 )
 COMPOSITION_KEYS = ('allOf', 'oneOf', 'anyOf')
+SCHEMA_MAP_KEYS = ('$defs', 'properties', 'patternProperties', 'dependentSchemas')
+SCHEMA_LIST_KEYS = (*COMPOSITION_KEYS, 'prefixItems')
+SCHEMA_SINGLE_KEYS = (
+    'additionalProperties', 'items', 'contains', 'propertyNames', 'unevaluatedItems',
+    'unevaluatedProperties', 'not', 'if', 'then', 'else', 'contentSchema',
+)
 
 
 def _read_json(path):
@@ -37,6 +43,72 @@ def _literal_refs(schema, pointer):
     return sorted(found, key=lambda item: (item['pointer'], str(item['value'])))
 
 
+def _inline_tag_candidates(schema, pointer):
+    """Collect literal const/enum evidence on inline properties without judging exclusivity."""
+    if isinstance(schema, bool):
+        return []
+    if not isinstance(schema, dict):
+        raise ValueError(f'field schema must be an object or boolean: {pointer}')
+
+    candidates = []
+    required = schema.get('required', [])
+    if (not isinstance(required, list) or any(not isinstance(name, str) for name in required)
+            or len(required) != len(set(required))):
+        raise ValueError(f'malformed required list at {pointer}/required')
+
+    properties = schema.get('properties', {})
+    if not isinstance(properties, dict):
+        raise ValueError(f'malformed properties object at {pointer}/properties')
+    for name, child in sorted(properties.items()):
+        child_pointer = pointer + '/properties/' + escape_pointer_segment(name)
+        if not isinstance(child, (dict, bool)):
+            raise ValueError(f'malformed inline property schema at {child_pointer}')
+        if isinstance(child, dict) and ('const' in child or 'enum' in child):
+            if 'enum' in child and (not isinstance(child['enum'], list) or not child['enum']):
+                raise ValueError(f'malformed enum at {child_pointer}/enum')
+            candidate = {
+                'name': name,
+                'pointer': child_pointer,
+                'required': name in required,
+                'const': {'present': 'const' in child},
+                'enum': {'present': 'enum' in child},
+            }
+            for keyword in ('const', 'enum'):
+                if keyword in child:
+                    candidate[keyword]['pointer'] = child_pointer + '/' + keyword
+                    candidate[keyword]['value'] = child[keyword]
+            candidates.append(candidate)
+        candidates.extend(_inline_tag_candidates(child, child_pointer))
+
+    for keyword in SCHEMA_MAP_KEYS:
+        if keyword == 'properties' or keyword not in schema:
+            continue
+        children = schema[keyword]
+        if not isinstance(children, dict):
+            raise ValueError(f'malformed {keyword} schema map at {pointer}/{keyword}')
+        for name, child in sorted(children.items()):
+            child_pointer = pointer + '/' + keyword + '/' + escape_pointer_segment(name)
+            candidates.extend(_inline_tag_candidates(child, child_pointer))
+
+    for keyword in SCHEMA_LIST_KEYS:
+        if keyword not in schema:
+            continue
+        children = schema[keyword]
+        if not isinstance(children, list) or (keyword in COMPOSITION_KEYS and not children):
+            raise ValueError(f'malformed {keyword} alternatives at {pointer}/{keyword}')
+        for index, child in enumerate(children):
+            child_pointer = pointer + '/' + keyword + '/' + str(index)
+            if not isinstance(child, (dict, bool)):
+                raise ValueError(f'malformed {keyword} branch at {child_pointer}')
+            candidates.extend(_inline_tag_candidates(child, child_pointer))
+
+    for keyword in SCHEMA_SINGLE_KEYS:
+        if keyword in schema:
+            child_pointer = pointer + '/' + keyword
+            candidates.extend(_inline_tag_candidates(schema[keyword], child_pointer))
+    return candidates
+
+
 def _schema_projection(schema, pointer):
     if not isinstance(schema, (dict, bool)):
         raise ValueError(f'field schema must be an object or boolean: {pointer}')
@@ -51,6 +123,7 @@ def _schema_projection(schema, pointer):
             'bounds': {},
             'refs': [],
             'branches': {},
+            'tag_candidates': [],
         }
 
     result = {
@@ -62,6 +135,7 @@ def _schema_projection(schema, pointer):
         'bounds': {key: schema[key] for key in BOUND_KEYS if key in schema},
         'refs': [],
         'branches': {},
+        'tag_candidates': _inline_tag_candidates(schema, pointer),
     }
     for field, keyword in [('declared_type', 'type'), ('default', 'default'),
                            ('const', 'const'), ('enum', 'enum')]:
