@@ -13,6 +13,14 @@ ROW_FIELDS = {
 }
 
 
+def _has_evidence(value):
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    return bool(value)
+
+
 def validate(matrix):
     if matrix.get("suite") != "org.ozma.profile-qualification-matrix/1" or matrix.get("revision") != "Q1":
         raise ValueError("unexpected matrix identity")
@@ -69,8 +77,11 @@ def validate(matrix):
         qualification = row["qualification"]
         if set(qualification) != {"schema", "fixture", "native", "fault"} or any(v not in VERDICTS for v in qualification.values()):
             raise ValueError(f"{row['profile']}: qualification must separate valid schema/fixture/native/fault verdicts")
-        if qualification["native"] == "pass" and provider["status"] != "evidenced":
-            raise ValueError(f"{row['profile']}: native pass requires provider evidence")
+        if qualification["native"] == "pass":
+            if provider["status"] != "evidenced":
+                raise ValueError(f"{row['profile']}: native pass requires provider evidence")
+            if not _has_evidence(provider["evidence"]):
+                raise ValueError(f"{row['profile']}: native pass requires nonempty provider evidence")
         if qualification["schema"] == "pass" and row["schema"]["path"] is None:
             raise ValueError(f"{row['profile']}: schema pass requires schema path")
         if qualification["fixture"] == "pass" and row["fixture"]["path"] is None:
@@ -100,6 +111,29 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "provider evidence"):
             validate(dict(matrix, rows=[row]))
 
+    def test_native_pass_rejects_missing_empty_or_whitespace_provider_evidence(self):
+        matrix = json.loads(MATRIX.read_text())
+        for evidence in (None, "", " \t\n", [], {}):
+            with self.subTest(evidence=evidence):
+                row = dict(matrix["rows"][0])
+                row["provider"] = {"status": "evidenced", "evidence": evidence}
+                row["qualification"] = dict(row["qualification"], native="pass")
+                with self.assertRaisesRegex(ValueError, "nonempty provider evidence"):
+                    validate(dict(matrix, rows=[row]))
+
+    def test_native_pass_preserves_nonempty_provider_evidence_formats(self):
+        matrix = json.loads(MATRIX.read_text())
+        for evidence in (
+            "provider-report.json",
+            ["provider-report.json", "sha256:" + "a" * 64],
+            {"path": "provider-report.json", "sha256": "a" * 64},
+        ):
+            with self.subTest(evidence=evidence):
+                row = dict(matrix["rows"][0])
+                row["provider"] = {"status": "evidenced", "evidence": evidence}
+                row["qualification"] = dict(row["qualification"], native="pass")
+                validate(dict(matrix, rows=[row]))
+
     def test_unknown_fixture_path_cannot_be_marked_pass(self):
         matrix = json.loads(MATRIX.read_text())
         row = dict(matrix["rows"][0])
@@ -112,6 +146,13 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
         row = dict(matrix["rows"][0])
         row["schema"] = dict(row["schema"], sha256="0" * 64)
         with self.assertRaisesRegex(ValueError, "sha256 mismatch"):
+            validate(dict(matrix, rows=[row]))
+
+    def test_changed_fixture_digest_is_rejected_independently(self):
+        matrix = json.loads(MATRIX.read_text())
+        row = dict(matrix["rows"][0])
+        row["fixture"] = dict(row["fixture"], sha256="0" * 64)
+        with self.assertRaisesRegex(ValueError, "fixture sha256 mismatch"):
             validate(dict(matrix, rows=[row]))
 
 
