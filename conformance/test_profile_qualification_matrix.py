@@ -107,8 +107,9 @@ def validate(matrix):
                     raise ValueError(f"{row['profile']}: evidence {field} must be a nonblank string")
         if qualification["fault"] == "pass" and not row["evidence"]:
             raise ValueError(f"{row['profile']}: fault pass requires row evidence")
-        if not isinstance(row["skip_reason"], str) or not row["skip_reason"] or "expires" not in row:
-            raise ValueError(f"{row['profile']}: skip reason and expiry are explicit, including unknown")
+        for field in ("skip_reason", "expires"):
+            if not isinstance(row[field], str) or not row[field].strip():
+                raise ValueError(f"{row['profile']}: {field} must be a nonblank string, including explicit unknown")
         identities = row["identities"]
         identity_kinds = {"correlation", "trace", "receipt", "replay"}
         if not isinstance(identities, dict) or set(identities) != identity_kinds:
@@ -161,6 +162,30 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
                 matrix = json.loads(MATRIX.read_text())
                 matrix["source"]["commit"] = commit
                 validate(matrix)
+
+    def test_skip_reason_and_expiry_require_nonblank_strings(self):
+        for field in ("skip_reason", "expires"):
+            for mode, value in (("missing", None), ("null", None), ("blank", ""),
+                                ("whitespace", " \t\n"), ("integer", 1), ("boolean", False),
+                                ("object", {})):
+                with self.subTest(field=field, mode=mode):
+                    matrix = json.loads(MATRIX.read_text())
+                    row = matrix["rows"][0]
+                    if mode == "missing":
+                        del row[field]
+                        with self.assertRaisesRegex(ValueError, "missing fields"):
+                            validate(matrix)
+                    else:
+                        row[field] = value
+                        with self.assertRaisesRegex(ValueError, f"{field} must be a nonblank string"):
+                            validate(matrix)
+
+    def test_explicit_unknown_skip_reason_and_expiry_remain_valid(self):
+        matrix = json.loads(MATRIX.read_text())
+        row = matrix["rows"][0]
+        row["skip_reason"] = "unknown"
+        row["expires"] = "unknown"
+        validate(matrix)
 
     def test_native_pass_cannot_be_claimed_without_provider_evidence(self):
         matrix = json.loads(MATRIX.read_text())
