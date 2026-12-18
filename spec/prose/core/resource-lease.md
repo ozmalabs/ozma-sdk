@@ -123,3 +123,15 @@ reclamation after release. A hypothetical saving is never usable headroom.
 The offline verifier exercises policy transitions but has no signer, trusted
 clock, durable journal, host identity, kernel/backend or concurrency authority.
 Passing its vectors is not runtime qualification.
+
+## Enforcement observation and event identity
+
+An observation in `leases[].enforcement[]` inherits its lease identity from
+the containing lease. Its position already identifies it as an enforcement
+observation. The closed observation record omits `leaseId` and `kind` so a
+second identity or discriminator cannot contradict that context.
+
+An enforcement event in `events[]` has no containing lease. It carries
+`kind: enforcement` to select the event shape and `leaseId` to identify the
+lease it describes. Preserve both when recording an event. Neither shape
+by itself acknowledges release or establishes that memory was reclaimed.
