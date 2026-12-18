@@ -24,6 +24,47 @@ SPI, I²C, PCIe and shared memory. Frames may be implicit in the medium,
 negotiated by peers, or imposed by an external interface. A request for a
 confidential transfer need not prescribe the mechanism used to fulfill it.
 
+### Local IPC and zero-copy payloads
+
+The Fabric MUST allow additional IPC mechanisms through adapters. Represent
+each endpoint and its capabilities once in the graph. An application requests
+an operation or a scoped byte, message or buffer channel. It need not know
+which adapter serves the peer. Local fulfillment MUST be possible without
+an IP round trip, controller relay or serialization of an already compatible
+payload. An opaque channel requires its own grant; it conveys no implied right
+to call other services or tunnel a host bus.
+
+Examples include Unix sockets, named pipes, D-Bus, shared-memory rings and
+device buffers. Separate control from payload movement. A D-Bus adapter can
+bind an approved destination, object, interface and member to a service operation
+and transfer a descriptor where supported. A consumer can then read a sealed
+memory object or import a DMA-BUF directly. Neither D-Bus nor a particular
+kernel facility is required on every host. Never transmit a raw pointer or
+local descriptor number as a portable reference. A boundary crossing needs
+an explicitly admitted export/import or a compatible transfer of the data.
+
+**Prefer zero payload copies by default** wherever compatible with mandatory
+assurances and resource constraints. Among eligible paths prefer direct use
+of producer storage, then minimize copied bytes, including staging, conversion
+and readback. Report why a copy was necessary. If zero-copy is mandatory for
+a specified segment, refuse an unverified path or a copying fallback. Preserve
+operation identity, ordering, backpressure and completion semantics on a switch.
+
+Bind each shared allocation to its owner, granted consumers, access rights,
+byte ranges, format, generation, [resource lease](resource-lease.md) and
+lifetime. Enforce bounds at the mapping boundary. Synchronize publication and
+reuse with explicit ownership transitions and completion fences. After expiry,
+revocation or peer loss stop new access and fence reuse until outstanding users
+are drained. Closing a descriptor does not revoke existing mappings. Reject
+sharing if the required isolation or revocation cannot be enforced; retain the
+resource charge until reclamation is confirmed.
+
+Measure copies and bytes per segment from producer to consumer, separately
+from control messages. Record storage identity, synchronization, conversions,
+fallback reason and unobserved stages. A descriptor handoff alone cannot
+establish end-to-end zero-copy. These are draft requirements; adapter support
+and copy counts require evidence on each target.
+
 ## Admission and aperture
 
 Bind the operation and scope to mandatory assurances, preferences, resource
@@ -157,6 +198,10 @@ the construction invariant.
 | Grow an unrelated graph while replaying an established workload | Hold aperture, dependencies and resources fixed; compare behavior, graph visits and steady-state cost against a declared tolerance. |
 | Translate a local name across frames | Preserve referential continuity; equal spellings without evidence do not suffice. |
 | Change carriers for one message intent | Preserve its target and end-to-end operation identity. |
+| Compare a local shared buffer with a copying path | With equal mandatory assurances select the shared path; verify the same backing storage and zero payload copies for the measured segment. |
+| Require conversion or cross a host boundary | Account for every observed copy; mark hidden stages unknown. Refuse a mandatory zero-copy segment if unverified. |
+| Revoke a shared channel while a reader holds a buffer | Deny new access, prevent premature reuse and retain accounting until confirmed reclamation. |
+| Request an ungranted D-Bus member or buffer range | Refuse before invocation or disclosure, including through a fallback adapter. |
 | Offer a route whose discovery step violates mandatory privacy | Reject before the forbidden disclosure occurs. |
 | Delegate a narrowed grant, then revoke it after planning | Widened operations are denied; the revoked grant cannot authorize execution. |
 | Lose or reuse compact forwarding state | Recover within bounds or reject without dispatching to another referent. |
