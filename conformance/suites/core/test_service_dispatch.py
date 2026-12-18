@@ -141,6 +141,9 @@ class ServiceDispatch(unittest.TestCase):
                 warm.update(id='weights-away', scope=distinct_mesh, holders=[])
                 doc['leases'].append(warm)
                 verify(doc)
+                warm['scope'] = identity.copy()
+                with self.assertRaisesRegex(ValueError, 'duplicate shared claim'):
+                    verify(doc)
 
     def retire_infer(self, doc):
         infer = doc['instances'][1]

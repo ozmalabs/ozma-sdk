@@ -4,7 +4,7 @@
 
 This checkpoint covers the offline `service_dispatch.verify` reference and
 `conformance/suites/core/test_service_dispatch.py` lease-scope checks for
-principal and session sharing. The assigned C1 receipt describes complete
+principal and session sharing. The C1 task describes complete
 qualified identity comparison, rejection of bare local IDs, preservation of
 `hostMesh`, and the remaining live lease lifecycle gap.
 
@@ -19,6 +19,8 @@ Base revision: `ba895e1e317b3912fe70817eeb1150e46179a453`.
   rejected; a bare local ID is rejected; and a scope outside the matching
   mesh/domain is rejected.
 - Existing admitted sharing cases continue to verify full qualified scope.
+- A host-native holder without admission evidence requires a matching
+  `hostMesh`; missing and different host meshes are rejected.
 
 ## Command and result
 
