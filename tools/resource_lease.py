@@ -97,9 +97,9 @@ class HostLeaseAuthorityModel:
             total += lease.request.resources[dimension] if lease.phase != "released" else 0
             declared = lease.request.retained_shared_memory_bytes
             if declared:
-                reports = [row for row in self.retained.values() if row[1] == lease.lease_id]
-                total += (sum(row[0] for row in reports if row[3] == "retained")
-                          if reports else declared)
+                reclaimed = sum(receipt[1] for receipt in self.reclamation_receipts.values()
+                                if receipt[3] == lease.lease_id)
+                total += declared - reclaimed
         return total
 
     def admit(self, claim: Claim) -> Lease:
@@ -212,11 +212,14 @@ class HostLeaseAuthorityModel:
                     or byte_count <= 0 or byte_count > lease.request.retained_shared_memory_bytes):
                 raise LeaseError("retained memory is not host-reclaimed")
             current = self.retained.get(allocation_id)
-            receipt = (byte_count, lease_id, fencing_token, "retained")
+            receipt = (byte_count, lease_id, fencing_token, "retained", byte_count)
             if current:
-                if current[:3] != receipt[:3]:
+                if current[1:3] != (lease_id, fencing_token) or current[4] != byte_count:
                     raise LeaseError("allocation receipt conflict")
                 return
+            original_total = sum(row[4] for row in self.retained.values() if row[1] == lease_id)
+            if original_total > lease.request.retained_shared_memory_bytes - byte_count:
+                raise LeaseError("retained allocation total exceeds lease declaration")
             self.retained[allocation_id] = receipt
             self.revision += 1
 
@@ -243,7 +246,7 @@ class HostLeaseAuthorityModel:
                 raise LeaseError("stale or mismatched reclamation receipt")
             remaining = row[0] - receipt[1]
             self.retained[allocation_id] = (remaining, row[1], row[2],
-                                            "retained" if remaining else "reclaimed")
+                                            "retained" if remaining else "reclaimed", row[4])
             self.reclamation_receipts[report_id] = receipt
             self.revision += 1
 

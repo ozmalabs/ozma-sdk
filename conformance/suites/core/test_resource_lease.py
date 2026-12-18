@@ -201,6 +201,37 @@ class ResourceLease(unittest.TestCase):
                                         fencing_token=token, bytes_reclaimed=GIB // 4,
                                         report_id="reclaim-one")
 
+    def test_partial_allocation_reports_preserve_unreported_hold_and_original_bound(self):
+        service = authority(memory=12 * GIB, reserve=2 * GIB)
+        lease = service.admit(claim("partial-report", memory=GIB, retained=4 * GIB))
+        service.now_ms = lease.expires_at_ms
+        token = service.expire_and_fence(lease.lease_id)
+        service.confirm_release(lease.lease_id, host_epoch=4, fencing_token=token,
+                                effects_drained=True)
+
+        service.record_retained_allocation("shm-a", lease.lease_id, token, 2 * GIB)
+        before_conflict = (dict(service.retained), service.revision)
+        with self.assertRaisesRegex(LeaseError, "allocation receipt conflict"):
+            service.record_retained_allocation("shm-a", lease.lease_id, token, GIB)
+        self.assertEqual((service.retained, service.revision), before_conflict)
+        service.confirm_reclamation("shm-a", host_epoch=4, lease_id=lease.lease_id,
+                                    fencing_token=token, bytes_reclaimed=GIB,
+                                    report_id="partial-a")
+        self.assertEqual(service._held("memoryBytes"), 3 * GIB)
+        # The original two-GiB allocation remains the same idempotent receipt
+        # after its remaining bytes have been partially reclaimed.
+        revision = service.revision
+        service.record_retained_allocation("shm-a", lease.lease_id, token, 2 * GIB)
+        self.assertEqual(service.revision, revision)
+
+        # Original allocations, not only their unreclaimed remainder, consume
+        # the declared per-lease allowance.
+        service.record_retained_allocation("shm-b", lease.lease_id, token, 2 * GIB)
+        before = (dict(service.retained), service.revision)
+        with self.assertRaisesRegex(LeaseError, "allocation total exceeds"):
+            service.record_retained_allocation("shm-c", lease.lease_id, token, 1)
+        self.assertEqual((service.retained, service.revision), before)
+
     def test_minimum_enforcement_refuses_weaker_backend(self):
         service = authority()
         service.enforcement["memoryBytes"] = "best_effort"
