@@ -2,18 +2,20 @@
 
 **Status:** integration proposal only. Inputs inspected: Ozagia bootstrap source, the Rust Ozagia integration checkout at `0e320e0a6f69706cf069b02f88a72f8f9930d22e`, OzmaOS host lease source, and SDK schema at `ozma-sdk-graph` `fc9417e261947d05cbcabe2c196345d0860f2a7d`. No production authority or contract promotion is implied.
 
-## Current integration decision · Ozagia `c1eac121`
+## Current integration decision · Ozagia `e6d66ca5`
 
 This supersedes the proposed generation mapping in the historical review below.
 `ResourceLeaseHandoff.journal_claim_generation` is a journal correlation value
 only. Never copy it to RL1 `claimEpoch`. Require a separate verification result
 from a configured claim authority, bound to the complete `TaskAddress` (including
 its namespaces), source revision vector, current owner, receipt, workload and
-request. The handoff alone contains only the local `task_id`; rejecting a
-foreign namespace requires checking the enclosing record. Treat an absent or
+request. The v2 handoff now binds `qualified_task` to the complete enclosing
+address. Reject a foreign namespace even when the local `task_id` matches.
+The old v1 handoff cannot be silently upgraded. Treat an absent or
 unverifiable result as denial, including at renewal and readmission. The SDK
 and OS must not grant capacity from this prototype. No production verifier has
-been established. The source change was inspected; Rust tests remain pending.
+been established. The 59 offline journal tests passed, including namespace
+substitution and legacy epoch-field rejection. This does not exercise OS admission.
 
 ## Historical assessment of `0e320e0a` (superseded prototype)
 
