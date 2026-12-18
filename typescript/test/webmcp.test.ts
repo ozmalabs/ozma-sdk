@@ -64,6 +64,34 @@ test('reverse binding pins handle and origin; denial, drift and revocation never
   assert.equal(effects, 1);
 });
 
+test('reverse binding validates schema request ID before authorization', async () => {
+  const source = {}, origin = 'https://controller.invalid';
+  const op = contracts[0].operations.activate;
+  const tool = {origin, source, name: 'focus.activate', inputSchema: op.input, outputSchema: op.output};
+  let authorizationCalls = 0, dispatchCalls = 0;
+  const host: WebMcpHost = {modelContext: {
+    async getTools() { return [tool]; },
+    async executeTool() { dispatchCalls++; return '"desk"'; },
+  }};
+  const run = await binding.bind(host, origin, source, new AbortController().signal);
+  for (const request_id of ['', 'x'.repeat(129), 'bad\nid', 'bad\u0000id']) {
+    await assert.rejects(run({...trace[7], request_id}, async () => {
+      authorizationCalls++;
+      return true;
+    }), /Wrong interaction/);
+  }
+  assert.equal(authorizationCalls, 0);
+  assert.equal(dispatchCalls, 0);
+
+  const unicodeBoundary = {...trace[7], request_id: '😀'.repeat(128)};
+  assert.equal(await run(unicodeBoundary, async () => {
+    authorizationCalls++;
+    return true;
+  }), 'desk');
+  assert.equal(authorizationCalls, 1);
+  assert.equal(dispatchCalls, 1);
+});
+
 test('portable fallback and exact service pin', async () => {
   assert.equal(await binding.register({}, new AbortController().signal, async () => false, async () => assert.fail()), 'unavailable');
   assert.throws(() => webMcpBinding(application, {...contracts[0], revision: 'wrong'}, 'focus.activate', () => true));

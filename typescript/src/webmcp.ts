@@ -44,6 +44,12 @@ function record(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function interactionId(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const length = [...value].length;
+  return length >= 1 && length <= 128 && !/[\u0000-\u001f]/u.test(value);
+}
+
 // JSON object order isn't part of a schema's identity. Array order is retained.
 function same(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -138,7 +144,7 @@ export function webMcpBinding(
         lifetime.throwIfAborted();
         if (request.schema !== 'org.ozma.interaction/1' || request.kind !== 'invoke' ||
             request.app_id !== identity.app_id || request.revision !== identity.revision ||
-            request.task !== name || !request.request_id) throw new Error('Wrong interaction');
+            request.task !== name || !interactionId(request.request_id)) throw new Error('Wrong interaction');
         const args = input(request.arguments);
         if (await authorize(structuredClone(request), structuredClone(policy), lifetime) !== true) throw new Error('Denied');
         lifetime.throwIfAborted();
