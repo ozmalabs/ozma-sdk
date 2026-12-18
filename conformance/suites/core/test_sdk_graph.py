@@ -96,6 +96,47 @@ class SDKGraph(unittest.TestCase):
                     finally:
                         path.write_bytes(original)
 
+    def test_invariant_ledger_shape_and_version_are_validated_before_use(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in self.snapshot['sources']:
+                (root / name).parent.mkdir(exist_ok=True, parents=True)
+                shutil.copyfile(ROOT / name, root / name)
+            ledger_path = root / 'spec/meta/invariants.json'
+            original = json.loads(ledger_path.read_text(), object_pairs_hook=graph.unique)
+            self.assertEqual(graph.build(root), self.snapshot)
+
+            invalid_ledgers = [
+                ({'rules': original['rules']}, 'exact version/rules keys'),
+                ({**original, 'extra': True}, 'exact version/rules keys'),
+                ({**original, 'version': True}, 'version must be integer 1'),
+                ({**original, 'version': 1.0}, 'version must be integer 1'),
+                ({**original, 'version': 2}, 'version must be integer 1'),
+                ({**original, 'rules': []}, 'rules must be a nonempty list'),
+                ({**original, 'rules': {}}, 'rules must be a nonempty list'),
+                ({**original, 'rules': [None]}, 'expected object'),
+                ({**original, 'rules': ['rule']}, 'expected object'),
+            ]
+            for ledger, message in invalid_ledgers:
+                with self.subTest(message=message, ledger=ledger):
+                    ledger_path.write_text(json.dumps(ledger))
+                    with self.assertRaisesRegex(ValueError, message):
+                        graph.build(root)
+
+            for field in ('id', 'subject', 'pointer', 'fields', 'depends', 'prose', 'check', 'meaning'):
+                with self.subTest(missing_rule_field=field):
+                    ledger = json.loads(json.dumps(original))
+                    del ledger['rules'][0][field]
+                    ledger_path.write_text(json.dumps(ledger))
+                    with self.assertRaisesRegex(ValueError, 'missing required fields'):
+                        graph.build(root)
+
+            ledger = json.loads(json.dumps(original))
+            ledger['rules'][0]['surprise'] = True
+            ledger_path.write_text(json.dumps(ledger))
+            with self.assertRaisesRegex(ValueError, 'unknown invariant attribute'):
+                graph.build(root)
+
     def test_pointer_and_literal_boundaries(self):
         self.assertEqual(graph.pointer({'a/b': [{'~': 1}]}, '/a~1b/0/~0'), 1)
         self.assertEqual(list(graph.references({'const': {'$ref': 'data'}})), [])

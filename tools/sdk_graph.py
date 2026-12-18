@@ -149,10 +149,19 @@ def build(root=ROOT):
             edge(name, 'ref', target, f'{at} -> {ref}')
 
     meta = read('spec/meta/invariants.json')
-    require(meta['version'] == 1 and meta['rules'], 'invalid invariant ledger')
-    for rule in meta['rules']:
-        require(set(rule) <= {'id', 'subject', 'pointer', 'binding', 'fields', 'types', 'refs', 'absent',
-                              'depends', 'prose', 'check', 'meaning'}, 'unknown invariant attribute')
+    require(isinstance(meta, dict) and set(meta) == {'version', 'rules'},
+            'invalid invariant ledger: expected exact version/rules keys')
+    require(type(meta['version']) is int and meta['version'] == 1,
+            'invalid invariant ledger: version must be integer 1')
+    require(isinstance(meta['rules'], list) and bool(meta['rules']),
+            'invalid invariant ledger: rules must be a nonempty list')
+    required_rule_fields = {'id', 'subject', 'pointer', 'fields', 'depends', 'prose', 'check', 'meaning'}
+    allowed_rule_fields = required_rule_fields | {'binding', 'types', 'refs', 'absent'}
+    for position, rule in enumerate(meta['rules']):
+        require(isinstance(rule, dict), f'invalid invariant rule at index {position}: expected object')
+        require(required_rule_fields <= set(rule),
+                f'invalid invariant rule at index {position}: missing required fields')
+        require(set(rule) <= allowed_rule_fields, 'unknown invariant attribute')
         rid, subject = 'invariant:' + rule['id'], rule['subject']
         require(rid not in nodes and subject in declared and index[subject], f'invalid rule: {rid}')
         name = str(index[subject].relative_to(root))
