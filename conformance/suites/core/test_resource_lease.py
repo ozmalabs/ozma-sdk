@@ -218,6 +218,25 @@ class ResourceLease(unittest.TestCase):
                                     fencing_token=token, bytes_reclaimed=GIB,
                                     report_id="partial-a")
         self.assertEqual(service._held("memoryBytes"), 3 * GIB)
+        # An implicit report consumes the remaining allocation. Its retry
+        # must use the original receipt amount after the row reaches zero.
+        service.confirm_reclamation("shm-a", host_epoch=4, lease_id=lease.lease_id,
+                                    fencing_token=token)
+        self.assertEqual(service._held("memoryBytes"), 2 * GIB)
+        before_replay = (dict(service.retained), dict(service.reclamation_receipts), service.revision)
+        service.confirm_reclamation("shm-a", host_epoch=4, lease_id=lease.lease_id,
+                                    fencing_token=token)
+        self.assertEqual((service.retained, service.reclamation_receipts, service.revision), before_replay)
+        for kwargs, message in (
+            ({"host_epoch": 3}, "stale or mismatched"),
+            ({"bytes_reclaimed": GIB // 2}, "report ID conflict"),
+            ({"bytes_reclaimed": True}, "stale or mismatched"),
+        ):
+            arguments = {"host_epoch": 4, "lease_id": lease.lease_id, "fencing_token": token}
+            arguments.update(kwargs)
+            with self.subTest(retry=kwargs), self.assertRaisesRegex(LeaseError, message):
+                service.confirm_reclamation("shm-a", **arguments)
+            self.assertEqual((service.retained, service.reclamation_receipts, service.revision), before_replay)
         # The original two-GiB allocation remains the same idempotent receipt
         # after its remaining bytes have been partially reclaimed.
         revision = service.revision

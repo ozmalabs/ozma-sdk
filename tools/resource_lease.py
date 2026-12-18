@@ -231,19 +231,22 @@ class HostLeaseAuthorityModel:
         with self._lock:
             row = self.retained.get(allocation_id)
             lease = self.leases.get(lease_id)
+            if bytes_reclaimed is not None and (type(bytes_reclaimed) is not int or bytes_reclaimed <= 0):
+                raise LeaseError("stale or mismatched reclamation receipt")
+            if (row is None or row[1:3] != (lease_id, fencing_token)
+                    or host_epoch != self.host_epoch or lease is None
+                    or lease.host_epoch != host_epoch or lease.accepted_fencing_token != fencing_token):
+                raise LeaseError("stale or mismatched reclamation receipt")
             report_id = report_id or allocation_id
             prior = self.reclamation_receipts.get(report_id)
-            receipt = (allocation_id, row[0] if bytes_reclaimed is None and row else
-                       (bytes_reclaimed if bytes_reclaimed is not None else 0),
-                       fencing_token, lease_id)
+            amount = (prior[1] if bytes_reclaimed is None and prior is not None
+                      else row[0] if bytes_reclaimed is None else bytes_reclaimed)
+            receipt = (allocation_id, amount, fencing_token, lease_id)
             if prior:
                 if prior != receipt:
                     raise LeaseError("reclamation report ID conflict")
                 return
-            if (row is None or row[1:3] != (lease_id, fencing_token) or row[3] != "retained"
-                    or host_epoch != self.host_epoch or lease is None
-                    or lease.host_epoch != host_epoch or lease.accepted_fencing_token != fencing_token
-                    or type(receipt[1]) is not int or not 0 < receipt[1] <= row[0]):
+            if row[3] != "retained" or not 0 < receipt[1] <= row[0]:
                 raise LeaseError("stale or mismatched reclamation receipt")
             remaining = row[0] - receipt[1]
             self.retained[allocation_id] = (remaining, row[1], row[2],
