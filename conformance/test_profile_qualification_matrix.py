@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -30,9 +31,14 @@ def validate(matrix):
         raise ValueError("unexpected matrix identity")
     if matrix.get("verdicts") != sorted(VERDICTS):
         raise ValueError("verdict list must be deterministic")
-    source = matrix.get("source", {})
-    if not source.get("commit") or not isinstance(source.get("commit_status"), str) or not source["commit_status"].strip():
-        raise ValueError("source revision/status must be explicit")
+    source = matrix.get("source")
+    if not isinstance(source, dict):
+        raise ValueError("source must be an object")
+    if (not isinstance(source.get("repository"), str) or not source["repository"].strip()
+            or not isinstance(source.get("commit_status"), str) or not source["commit_status"].strip()):
+        raise ValueError("source repository/status must be nonblank strings")
+    if not isinstance(source.get("commit"), str) or not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", source["commit"]):
+        raise ValueError("source commit must be a full 40- or 64-digit hexadecimal object ID")
     if not isinstance(matrix.get("run_environment"), dict):
         raise ValueError("run environment is required")
     rows = matrix.get("rows")
@@ -126,6 +132,35 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
         validate(matrix)
         self.assertEqual(len(matrix["rows"]), len({r["profile"] for r in matrix["rows"]}))
         self.assertTrue(all(set(row["qualification"]) == {"schema", "fixture", "native", "fault"} for row in matrix["rows"]))
+
+    def test_source_requires_repository_status_and_full_hex_commit(self):
+        for invalid_source in (None, [], "source"):
+            with self.subTest(source=invalid_source):
+                matrix = json.loads(MATRIX.read_text())
+                matrix["source"] = invalid_source
+                with self.assertRaisesRegex(ValueError, "source must be an object"):
+                    validate(matrix)
+
+        for field in ("repository", "commit_status"):
+            for value in (None, "", " \t\n", 1, {}):
+                with self.subTest(field=field, value=value):
+                    matrix = json.loads(MATRIX.read_text())
+                    matrix["source"][field] = value
+                    with self.assertRaisesRegex(ValueError, "source repository/status must be nonblank strings"):
+                        validate(matrix)
+
+        for commit in (None, 1, "", "a" * 39, "a" * 41, "g" * 40, "a" * 63, "a" * 65):
+            with self.subTest(commit=commit):
+                matrix = json.loads(MATRIX.read_text())
+                matrix["source"]["commit"] = commit
+                with self.assertRaisesRegex(ValueError, "full 40- or 64-digit hexadecimal"):
+                    validate(matrix)
+
+        for commit in ("a" * 40, "A" * 40, "b" * 64):
+            with self.subTest(valid_commit=commit):
+                matrix = json.loads(MATRIX.read_text())
+                matrix["source"]["commit"] = commit
+                validate(matrix)
 
     def test_native_pass_cannot_be_claimed_without_provider_evidence(self):
         matrix = json.loads(MATRIX.read_text())
