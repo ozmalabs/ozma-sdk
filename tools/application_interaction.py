@@ -35,6 +35,20 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def _json_equal(left, right):
+    """Compare JSON values while keeping booleans distinct from numbers."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is bool and type(right) is bool and left is right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return left == right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return (left.keys() == right.keys()
+                and all(_json_equal(left[key], right[key]) for key in left))
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(_json_equal(a, b) for a, b in zip(left, right))
+    return type(left) is type(right) and left == right
+
+
 class Application:
     def __init__(self, app, contracts, hints=None):
         Validator(APP).validate(app)
@@ -118,7 +132,8 @@ class Application:
     def from_openrpc(cls, document, contracts, *, mapping=None):
         if mapping is not None:
             model = cls(mapping, contracts)
-            require(document in (model.openrpc(), model.openrpc(extended=False)),
+            require(any(_json_equal(document, projection) for projection in
+                        (model.openrpc(), model.openrpc(extended=False))),
                     'external signature or policy disagrees with trusted mapping')
             return deepcopy(mapping)
         require('x-ozma-state' in document and 'methods' in document and 'info' in document,
@@ -130,7 +145,7 @@ class Application:
         app = {'schema': 'org.ozma.application/1', 'app_id': document['info']['title'],
                'revision': document['info']['version'], 'state': document['x-ozma-state'], 'tasks': tasks}
         model = cls(app, contracts)
-        require(model.openrpc() == document, 'unsupported or conflicting OpenRPC projection')
+        require(_json_equal(model.openrpc(), document), 'unsupported or conflicting OpenRPC projection')
         return deepcopy(app)
 
     def validate(self, event):

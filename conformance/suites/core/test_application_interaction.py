@@ -186,6 +186,29 @@ class ApplicationInteraction(unittest.TestCase):
         with self.assertRaises(ValueError):
             Application.from_openrpc(projected, self.services, mapping=self.app | {'tasks': self.model.tasks})
 
+    def test_openrpc_projection_rejects_numbers_in_boolean_fields(self):
+        for field in ('confirmation', 'required'):
+            with self.subTest(field=field):
+                projected = self.model.openrpc()
+                method = next(row for row in projected['methods']
+                              if row['name'] == 'focus.activate')
+                if field == 'confirmation':
+                    method['x-ozma-task']['confirmation'] = 1
+                else:
+                    method['params'][0]['required'] = 1
+                with self.assertRaisesRegex(ValueError, 'disagrees|unsupported or conflicting'):
+                    Application.from_openrpc(projected, self.services, mapping=self.app)
+
+                with self.assertRaises((ValueError, ValidationError)):
+                    Application.from_openrpc(projected, self.services)
+
+    def test_openrpc_projection_preserves_numeric_equality(self):
+        projected = self.model.openrpc()
+        method = next(row for row in projected['methods'] if row['name'] == 'nodes.inspect')
+        method['params'][0]['schema']['minLength'] = 1.0
+        imported = Application.from_openrpc(projected, self.services, mapping=self.app)
+        self.assertEqual(imported, self.app)
+
     def test_bad_joins_and_authority(self):
         for more in ({'revision': '2'}, {'bindings': [{'surface': 'web', 'task': 'missing'}]},
                      {'bindings': [self.hints['bindings'][0] | {'confirmation': False}]},
