@@ -87,13 +87,22 @@ class Collection:
 
 
 def exclude_members(snapshot, can_query_membership, lookup, *, enumeration_complete):
-    if not can_query_membership:
+    # Authorization is a decision, not a truthy flag. Refuse malformed values
+    # before consulting the membership provider.
+    if not isinstance(can_query_membership, bool) or can_query_membership is not True:
         return {'status': 'denied'}
-    hits, complete = [], enumeration_complete
+    hits = []
+    complete = (enumeration_complete
+                if isinstance(enumeration_complete, bool) or enumeration_complete is None
+                else False)
     for revision in snapshot:
         member = lookup(revision)
         if member is None:
             complete = False
         elif member is False:
             hits.append(revision)
+        elif member is not True:
+            # Only explicit booleans are evidence. Malformed observations do
+            # not establish membership, exclusion, or a complete result.
+            complete = False
     return {'hits': hits, 'complete': complete}

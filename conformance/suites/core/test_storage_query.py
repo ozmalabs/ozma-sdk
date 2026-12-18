@@ -27,3 +27,32 @@ class StorageQuery(unittest.TestCase):
 
     def test_denied_predicate_never_queries_provider(self):
         self.assertEqual(search(['video@1'], False, self.fail, enumeration_complete=True), {'status': 'denied'})
+
+    def test_authorization_requires_boolean_before_lookup(self):
+        for authorization in ('true', 1, None):
+            with self.subTest(authorization=authorization):
+                self.assertEqual(search(['video@1'], authorization, self.fail,
+                                        enumeration_complete=True), {'status': 'denied'})
+
+    def test_malformed_membership_never_counts_as_hit_or_complete(self):
+        for evidence in ('false', 0, 1, 'true'):
+            with self.subTest(evidence=evidence):
+                self.assertEqual(search(['video@1'], True, lambda _: evidence,
+                                        enumeration_complete=True),
+                                 {'hits': [], 'complete': False})
+
+    def test_malformed_enumeration_never_establishes_completeness(self):
+        for evidence in ('true', 1):
+            with self.subTest(evidence=evidence):
+                self.assertEqual(search([], True, self.fail, enumeration_complete=evidence),
+                                 {'hits': [], 'complete': False})
+
+    def test_none_enumeration_remains_unknown(self):
+        self.assertEqual(search([], True, self.fail, enumeration_complete=None),
+                         {'hits': [], 'complete': None})
+
+    def test_mixed_valid_and_malformed_membership_keeps_only_valid_hit(self):
+        membership = {'video@1': False, 'video@2': True, 'video@3': 'true'}
+        self.assertEqual(search(list(membership), True, membership.get,
+                                enumeration_complete=True),
+                         {'hits': ['video@1'], 'complete': False})
