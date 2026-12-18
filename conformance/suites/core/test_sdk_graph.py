@@ -71,6 +71,31 @@ class SDKGraph(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unregistered schema'):
                 graph.build(root)
 
+    def test_each_initial_rule_rejects_loss_of_a_required_field(self):
+        rules = json.loads((ROOT / 'spec/meta/invariants.json').read_text())['rules']
+        self.assertEqual({rule['id'] for rule in rules}, {
+            'application.task', 'interface.application', 'interface.control',
+            'resource.lease', 'resource.observation', 'resource.event', 'instruction.acceptance',
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in self.snapshot['sources']:
+                (root / name).parent.mkdir(exist_ok=True, parents=True)
+                shutil.copyfile(ROOT / name, root / name)
+            index = graph.load_registry(root / 'spec')
+            for rule in rules:
+                with self.subTest(rule=rule['id']):
+                    path = index[rule['subject']]
+                    original = path.read_bytes()
+                    schema = json.loads(original, object_pairs_hook=graph.unique)
+                    graph.pointer(schema, rule['pointer'])['required'].pop()
+                    try:
+                        path.write_text(json.dumps(schema))
+                        with self.assertRaisesRegex(ValueError, 'invariant:' + rule['id'] + ': closed record'):
+                            graph.build(root)
+                    finally:
+                        path.write_bytes(original)
+
     def test_pointer_and_literal_boundaries(self):
         self.assertEqual(graph.pointer({'a/b': [{'~': 1}]}, '/a~1b/0/~0'), 1)
         self.assertEqual(list(graph.references({'const': {'$ref': 'data'}})), [])

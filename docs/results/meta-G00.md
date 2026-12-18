@@ -1,5 +1,33 @@
 # Independent review: `ozma-sdk:meta:G00`
 
+## Integration follow-up · `cddca585`
+
+The coordinator separately inspected the seven ledger entries and their checks.
+`application.task` pins operation identity, permissions and confirmation, but
+cannot establish that the caller has permission. `interface.application` binds
+the revision record and `interface.control` separates target, activation and
+feedback; neither proves host behavior. `resource.lease` distinguishes epochs
+and fencing, while `resource.observation` and `resource.event` distinguish the
+embedded and standalone records. `instruction.acceptance` requires an array of
+verifiers; the dispatch checker must still resolve the entries. A new mutation
+test removes one required field from each record in isolation. This is a
+structural check; the original independent assessment below covers the lease
+correction specifically.
+
+Draft 2020-12 comparison using the same observation/event examples as
+`test_observation_and_event_are_not_interchangeable`:
+
+| Source | Strict JSON | Embedded accepts | Standalone accepts |
+|---|---|---|---|
+| `ab90466` | rejected | event only with last-key-wins | event only with last-key-wins |
+| `cddca585` | accepted | observation only | event only |
+
+Literal schema filename searches found two SDK conformance suites, no direct
+reader in the searched SDK Python/Rust, Ozma controller/capability, OzmaOS core
+or Ozagia Python/Rust trees. Dynamic registry use and external stores remain
+unassessed. Reject incompatible embedded events pending an explicit migration;
+do not strip their lease IDs. No production pin or promotion follows from this.
+
 **Review target:** `ozma-sdk-graph` `fc9417e261947d05cbcabe2c196345d0860f2a7d` (`dev/sdk-graph-20261218`). **Comparison:** `ab90466` to `fc9417e`. **Scope:** reviewed invariant `resource.lease`, schema duplicate-key protection and compatibility/impact of the corrected embedded enforcement schema. Read-only review; no work-item status changes.
 
 ## Finding
