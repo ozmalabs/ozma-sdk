@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -99,8 +100,20 @@ def validate(matrix):
                     raise ValueError(f"{row['profile']}: evidence {field} must be a nonblank string")
         if not isinstance(row["skip_reason"], str) or not row["skip_reason"] or "expires" not in row:
             raise ValueError(f"{row['profile']}: skip reason and expiry are explicit, including unknown")
-        if set(row["identities"]) != {"correlation", "trace", "receipt", "replay"}:
+        identities = row["identities"]
+        identity_kinds = {"correlation", "trace", "receipt", "replay"}
+        if not isinstance(identities, dict) or set(identities) != identity_kinds:
             raise ValueError(f"{row['profile']}: identity kinds must remain distinct")
+        names = []
+        for kind, value in identities.items():
+            if value is None:
+                continue
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{row['profile']}: identity {kind} must be null or a nonblank string")
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", value):
+                names.append(value)
+        if len(names) != len(set(names)):
+            raise ValueError(f"{row['profile']}: identity field names must be distinct")
 
 
 class ProfileQualificationMatrixTest(unittest.TestCase):
@@ -188,6 +201,44 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
         row = next(item for item in matrix["rows"] if item["evidence"])
         row["evidence"] = [{field: "unknown" for field in (
             "command", "result", "observed_at_utc", "environment", "evidence_scope") }]
+        validate(matrix)
+
+    def test_identity_object_requires_exact_kinds_and_valid_values(self):
+        for identities in (
+            None,
+            [],
+            {"correlation": None, "trace": None, "receipt": None},
+            {"correlation": None, "trace": None, "receipt": None, "replay": None, "extra": None},
+        ):
+            with self.subTest(identities=identities):
+                matrix = json.loads(MATRIX.read_text())
+                matrix["rows"][0]["identities"] = identities
+                with self.assertRaisesRegex(ValueError, "identity kinds"):
+                    validate(matrix)
+
+        for value in ("", " \t", 0, False, [], {}):
+            with self.subTest(identity_value=value):
+                matrix = json.loads(MATRIX.read_text())
+                matrix["rows"][0]["identities"]["correlation"] = value
+                with self.assertRaisesRegex(ValueError, "identity correlation must be null or a nonblank string"):
+                    validate(matrix)
+
+    def test_identity_names_are_distinct_and_nulls_can_repeat(self):
+        matrix = json.loads(MATRIX.read_text())
+        row = matrix["rows"][0]
+        row["identities"] = {"correlation": "request_id", "trace": "request_id",
+                             "receipt": None, "replay": None}
+        with self.assertRaisesRegex(ValueError, "identity field names must be distinct"):
+            validate(matrix)
+
+        row["identities"] = {"correlation": None, "trace": None, "receipt": None, "replay": None}
+        validate(matrix)
+
+    def test_repeated_descriptive_identity_annotations_are_not_field_name_collisions(self):
+        matrix = json.loads(MATRIX.read_text())
+        row = matrix["rows"][0]
+        row["identities"] = {"correlation": "not exercised", "trace": None,
+                             "receipt": "not exercised", "replay": None}
         validate(matrix)
 
 
