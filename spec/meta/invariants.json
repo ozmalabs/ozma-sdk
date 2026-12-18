@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "application.task",
+      "subject": "org.ozma.application/1",
+      "pointer": "/properties/tasks/additionalProperties",
+      "fields": ["contract", "revision", "operation", "permissions", "confirmation"],
+      "types": {"confirmation": "boolean", "permissions": "array"},
+      "depends": ["org.ozma.service-contract/1"],
+      "prose": "spec/prose/profiles/application-interaction.md",
+      "check": "conformance/suites/core/test_application_interaction.py",
+      "meaning": "Resolve the exact operation and revision. Presentation and confirmation flags grant no authority."
+    },
+    {
+      "id": "interface.application",
+      "subject": "org.ozma.interface-intent/1",
+      "pointer": "/$defs/application",
+      "binding": "/properties/application",
+      "fields": ["id", "revision"],
+      "depends": ["org.ozma.application/1"],
+      "prose": "spec/prose/profiles/interface-intent.md",
+      "check": "conformance/suites/core/test_interface_intent_i0.py",
+      "meaning": "A layout cannot silently bind to another application revision."
+    },
+    {
+      "id": "interface.control",
+      "subject": "org.ozma.interface-intent/1",
+      "pointer": "/$defs/control",
+      "binding": "/properties/controls/items",
+      "fields": ["id", "target", "activation", "feedback"],
+      "depends": ["org.ozma.interaction/1"],
+      "prose": "spec/prose/profiles/interface-intent.md",
+      "check": "conformance/suites/core/test_interface_intent_i1.py",
+      "meaning": "Keep activation semantics distinct from feedback and the target operation."
+    },
+    {
+      "id": "resource.lease",
+      "subject": "org.ozma.resource-lease/1",
+      "pointer": "/$defs/lease",
+      "binding": "/properties/leases/items",
+      "fields": ["leaseId", "requestId", "owner", "taskClaim", "hostEpoch", "leaseEpoch", "fencingToken", "issuedAtMs", "expiresAtMs", "resources", "retainedSharedMemoryBytes", "phase", "enforcement"],
+      "refs": {"hostEpoch": "#/$defs/positive", "leaseEpoch": "#/$defs/positive", "fencingToken": "#/$defs/positive"},
+      "depends": [],
+      "prose": "spec/prose/core/resource-lease.md",
+      "check": "conformance/suites/core/test_resource_lease.py",
+      "meaning": "Ownership, lifetime, fencing and actual enforcement must remain separately representable."
+    },
+    {
+      "id": "resource.observation",
+      "subject": "org.ozma.resource-lease/1",
+      "pointer": "/$defs/enforcement",
+      "binding": "/$defs/lease/properties/enforcement/items",
+      "fields": ["resource", "strength", "source", "observedAtMs"],
+      "absent": ["kind", "leaseId"],
+      "depends": [],
+      "prose": "spec/prose/core/resource-lease.md",
+      "check": "conformance/suites/core/test_sdk_graph.py",
+      "meaning": "An embedded observation is scoped by the containing lease."
+    },
+    {
+      "id": "resource.event",
+      "subject": "org.ozma.resource-lease/1",
+      "pointer": "/$defs/enforcementEvent",
+      "fields": ["kind", "leaseId", "resource", "strength", "source", "observedAtMs"],
+      "depends": [],
+      "prose": "spec/prose/core/resource-lease.md",
+      "check": "conformance/suites/core/test_sdk_graph.py",
+      "meaning": "An event identifies its lease and event kind explicitly."
+    },
+    {
+      "id": "instruction.acceptance",
+      "subject": "ozagia.instruction_map.v0",
+      "pointer": "/$defs/acceptance",
+      "binding": "/$defs/proposal/properties/acceptance/items",
+      "fields": ["id", "criterion", "verified_by"],
+      "types": {"verified_by": "array"},
+      "depends": [],
+      "prose": "spec/prose/core/instruction-map.md",
+      "check": "conformance/suites/core/test_instruction_map.py",
+      "meaning": "Acceptance names its verifier; strict dispatch also requires resolvable, nonempty evidence links."
+    }
+  ]
+}
