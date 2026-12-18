@@ -78,14 +78,16 @@ def validate(matrix):
         provider = row["provider"]
         if provider.get("status") not in {"unknown", "unrun", "evidenced"} or "evidence" not in provider:
             raise ValueError(f"{row['profile']}: invalid provider evidence state")
+        if provider["status"] == "evidenced" and not _has_evidence(provider["evidence"]):
+            if row["qualification"].get("native") == "pass":
+                raise ValueError(f"{row['profile']}: native pass requires nonempty provider evidence")
+            raise ValueError(f"{row['profile']}: evidenced provider requires nonempty evidence")
         qualification = row["qualification"]
         if set(qualification) != {"schema", "fixture", "native", "fault"} or any(v not in VERDICTS for v in qualification.values()):
             raise ValueError(f"{row['profile']}: qualification must separate valid schema/fixture/native/fault verdicts")
         if qualification["native"] == "pass":
             if provider["status"] != "evidenced":
                 raise ValueError(f"{row['profile']}: native pass requires provider evidence")
-            if not _has_evidence(provider["evidence"]):
-                raise ValueError(f"{row['profile']}: native pass requires nonempty provider evidence")
         if qualification["schema"] == "pass" and row["schema"]["path"] is None:
             raise ValueError(f"{row['profile']}: schema pass requires schema path")
         if qualification["fixture"] == "pass" and row["fixture"]["path"] is None:
@@ -97,6 +99,8 @@ def validate(matrix):
                 value = evidence.get(field)
                 if not isinstance(value, str) or not value.strip():
                     raise ValueError(f"{row['profile']}: evidence {field} must be a nonblank string")
+        if qualification["fault"] == "pass" and not row["evidence"]:
+            raise ValueError(f"{row['profile']}: fault pass requires row evidence")
         if not isinstance(row["skip_reason"], str) or not row["skip_reason"] or "expires" not in row:
             raise ValueError(f"{row['profile']}: skip reason and expiry are explicit, including unknown")
         identities = row["identities"]
@@ -152,6 +156,29 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
                 row["provider"] = {"status": "evidenced", "evidence": evidence}
                 row["qualification"] = dict(row["qualification"], native="pass")
                 validate(dict(matrix, rows=[row]))
+
+    def test_evidenced_provider_requires_evidence_independent_of_native_verdict(self):
+        for evidence in (None, "", " \t", [], {}, False, 0):
+            with self.subTest(evidence=evidence):
+                matrix = json.loads(MATRIX.read_text())
+                row = matrix["rows"][0]
+                row["provider"] = {"status": "evidenced", "evidence": evidence}
+                self.assertNotEqual(row["qualification"]["native"], "pass")
+                with self.assertRaisesRegex(ValueError, "evidenced provider requires nonempty evidence"):
+                    validate(matrix)
+
+    def test_fault_pass_requires_nonempty_row_evidence(self):
+        matrix = json.loads(MATRIX.read_text())
+        row = matrix["rows"][0]
+        row["evidence"] = []
+        row["qualification"] = dict(row["qualification"], fault="pass")
+        with self.assertRaisesRegex(ValueError, "fault pass requires row evidence"):
+            validate(matrix)
+
+        matrix = json.loads(MATRIX.read_text())
+        row = matrix["rows"][0]
+        row["qualification"] = dict(row["qualification"], fault="pass")
+        validate(matrix)
 
     def test_unknown_fixture_path_cannot_be_marked_pass(self):
         matrix = json.loads(MATRIX.read_text())
