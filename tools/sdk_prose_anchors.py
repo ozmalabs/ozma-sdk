@@ -95,9 +95,16 @@ def validate(root=ROOT, anchors_path=None):
 
     ledger = _read_json(root / 'spec/meta/invariants.json')
     rules = ledger.get('rules') if isinstance(ledger, dict) else None
-    if not isinstance(rules, list):
+    if (not isinstance(rules, list) or set(ledger) != {'version', 'rules'}
+            or type(ledger['version']) is not int or ledger['version'] != 1):
         raise ValueError('invalid invariant ledger for prose anchors')
-    rule_map = {rule.get('id'): rule for rule in rules if isinstance(rule, dict)}
+    rule_map = {}
+    for rule in rules:
+        if not isinstance(rule, dict) or not isinstance(rule.get('id'), str) or not rule['id'].strip():
+            raise ValueError('invalid ledger rule ID')
+        if rule['id'] in rule_map:
+            raise ValueError(f'duplicate ledger rule: {rule["id"]}')
+        rule_map[rule['id']] = rule
 
     by_id = {}
     for anchor in anchors['anchors']:

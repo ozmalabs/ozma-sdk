@@ -48,6 +48,21 @@ class SDKProseAnchors(unittest.TestCase):
              'Enforcement observation and event identity', 127, 137),
         })
 
+    def test_ledger_identity_is_unambiguous(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, _, _ = self._fixture(
+                directory, '## Enforcement observation and event identity\n\nText.\n')
+            path = root / 'spec/meta/invariants.json'
+            ledger = json.loads(path.read_text())
+            for version in (True, 1.0, 2):
+                path.write_text(json.dumps(dict(ledger, version=version)))
+                with self.assertRaisesRegex(ValueError, 'invalid invariant ledger'):
+                    anchors.validate(root)
+            ledger['rules'].insert(0, {'id': 'resource.event', 'prose': 'other.md'})
+            path.write_text(json.dumps(ledger))
+            with self.assertRaisesRegex(ValueError, 'duplicate ledger rule'):
+                anchors.validate(root)
+
     def test_missing_and_duplicate_anchor_records_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root, index_path, _, rows = self._fixture(
