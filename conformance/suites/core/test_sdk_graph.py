@@ -64,6 +64,45 @@ class SDKGraph(unittest.TestCase):
                         ValueError, message):
                     operation(graph_value)
 
+    def test_full_graph_validation_and_build_output(self):
+        self.assertIsNone(graph.validate_graph(self.snapshot))
+        self.assertEqual(graph.build(), self.snapshot)
+
+        mutations = []
+
+        value = copy.deepcopy(self.snapshot)
+        value['sources']['../escape'] = '0' * 64
+        mutations.append(('unsafe source name', value, 'unsafe source name'))
+
+        value = copy.deepcopy(self.snapshot)
+        value['sources'][next(iter(value['sources']))] = 'not-a-digest'
+        mutations.append(('malformed source digest', value, 'source digest'))
+
+        value = copy.deepcopy(self.snapshot)
+        value['nodes']['bad-node'] = None
+        mutations.append(('non-object node', value, 'node must be an object'))
+
+        value = copy.deepcopy(self.snapshot)
+        value['nodes']['bad-node'] = {'kind': 'unknown'}
+        mutations.append(('unknown node kind', value, 'recognized kind'))
+
+        for label, alter, message in [
+                ('edge extra member', lambda edge: edge.update(extra=True), 'exact source/kind'),
+                ('edge malformed field', lambda edge: edge.update(detail=1), 'edge fields must be strings'),
+                ('unknown edge kind', lambda edge: edge.update(kind='unknown'), 'unknown edge kind'),
+                ('dangling edge', lambda edge: edge.update(target='missing-node'), 'dangling edge')]:
+            value = copy.deepcopy(self.snapshot)
+            alter(value['edges'][0])
+            mutations.append((label, value, message))
+
+        value = copy.deepcopy(self.snapshot)
+        value['edges'].append(copy.deepcopy(value['edges'][0]))
+        mutations.append(('duplicate edge', value, 'duplicate edge'))
+
+        for label, value, message in mutations:
+            with self.subTest(case=label), self.assertRaisesRegex(ValueError, message):
+                graph.validate_graph(value)
+
     @staticmethod
     def _assert_reviewed_coverage(snapshot, expected):
         rules = expected['rules']

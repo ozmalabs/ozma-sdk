@@ -4,7 +4,7 @@ import argparse
 from collections import Counter, defaultdict, deque
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 from urllib.parse import unquote, urldefrag, urljoin
 
@@ -191,9 +191,10 @@ def build(root=ROOT):
             if source not in nodes:
                 node(source, field)
             edge(rid, kind, source)
-    require(all(a in nodes and b in nodes for a, _, b, _ in edges), 'dangling graph edge')
-    return {'version': 1, 'sources': hashes, 'nodes': nodes,
-            'edges': [dict(source=a, kind=k, target=b, detail=d) for a, k, b, d in sorted(edges)]}
+    result = {'version': 1, 'sources': hashes, 'nodes': nodes,
+              'edges': [dict(source=a, kind=k, target=b, detail=d) for a, k, b, d in sorted(edges)]}
+    validate_graph(result)
+    return result
 
 
 def validate_graph_envelope(graph):
@@ -206,6 +207,44 @@ def validate_graph_envelope(graph):
     require(isinstance(graph['sources'], dict), 'invalid graph: sources must be an object')
     require(isinstance(graph['nodes'], dict), 'invalid graph: nodes must be an object')
     require(isinstance(graph['edges'], list), 'invalid graph: edges must be an array')
+
+
+def validate_graph(graph):
+    """Validate a complete graph snapshot without reading or mutating external state."""
+    validate_graph_envelope(graph)
+    for name, digest in graph['sources'].items():
+        require(isinstance(name, str) and bool(name.strip()),
+                'invalid graph: source names must be nonempty strings')
+        path = PurePosixPath(name)
+        require(not path.is_absolute() and path.as_posix() == name and
+                all(part not in ('', '.', '..') for part in name.split('/')) and '\\' not in name,
+                f'invalid graph: unsafe source name: {name}')
+        require(isinstance(digest, str) and re.fullmatch(r'[0-9a-f]{64}', digest) is not None,
+                f'invalid graph: source digest must be lowercase SHA-256: {name}')
+
+    node_kinds = {'marker', 'declaration', 'schema', 'document', 'external_dialect',
+                  'alias', 'invariant', 'prose', 'check'}
+    for key, node in graph['nodes'].items():
+        require(isinstance(key, str) and bool(key), 'invalid graph: node IDs must be nonempty strings')
+        require(isinstance(node, dict) and isinstance(node.get('kind'), str)
+                and node['kind'] in node_kinds,
+                f'invalid graph: node must be an object with a recognized kind: {key}')
+
+    edge_fields = {'source', 'kind', 'target', 'detail'}
+    edge_kinds = {'defined_by', 'ref', 'declares_schema', 'binds', 'depends_on',
+                  'constrains', 'explained_by', 'check_source'}
+    seen = set()
+    for edge in graph['edges']:
+        require(isinstance(edge, dict) and set(edge) == edge_fields,
+                'invalid graph: edge must have exact source/kind/target/detail fields')
+        require(all(isinstance(edge[field], str) for field in edge_fields),
+                'invalid graph: edge fields must be strings')
+        require(edge['kind'] in edge_kinds, f"invalid graph: unknown edge kind: {edge['kind']}")
+        identity = (edge['source'], edge['kind'], edge['target'], edge['detail'])
+        require(identity not in seen, 'invalid graph: duplicate edge')
+        seen.add(identity)
+        require(edge['source'] in graph['nodes'] and edge['target'] in graph['nodes'],
+                'invalid graph: dangling edge')
 
 
 def explain(graph, key):
