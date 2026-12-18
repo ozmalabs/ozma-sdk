@@ -63,7 +63,8 @@ class HostLeaseAuthorityModel:
     enforcement: dict[str, str]
     now_ms: int = 0
     leases: dict[str, Lease] = field(default_factory=dict)
-    retained: dict[str, tuple[int, str, int, str]] = field(default_factory=dict)
+    # Remaining bytes, lease ID, fence, phase, original allocation bytes.
+    retained: dict[str, tuple[int, str, int, str, int]] = field(default_factory=dict)
     reclamation_receipts: dict[str, tuple[str, int, int, str]] = field(default_factory=dict)
     receipts: dict[str, tuple[Claim, str]] = field(default_factory=dict)
     _next_lease: int = 1
