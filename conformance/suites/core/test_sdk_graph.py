@@ -102,6 +102,31 @@ class SDKGraph(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unsupported reference scope'):
             list(graph.references({'properties': {'a': {'$id': 'sub'}}}))
 
+    def test_dynamic_registry_reader_rejects_duplicate_members_at_any_depth(self):
+        with tempfile.TemporaryDirectory() as directory:
+            spec = Path(directory) / 'spec'
+            spec.mkdir()
+            registry = spec / 'registry.json'
+            registry.write_text(
+                '{"schemas":[],"documents":[],"metadata":{"nested":{"entry":1,"entry":2}}}')
+            with self.assertRaisesRegex(ValueError, 'duplicate JSON key: entry'):
+                graph.load_registry(spec)
+
+            registry.write_text(json.dumps({
+                "schemas": [{"id": "urn:declared", "document": "nested.schema.json"}],
+                "documents": [],
+            }))
+            schema = spec / 'nested.schema.json'
+            schema.write_text(
+                '{"$id":"urn:schema","properties":{"nested":[{"value":1,"value":2}]}}')
+            with self.assertRaisesRegex(ValueError, 'duplicate JSON key: value'):
+                graph.load_registry(spec)
+
+            schema.write_text(json.dumps({"$id": "urn:schema", "type": "object"}))
+            self.assertEqual(graph.load_registry(spec), {
+                'urn:declared': schema.resolve(), 'urn:schema': schema.resolve(),
+            })
+
     def test_aperture_refinement(self):
         views = graph.Apertures(self.snapshot)
         service = 'org.ozma.service-contract/1'
