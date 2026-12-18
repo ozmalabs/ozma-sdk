@@ -1,6 +1,5 @@
 import hashlib
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -110,8 +109,9 @@ def validate(matrix):
                 continue
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{row['profile']}: identity {kind} must be null or a nonblank string")
-            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", value):
-                names.append(value)
+            # The seed uses this placeholder for several absent identities.
+            if value.strip() != "not exercised":
+                names.append(value.strip())
         if len(names) != len(set(names)):
             raise ValueError(f"{row['profile']}: identity field names must be distinct")
 
@@ -226,10 +226,12 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
     def test_identity_names_are_distinct_and_nulls_can_repeat(self):
         matrix = json.loads(MATRIX.read_text())
         row = matrix["rows"][0]
-        row["identities"] = {"correlation": "request_id", "trace": "request_id",
-                             "receipt": None, "replay": None}
-        with self.assertRaisesRegex(ValueError, "identity field names must be distinct"):
-            validate(matrix)
+        for name in ("request_id", "request-id", "request.id", "_id"):
+            with self.subTest(name=name):
+                row["identities"] = {"correlation": name, "trace": name,
+                                     "receipt": None, "replay": None}
+                with self.assertRaisesRegex(ValueError, "identity field names must be distinct"):
+                    validate(matrix)
 
         row["identities"] = {"correlation": None, "trace": None, "receipt": None, "replay": None}
         validate(matrix)
