@@ -273,7 +273,12 @@ class HostLeaseAuthorityModel:
                          valid_until_ms: int, available: Mapping[str, int]) -> None:
         """Install a newer host observation; never infer it from lease release."""
         with self._lock:
-            if (host_epoch != self.host_epoch or observed_at_ms < self.now_ms
+            if (type(host_epoch) is not int or not 1 <= host_epoch <= 9007199254740991
+                    or type(observed_at_ms) is not int
+                    or not 0 <= observed_at_ms <= 9007199254740991
+                    or type(valid_until_ms) is not int
+                    or not 0 <= valid_until_ms <= 9007199254740991
+                    or host_epoch != self.host_epoch or observed_at_ms < self.now_ms
                     or valid_until_ms <= observed_at_ms
                     or set(available) != set(DIMENSIONS)
                     or any(type(value) is not int or not 0 <= value <= MAX_AMOUNT

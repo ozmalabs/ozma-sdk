@@ -171,6 +171,38 @@ class ResourceLease(unittest.TestCase):
         with self.assertRaisesRegex(LeaseError, "observation expired"):
             service.admit(claim("stale", memory=1))
 
+    def test_refresh_capacity_rejects_noninteger_and_out_of_range_time_without_mutation(self):
+        service = authority()
+        before = (service.host_epoch, service.observed.copy(), service.now_ms,
+                  service.capacity_valid_until_ms, service.revision)
+        available = service.observed.copy()
+        invalid_cases = (
+            {"host_epoch": True}, {"host_epoch": 4.0}, {"host_epoch": float("nan")},
+            {"observed_at_ms": True}, {"observed_at_ms": 1000.0},
+            {"observed_at_ms": float("nan")}, {"observed_at_ms": -1},
+            {"observed_at_ms": 9007199254740992},
+            {"valid_until_ms": True}, {"valid_until_ms": 2000.0},
+            {"valid_until_ms": float("nan")}, {"valid_until_ms": -1},
+            {"valid_until_ms": 9007199254740992},
+        )
+        for changes in invalid_cases:
+            arguments = {"host_epoch": 4, "observed_at_ms": 1000,
+                         "valid_until_ms": 3000, "available": available}
+            arguments.update(changes)
+            with self.subTest(changes=changes), self.assertRaisesRegex(LeaseError, "invalid or stale"):
+                service.refresh_capacity(**arguments)
+            self.assertEqual((service.host_epoch, service.observed, service.now_ms,
+                              service.capacity_valid_until_ms, service.revision), before)
+
+    def test_refresh_capacity_accepts_valid_bounded_integer_update(self):
+        service = authority()
+        available = service.observed | {"memoryBytes": 21 * GIB}
+        service.refresh_capacity(host_epoch=4, observed_at_ms=1000,
+                                 valid_until_ms=3000, available=available)
+        self.assertEqual(service.observed, available)
+        self.assertEqual((service.now_ms, service.capacity_valid_until_ms, service.revision),
+                         (1000, 3000, 2))
+
     def test_stale_epochs_and_task_claim_cannot_renew(self):
         service = authority()
         lease = service.admit(claim("renew", memory=GIB))
