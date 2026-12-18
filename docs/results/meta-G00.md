@@ -17,7 +17,7 @@ correction specifically.
 Draft 2020-12 comparison using the same observation/event examples as
 `test_observation_and_event_are_not_interchangeable`:
 
-| Source | Strict JSON | Embedded accepts | Standalone accepts |
+| Source | Duplicate-key-rejecting reader | Embedded accepts | Standalone accepts |
 |---|---|---|---|
 | `ab90466` | rejected | event only with last-key-wins | event only with last-key-wins |
 | `cddca585` | accepted | observation only | event only |
