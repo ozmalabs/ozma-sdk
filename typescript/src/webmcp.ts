@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Draft WebMCP bridge. Callers supply reviewed application and service records.
+import {parseUniqueJson} from './unique-json.js';
 type Fields = Record<string, unknown>;
 type Check = (schema: Fields, value: unknown) => boolean;
 type Operation = {
@@ -151,7 +152,7 @@ export function webMcpBinding(
         lifetime.throwIfAborted();
         const text = await execute(tool, args, { signal: lifetime });
         lifetime.throwIfAborted();
-        return output(JSON.parse(text));
+        return output(parseUniqueJson(text));
       };
     },
   };

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Same-origin HTTP/SSE projection. No ambient endpoint selection or automatic retries.
+import {parseUniqueJson} from './unique-json.js';
 type Fields = Record<string, unknown>;
 type Route = {method: 'GET' | 'POST'; path: string; status: 200 | 201; response: 'json' | 'snapshot-sse'; safeGet?: true; subject?: {input: string; output: string}};
 type Binding = {schema: string; contract: string; revision: string; csrfHeader: string; origin: string; routes: Record<string, Route>};
@@ -16,43 +17,6 @@ export class WebServiceError extends Error {
 
 function record(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-// Reject repeated object names before JSON.parse's last-member-wins behavior can
-// hide conflicting provider values from schema and subject checks.
-function parseUniqueJson(text: string): unknown {
-  let i = 0;
-  const ws = () => { while (i < text.length && /\s/.test(text[i]!)) i++; };
-  const string = (): string => {
-    const start = i++;
-    while (i < text.length) {
-      if (text[i] === '\\') { i += 2; continue; }
-      if (text[i++] === '"') return JSON.parse(text.slice(start, i));
-    }
-    throw new SyntaxError('Invalid JSON string');
-  };
-  const value = (): void => {
-    ws();
-    if (text[i] === '{') {
-      i++; ws(); const keys = new Set<string>();
-      if (text[i] === '}') { i++; return; }
-      while (true) {
-        ws(); if (text[i] !== '"') throw new SyntaxError('Invalid JSON object');
-        const key = string(); if (keys.has(key)) throw new SyntaxError('Duplicate JSON member'); keys.add(key);
-        ws(); if (text[i++] !== ':') throw new SyntaxError('Invalid JSON object'); value(); ws();
-        const delimiter = text[i++]; if (delimiter === '}') return; if (delimiter !== ',') throw new SyntaxError('Invalid JSON object');
-      }
-    }
-    if (text[i] === '[') {
-      i++; ws(); if (text[i] === ']') { i++; return; }
-      while (true) { value(); ws(); const delimiter = text[i++]; if (delimiter === ']') return; if (delimiter !== ',') throw new SyntaxError('Invalid JSON array'); }
-    }
-    if (text[i] === '"') { string(); return; }
-    const token = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(i));
-    if (!token) throw new SyntaxError('Invalid JSON value'); i += token[0].length;
-  };
-  value(); ws(); if (i !== text.length) throw new SyntaxError('Trailing JSON data');
-  return JSON.parse(text);
 }
 
 /** Provide prevalidated SDK documents and a synchronous non-coercing offline validator. */

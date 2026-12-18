@@ -92,6 +92,28 @@ test('reverse binding validates schema request ID before authorization', async (
   assert.equal(dispatchCalls, 1);
 });
 
+test('reverse WebMCP replies reject duplicate keys and accept distinct nested keys', async () => {
+  const service = structuredClone(contracts[0]);
+  service.operations.activate.output = {type: 'object'};
+  const objectBinding = webMcpBinding(application, service, 'focus.activate',
+    (schema, value) => schema.type === 'object' && typeof value === 'object' && value !== null && !Array.isArray(value));
+  const source = {}, origin = 'https://controller.invalid';
+  const op = service.operations.activate;
+  const tool = {origin, source, name: 'focus.activate', inputSchema: op.input, outputSchema: op.output};
+  let reply = '';
+  const host: WebMcpHost = {modelContext: {
+    async getTools() { return [tool]; },
+    async executeTool() { return reply; },
+  }};
+  const run = await objectBinding.bind(host, origin, source, new AbortController().signal);
+  reply = '{"key":1,"key":2}';
+  await assert.rejects(run(trace[7], async () => true), /Duplicate JSON member/);
+  reply = '{"key":1,"\\u006bey":2}';
+  await assert.rejects(run(trace[7], async () => true), /Duplicate JSON member/);
+  reply = '{"outer":{"left":1,"right":2}}';
+  assert.deepEqual(await run(trace[7], async () => true), {outer: {left: 1, right: 2}});
+});
+
 test('portable fallback and exact service pin', async () => {
   assert.equal(await binding.register({}, new AbortController().signal, async () => false, async () => assert.fail()), 'unavailable');
   assert.throws(() => webMcpBinding(application, {...contracts[0], revision: 'wrong'}, 'focus.activate', () => true));
