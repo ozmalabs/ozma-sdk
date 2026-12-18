@@ -74,7 +74,7 @@ test('reverse binding validates schema request ID before authorization', async (
     async executeTool() { dispatchCalls++; return '"desk"'; },
   }};
   const run = await binding.bind(host, origin, source, new AbortController().signal);
-  for (const request_id of ['', 'x'.repeat(129), 'bad\nid', 'bad\u0000id']) {
+  for (const request_id of [1, '', 'x'.repeat(129), '😀'.repeat(129), 'bad\nid', 'bad\u0000id']) {
     await assert.rejects(run({...trace[7], request_id}, async () => {
       authorizationCalls++;
       return true;

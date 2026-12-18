@@ -45,7 +45,8 @@ function record(value: unknown): value is Fields {
 }
 
 function interactionId(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
+  // At most two UTF-16 code units per code point; bound the expansion below.
+  if (typeof value !== 'string' || value.length > 256) return false;
   const length = [...value].length;
   return length >= 1 && length <= 128 && !/[\u0000-\u001f]/u.test(value);
 }
