@@ -91,6 +91,33 @@ class SDKRecordFields(unittest.TestCase):
                 'value': '#/$defs/record',
             }])
 
+    def test_selection_uses_graph_pointer_syntax_and_unique_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, path, schema = self._fixture_root(directory)
+            ledger_path = root / 'spec/meta/invariants.json'
+            ledger = json.loads(ledger_path.read_text())
+            schema['allOf'] = [schema['$defs']['record']]
+            path.write_text(json.dumps(schema))
+            for index in ['0', '٠', '00']:
+                ledger['rules'][0]['pointer'] = '/allOf/' + index
+                ledger_path.write_text(json.dumps(ledger))
+                if index == '0':
+                    self.assertEqual(len(fields.build_index(root)['records']), 1)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'array pointer'):
+                        fields.build_index(root)
+            ledger['rules'][0]['pointer'] = '/allOf/0'
+            ledger['rules'] *= 2
+            ledger_path.write_text(json.dumps(ledger))
+            with self.assertRaisesRegex(ValueError, 'duplicate rule ID'):
+                fields.build_index(root)
+            registry = root / 'spec/registry.json'
+            rows = json.loads(registry.read_text())
+            rows['schemas'] *= 2
+            registry.write_text(json.dumps(rows))
+            with self.assertRaisesRegex(ValueError, 'duplicate schema ID'):
+                fields.build_index(root)
+
     def test_required_and_explicit_null_default_mutations_are_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             root, schema_path, schema = self._fixture_root(directory)

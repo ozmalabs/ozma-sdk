@@ -2,7 +2,7 @@
 """Deterministic offline index of fields in the invariant ledger's selected records."""
 import json
 from pathlib import Path, PurePosixPath
-import re
+import sdk_graph as graph
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = 'org.ozma.sdk-record-fields/1'
@@ -11,26 +11,11 @@ BOUND_KEYS = (
     'minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'maxProperties',
     'minContains', 'maxContains',
 )
-SCHEMA_MAP_KEYWORDS = ('$defs', 'properties', 'patternProperties', 'dependentSchemas')
-SCHEMA_LIST_KEYWORDS = ('allOf', 'anyOf', 'oneOf', 'prefixItems')
-SCHEMA_SINGLE_KEYWORDS = (
-    'additionalProperties', 'items', 'contains', 'propertyNames', 'unevaluatedItems',
-    'unevaluatedProperties', 'not', 'if', 'then', 'else', 'contentSchema',
-)
-
-
-def _unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f'duplicate JSON member: {key}')
-        result[key] = value
-    return result
 
 
 def _read_json(path):
     try:
-        return json.loads(path.read_text(), object_pairs_hook=_unique_object)
+        return json.loads(path.read_text(), object_pairs_hook=graph.unique)
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         raise ValueError(f'invalid JSON source {path}: {exc}') from exc
 
@@ -40,55 +25,14 @@ def escape_pointer_segment(value):
     return str(value).replace('~', '~0').replace('/', '~1')
 
 
-def resolve_pointer(document, pointer):
-    if pointer == '':
-        return document
-    if not isinstance(pointer, str) or not pointer.startswith('/'):
-        raise ValueError(f'invalid source pointer: {pointer!r}')
-    current = document
-    for raw in pointer[1:].split('/'):
-        if '~' in raw:
-            if re.search(r'~(?![01])', raw):
-                raise ValueError(f'invalid source pointer escape: {pointer}')
-        part = raw.replace('~1', '/').replace('~0', '~')
-        if isinstance(current, dict) and part in current:
-            current = current[part]
-        elif isinstance(current, list) and part.isdecimal() and (part == '0' or not part.startswith('0')):
-            try:
-                current = current[int(part)]
-            except IndexError as exc:
-                raise ValueError(f'unresolved source pointer: {pointer}') from exc
-        else:
-            raise ValueError(f'unresolved source pointer: {pointer}')
-    return current
-
-
 def _literal_refs(schema, pointer):
     """Collect literal $ref values at schema positions; never resolve them."""
     found = []
 
-    def visit(value, at):
-        if isinstance(value, bool):
-            return
-        if not isinstance(value, dict):
-            return
-        if '$ref' in value:
-            found.append({'pointer': at + '/$ref', 'value': value['$ref']})
-        for keyword in SCHEMA_MAP_KEYWORDS:
-            children = value.get(keyword)
-            if isinstance(children, dict):
-                for name, child in children.items():
-                    visit(child, at + '/' + keyword + '/' + escape_pointer_segment(name))
-        for keyword in SCHEMA_LIST_KEYWORDS:
-            children = value.get(keyword)
-            if isinstance(children, list):
-                for index, child in enumerate(children):
-                    visit(child, at + '/' + keyword + '/' + str(index))
-        for keyword in SCHEMA_SINGLE_KEYWORDS:
-            if keyword in value:
-                visit(value[keyword], at + '/' + keyword)
-
-    visit(schema, pointer)
+    for at, ref in graph.references(schema, pointer):
+        if not isinstance(ref, str):
+            raise ValueError(f'invalid reference at {at}')
+        found.append({'pointer': at + '/$ref', 'value': ref})
     return sorted(found, key=lambda item: (item['pointer'], str(item['value'])))
 
 
@@ -114,21 +58,26 @@ def _index_field(name, schema, pointer, required):
 
 
 def build_index(root=ROOT):
-    """Index the seven ledger-selected record schemas with literal, non-followed metadata."""
+    """Project selected records without following refs. Run graph.build separately for conformance."""
     root = Path(root).resolve()
     spec = root / 'spec'
     ledger = _read_json(spec / 'meta/invariants.json')
     registry = _read_json(spec / 'registry.json')
-    if not isinstance(ledger, dict) or type(ledger.get('version')) is not int \
-            or ledger['version'] != 1 or not isinstance(ledger.get('rules'), list):
+    if (not isinstance(ledger, dict) or set(ledger) != {'version', 'rules'}
+            or type(ledger['version']) is not int or ledger['version'] != 1
+            or not isinstance(ledger['rules'], list) or not ledger['rules']):
         raise ValueError('invalid invariant ledger for field index')
     if not isinstance(registry, dict) or not isinstance(registry.get('schemas'), list):
         raise ValueError('invalid schema registry for field index')
 
     documents = {}
+    declared = set()
     for row in registry['schemas']:
         if not isinstance(row, dict) or not isinstance(row.get('id'), str):
             raise ValueError('invalid schema registry row for field index')
+        if row['id'] in declared:
+            raise ValueError(f'duplicate schema ID: {row["id"]}')
+        declared.add(row['id'])
         if 'document' not in row:
             continue
         name = row['document']
@@ -139,20 +88,22 @@ def build_index(root=ROOT):
         path = (spec / name).resolve()
         if not path.is_relative_to(spec.resolve()) or not path.is_file():
             raise ValueError(f'invalid registry schema path: {name}')
-        if row['id'] in documents and documents[row['id']] != (name, path):
-            raise ValueError(f'ambiguous registry schema ID: {row["id"]}')
         documents[row['id']] = (name, path)
 
     records = []
+    seen = set()
     for rule in ledger['rules']:
         if not isinstance(rule, dict) or not all(isinstance(rule.get(key), str) and rule[key]
                                                  for key in ('id', 'subject', 'pointer')):
             raise ValueError('invalid invariant record selection')
+        if rule['id'] in seen:
+            raise ValueError(f'duplicate rule ID: {rule["id"]}')
+        seen.add(rule['id'])
         if rule['subject'] not in documents:
             raise ValueError(f'unresolved record subject: {rule["subject"]}')
         schema_name, schema_path = documents[rule['subject']]
         document = _read_json(schema_path)
-        record = resolve_pointer(document, rule['pointer'])
+        record = graph.pointer(document, rule['pointer'])
         if not isinstance(record, dict) or not isinstance(record.get('properties'), dict):
             raise ValueError(f'selected record has no properties object: {rule["id"]}')
         required = record.get('required', [])
