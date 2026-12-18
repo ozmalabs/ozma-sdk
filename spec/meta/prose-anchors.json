@@ -1,0 +1,21 @@
+{
+  "format": "org.ozma.sdk-prose-anchors/1",
+  "anchors": [
+    {
+      "rule_id": "resource.observation",
+      "path": "spec/prose/core/resource-lease.md",
+      "heading": "Enforcement observation and event identity",
+      "start_line": 127,
+      "end_line": 137,
+      "sha256": "dab663f48c7a4d1a5efae87be7bf308896ec7b9906a9fd0518bfca0649cb0200"
+    },
+    {
+      "rule_id": "resource.event",
+      "path": "spec/prose/core/resource-lease.md",
+      "heading": "Enforcement observation and event identity",
+      "start_line": 127,
+      "end_line": 137,
+      "sha256": "dab663f48c7a4d1a5efae87be7bf308896ec7b9906a9fd0518bfca0649cb0200"
+    }
+  ]
+}
