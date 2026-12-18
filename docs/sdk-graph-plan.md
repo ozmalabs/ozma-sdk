@@ -9,7 +9,7 @@ dispatch. No other repository, production pin or stable contract is writable.
 
 | ID | Needs | Status | Owner | Deliverable and acceptance |
 |---|---|---|---|---|
-| G00 | — | planned | sdk-review | Independently review the initial graph and seven rules. Compare lease observation/event acceptance at ab90466 and the proposed revision. Record affected consumers and the migration decision before promotion. |
+| G00 | — | done | sdk-review | Independently review the initial graph and seven rules. Compare lease observation/event acceptance at ab90466 and the proposed revision. Record affected consumers and the migration decision before promotion. [Offline review and limits](results/meta-G00.md). |
 | G01 | G00 | planned | registry | Version the graph and ledger formats with offline positive and negative fixtures. Reject ambiguous IDs, unsupported reference scopes, lost aliases, unknown rule attributes and undeclared coverage changes. |
 | G02 | G01 | planned | contracts | Index named record fields and operations with source pointers, optionality, bounds, null/default handling, union branches and discriminators. Compare recursive records without infinite traversal. |
 | G03 | G01 | planned | documentation | Attach principles, decisions, supersession and exact prose anchors. Report missing rationale and orphan drafts; do not infer dependencies from names or link text. |

@@ -1,5 +1,28 @@
 # Independent review: `ozma-sdk:meta:G00`
 
+## Dynamic registry follow-up · `a842038`
+
+The graph, invariant ledger and lease schema are unchanged from `cddca585`.
+The Python `tools/schema_registry.py` loader used by the graph and application
+interaction tests now rejects duplicate members while reading the local registry
+and indexed schemas. At `d2823c3` it silently accepted duplicate row members,
+nested duplicates and escaped equivalents. All three were rejected at `a842038`.
+An isolated registry pointing to the `ab90466` lease schema failed with
+`duplicate JSON key: enforcement`. The corrected schema resolved by both
+`org.ozma.resource-lease/1` and its `$id`.
+
+From the SDK root in the conformance environment, run `PYTHONPATH=python python
+-B -m pytest -q -p no:cacheprovider conformance/suites/core/test_sdk_graph.py
+conformance/suites/core/test_application_interaction.py -k 'not native_gio_activation'`.
+Result: 22 passed; native GIO activation excluded. The graph suite includes
+the seven required-field mutations and observation/event direction checks.
+
+G00's offline review is complete. Reject incompatible stored shapes until
+their owner explicitly migrates them. No external store inventory, runtime
+qualification or promotion is implied. For local rollback restore the reader
+and its test together from `d2823c3` and withhold affected registry inputs;
+that reader silently discards duplicate members. Keep the schema correction.
+
 ## Integration follow-up · `cddca585`
 
 The coordinator separately inspected the seven ledger entries and their checks.
