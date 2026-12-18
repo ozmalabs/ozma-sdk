@@ -53,19 +53,19 @@ class SDKGraph(unittest.TestCase):
             if {(edge['target'], edge['detail']) for edge in constrains} != {
                     (rule['subject'], rule['pointer'])}:
                 raise AssertionError(f'{key} subject or constrains pointer differs')
-            dependencies = {
-                edge['target'] for edge in snapshot['edges']
-                if edge['source'] == rule['subject'] and edge['kind'] == 'depends_on'
-                and edge['detail'] == key
-            }
-            if dependencies != set(rule['dependencies']):
-                raise AssertionError(f'{key} semantic dependencies differ')
+        dependencies = sorted((edge['source'], edge['target'], edge['detail'])
+                              for edge in snapshot['edges'] if edge['kind'] == 'depends_on')
+        reviewed = sorted((rule['subject'], target, 'invariant:' + rule['id'])
+                          for rule in rules for target in rule['dependencies'])
+        if dependencies != reviewed:
+            raise AssertionError('semantic dependencies differ')
 
     @classmethod
     def setUpClass(cls):
         cls.snapshot = graph.build()
         cls.coverage = json.loads(
-            (ROOT / 'conformance/golden/sdk-graph-coverage-v1.json').read_text())
+            (ROOT / 'conformance/golden/sdk-graph-coverage-v1.json').read_text(),
+            object_pairs_hook=graph.unique)
         if cls.coverage.get('format') != 'org.ozma.sdk-graph-coverage/1':
             raise AssertionError('unsupported reviewed graph coverage fixture')
 
@@ -98,6 +98,11 @@ class SDKGraph(unittest.TestCase):
             and edge['target'] == 'org.ozma.service-contract/1'
             and edge['detail'] == 'invariant:application.task')]
         cases.append(('lost dependency', lost_dependency))
+
+        extra = copy.deepcopy(self.snapshot)
+        extra['edges'].append(dict(source='org.ozma.resource-lease/1', kind='depends_on',
+                                   target='org.ozma.application/1', detail='invariant:application.task'))
+        cases.append(('unreviewed dependency source', extra))
 
         for name, snapshot in cases:
             with self.subTest(name=name), self.assertRaises(AssertionError):
