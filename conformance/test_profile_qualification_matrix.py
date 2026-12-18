@@ -18,7 +18,11 @@ def _has_evidence(value):
         return False
     if isinstance(value, str):
         return bool(value.strip())
-    return bool(value)
+    if isinstance(value, list):
+        return any(_has_evidence(item) for item in value)
+    if isinstance(value, dict):
+        return any(_has_evidence(item) for item in value.values())
+    return False
 
 
 def validate(matrix):
@@ -113,7 +117,7 @@ class ProfileQualificationMatrixTest(unittest.TestCase):
 
     def test_native_pass_rejects_missing_empty_or_whitespace_provider_evidence(self):
         matrix = json.loads(MATRIX.read_text())
-        for evidence in (None, "", " \t\n", [], {}):
+        for evidence in (None, "", " \t\n", [], {}, True, 1, [None, " "], {"path": "\t"}):
             with self.subTest(evidence=evidence):
                 row = dict(matrix["rows"][0])
                 row["provider"] = {"status": "evidenced", "evidence": evidence}
