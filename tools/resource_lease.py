@@ -65,7 +65,8 @@ class HostLeaseAuthorityModel:
     leases: dict[str, Lease] = field(default_factory=dict)
     # Remaining bytes, lease ID, fence, phase, original allocation bytes.
     retained: dict[str, tuple[int, str, int, str, int]] = field(default_factory=dict)
-    reclamation_receipts: dict[str, tuple[str, int, int, str]] = field(default_factory=dict)
+    # Preserve whether the caller requested all remaining bytes or an explicit amount.
+    reclamation_receipts: dict[str, tuple[str, int, int, str, bool]] = field(default_factory=dict)
     receipts: dict[str, tuple[Claim, str]] = field(default_factory=dict)
     _next_lease: int = 1
     _next_fence: int = 1
@@ -233,7 +234,8 @@ class HostLeaseAuthorityModel:
             lease = self.leases.get(lease_id)
             if bytes_reclaimed is not None and (type(bytes_reclaimed) is not int or bytes_reclaimed <= 0):
                 raise LeaseError("stale or mismatched reclamation receipt")
-            if (row is None or row[1:3] != (lease_id, fencing_token)
+            if (type(host_epoch) is not int or type(fencing_token) is not int
+                    or row is None or row[1:3] != (lease_id, fencing_token)
                     or host_epoch != self.host_epoch or lease is None
                     or lease.host_epoch != host_epoch or lease.accepted_fencing_token != fencing_token):
                 raise LeaseError("stale or mismatched reclamation receipt")
@@ -241,7 +243,7 @@ class HostLeaseAuthorityModel:
             prior = self.reclamation_receipts.get(report_id)
             amount = (prior[1] if bytes_reclaimed is None and prior is not None
                       else row[0] if bytes_reclaimed is None else bytes_reclaimed)
-            receipt = (allocation_id, amount, fencing_token, lease_id)
+            receipt = (allocation_id, amount, fencing_token, lease_id, bytes_reclaimed is None)
             if prior:
                 if prior != receipt:
                     raise LeaseError("reclamation report ID conflict")

@@ -229,6 +229,10 @@ class ResourceLease(unittest.TestCase):
         self.assertEqual((service.retained, service.reclamation_receipts, service.revision), before_replay)
         for kwargs, message in (
             ({"host_epoch": 3}, "stale or mismatched"),
+            ({"host_epoch": 4.0}, "stale or mismatched"),
+            ({"fencing_token": float(token)}, "stale or mismatched"),
+            ({"report_id": "partial-a"}, "report ID conflict"),
+            ({"bytes_reclaimed": GIB}, "report ID conflict"),
             ({"bytes_reclaimed": GIB // 2}, "report ID conflict"),
             ({"bytes_reclaimed": True}, "stale or mismatched"),
         ):
