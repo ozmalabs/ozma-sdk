@@ -2,7 +2,20 @@
 
 **Status:** integration proposal only. Inputs inspected: Ozagia bootstrap source, the Rust Ozagia integration checkout at `0e320e0a6f69706cf069b02f88a72f8f9930d22e`, OzmaOS host lease source, and SDK schema at `ozma-sdk-graph` `fc9417e261947d05cbcabe2c196345d0860f2a7d`. No production authority or contract promotion is implied.
 
-## What current records establish
+## Current integration decision · Ozagia `c1eac121`
+
+This supersedes the proposed generation mapping in the historical review below.
+`ResourceLeaseHandoff.journal_claim_generation` is a journal correlation value
+only. Never copy it to RL1 `claimEpoch`. Require a separate verification result
+from a configured claim authority, bound to the complete `TaskAddress` (including
+its namespaces), source revision vector, current owner, receipt, workload and
+request. The handoff alone contains only the local `task_id`; rejecting a
+foreign namespace requires checking the enclosing record. Treat an absent or
+unverifiable result as denial, including at renewal and readmission. The SDK
+and OS must not grant capacity from this prototype. No production verifier has
+been established. The source change was inspected; Rust tests remain pending.
+
+## Historical assessment of `0e320e0a` (superseded prototype)
 
 - Ozagia's `goals.py::claim_goal` stores a claim as `{harness, session, at}` in the goal's mutable `claimed_by` list under the goals-store lock, and appends a `claimed` history entry. That claim is session bookkeeping, not a workload admission credential; it has no claim epoch, workload digest, host epoch, or durable external receipt.
 - The separate Python append-only outcomes journal (`outcomes/store.py`) does hash-chained, fsync-backed event records. Its `outcomes/capacity.py::JournalCapacityPool.claim` appends a logical capacity-slot claim with `claim_id`, `session_ref`, and observer session; replay supplies a sequence (`seq`) and event reference. It explicitly models logical slots only and does not grant provider resources.
