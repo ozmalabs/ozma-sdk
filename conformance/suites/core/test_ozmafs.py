@@ -10,6 +10,11 @@ import unittest
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from referencing import Registry, Resource
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from storage_reference import Collection, Refused
+
 
 SPEC = Path(__file__).resolve().parents[3] / "spec"
 CONTRACT_SCHEMA = json.loads((SPEC / "schemas/core/service-contract-v1.schema.json").read_text())
@@ -22,6 +27,36 @@ def load_contract(name):
 
 
 class OzmaFsContracts(unittest.TestCase):
+    def test_collection_authorization_requires_exact_true(self):
+        for malformed in ("true", 1, None):
+            with self.subTest(authorization=malformed):
+                store = Collection(lambda *_: malformed, lambda _: "epoch-1")
+                with self.assertRaisesRegex(Refused, "denied"):
+                    store.check("caller", "read", "item")
+
+    def test_page_visibility_and_cursor_rechecks_require_exact_true(self):
+        authorization = {"read": True}
+        def authorize(_caller, operation, _item):
+            return authorization.get(operation, True)
+
+        store = Collection(authorize, lambda _: "epoch-1")
+        store.heads["item"] = "r1"
+        store.values["item", "r1"] = ("text/plain", "value")
+        store.heads["item-2"] = "r2"
+        store.values["item-2", "r2"] = ("text/plain", "value-2")
+        first, cursor = store.page("caller", None)
+        self.assertEqual(first, (("item", "r1"),))
+        self.assertIsNotNone(cursor)
+
+        for malformed in ("true", 1, None):
+            with self.subTest(cursor_authorization=malformed):
+                authorization["read"] = malformed
+                with self.assertRaisesRegex(Refused, "cursor_invalid"):
+                    store.page("caller", None, cursor=cursor)
+
+        authorization["read"] = "true"
+        self.assertEqual(store.page("caller", None), ((), None))
+
     def test_contracts_use_the_native_service_schema(self):
         for name in ("git-graph", "item-store", "item-catalog", "storage-open"):
             with self.subTest(name=name):

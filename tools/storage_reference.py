@@ -17,7 +17,7 @@ class Collection:
         self.cursors = {}
 
     def check(self, caller, operation, item):
-        if not self.authorize(caller, operation, item):
+        if self.authorize(caller, operation, item) is not True:
             raise Refused('denied')
 
     def commit(self, caller, request_id, item, expected, value, *, media_type='text/plain',
@@ -73,11 +73,12 @@ class Collection:
         context = caller, media_type, self.authority_epoch(caller)
         if cursor is None:
             rows = tuple((item, revision) for item, revision in sorted(self.heads.items())
-                         if self.authorize(caller, 'read', item)
+                         if self.authorize(caller, 'read', item) is True
                          and (media_type is None or self.values[item, revision][0] == media_type))
         else:
             previous, rows = self.cursors.get(cursor, (None, ()))
-            if previous != context or any(not self.authorize(caller, 'read', item) for item, _ in rows):
+            if previous != context or any(self.authorize(caller, 'read', item) is not True
+                                           for item, _ in rows):
                 raise Refused('cursor_invalid')
         next_cursor = None
         if len(rows) > 1:
