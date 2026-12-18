@@ -103,7 +103,7 @@ export function webService(binding: Binding, service: Contract, check: Check) {
       const post = route.method === 'POST';
       // The reviewed binding selects the verb. Only an explicit empty effect
       // list makes a lost read reply known to be effect-free.
-      const write = op.pattern !== 'read' || op.effects?.length !== 0;
+      const write = op.pattern !== 'read' || !Array.isArray(op.effects) || op.effects.length !== 0;
       options.signal.throwIfAborted();
       if (post) {
         const grant = await options.approvePost?.(name, structuredClone(body));

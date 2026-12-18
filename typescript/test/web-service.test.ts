@@ -101,11 +101,17 @@ test('JSON responses bind the configured subject for session and project service
   await assert.rejects(run.call('run', {id}, {signal}), e => e instanceof WebServiceError && e.uncertain);
 });
 test('GET requires explicit effect-free read evidence and has safe lost-reply certainty', async t => {
-  const pure = {schema:'org.ozma.service-contract/1', id:'safe-read-fixture', revision:'1', operations:{read:{pattern:'read',effects:[],input:{type:'object'},output:{type:'object'}}}};
   const mapping = {schema:'org.ozma.web-service/1', contract:'safe-read-fixture', revision:'1', origin:'same-origin', csrfHeader:'X-CSRF',
     routes:{read:{method:'GET',path:'/read',status:200,response:'json',safeGet:true}}};
-  assert.throws(() => webService({...mapping, routes:{read:{...mapping.routes.read, safeGet:undefined}}}, pure, () => true));
-  const safe = webService(mapping, pure, () => true);
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('lost'); });
-  await assert.rejects(safe.call('read', {}, {signal}), e => e instanceof WebServiceError && !e.uncertain && e.code === 'unavailable');
+  for (const [effects, expectedUncertain] of [[[], false], ['', true], [{length: 0}, true], [undefined, true]] as const) {
+    const service = {schema:'org.ozma.service-contract/1', id:'safe-read-fixture', revision:'1', operations:{
+      read:{pattern:'read',effects:effects as unknown as string[],input:{type:'object'},output:{type:'object'}}}};
+    const api = webService(mapping, service, () => true);
+    await assert.rejects(api.call('read', {}, {signal}), e => e instanceof WebServiceError &&
+      e.uncertain === expectedUncertain && e.code === (expectedUncertain ? 'uncertain' : 'unavailable'));
+  }
+  const pure = {schema:'org.ozma.service-contract/1', id:'safe-read-fixture', revision:'1', operations:{
+    read:{pattern:'read',effects:[],input:{type:'object'},output:{type:'object'}}}};
+  assert.throws(() => webService({...mapping, routes:{read:{...mapping.routes.read, safeGet:undefined}}}, pure, () => true));
 });

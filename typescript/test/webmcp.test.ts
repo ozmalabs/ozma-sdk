@@ -68,3 +68,18 @@ test('portable fallback and exact service pin', async () => {
   assert.equal(await binding.register({}, new AbortController().signal, async () => false, async () => assert.fail()), 'unavailable');
   assert.throws(() => webMcpBinding(application, {...contracts[0], revision: 'wrong'}, 'focus.activate', () => true));
 });
+
+test('read-only hint requires an actual empty effects array', async () => {
+  for (const [effects, expected] of [[[], true], ['', false], [{length: 0}, false], [undefined, false]] as const) {
+    const service = structuredClone(contracts[0]);
+    service.operations.activate.pattern = 'read';
+    service.operations.activate.effects = effects as unknown as string[];
+    const readBinding = webMcpBinding(application, service, 'focus.activate',
+      (schema, value) => validator.validate(schema, value) === true);
+    let hint: boolean | undefined;
+    await readBinding.register({toolManager: {async registerTool(tool) {
+      hint = tool.naturalLanguageProperties.annotations.readOnlyHint;
+    }}}, new AbortController().signal, async () => true, async () => 'desk');
+    assert.equal(hint, expected);
+  }
+});
