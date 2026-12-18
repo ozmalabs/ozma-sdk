@@ -43,6 +43,19 @@ class SDKGraph(unittest.TestCase):
         }
         if invariant_ids != set(expected_by_id):
             raise AssertionError(f'invariant IDs differ: {invariant_ids} != {set(expected_by_id)}')
+        aliases = expected['aliases']
+        expected_aliases = {alias['id']: alias['path'] for alias in aliases}
+        if len(expected_aliases) != len(aliases):
+            raise AssertionError('coverage fixture contains ambiguous alias IDs')
+        alias_ids = {key for key, node in snapshot['nodes'].items() if node.get('kind') == 'alias'}
+        if alias_ids != set(expected_aliases):
+            raise AssertionError('schema alias IDs differ')
+        alias_paths = {
+            (edge['source'], edge['target']) for edge in snapshot['edges']
+            if edge['kind'] == 'defined_by' and edge['source'] in alias_ids
+        }
+        if alias_paths != set(expected_aliases.items()):
+            raise AssertionError('schema alias paths or defined_by edges differ')
         for rule_id, rule in expected_by_id.items():
             key = 'invariant:' + rule_id
             node = snapshot['nodes'][key]
@@ -104,9 +117,52 @@ class SDKGraph(unittest.TestCase):
                                    target='org.ozma.application/1', detail='invariant:application.task'))
         cases.append(('unreviewed dependency source', extra))
 
+        lost_alias = copy.deepcopy(self.snapshot)
+        lost_alias_id = self.coverage['aliases'][0]['id']
+        del lost_alias['nodes'][lost_alias_id]
+        lost_alias['edges'] = [edge for edge in lost_alias['edges'] if edge['source'] != lost_alias_id]
+        cases.append(('lost alias', lost_alias))
+
+        added_alias = copy.deepcopy(self.snapshot)
+        added_alias_id = 'https://example.invalid/unreviewed.schema.json'
+        added_alias['nodes'][added_alias_id] = {'kind': 'alias'}
+        added_alias['edges'].append(dict(source=added_alias_id, kind='defined_by',
+                                         target='spec/schemas/core/resource-lease-v1.schema.json', detail=''))
+        cases.append(('added alias', added_alias))
+
+        retargeted_alias = copy.deepcopy(self.snapshot)
+        alias_id = self.coverage['aliases'][0]['id']
+        for edge in retargeted_alias['edges']:
+            if edge['source'] == alias_id and edge['kind'] == 'defined_by':
+                edge['target'] = 'spec/contracts/inference/result.schema.json'
+        cases.append(('retargeted alias', retargeted_alias))
+
+        missing_alias_edge = copy.deepcopy(self.snapshot)
+        alias_id = self.coverage['aliases'][0]['id']
+        missing_alias_edge['edges'] = [edge for edge in missing_alias_edge['edges'] if not (
+            edge['source'] == alias_id and edge['kind'] == 'defined_by')]
+        cases.append(('missing alias defined_by edge', missing_alias_edge))
+
         for name, snapshot in cases:
             with self.subTest(name=name), self.assertRaises(AssertionError):
                 self._assert_reviewed_coverage(snapshot, self.coverage)
+
+    def test_registry_rejects_ambiguous_schema_alias_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in self.snapshot['sources']:
+                target = root / name
+                target.parent.mkdir(exist_ok=True, parents=True)
+                shutil.copyfile(ROOT / name, target)
+            first, second = self.coverage['aliases'][:2]
+            first_path = root / first['path']
+            second_path = root / second['path']
+            second_schema = json.loads(second_path.read_text())
+            first_schema = json.loads(first_path.read_text())
+            second_schema['$id'] = first_schema['$id']
+            second_path.write_text(json.dumps(second_schema))
+            with self.assertRaisesRegex(ValueError, 'ambiguous identifier'):
+                graph.load_registry(root / 'spec')
 
     def test_observation_and_event_are_not_interchangeable(self):
         schema = json.loads((ROOT / 'spec/schemas/core/resource-lease-v1.schema.json').read_text(),
