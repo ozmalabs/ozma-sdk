@@ -196,7 +196,20 @@ def build(root=ROOT):
             'edges': [dict(source=a, kind=k, target=b, detail=d) for a, k, b, d in sorted(edges)]}
 
 
+def validate_graph_envelope(graph):
+    """Validate the constant-size v1 graph envelope before public graph operations."""
+    require(type(graph) is dict, 'invalid graph: expected object')
+    require(set(graph) == {'version', 'sources', 'nodes', 'edges'},
+            'invalid graph: expected exact version/sources/nodes/edges keys')
+    require(type(graph['version']) is int and graph['version'] == 1,
+            'invalid graph: version must be integer 1')
+    require(isinstance(graph['sources'], dict), 'invalid graph: sources must be an object')
+    require(isinstance(graph['nodes'], dict), 'invalid graph: nodes must be an object')
+    require(isinstance(graph['edges'], list), 'invalid graph: edges must be an array')
+
+
 def explain(graph, key):
+    validate_graph_envelope(graph)
     require(key in graph['nodes'], f'unknown node: {key}')
     edges = graph['edges']
     files = {e['target'] for e in edges if e['source'] == key and e['kind'] == 'defined_by'}
@@ -214,6 +227,7 @@ def explain(graph, key):
 
 
 def impact(graph, key):
+    validate_graph_envelope(graph)
     require(key in graph['nodes'], f'unknown node: {key}')
     reverse = {}
     for e in graph['edges']:
@@ -236,6 +250,7 @@ class Apertures:
     purposes = ('orient', 'implement', 'review', 'verify')
 
     def __init__(self, graph):
+        validate_graph_envelope(graph)
         self.nodes = graph['nodes']
         self.snapshot = hashlib.sha256(json.dumps(graph, sort_keys=True,
                                        separators=(',', ':')).encode()).hexdigest()

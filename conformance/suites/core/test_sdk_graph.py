@@ -30,6 +30,40 @@ class SDKGraph(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unknown node'):
             graph.impact(self.snapshot, 'display')
 
+    def test_public_graph_operations_validate_v1_envelope(self):
+        # These valid calls also guard the public result shapes against accidental changes.
+        self.assertEqual(graph.explain(self.snapshot, 'org.ozma.interface-intent/1')['subject'],
+                         'org.ozma.interface-intent/1')
+        self.assertIn('org.ozma.service-contract/1', graph.impact(
+            self.snapshot, 'org.ozma.service-contract/1'))
+        projection = graph.Apertures(self.snapshot).view('org.ozma.interface-intent/1', 'orient')
+        self.assertEqual(projection['subject'], 'org.ozma.interface-intent/1')
+
+        malformed = []
+        for key in ('version', 'sources', 'nodes', 'edges'):
+            graph_value = dict(self.snapshot)
+            del graph_value[key]
+            malformed.append((f'missing {key}', graph_value, 'exact version/sources/nodes/edges keys'))
+        graph_value = dict(self.snapshot, unexpected=True)
+        malformed.append(('extra key', graph_value, 'exact version/sources/nodes/edges keys'))
+        for version in (True, 1.0, 2):
+            malformed.append((f'version {version!r}', dict(self.snapshot, version=version),
+                              'version must be integer 1'))
+        for field, value in [('sources', []), ('nodes', []), ('edges', {})]:
+            malformed.append((f'{field} type', dict(self.snapshot, **{field: value}),
+                              f'{field} must be'))
+
+        operations = (
+            lambda value: graph.explain(value, 'org.ozma.interface-intent/1'),
+            lambda value: graph.impact(value, 'org.ozma.interface-intent/1'),
+            graph.Apertures,
+        )
+        for name, graph_value, message in malformed:
+            for operation in operations:
+                with self.subTest(case=name, operation=operation), self.assertRaisesRegex(
+                        ValueError, message):
+                    operation(graph_value)
+
     @staticmethod
     def _assert_reviewed_coverage(snapshot, expected):
         rules = expected['rules']
