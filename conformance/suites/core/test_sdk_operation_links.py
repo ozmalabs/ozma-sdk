@@ -94,6 +94,20 @@ class SDKOperationLinks(unittest.TestCase):
                 self.assertEqual(report['links'][0]['status'], 'unresolved')
                 self.assertEqual(report['links'][0]['reason'], reason)
 
+    def test_reject_misdirected_evidence_and_forbidden_property(self):
+        with tempfile.TemporaryDirectory() as directory:
+            index = self._cleaning_index(directory)
+            producer, consumer = index['operations']
+            for item, key in [(producer, 'output'), (consumer, 'inputFrom')]:
+                fact = item['facts'][key]
+                original = fact['pointer']
+                fact['pointer'] = item['pointer'] + '/failures'
+                with self.assertRaisesRegex(ValueError, 'pointer'):
+                    links.build_report(index)
+                fact['pointer'] = original
+            producer['facts']['output']['schema']['source']['properties']['passId'] = False
+            self.assertEqual(links.build_report(index)['links'][0]['status'], 'unresolved')
+
     def test_escaped_operation_and_result_field_pointers_are_exact(self):
         with tempfile.TemporaryDirectory() as directory:
             report = links.build_report(self._escaped_index(directory))

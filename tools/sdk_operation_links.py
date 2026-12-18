@@ -42,30 +42,40 @@ def build_report(operation_index):
     indexed_operations = operation_index['operations']
     links = []
 
-    for consumer in indexed_operations:
-        if not isinstance(consumer, dict) or not isinstance(consumer.get('facts'), dict):
+    producers = {}
+    for item in indexed_operations:
+        if (not isinstance(item, dict) or not isinstance(item.get('facts'), dict)
+                or any(not isinstance(item.get(k), str) or not item[k]
+                       for k in ('contract_id', 'revision', 'operation', 'schema_path'))):
             raise ValueError('invalid operation index entry')
+        pointer = _pointer('/operations', item['operation'])
+        if item.get('pointer') != pointer:
+            raise ValueError('invalid operation pointer')
+        for key in ('inputFrom', 'output'):
+            fact = item['facts'].get(key)
+            if not isinstance(fact, dict) or fact.get('pointer') != _pointer(pointer, key):
+                raise ValueError(f'invalid {key} pointer')
+        identity = (item['contract_id'], item['revision'], item['operation'])
+        producers.setdefault(identity, []).append(item)
+
+    for consumer in indexed_operations:
         input_fact = consumer['facts'].get('inputFrom')
-        if not isinstance(input_fact, dict):
-            raise ValueError('invalid inputFrom fact')
         if input_fact.get('present') is False:
+            if 'value' in input_fact:
+                raise ValueError('contradictory inputFrom presence')
             continue
         input_from_pointer = input_fact.get('pointer')
         input_from = input_fact.get('value')
         identity_fields = ('contract', 'revision', 'operation', 'resultField')
         if (input_fact.get('present') is not True or not isinstance(input_from_pointer, str)
-                or not isinstance(input_from, dict)
+                or not isinstance(input_from, dict) or set(input_from) != set(identity_fields)
                 or any(not isinstance(input_from.get(key), str) or not input_from[key]
                        for key in identity_fields)):
             links.append(_unresolved(consumer, input_from_pointer, input_from,
                                      'unsupported_input_from'))
             continue
 
-        matches = [item for item in indexed_operations
-                   if isinstance(item, dict)
-                   and item.get('contract_id') == input_from['contract']
-                   and item.get('revision') == input_from['revision']
-                   and item.get('operation') == input_from['operation']]
+        matches = producers.get((input_from['contract'], input_from['revision'], input_from['operation']), [])
         if not matches:
             links.append(_unresolved(consumer, input_from_pointer, input_from,
                                      'producer_operation_absent'))
@@ -102,8 +112,14 @@ def build_report(operation_index):
             links.append(_unresolved(consumer, input_from_pointer, input_from,
                                      'success_output_property_absent', producer))
             continue
+        if properties[result_field] is not True and not isinstance(properties[result_field], dict):
+            links.append(_unresolved(consumer, input_from_pointer, input_from,
+                                     'unsupported_success_property_schema', producer))
+            continue
         links.append({
             'status': 'resolved',
+            'consumer_path': consumer['schema_path'],
+            'producer_path': producer['schema_path'],
             'consumer': _identity(consumer),
             'consumer_pointer': consumer.get('pointer'),
             'input_from_pointer': input_from_pointer,
