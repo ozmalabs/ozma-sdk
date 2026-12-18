@@ -5,6 +5,11 @@ what someone wants to happen, and what needs their attention along the way.
 
 ## Reference index
 
+Choose an [SDK aperture](../docs/sdk-apertures.md) for orientation,
+implementation, review or verification. Use the [SDK graph and structural invariants](../docs/sdk-graph.md)
+to trace contract identities, dependencies, rationale and relevant checks.
+The [maintenance DAG](../docs/sdk-graph-plan.md) tracks gaps in that coverage.
+
 Use [well-formedness across profiles](prose/core/reference.md#well-formedness-across-profiles)
 when deciding what a contract, implementation or test needs to preserve.
 The [worked review](../docs/world-workspace-ge-review.md) includes both an

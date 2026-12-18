@@ -3,6 +3,8 @@ name: Core draft conformance
 on:
   push:
     paths:
+      - 'spec/meta/**'
+      - 'tools/sdk_graph.py'
       - 'conformance/**'
       - 'python/**'
       - 'docs/graph-only-inference.md'
@@ -44,6 +46,8 @@ on:
       - '.github/workflows/core-conformance.yml'
   pull_request:
     paths:
+      - 'spec/meta/**'
+      - 'tools/sdk_graph.py'
       - 'conformance/**'
       - 'python/**'
       - 'docs/graph-only-inference.md'
