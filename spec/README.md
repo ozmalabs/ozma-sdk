@@ -5,7 +5,8 @@ what someone wants to happen, and what needs their attention along the way.
 
 ## Reference index
 
-Start with the [SDK graph and structural invariants](../docs/sdk-graph.md)
+Choose an [SDK aperture](../docs/sdk-apertures.md) for orientation,
+implementation, review or verification. Use the [SDK graph and structural invariants](../docs/sdk-graph.md)
 to trace contract identities, dependencies, rationale and relevant checks.
 The [maintenance DAG](../docs/sdk-graph-plan.md) tracks gaps in that coverage.
 

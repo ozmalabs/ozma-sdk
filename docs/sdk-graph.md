@@ -7,6 +7,8 @@ removing one, explain who would lose a distinction and how to detect it.
 
 ## Read a small view first
 
+Start with [SDK apertures](sdk-apertures.md) for a decision-specific view.
+
 From the SDK root, with Python 3.11+ and no network or database:
 
 ```sh

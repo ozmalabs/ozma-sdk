@@ -76,3 +76,36 @@ class SDKGraph(unittest.TestCase):
         self.assertEqual(list(graph.references({'const': {'$ref': 'data'}})), [])
         with self.assertRaisesRegex(ValueError, 'unsupported reference scope'):
             list(graph.references({'properties': {'a': {'$id': 'sub'}}}))
+
+    def test_aperture_refinement(self):
+        views = graph.Apertures(self.snapshot)
+        service = 'org.ozma.service-contract/1'
+        intent = 'org.ozma.interface-intent/1'
+        shallow = views.view(service, 'review', 0)
+        deep = views.view(service, 'review', 2)
+        self.assertEqual(set(shallow['subjects']), {service})
+        self.assertEqual(shallow['expand_from'], [service])
+        self.assertEqual(deep['subjects'][intent]['distance'], 2)
+        self.assertNotIn('org.ozma.resource-lease/1', deep['subjects'])
+        self.assertEqual(shallow['snapshot'], deep['snapshot'])
+        self.assertIn(service, views.view(intent, 'orient', 2)['subjects'])
+        self.assertNotIn(intent, views.view(service, 'orient', 2)['subjects'])
+        verify = views.view(service, 'verify', 2)
+        self.assertIn('conformance/suites/core/test_application_interaction.py', verify['checks'])
+        self.assertEqual(verify['coverage']['check_results'], 'unassessed')
+
+    def test_aperture_focus_and_blind_spots(self):
+        views = graph.Apertures(self.snapshot)
+        result = views.view('invariant:resource.observation', 'implement')
+        rules = result['subjects'][result['subject']]['rules']
+        self.assertIsInstance(rules['invariant:resource.event'], str)
+        self.assertIn('leaseId', rules['invariant:resource.observation']['absent'])
+        uri = 'https://ozma.dev/schemas/core/resource-lease-v1.schema.json'
+        self.assertEqual(views.view(uri, 'orient')['subject'], result['subject'])
+        marker = views.view('org.ozma.display/1', 'verify')
+        self.assertEqual(marker['coverage']['without_declared_rules'], ['org.ozma.display/1'])
+        self.assertEqual(marker['coverage']['external_consumers'], 'unknown')
+        for args in [('missing', 'review', 0), (uri, 'admin', 1), (uri, 'orient', -1),
+                     (uri, 'verify', 9)]:
+            with self.assertRaises(ValueError):
+                views.view(*args)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Deterministic offline graph of the SDK registry, references and reviewed invariants."""
 import argparse
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 import hashlib
 import json
 from pathlib import Path
@@ -221,17 +221,118 @@ def impact(graph, key):
     return previous
 
 
+class Apertures:
+    """Task projections over a local snapshot already readable by the caller."""
+
+    purposes = ('orient', 'implement', 'review', 'verify')
+
+    def __init__(self, graph):
+        self.nodes = graph['nodes']
+        self.snapshot = hashlib.sha256(json.dumps(graph, sort_keys=True,
+                                       separators=(',', ':')).encode()).hexdigest()
+        self.files = {}
+        self.groups = defaultdict(set)
+        self.rules = defaultdict(set)
+        self.subjects = {}
+        self.sources = defaultdict(dict)
+        self.forward = defaultdict(set)
+        self.backward = defaultdict(set)
+        for edge in graph['edges']:
+            a, kind, b = edge['source'], edge['kind'], edge['target']
+            if kind == 'defined_by':
+                self.files[a] = b
+                self.groups[b].add(a)
+            elif kind == 'constrains':
+                self.rules[b].add(a)
+                self.subjects[a] = b
+            elif kind in ('explained_by', 'check_source'):
+                self.sources[a][kind] = b
+        for edge in graph['edges']:
+            kind = edge['kind']
+            if kind not in ('depends_on', 'declares_schema', 'binds', 'ref'):
+                continue
+            a, b = self.canonical(edge['source']), self.canonical(edge['target'])
+            if a != b:
+                self.forward[a].add((kind, b))
+                self.backward[b].add((kind, a))
+
+    def canonical(self, key):
+        file = self.files.get(key, key)
+        names = self.groups.get(file, ())
+        return min(names, key=lambda i: (self.nodes[i]['kind'] != 'declaration',
+                                         i.startswith('https://'), i), default=file)
+
+    def view(self, key, purpose, depth=1):
+        require(purpose in self.purposes, 'unknown purpose')
+        require(type(depth) is int and 0 <= depth <= 8, 'depth must be 0..8')
+        focus = self.subjects.get(key)
+        start = self.canonical(focus or key)
+        require(start in self.nodes and self.nodes[start]['kind'] in ('declaration', 'marker'),
+                f'expected a registered subject or invariant: {key}')
+        reverse = purpose in ('review', 'verify')
+        adjacency = self.backward if reverse else self.forward
+        queue = deque([(start, 0)])
+        distance = {start: 0}
+        subjects, links, boundary, checks = {}, [], set(), set()
+        while queue:
+            current, level = queue.popleft()
+            info = self.nodes[current]
+            entry = {'distance': level, **info}
+            file = self.files.get(current)
+            if file:
+                entry['file'] = file
+            names = self.groups.get(file, {current})
+            rules = sorted({r for name in names for r in self.rules.get(name, ())})
+            entry['rules'] = {}
+            for rid in rules:
+                rule = self.nodes[rid]
+                selected = (current == start and (not focus or key == rid))
+                if purpose == 'implement' and selected:
+                    entry['rules'][rid] = {**rule, **self.sources[rid]}
+                elif purpose == 'verify':
+                    entry['rules'][rid] = self.sources[rid]['check_source']
+                else:
+                    entry['rules'][rid] = rule['meaning']
+                if reverse or (purpose == 'implement' and selected):
+                    checks.add(self.sources[rid]['check_source'])
+            subjects[current] = entry
+            for kind, other in sorted(adjacency.get(current, ())):
+                if level == depth and other not in distance:
+                    boundary.add(current)
+                    continue
+                links.append({'source': other if reverse else current, 'kind': kind,
+                              'target': current if reverse else other})
+                if other not in distance:
+                    distance[other] = level + 1
+                    queue.append((other, level + 1))
+        return {'snapshot': self.snapshot, 'requested': key, 'subject': start,
+                'purpose': purpose, 'depth': depth, 'subjects': subjects, 'links': links,
+                'expand_from': sorted(boundary), 'checks': sorted(checks),
+                'coverage': {'direction': 'dependents' if reverse else 'dependencies',
+                             'truncated': bool(boundary),
+                             'without_declared_rules': sorted(k for k, v in subjects.items()
+                                                              if not v['rules']),
+                             'external_consumers': 'unknown', 'check_results': 'unassessed'}}
+
+
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument('--impact', help='exact registry ID, invariant ID or repository path')
     mode.add_argument('--explain', help='show declared rules and immediate dependencies')
     mode.add_argument('--json', action='store_true', help='emit the full graph')
+    mode.add_argument('--aperture', choices=Apertures.purposes, help='local task-focused projection')
+    cli.add_argument('--subject', help='registry ID, schema path, URI or invariant ID')
+    cli.add_argument('--depth', type=int, help='relationship hops, 0..8 (default 1)')
     args = cli.parse_args()
+    if bool(args.aperture) != bool(args.subject) or (args.depth is not None and not args.aperture):
+        cli.error('--aperture and --subject must be used together; --depth requires both')
     graph = build()
     result = {'nodes': Counter(x['kind'] for x in graph['nodes'].values()),
               'edges': Counter(x['kind'] for x in graph['edges'])}
-    if args.impact:
+    if args.aperture:
+        result = Apertures(graph).view(args.subject, args.aperture, 1 if args.depth is None else args.depth)
+    elif args.impact:
         result = impact(graph, args.impact)
     elif args.explain:
         result = explain(graph, args.explain)
