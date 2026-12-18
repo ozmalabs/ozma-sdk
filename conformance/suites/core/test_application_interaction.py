@@ -79,6 +79,21 @@ class ApplicationInteraction(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unmatched outcome'):
             self.model.replay([first, result, second, result | {'request_id': second['request_id']}, stale])
 
+    def test_replay_independent_slots_can_complete_in_reverse_order(self):
+        nodes_invoke = self.trace[0]
+        focus_invoke = self.trace[7]
+        focus_return = self.trace[8]
+        nodes_return = self.trace[1]
+        state, pending = self.model.replay(
+            [nodes_invoke, focus_invoke, focus_return, nodes_return])
+        self.assertEqual(state, {'focus': 'desk', 'nodes': ['desk']})
+        self.assertEqual(pending, {})
+
+    def test_replay_rejects_request_id_reuse_after_failure(self):
+        invoke, failure = self.trace[5:7]
+        with self.assertRaisesRegex(ValueError, 'duplicate invocation'):
+            self.model.replay([invoke, failure, invoke, failure])
+
     def test_all_native_service_revisions_resolve_offline(self):
         index = load_registry(ROOT / 'spec')
         service_paths = sorted((ROOT / 'spec/contracts').glob('*.json'))
