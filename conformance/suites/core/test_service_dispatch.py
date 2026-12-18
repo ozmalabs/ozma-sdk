@@ -126,6 +126,22 @@ class ServiceDispatch(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'duplicate shared claim'):
                     verify(doc)
 
+    def test_warm_shared_claims_allow_same_local_id_in_distinct_meshes(self):
+        for domain in ('session', 'principal'):
+            with self.subTest(domain=domain):
+                doc = copy.deepcopy(self.doc)
+                resource = next(r for r in doc['templates'][1]['resources'] if r['id'] == 'weights')
+                resource['shareWithin'] = domain
+                self.retire_infer(doc)
+                identity = copy.deepcopy(doc['instances'][1]['admitted'][0][domain])
+                doc['leases'][2]['scope'] = identity
+                doc['leases'][2]['holders'] = []
+                distinct_mesh = identity | {'mesh': 'away'}
+                warm = copy.deepcopy(doc['leases'][2])
+                warm.update(id='weights-away', scope=distinct_mesh, holders=[])
+                doc['leases'].append(warm)
+                verify(doc)
+
     def retire_infer(self, doc):
         infer = doc['instances'][1]
         infer.update(state='retired', retiredAt=infer['lastUsedAt'], bindings=[])
