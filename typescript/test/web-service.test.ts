@@ -64,12 +64,22 @@ test('same-origin credentials, CSRF, refusal, no implicit retry after lost reply
   await assert.rejects(api.call('preview', body, post), e => e instanceof WebServiceError && e.status === 503 && e.code === 'agent_unavailable' && e.uncertain);
   reply = Response.json({ok:false,error:{code:'rate_limited',retryable:true,retry_after_micros:900000}}, {status:429});
   await assert.rejects(api.call('preview', body, post), e => e instanceof WebServiceError && e.status === 429 && e.code === 'rate_limited' && !e.uncertain && e.retryable === true && e.retryAfterMicros === 900000);
+  for (const code of ['', ' \t ']) {
+    reply = Response.json({ok:false,error:{code,retryable:true,retry_after_micros:900000}}, {status:429});
+    await assert.rejects(api.call('preview', body, post), e => e instanceof WebServiceError &&
+      e.status === 429 && e.code === 'unexpected_response' && e.uncertain &&
+      e.retryable === undefined && e.retryAfterMicros === undefined);
+  }
+  reply = Response.json({ok:true,error:{code:'rate_limited',retryable:true,retry_after_micros:900000}}, {status:429});
+  await assert.rejects(api.call('preview', body, post), e => e instanceof WebServiceError &&
+    e.code === 'unexpected_response' && e.uncertain && e.retryable === undefined &&
+    e.retryAfterMicros === undefined);
   reply = Response.json({schema:'ozagia.console.run_request_created.v1',request:{id},replayed:false},{status:201});
   const result = await api.call('submit', body, post);
   assert.equal((result as {schema:string}).schema, 'ozagia.console.run_request_created.v1');
   reply = new Response('{"schema":"ozagia.console.run_request_created.v1","request":{"id":"x","id":"y"},"replayed":false}', {status:201, headers:{'content-type':'application/json'}});
   await assert.rejects(api.call('submit', body, post), e => e instanceof WebServiceError && e.uncertain);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 9);
 });
 
 test('generic SSE subject mappings bind each provider snapshot to its requested subject', () => {

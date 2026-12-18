@@ -127,9 +127,10 @@ export function webService(binding: Binding, service: Contract, check: Check) {
           const failure = value as {ok?: boolean; error?: {code?: string; retryable?: boolean; retry_after_micros?: number}} | null;
           const detail = failure?.error;
           const code = detail?.code;
-          const providerError = status >= 400 && failure?.ok === false && typeof code === 'string';
-          const retryable = typeof detail?.retryable === 'boolean' ? detail.retryable : undefined;
-          const retryAfterMicros = Number.isSafeInteger(detail?.retry_after_micros) && detail!.retry_after_micros! >= 0
+          const providerError = status >= 400 && failure?.ok === false &&
+            typeof code === 'string' && code.trim().length > 0;
+          const retryable = providerError && typeof detail?.retryable === 'boolean' ? detail.retryable : undefined;
+          const retryAfterMicros = providerError && Number.isSafeInteger(detail?.retry_after_micros) && detail!.retry_after_micros! >= 0
             ? detail!.retry_after_micros : undefined;
           throw new WebServiceError(status, providerError ? code : 'unexpected_response',
             write && !(providerError && status < 500),
