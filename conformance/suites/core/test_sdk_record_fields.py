@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+import copy
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tools'))
+import sdk_record_fields as fields
+
+
+class SDKRecordFields(unittest.TestCase):
+    def _fixture_root(self, directory):
+        root = Path(directory)
+        spec = root / 'spec'
+        (spec / 'meta').mkdir(parents=True)
+        subject = 'org.example.record/1'
+        schema_path = spec / 'schemas/record.schema.json'
+        schema_path.parent.mkdir(parents=True)
+        schema = {
+            '$id': subject,
+            '$defs': {'record': {
+                'type': 'object',
+                'properties': {
+                    'required': {'type': 'string'},
+                    'optional': {'type': 'integer', 'minimum': 0},
+                    'a/b~c': {'type': 'null', 'default': None},
+                    'recursive': {'allOf': [{'$ref': '#/$defs/record'}]},
+                },
+                'required': ['required'],
+            }},
+        }
+        schema_path.write_text(json.dumps(schema))
+        (spec / 'registry.json').write_text(json.dumps({
+            'schemas': [{'id': subject, 'document': 'schemas/record.schema.json'}],
+        }))
+        (spec / 'meta/invariants.json').write_text(json.dumps({
+            'version': 1,
+            'rules': [{'id': 'fixture.record', 'subject': subject,
+                       'pointer': '/$defs/record'}],
+        }))
+        return root, schema_path, schema
+
+    @staticmethod
+    def _field(record, name):
+        return next(item for item in record['fields'] if item['name'] == name)
+
+    def test_real_corpus_indexes_seven_ledger_selected_records_deterministically(self):
+        first = fields.build_index(ROOT)
+        self.assertEqual(first, fields.build_index(ROOT))
+        self.assertEqual(first['format'], 'org.ozma.sdk-record-fields/1')
+        self.assertEqual({record['rule_id'] for record in first['records']}, {
+            'application.task', 'interface.application', 'interface.control', 'resource.lease',
+            'resource.observation', 'resource.event', 'instruction.acceptance',
+        })
+        self.assertEqual(len(first['records']), 7)
+        for record in first['records']:
+            self.assertTrue(record['schema_path'].startswith('spec/'))
+            self.assertTrue(record['record_pointer'].startswith('/'))
+            self.assertTrue(record['fields'])
+            self.assertTrue(all(item['pointer'].startswith(record['record_pointer'] + '/properties/')
+                                for item in record['fields']))
+        lease = next(record for record in first['records'] if record['rule_id'] == 'resource.lease')
+        host_epoch = self._field(lease, 'hostEpoch')
+        self.assertEqual(host_epoch['refs'], [{
+            'pointer': '/$defs/lease/properties/hostEpoch/$ref',
+            'value': '#/$defs/positive',
+        }])
+
+    def test_escaped_field_pointer_recursive_ref_and_absent_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, _ = self._fixture_root(directory)
+            record = fields.build_index(root)['records'][0]
+            escaped = self._field(record, 'a/b~c')
+            self.assertEqual(escaped['pointer'], '/$defs/record/properties/a~1b~0c')
+            self.assertTrue(escaped['required'] is False)
+            self.assertEqual(escaped['declared_type'], {'present': True, 'value': 'null'})
+            self.assertEqual(escaped['default'], {'present': True, 'value': None})
+
+            optional = self._field(record, 'optional')
+            self.assertFalse(optional['required'])
+            self.assertEqual(optional['declared_type'], {'present': True, 'value': 'integer'})
+            self.assertEqual(optional['default'], {'present': False})
+            self.assertEqual(optional['bounds'], {'minimum': 0})
+
+            recursive = self._field(record, 'recursive')
+            self.assertEqual(recursive['refs'], [{
+                'pointer': '/$defs/record/properties/recursive/allOf/0/$ref',
+                'value': '#/$defs/record',
+            }])
+
+    def test_required_and_explicit_null_default_mutations_are_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, schema_path, schema = self._fixture_root(directory)
+            initial = fields.build_index(root)['records'][0]
+            optional = self._field(initial, 'optional')
+            self.assertFalse(optional['required'])
+            self.assertEqual(optional['default'], {'present': False})
+
+            changed = copy.deepcopy(schema)
+            changed['$defs']['record']['required'].append('optional')
+            changed['$defs']['record']['properties']['optional']['default'] = None
+            schema_path.write_text(json.dumps(changed))
+            updated = fields.build_index(root)['records'][0]
+            optional = self._field(updated, 'optional')
+            self.assertTrue(optional['required'])
+            self.assertEqual(optional['default'], {'present': True, 'value': None})
+
+
+if __name__ == '__main__':
+    unittest.main()
