@@ -31,15 +31,17 @@ class ApplicationTaskBinding(unittest.TestCase):
         app = copy.deepcopy(APPLICATION)
         task = app['tasks'][task_id]
         if value is ...:
-            task.pop(field, None)
+            del task[field]
         else:
             task[field] = value
         return app
 
     def test_golden_schema_application_reader_and_json_roundtrip(self):
         self.valid()
-        model = self.construct()
-        wire_roundtrip = json.loads(json.dumps(APPLICATION))
+        model = self.construct(copy.deepcopy(APPLICATION))
+        record = dict(model.identity, schema='org.ozma.application/1',
+                      tasks=model.tasks, state=model.slots)
+        wire_roundtrip = json.loads(json.dumps(record))
         self.valid(wire_roundtrip)
         self.assertEqual(wire_roundtrip, APPLICATION)
         self.assertEqual(model.tasks, APPLICATION['tasks'])
@@ -79,9 +81,9 @@ class ApplicationTaskBinding(unittest.TestCase):
             self.construct(duplicate)
 
     def test_updates_absent_is_valid_but_empty_and_null_are_schema_invalid(self):
-        absent = self.task_change('nodes.inspect', 'updates', ...)
+        absent = self.task_change('nodes.list', 'updates')
         self.valid(absent)
-        self.construct(absent)
+        self.assertNotIn('updates', self.construct(absent).tasks['nodes.list'])
 
         for present in ('', None):
             bad = self.task_change('nodes.inspect', 'updates', present)
