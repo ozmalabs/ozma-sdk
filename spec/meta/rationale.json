@@ -1,0 +1,41 @@
+{
+  "format": "org.ozma.sdk-rationale-anchors/1",
+  "rationale": {
+    "schema": "org.ozma.sdk-rationale/1",
+    "drafts": ["resource-lease-prose"],
+    "records": [
+      {
+        "id": "rationale.resource.observation",
+        "kind": "principle",
+        "version": 1,
+        "rationale": "An enforcement observation inherits the identity of its containing lease; a second lease identity or kind could contradict that context.",
+        "references": ["resource-lease-prose"]
+      },
+      {
+        "id": "rationale.resource.event",
+        "kind": "principle",
+        "version": 1,
+        "rationale": "An enforcement event has no containing lease, so its kind and lease identity remain explicit.",
+        "references": ["resource-lease-prose"]
+      }
+    ]
+  },
+  "draft_inventory": [
+    {
+      "id": "resource-lease-prose",
+      "path": "spec/prose/core/resource-lease.md"
+    }
+  ],
+  "mappings": [
+    {
+      "record_id": "rationale.resource.observation",
+      "rule_id": "resource.observation",
+      "draft_id": "resource-lease-prose"
+    },
+    {
+      "record_id": "rationale.resource.event",
+      "rule_id": "resource.event",
+      "draft_id": "resource-lease-prose"
+    }
+  ]
+}
