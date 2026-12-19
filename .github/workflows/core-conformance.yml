@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - 'spec/meta/**'
-      - 'tools/sdk_graph.py'
+      - 'tools/sdk_*.py'
       - 'conformance/**'
       - 'python/**'
       - 'docs/graph-only-inference.md'
@@ -47,7 +47,7 @@ on:
   pull_request:
     paths:
       - 'spec/meta/**'
-      - 'tools/sdk_graph.py'
+      - 'tools/sdk_*.py'
       - 'conformance/**'
       - 'python/**'
       - 'docs/graph-only-inference.md'
