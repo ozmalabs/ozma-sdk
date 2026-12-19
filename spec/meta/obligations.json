@@ -1,0 +1,51 @@
+{
+  "format": "org.ozma.obligations/1",
+  "assumptions": ["Trusted clean SDK checkout and Python environment", "Serial offline calls; no live providers or authorizations"],
+  "laws": [
+    {
+      "id": "aperture.replace",
+      "source": "tools/profile_reference.py",
+      "contract": "spec/prose/core/control.md",
+      "requires": "One target, three present dependencies, two nonempty establishments then one revocation. The second set replaces the first.",
+      "ensures": "Dispatch is possible exactly when the revoked dependency is absent from the last set.",
+      "observable": "Dispatch boolean only; no assertion about real admission or concurrent updates.",
+      "cases": 147
+    },
+    {
+      "id": "lease.renew",
+      "source": "tools/resource_lease.py",
+      "contract": "spec/prose/core/resource-lease.md",
+      "requires": "One active lease, matching identity, sufficient capacity. Both deadlines varied independently by one millisecond; current or prior revision.",
+      "ensures": "Renew only before expiry with current revision and now no later than capacity validity. On refusal preserve state. On success advance revision and deny old writer.",
+      "observable": "Model state except lock and writer authorization; capacity equality is a fixture convention.",
+      "cases": 18
+    },
+    {
+      "id": "grant.exact",
+      "source": "tools/session_plan.py",
+      "contract": "spec/prose/core/session-plan.md",
+      "requires": "Golden direct view plan; requested and granted sets independently range over subsets of view and control.",
+      "ensures": "Only exact agreement with the approved set clears all residuals. Preserve both inputs.",
+      "observable": "Ordered residual requirements and unchanged inputs; no grant issuance.",
+      "cases": 16
+    },
+    {
+      "id": "session.effect",
+      "source": "tools/session_plan.py",
+      "contract": "spec/prose/core/session-plan.md",
+      "requires": "Golden direct session, one picture requirement; fresh, missing, acknowledgement, wrong scope, stale, future and pre-admission feedback.",
+      "ensures": "Only fresh, correlated, in-scope effect evidence clears the requirement. Preserve feedback and plan.",
+      "observable": "Unresolved requirement IDs and input state; no claim about an actual display.",
+      "cases": 7
+    },
+    {
+      "id": "application.local",
+      "source": "tools/application_interaction.py",
+      "contract": "spec/prose/profiles/application-interaction.md",
+      "requires": "Golden controller; one or two local selections from null, desk and lab.",
+      "ensures": "Last selection wins; no pending request, focus update or invocation through Application.invoke.",
+      "observable": "Replay state, pending map and invoke calls; no claim about native host effects.",
+      "cases": 12
+    }
+  ]
+}
