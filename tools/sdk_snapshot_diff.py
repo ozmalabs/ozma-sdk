@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,7 @@ def parse_snapshot(text: str, label: str = 'snapshot') -> dict[str, Any]:
 
 
 def _json_key(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return json.dumps(value, allow_nan=False, sort_keys=True, separators=(',', ':'))
 
 
 def _edge_tuple(edge: dict[str, str]) -> tuple[str, str, str, str]:
@@ -60,6 +61,8 @@ def diff_snapshots(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     try:
         sdk_graph.validate_graph(old)
         sdk_graph.validate_graph(new)
+        for graph in (old, new):
+            _json_key(graph)
     except (TypeError, KeyError, ValueError) as exc:
         raise ValueError(f'invalid graph snapshot: {exc}') from exc
 
@@ -82,7 +85,7 @@ def diff_snapshots(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
 
     removed_nodes = [
         {'id': key, 'node': copy.deepcopy(old_nodes[key]),
-         'incoming_edges': [copy.deepcopy(edge) for edge in old['edges'] if edge['target'] == key]}
+         'incoming_edges': [dict(zip(EDGE_FIELDS, edge)) for edge in sorted(old_edges) if edge[2] == key]}
         for key in sorted(removed_ids)
     ]
     added_nodes = [
@@ -142,14 +145,18 @@ def diff_snapshots(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
             'changed': source_changes,
         },
         'invariant_review': invariant_review,
-        'review_required': bool(invariant_review),
+        'review_required': bool(removed_ids or added_ids or changed_ids or removed_edge_ids
+                                or added_edge_ids or old_sources != new_sources),
     }
 
 
 def diff_json(old_text: str, new_text: str) -> dict[str, Any]:
     """Parse, validate, and diff two JSON graph snapshots."""
-    return diff_snapshots(parse_snapshot(old_text, 'old snapshot'),
-                          parse_snapshot(new_text, 'new snapshot'))
+    result = diff_snapshots(parse_snapshot(old_text, 'old snapshot'),
+                            parse_snapshot(new_text, 'new snapshot'))
+    result['input_utf8_sha256'] = {label: hashlib.sha256(text.encode('utf-8')).hexdigest()
+                                   for label, text in [('old', old_text), ('new', new_text)]}
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -158,14 +165,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('new_snapshot', type=Path)
     args = parser.parse_args(argv)
     try:
-        result = diff_json(args.old_snapshot.read_text(encoding='utf-8'),
-                           args.new_snapshot.read_text(encoding='utf-8'))
-    except (OSError, ValueError) as exc:
+        result = diff_json(args.old_snapshot.read_bytes().decode('utf-8'),
+                           args.new_snapshot.read_bytes().decode('utf-8'))
+    except (OSError, ValueError, RecursionError) as exc:
         result = {'error': str(exc)}
         status = 2
     else:
         status = 0
-    print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2))
+    print(json.dumps(result, allow_nan=False, sort_keys=True, indent=2))
     return status
 
 

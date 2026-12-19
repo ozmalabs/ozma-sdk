@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -91,6 +92,7 @@ class SDKSnapshotDiff(unittest.TestCase):
         old, new = snapshot(), snapshot()
         new['sources']['spec/example.json'] = 'b' * 64
         forward = snapshot_diff.diff_snapshots(old, new)
+        self.assertTrue(forward['review_required'])
         self.assertEqual(forward['sources']['changed'], [
             {'path': 'spec/example.json', 'old': 'a' * 64, 'new': 'b' * 64},
         ])
@@ -99,6 +101,18 @@ class SDKSnapshotDiff(unittest.TestCase):
         self.assertEqual(reverse['sources']['changed'][0]['new'], 'a' * 64)
         self.assertEqual(json.dumps(forward, sort_keys=True),
                          json.dumps(snapshot_diff.diff_snapshots(old, new), sort_keys=True))
+
+    def test_raw_identity_separate_from_structural_change(self):
+        a = json.dumps(snapshot(), indent=2)
+        b = a.replace('\n', '\r\n')
+        result = snapshot_diff.diff_json(a, b)
+        self.assertFalse(result['review_required'])
+        self.assertEqual(result['input_utf8_sha256'], {
+            'old': hashlib.sha256(a.encode()).hexdigest(), 'new': hashlib.sha256(b.encode()).hexdigest()})
+        changed = snapshot()
+        del changed['nodes']['consumer']
+        changed['edges'].pop()
+        self.assertTrue(snapshot_diff.diff_snapshots(snapshot(consumer=False), changed)['review_required'])
 
     def test_json_input_rejects_duplicate_keys_at_any_depth(self):
         duplicate_top = '{"version":1,"version":1,"sources":{},"nodes":{},"edges":[]}'
