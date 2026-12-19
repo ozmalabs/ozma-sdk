@@ -137,6 +137,10 @@ class SDKSnapshotDiff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid old snapshot JSON'):
             snapshot_diff.diff_json('{', json.dumps(valid))
 
+    def test_excessive_json_depth_is_a_validation_error(self):
+        with self.assertRaises(ValueError):
+            snapshot_diff.parse_snapshot('[' * 25000 + ']' * 25000)
+
 
 if __name__ == '__main__':
     unittest.main()

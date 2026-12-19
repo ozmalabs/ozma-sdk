@@ -160,6 +160,23 @@ class SDKConsumerAttestation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'now_ms must be'):
             self.compare(now=True)
 
+    def test_excessive_json_depth_is_a_validation_error(self):
+        with self.assertRaises(ValueError):
+            attestation.parse_observations('[' * 25000 + ']' * 25000)
+
+    def test_empty_interval_is_invalid(self):
+        document = observation_document()
+        row = document['observations'][0]
+        row['expires_at_ms'] = row['observed_at_ms']
+        with self.assertRaises(ValueError):
+            self.compare(document)
+
+    def test_interval_start_is_inclusive(self):
+        document = observation_document()
+        row = document['observations'][0]
+        result = self.compare(document, now=row['observed_at_ms'])
+        self.assertTrue(result['all_matched'])
+
 
 if __name__ == '__main__':
     unittest.main()
