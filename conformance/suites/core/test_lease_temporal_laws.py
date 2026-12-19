@@ -7,6 +7,7 @@ the equality behavior of ``validUntilMs``. Equality observations below are
 therefore reported as model semantics, not additional normative requirements.
 """
 import copy
+from itertools import product
 from pathlib import Path
 import sys
 import unittest
@@ -51,49 +52,40 @@ def writer(lease, revision):
 
 
 def state(service):
-    return (copy.deepcopy(service.leases), copy.deepcopy(service.receipts), service.revision,
-            service._next_lease, service._next_fence, service.capacity_valid_until_ms,
-            service.now_ms)
+    return copy.deepcopy({key: value for key, value in vars(service).items() if key != '_lock'})
 
 
 class LeaseTemporalLaws(unittest.TestCase):
-    def test_capacity_valid_until_offsets_from_lease_expiry(self):
+    def test_renewal_at_independent_lease_and_capacity_boundaries(self):
         # Observed model behavior: freshness is checked at renewal time, not
         # against the old lease's expiry or the newly requested expiry. At
         # now == valid_until, the reference code accepts the observation.
-        for offset in (-1, 0, 1):
-            with self.subTest(capacity_valid_until_minus_lease_expiry_ms=offset):
+        for lease_age, capacity_age in product((-1, 0, 1), repeat=2):
+            with self.subTest(ms_since_expiry=lease_age, ms_since_valid_until=capacity_age):
                 service = authority()
                 lease = service.admit(request())
                 old_writer = writer(lease, service.revision)
-                expiry = lease.expires_at_ms
-                service.now_ms = expiry - 1
-                service.capacity_valid_until_ms = expiry + offset
-                self.assertLess(service.now_ms, expiry)
-                if offset == -1:
-                    self.assertEqual(service.now_ms, service.capacity_valid_until_ms)
+                service.now_ms = lease.expires_at_ms + lease_age
+                service.capacity_valid_until_ms = service.now_ms - capacity_age
+                if lease_age >= 0 or capacity_age > 0:
+                    before = state(service)
+                    reason = 'stale or inactive' if lease_age >= 0 else 'capacity observation expired'
+                    with self.assertRaisesRegex(LeaseError, reason):
+                        service.renew(lease.lease_id, **old_writer)
+                    self.assertEqual(state(service), before)
+                    continue
                 renewed = service.renew(lease.lease_id, **old_writer)
+                self.assertEqual(service.revision, old_writer['expected_revision'] + 1)
                 self.assertEqual(renewed.lease_epoch, 2)
                 self.assertEqual(renewed.expires_at_ms, service.now_ms + old_writer['ttl_ms'])
                 self.assertFalse(service.authorize(
-                    lease.lease_id, host_epoch=lease.host_epoch, lease_epoch=1,
-                    fencing_token=lease.fencing_token, task_claim_epoch=7,
+                    lease.lease_id, host_epoch=old_writer['host_epoch'], lease_epoch=old_writer['lease_epoch'],
+                    fencing_token=old_writer['fencing_token'], task_claim_epoch=old_writer['task_claim_epoch'],
                 ), 'accepted renewal must invalidate the previous writer epoch')
                 self.assertTrue(service.authorize(
                     lease.lease_id, host_epoch=lease.host_epoch, lease_epoch=renewed.lease_epoch,
                     fencing_token=renewed.fencing_token, task_claim_epoch=7,
                 ))
-
-    def test_lease_expiry_is_strict_even_with_a_fresh_capacity_observation(self):
-        service = authority()
-        lease = service.admit(request())
-        args = writer(lease, service.revision)
-        service.now_ms = lease.expires_at_ms
-        service.capacity_valid_until_ms = lease.expires_at_ms + 1
-        before = state(service)
-        with self.assertRaisesRegex(LeaseError, 'stale or inactive'):
-            service.renew(lease.lease_id, **args)
-        self.assertEqual(state(service), before)
 
     def test_stale_expected_revision_refuses_fresh_renewal_atomically(self):
         service = authority()
