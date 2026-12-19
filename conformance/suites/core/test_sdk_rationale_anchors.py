@@ -42,6 +42,23 @@ def rationale_document():
 
 
 class SDKRationaleAnchors(unittest.TestCase):
+    def test_checked_in_rationale_and_swapped_shared_section(self):
+        result = rationale_anchors.validate(ROOT)
+        self.assertEqual(result['missing_rationale'], [])
+        self.assertEqual(result['unreferenced_drafts'], [])
+        self.assertCountEqual([(m['record_id'], m['rule_id']) for m in result['mappings']], [
+            ('rationale.resource.observation', 'resource.observation'),
+            ('rationale.resource.event', 'resource.event'),
+        ])
+        data = json.loads((ROOT / 'spec/meta/rationale.json').read_text(encoding='utf-8'))
+        first, second = data['mappings']
+        first['rule_id'], second['rule_id'] = second['rule_id'], first['rule_id']
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'swapped.json'
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'reviewed rule pairs'):
+                rationale_anchors.validate(ROOT, path)
+
     def _fixture(self, directory):
         root = Path(directory)
         metadata = root / 'spec/meta'
@@ -145,6 +162,10 @@ class SDKRationaleAnchors(unittest.TestCase):
             data['draft_inventory'].append(copy.deepcopy(data['draft_inventory'][0]))
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError, 'duplicate draft inventory ID'):
+                rationale_anchors.validate(root)
+            data['draft_inventory'][1]['id'] = 'another-id'
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'duplicate draft inventory path'):
                 rationale_anchors.validate(root)
 
 

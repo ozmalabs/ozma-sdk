@@ -11,6 +11,12 @@ import sdk_rationale
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = 'org.ozma.sdk-rationale-anchors/1'
+# Both rules cite the same section. Path and digest alone cannot distinguish
+# them. Keep the reviewed associations independent of the submitted mapping.
+REVIEWED_PAIRS = frozenset({
+    ('rationale.resource.observation', 'resource.observation'),
+    ('rationale.resource.event', 'resource.event'),
+})
 
 
 def validate(root: Path | str = ROOT, rationale_path: Path | str | None = None) -> dict[str, Any]:
@@ -24,7 +30,7 @@ def validate(root: Path | str = ROOT, rationale_path: Path | str | None = None) 
     root = Path(root).resolve()
     rationale_path = Path(rationale_path) if rationale_path is not None else root / 'spec/meta/rationale.json'
     try:
-        document = sdk_rationale.parse_document(rationale_path.read_text())
+        document = sdk_rationale.parse_document(rationale_path.read_text(encoding='utf-8'))
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise ValueError(f'invalid rationale anchor source {rationale_path}: {exc}') from exc
     if not isinstance(document, dict) or set(document) != {
@@ -105,4 +111,6 @@ def validate(root: Path | str = ROOT, rationale_path: Path | str | None = None) 
         extra = sorted(mapped_records - set(record_by_id))
         raise ValueError(f'incomplete rationale record mappings; missing={missing}, extra={extra}')
 
+    if {(row['record_id'], row['rule_id']) for row in result_mappings} != REVIEWED_PAIRS:
+        raise ValueError('rationale associations differ from reviewed rule pairs')
     return {'mappings': result_mappings, **analysis}
