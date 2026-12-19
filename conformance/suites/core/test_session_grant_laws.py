@@ -47,10 +47,11 @@ class SessionGrantLaws(unittest.TestCase):
         admission = copy.deepcopy(self.admission if admission is None else admission)
         facts = copy.deepcopy(self.facts | changes)
         before_admission, before_facts = copy.deepcopy(admission), copy.deepcopy(facts)
-        result = check_candidate(admission, **facts)
-        self.assertEqual(admission, before_admission)
-        self.assertEqual(facts, before_facts)
-        return result
+        try:
+            return check_candidate(admission, **facts)
+        finally:
+            self.assertEqual(admission, before_admission)
+            self.assertEqual(facts, before_facts)
 
     def test_requested_permissions_vary_independently_over_every_extra(self):
         for extra in PERMISSIONS:
@@ -76,6 +77,15 @@ class SessionGrantLaws(unittest.TestCase):
             ('control', 'Target-local grant exceeds the approved permissions.'),
         ])
 
+    def test_request_mismatch_does_not_hide_missing_or_excess_grants(self):
+        result = self.check(session_permissions=['view', 'audio'], grants=['admin', 'control'])
+        self.assertEqual(reasons(result), [
+            ('session_permissions', 'Session request does not match the approved permissions.'),
+            ('view', 'Target-local policy has not granted this permission.'),
+            ('control', 'Target-local grant exceeds the approved permissions.'),
+            ('admin', 'Target-local grant exceeds the approved permissions.'),
+        ])
+
     def test_reordered_duplicate_arrays_are_checked_with_permission_set_semantics(self):
         admission = copy.deepcopy(self.admission)
         plan = admission['plan']
@@ -99,11 +109,7 @@ class SessionGrantLaws(unittest.TestCase):
                 self.check(**{field: ['view', 'not-a-registered-permission']})
 
     def test_empty_residuals_are_reference_check_results_not_authority(self):
-        admission = copy.deepcopy(self.admission)
-        facts = copy.deepcopy(self.facts)
         self.assertEqual(self.check(), [])
-        self.assertEqual(admission, self.admission)
-        self.assertEqual(facts, self.facts)
         # check_candidate returns analysis only; it has no session or grant
         # issuer and cannot change target policy or produce an effect.
 
