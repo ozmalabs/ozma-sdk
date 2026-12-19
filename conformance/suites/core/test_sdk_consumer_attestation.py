@@ -26,6 +26,8 @@ def expected_rows():
             'scope': 'offline:lease-request',
             'target': f'{consumer}/resource-lease',
             'artifact_digest': 'a' * 64,
+            'expires_at_ms': 101,
+            'max_age_ms': 50,
         }
         for consumer in CONSUMERS
     ]
@@ -55,7 +57,6 @@ class SDKConsumerAttestation(unittest.TestCase):
         self.assertEqual(result['authority'], 'none; offline structural comparison only')
 
     def test_missing_skipped_expired_and_too_old_never_match(self):
-        expected = expected_rows()
         document = observation_document()
         document['observations'] = document['observations'][1:]
         document['observations'][0]['status'] = 'skipped'
@@ -84,6 +85,21 @@ class SDKConsumerAttestation(unittest.TestCase):
         document['observations'][1]['max_age_ms'] = 49
         result = self.compare(document)
         self.assertEqual(result['results'][1]['state'], 'stale')
+
+    def test_observer_cannot_extend_independent_freshness_limits(self):
+        document = observation_document()
+        document['observations'][0].update(expires_at_ms=150, max_age_ms=100)
+        for expiry, age, state in [(101, 100, 'stale'), (150, 50, 'stale'), (150, 51, 'matched')]:
+            expected = expected_rows()
+            expected[0].update(expires_at_ms=expiry, max_age_ms=age)
+            with self.subTest(expiry=expiry, age=age):
+                self.assertEqual(self.compare(document, expected, now=101)['results'][0]['state'], state)
+        self.assertEqual(self.compare(document, now=49)['matched_consumers'], [])
+        for field in ('expires_at_ms', 'max_age_ms'):
+            expected = expected_rows()
+            expected[0][field] = True
+            with self.assertRaisesRegex(ValueError, 'bounded exact integer'):
+                self.compare(document, expected)
 
     def test_each_binding_dimension_is_compared_independently(self):
         fields = (

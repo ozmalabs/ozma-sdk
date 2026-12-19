@@ -14,11 +14,12 @@ from typing import Any
 
 FORMAT = 'org.ozma.sdk-consumer-observations/1'
 CONSUMERS = ('studio', 'ozagia', 'ozmaos', 'controller')
-EXPECTED_FIELDS = {
+BINDING_FIELDS = {
     'consumer', 'owner', 'owner_revision', 'sdk_revision', 'consumer_revision',
     'operation', 'direction', 'scope', 'target', 'artifact_digest',
 }
-OBSERVATION_FIELDS = EXPECTED_FIELDS | {
+EXPECTED_FIELDS = BINDING_FIELDS | {'expires_at_ms', 'max_age_ms'}
+OBSERVATION_FIELDS = BINDING_FIELDS | {
     'status', 'observed_at_ms', 'expires_at_ms', 'max_age_ms',
 }
 MAX_SAFE_INTEGER = 9007199254740991
@@ -72,7 +73,10 @@ def _validate_expected(expected: Any) -> dict[str, dict[str, Any]]:
             raise ValueError(f'unknown expected consumer: {consumer!r}')
         if consumer in rows:
             raise ValueError(f'duplicate expected consumer: {consumer}')
-        for field in EXPECTED_FIELDS - {'consumer', 'artifact_digest'}:
+        for field in ('expires_at_ms', 'max_age_ms'):
+            if type(row[field]) is not int or not 0 <= row[field] <= MAX_SAFE_INTEGER:
+                raise ValueError(f'expected[{index}].{field} must be a bounded exact integer')
+        for field in BINDING_FIELDS - {'consumer', 'artifact_digest'}:
             _nonblank(row[field], f'expected[{index}].{field}')
         if not isinstance(row['artifact_digest'], str) or DIGEST.fullmatch(row['artifact_digest']) is None:
             raise ValueError(f'expected[{index}].artifact_digest must be lowercase SHA-256')
@@ -88,7 +92,7 @@ def _validate_observation(row: Any, index: int) -> str:
     consumer = row['consumer']
     if consumer not in CONSUMERS:
         raise ValueError(f'observations[{index}] has unknown consumer: {consumer!r}')
-    for field in EXPECTED_FIELDS - {'consumer', 'artifact_digest'}:
+    for field in BINDING_FIELDS - {'consumer', 'artifact_digest'}:
         _nonblank(row[field], f'observations[{index}].{field}')
     if not isinstance(row['artifact_digest'], str) or DIGEST.fullmatch(row['artifact_digest']) is None:
         raise ValueError(f'observations[{index}].artifact_digest must be lowercase SHA-256')
@@ -108,7 +112,8 @@ def compare(observation_document: dict[str, Any], expected: list[dict[str, Any]]
 
     Observation age equality is accepted (``age <= max_age_ms``). Expiry
     equality is expired (``now_ms < expires_at_ms``). Missing and skipped rows
-    are reported as such and never produce a match.
+    are reported as such and never produce a match. Each freshness limit is
+    the tighter of the independent expectation and the observation.
     """
     if type(now_ms) is not int or not 0 <= now_ms <= MAX_SAFE_INTEGER:
         raise ValueError('now_ms must be a bounded exact integer')
@@ -138,15 +143,15 @@ def compare(observation_document: dict[str, Any], expected: list[dict[str, Any]]
                             'reason': 'Consumer observation was skipped.'})
             continue
 
-        mismatches = [field for field in sorted(EXPECTED_FIELDS)
+        mismatches = [field for field in sorted(BINDING_FIELDS)
                       if observation[field] != expected_row[field]]
         age = now_ms - observation['observed_at_ms']
         if age < 0:
             state, reason = 'stale', 'Observation time is in the future.'
-        elif now_ms >= observation['expires_at_ms']:
+        elif now_ms >= min(observation['expires_at_ms'], expected_row['expires_at_ms']):
             state, reason = 'stale', 'Observation is expired.'
-        elif age > observation['max_age_ms']:
-            state, reason = 'stale', 'Observation exceeds its declared maximum age.'
+        elif age > min(observation['max_age_ms'], expected_row['max_age_ms']):
+            state, reason = 'stale', 'Observation exceeds the applicable maximum age.'
         elif mismatches:
             state, reason = 'mismatch', 'Observed binding differs from the independent expectation.'
         else:
