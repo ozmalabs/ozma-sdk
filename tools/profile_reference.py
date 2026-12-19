@@ -10,15 +10,26 @@ class IndexedFixture:
         self.graph.update(grant=True, link=True)
         self.users = defaultdict(set)
         self.active = {}
+        self.dependencies = {}
         self.cost = Counter()
 
     def establish(self, target, required):
+        required = set(required)
+        obsolete = self.dependencies.get(target, set()) - required
+        for dep in obsolete:
+            users = self.users.get(dep)
+            if users and target in users:
+                users.remove(target)
+                self.cost['unlink'] += 1
+                if not users:
+                    del self.users[dep]
         for dep in self.graph:
             self.cost['discovery'] += 1
             if dep in required:
                 self.users[dep].add(target)
                 self.cost['index'] += 1
-        self.active[target] = all(self.graph.get(dep, False) for dep in required)
+        self.dependencies[target] = required
+        self.active[target] = all(dep in self.graph and self.graph[dep] for dep in required)
 
     def dispatch(self, target):
         self.cost['dispatch'] += 1
