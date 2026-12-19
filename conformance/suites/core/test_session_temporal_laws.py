@@ -14,7 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
-from session_plan import verification_residuals
+from session_plan import validate_record, verification_residuals
 
 
 FIXTURE = json.loads((ROOT / 'conformance/golden/session-plan-draft-1.json').read_text())
@@ -45,14 +45,21 @@ def residual_pairs(items):
 
 class SessionTemporalLaws(unittest.TestCase):
     def verify(self, feedback, *, admitted_at=FIXTURE['admitted_at'], now=FIXTURE['now'], plan=None):
-        return verification_residuals(
+        if plan is None:
+            plan = copy.deepcopy(FIXTURE['admission']['plan'])
+        validate_record(plan)
+        before_feedback, before_plan = copy.deepcopy(feedback), copy.deepcopy(plan)
+        result = verification_residuals(
             feedback,
-            plan=copy.deepcopy(FIXTURE['admission']['plan']) if plan is None else plan,
+            plan=plan,
             admitted_alternative_id='direct',
             session_id='session:01',
             admitted_at=admitted_at,
             now=now,
         )
+        self.assertEqual(feedback, before_feedback)
+        self.assertEqual(plan, before_plan)
+        return result
 
     def test_effect_observation_relative_to_admission_by_one_nanosecond(self):
         # The implementation rejects strictly earlier evidence. Equality is
@@ -64,12 +71,8 @@ class SessionTemporalLaws(unittest.TestCase):
         ]
         for observed_at, expected in cases:
             feedback = feedback_for(observed_at)
-            original_feedback = copy.deepcopy(feedback)
-            original_plan = copy.deepcopy(FIXTURE['admission']['plan'])
             with self.subTest(observed_at=observed_at):
                 self.assertEqual(residual_pairs(self.verify(feedback)), expected)
-                self.assertEqual(feedback, original_feedback)
-                self.assertEqual(FIXTURE['admission']['plan'], original_plan)
 
     def test_effect_observation_relative_to_now_by_one_nanosecond(self):
         now = '2026-12-08T04:00:30Z'
@@ -80,10 +83,8 @@ class SessionTemporalLaws(unittest.TestCase):
         ]
         for observed_at, expected in cases:
             feedback = feedback_for(observed_at)
-            before = copy.deepcopy(feedback)
             with self.subTest(observed_at=observed_at):
                 self.assertEqual(residual_pairs(self.verify(feedback, now=now)), expected)
-                self.assertEqual(feedback, before)
 
     def test_effect_age_against_maximum_age_by_one_nanosecond(self):
         observed_at = '2026-12-08T04:00:00Z'
@@ -95,10 +96,15 @@ class SessionTemporalLaws(unittest.TestCase):
         ]
         for now, expected in cases:
             feedback = feedback_for(observed_at)
-            before = copy.deepcopy(feedback)
             with self.subTest(now=now):
                 self.assertEqual(residual_pairs(self.verify(feedback, admitted_at=admitted_at, now=now)), expected)
-                self.assertEqual(feedback, before)
+
+    def test_fresh_observation_requires_target_scope(self):
+        feedback = feedback_for(FIXTURE['now'])
+        feedback['outcomes'][0]['outcome']['evidence']['scope'] = 'fixture:other'
+        self.assertEqual(residual_pairs(self.verify(feedback)), [
+            ('picture', 'Missing evidence from the required scope and source.'),
+        ])
 
     def test_stale_and_missing_correlated_effects_remain_residual_with_fresh_effect(self):
         plan = copy.deepcopy(FIXTURE['admission']['plan'])
@@ -117,13 +123,10 @@ class SessionTemporalLaws(unittest.TestCase):
         })
         # audio has no outcome: no evidence is visible for this requirement.
         now = '2026-12-08T04:00:55.000000001Z'
-        before_feedback, before_plan = copy.deepcopy(feedback), copy.deepcopy(plan)
         self.assertEqual(residual_pairs(self.verify(feedback, now=now, plan=plan)), [
             ('picture', 'Observation is stale.'),
             ('audio', 'Missing effect evidence.'),
         ])
-        self.assertEqual(feedback, before_feedback)
-        self.assertEqual(plan, before_plan)
 
 
 if __name__ == '__main__':
