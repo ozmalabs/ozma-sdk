@@ -92,6 +92,28 @@ message Record { reserved 3; reserved "value"; }
             self._compile(old_field), self._compile(reserved))
         self.assertIn('field_removed_reserved', self._kinds(reserved_diff))
 
+    def test_name_reservations_are_independent_of_numbers(self):
+        before = self._compile('syntax="proto3"; message M { reserved "retired"; string x=1; }')
+        removed = self._compile('syntax="proto3"; message M { reserved "x"; }')
+        renamed = self._compile('syntax="proto3"; message M { string retired=1; }')
+        changes = proto_diff.compare_descriptor_sets(before, removed)['changes']
+        row = next(c for c in changes if c['kind'] == 'field_removed_unreserved')
+        self.assertTrue(row['name_reserved'])
+        self.assertFalse(row['number_reserved'])
+        self.assertIn('reserved_name_reused', self._kinds(proto_diff.compare_descriptor_sets(before, renamed)))
+
+    def test_repeated_presence_and_opaque_file_moves(self):
+        before = self._compile('syntax="proto3"; message M { string x=1; }')
+        after = self._compile('syntax="proto3"; message M { repeated string x=1; }', 'other.proto')
+        result = proto_diff.compare_descriptor_sets(before, after)
+        change = next(c for c in result['changes'] if c['kind'] == 'field_presence_changed')
+        self.assertEqual(change['after'], 'repeated')
+        added, removed = result['unclassified_descriptor_changes']
+        self.assertIsNone(added['before_sha256'])
+        self.assertTrue(added['after_descriptor_wire_base64'])
+        self.assertIsNone(removed['after_sha256'])
+        self.assertTrue(removed['before_descriptor_wire_base64'])
+
     def test_nested_qualified_message_matching(self):
         old = '''syntax = "proto3"; package sample;
 message Outer { message Inner { string value = 1; } }

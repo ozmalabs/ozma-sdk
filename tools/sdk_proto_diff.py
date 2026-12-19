@@ -27,6 +27,8 @@ def _reserved_number(message, number):
 
 
 def _field_presence(syntax, field):
+    if field['label'] == 'LABEL_REPEATED':
+        return 'repeated'
     if field['proto3_optional']:
         return 'proto3_optional'
     if field['oneof'] is not None:
@@ -89,17 +91,18 @@ def _diff_indexes(before, after):
         right_fields = {field['number']: field for field in right_message['fields']}
         for number in sorted(set(left_fields) - set(right_fields)):
             field = left_fields[number]
-            reserved = (_reserved_number(right_message, number)
-                        or field['name'] in right_message['reserved_names'])
+            reserved = _reserved_number(right_message, number)
             changes.append(_event('field_removed_reserved' if reserved else 'field_removed_unreserved',
-                                  right_file_name, name, field_number=number, field_name=field['name']))
+                                  right_file_name, name, field_number=number, field_name=field['name'],
+                                  number_reserved=reserved, name_reserved=field['name'] in right_message['reserved_names']))
+        for number, field in right_fields.items():
+            if field['name'] in left_message['reserved_names']:
+                changes.append(_event('reserved_name_reused', right_file_name, name,
+                                      field_number=number, field_name=field['name']))
         for number in sorted(set(right_fields) - set(left_fields)):
             field = right_fields[number]
             if _reserved_number(left_message, number):
                 changes.append(_event('reserved_number_reused', right_file_name, name,
-                                      field_number=number, field_name=field['name']))
-            if field['name'] in left_message['reserved_names']:
-                changes.append(_event('reserved_name_reused', right_file_name, name,
                                       field_number=number, field_name=field['name']))
             changes.append(_event('field_added', right_file_name, name,
                                   field_number=number, field_name=field['name']))
@@ -131,17 +134,17 @@ def _diff_indexes(before, after):
                                       field_number=number, before=left_presence, after=right_presence))
 
     opaque_changes = []
-    for name in sorted(set(before_files) & set(after_files)):
-        old = before_files[name]
-        new = after_files[name]
-        if old['descriptor_sha256'] != new['descriptor_sha256']:
+    for name in sorted(set(before_files) | set(after_files)):
+        old = before_files.get(name, {})
+        new = after_files.get(name, {})
+        if old.get('descriptor_sha256') != new.get('descriptor_sha256'):
             opaque_changes.append({
                 'file': name,
                 'status': 'unknown',
-                'before_sha256': old['descriptor_sha256'],
-                'after_sha256': new['descriptor_sha256'],
-                'before_descriptor_wire_base64': old['descriptor_wire_base64'],
-                'after_descriptor_wire_base64': new['descriptor_wire_base64'],
+                'before_sha256': old.get('descriptor_sha256'),
+                'after_sha256': new.get('descriptor_sha256'),
+                'before_descriptor_wire_base64': old.get('descriptor_wire_base64'),
+                'after_descriptor_wire_base64': new.get('descriptor_wire_base64'),
             })
 
     changes.sort(key=lambda item: (
