@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import sys
 from typing import Any
 
 import sdk_graph
@@ -27,8 +26,10 @@ def build_report(root: Path | str = ROOT) -> dict[str, Any]:
     """Build a report from one graph snapshot and validated explicit mappings."""
     root = Path(root).resolve()
     rationale_path = root / 'spec/meta/rationale.json'
+    anchor_path = root / 'spec/meta/prose-anchors.json'
     try:
         rationale_digest = _digest(rationale_path)
+        anchor_digest = _digest(anchor_path)
         rationale_document = sdk_rationale.parse_document(rationale_path.read_text(encoding='utf-8'))
         graph = sdk_graph.build(root)
         joined = sdk_rationale_anchors.validate(root)
@@ -36,8 +37,6 @@ def build_report(root: Path | str = ROOT) -> dict[str, Any]:
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise ValueError(f'rationale report input validation failed: {exc}') from exc
 
-    if _digest(rationale_path) != rationale_digest:
-        raise ValueError('rationale report input changed during validation')
     for source, expected in graph['sources'].items():
         path = root / source
         try:
@@ -86,6 +85,8 @@ def build_report(root: Path | str = ROOT) -> dict[str, Any]:
 
     report_records.sort(key=lambda row: (row['rule_id'], row['id']))
     unmapped = sorted(graph_invariants - mapped_invariants)
+    if _digest(rationale_path) != rationale_digest or _digest(anchor_path) != anchor_digest:
+        raise ValueError('rationale report input changed during validation')
     return {
         'format': FORMAT,
         'graph_version': graph['version'],

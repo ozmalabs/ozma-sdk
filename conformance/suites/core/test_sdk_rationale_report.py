@@ -6,6 +6,7 @@ import json
 from contextlib import redirect_stdout
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -25,7 +26,9 @@ class SDKRationaleReport(unittest.TestCase):
         self.assertEqual({row['rule_id'] for row in result['records']}, {
             'resource.observation', 'resource.event',
         })
-        self.assertEqual({row['kind'] for row in result['records']}, {'principle'})
+        self.assertEqual({row['rule_id']: row['kind'] for row in result['records']}, {
+            'resource.observation': 'principle', 'resource.event': 'decision',
+        })
         self.assertEqual({row['version'] for row in result['records']}, {1})
         for row in result['records']:
             self.assertTrue(row['rationale'].strip())
@@ -43,6 +46,29 @@ class SDKRationaleReport(unittest.TestCase):
             }
         )
         self.assertEqual(result['unmapped_invariants'], expected_unmapped)
+
+    def test_reports_explicit_history_missing_text_and_orphan_independently(self):
+        path = ROOT / 'spec/meta/rationale.json'
+        data = json.loads(path.read_bytes())
+        principle, decision = data['rationale']['records']
+        del principle['rationale']
+        decision['supersedes'] = [principle['id']]
+        data['rationale']['drafts'].append('extra')
+        data['draft_inventory'].append({'id': 'extra', 'path': 'spec/prose/core/reference.md'})
+        with tempfile.TemporaryDirectory() as tmp:
+            replacement = Path(tmp) / 'rationale.json'
+            replacement.write_text(json.dumps(data))
+            original = Path.open
+
+            def substitute(source, *args, **kwargs):
+                return original(replacement if source == path else source, *args, **kwargs)
+
+            with mock.patch.object(Path, 'open', substitute):
+                result = report.build_report(ROOT)
+        self.assertEqual(result['missing_rationale'], [principle['id']])
+        self.assertEqual(result['orphan_declared_drafts'], ['extra'])
+        event = next(row for row in result['records'] if row['id'] == decision['id'])
+        self.assertEqual(event['supersedes'], [principle['id']])
 
     def test_rejects_missing_or_retargeted_explained_by_edges(self):
         original = sdk_graph.build
@@ -94,6 +120,17 @@ class SDKRationaleReport(unittest.TestCase):
                 digest = original(path)
                 return digest if calls == 1 else hashlib.sha256(b'changed rationale').hexdigest()
             return original(path)
+
+        with mock.patch.object(report, '_digest', side_effect=drift):
+            with self.assertRaisesRegex(ValueError, 'rationale report input changed'):
+                report.build_report(ROOT)
+
+    def test_rejects_anchor_index_drift(self):
+        original = report._digest
+        values = iter(['0' * 64, '1' * 64])
+
+        def drift(path):
+            return next(values) if path.name == 'prose-anchors.json' else original(path)
 
         with mock.patch.object(report, '_digest', side_effect=drift):
             with self.assertRaisesRegex(ValueError, 'rationale report input changed'):

@@ -13,7 +13,7 @@
       },
       {
         "id": "rationale.resource.event",
-        "kind": "principle",
+        "kind": "decision",
         "version": 1,
         "rationale": "An enforcement event has no containing lease, so its kind and lease identity remain explicit.",
         "references": ["resource-lease-prose"]
