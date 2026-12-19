@@ -23,12 +23,16 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _reject_constant(token: str) -> None:
+    raise ValueError(f'invalid JSON constant: {token}')
+
+
 def parse_document(text: str) -> dict[str, Any]:
     """Parse JSON while rejecting duplicate members at every nesting level."""
     if not isinstance(text, str):
         raise ValueError('document must be JSON text')
     try:
-        value = json.loads(text, object_pairs_hook=_unique_object)
+        value = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     except (json.JSONDecodeError, TypeError) as exc:
         raise ValueError(f'invalid rationale JSON: {exc}') from exc
     if not isinstance(value, dict):
@@ -73,6 +77,7 @@ def check_rationale(document: dict[str, Any]) -> dict[str, list[str]]:
         raise ValueError(f'unsupported rationale schema: expected {DOCUMENT_SCHEMA}')
 
     drafts = _id_list(document['drafts'], 'drafts')
+    draft_ids = set(drafts)
     raw_records = document['records']
     if not isinstance(raw_records, list):
         raise ValueError('records must be an array')
@@ -97,12 +102,14 @@ def check_rationale(document: dict[str, Any]) -> dict[str, list[str]]:
             raise ValueError(f'{where}.version must be a positive integer')
         references = _id_list(raw['references'], f'{where}.references')
         for reference in references:
-            if reference not in drafts:
+            if reference not in draft_ids:
                 raise ValueError(f'{where} has dangling draft reference: {reference}')
             referenced_drafts.add(reference)
         supersedes = _id_list(raw.get('supersedes', []), f'{where}.supersedes')
         rationale = raw.get('rationale')
-        if not isinstance(rationale, str) or not rationale.strip():
+        if rationale is not None and not isinstance(rationale, str):
+            raise ValueError(f'{where}.rationale must be a string or null')
+        if rationale is None or not rationale.strip():
             missing_rationale.append(record_id)
         records[record_id] = {'supersedes': supersedes}
 

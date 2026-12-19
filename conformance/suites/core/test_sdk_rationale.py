@@ -27,6 +27,19 @@ def document():
 
 
 class SDKRationale(unittest.TestCase):
+    def test_missing_text_is_distinct_from_invalid_values(self):
+        value = document()
+        for text in (None, '', '  '):
+            value['records'][2]['rationale'] = text
+            self.assertEqual(rationale.check_rationale(value)['missing_rationale'], ['decision.initial'])
+        for bad in (False, 0, [], {}):
+            value['records'][2]['rationale'] = bad
+            with self.assertRaisesRegex(ValueError, 'string or null'):
+                rationale.check_rationale(value)
+        for token in ('NaN', 'Infinity', '-Infinity'):
+            with self.assertRaisesRegex(ValueError, 'invalid JSON constant'):
+                rationale.parse_document('{"rationale":' + token + '}')
+
     def test_reports_only_explicit_missing_rationale_and_unreferenced_drafts(self):
         value = document()
         self.assertEqual(rationale.check_rationale(value), {
