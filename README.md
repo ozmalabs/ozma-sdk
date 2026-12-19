@@ -1,159 +1,138 @@
 # Ozma SDK
 
-> **Easy things automatic. Hard things easy. Amazing things possible.**
+> Easy things automatic. Hard things easy. Amazing things possible.
 
-**MIT-licensed specifications, schemas and authoring libraries for building
-Ozma widgets, applications, modules, device definitions and clients — in any
-language.**
+Ozma lets an application describe an outcome, a service advertise what it can
+do, and a host choose how to present the interaction. The SDK gives them a
+shared vocabulary: versioned contracts, schemas, language bindings and tests
+you can run without a controller.
 
-Ozma Fabric connects scoped services, resources and transports. Software-defined
-KVM routing is one application. The runtime (controller, nodes, agents)
-is AGPL-3.0; this repository is the *interface*, deliberately permissive so
-third parties can build on Ozma without adopting the runtime's license.
+Consider **“Show this camera here.”** A camera can offer a video stream without
+knowing whether *here* is a desktop window, a wall display or a screen inside a
+virtual workshop. Each host can describe what it accepts. The [Fabric](spec/prose/core/fabric-assurance.md)
+design lets peers find a permitted way to connect them. Adding a display should
+require describing that display once, instead of writing an integration for
+every camera.
 
-## One application, multiple interfaces
+**Start here:** [Run an example](#run-one-task-through-two-interfaces) ·
+[Build something](#choose-a-starting-point) · [Explore the contracts](#trace-a-contract-change) ·
+[Check implementation status](spec/README.md)
 
-An Ozma application defines state and tasks independently of the controls used
-to operate it. For example, selecting a node changes local state. Activating
-that node is a separate service request. Changing the layout, restoring a
-draft or navigating a list must never send that request.
+## Run one task through two interfaces
 
-The [application and interaction draft](spec/prose/profiles/application-interaction.md)
-defines how those pieces fit together:
-
-| Layer | What it describes |
-|---|---|
-| Application IR | Typed state, who owns it, and tasks bound to specific service operations |
-| Interaction IR | Local edits, explicit invocations, results and failures |
-| Presentation hints | Optional labels, ordering, controls and key bindings |
-| Host presentation | Native Ozma widgets, a browser interface, terminal views or CLI commands |
-
-The goal is to run the same Rust application core in native, terminal and
-command-line hosts and **locally in the browser via WebAssembly**. A live view
-of a remote application is a separate deployment option. The optional
-[WebMCP bridge](spec/prose/profiles/webmcp.md) exposes selected tasks to browser
-tools; it does not grant permission to run them.
-
-### Try the shared interaction example
-
-From the repository root, with Rust and Cargo installed:
+With Rust and Cargo installed, run this from the repository root:
 
 ```sh
 cargo test --locked --manifest-path rust/ozma-interaction/Cargo.toml --test hosts
 ```
 
-The [host tests](rust/ozma-interaction/tests/hosts.rs) read the same
-[application, hints and interaction trace](conformance/golden/application-interaction.json).
-They check wire round trips and demonstrate how a `clap` command and a
-`ratatui` selection resolve to the same task. For graphical applications,
-start with the [widget and app quickstart](examples/authoring/README.md).
+The [host tests](rust/ozma-interaction/tests/hosts.rs) use a command-line parser
+and an in-memory terminal UI. Both resolve to the same application task. No
+physical device changes focus. Cargo may download dependencies on the first run.
 
-### Proposed: interface intent and framework translation
+Open the [controller fixture](conformance/golden/application-interaction.json)
+and look for `focus.activate` in `application.tasks`:
 
-The next design step separates **requirements** from preferences. An app
-could require playback status and its target to remain visible together,
-prefer a physical volume control and allow status on a second display. The
-host and theme would choose a suitable presentation and report requirements
-they cannot meet. Mirroring status would not give a second operator control.
-
-The proposed adapters cover both static definitions (HTML forms and Qt
-Designer files) and live applications (starting with Svelte and the DOM).
-Import and export would be assessed separately. A translation must say
-whether it runs independently, relies on the original application for actions,
-or provides a read-only snapshot. Recovering the original markup alone does
-not prove that the translated controls behave the same way.
-
-These capabilities are under review, not part of the current SDK release.
-
-## Status
-
-Start with the [building blocks and qualification plan](docs/contract-coherence.md)
-for a map of public interfaces, compatibility rules and cross-profile tests.
-The [SDK delivery DAG](docs/sdk-delivery-dag.md) tracks owners, dependencies,
-acceptance evidence and release order across consumers.
-
-The [portable application delivery plan](docs/portable-app-roadmap.md) tracks
-manifest compatibility, shared provider tests and planned client tooling.
-
-The [Ozma Data Services draft](spec/prose/profiles/ozmads.md) and
-[SDK roadmap](docs/ozmads-roadmap.md) propose a common contract for file,
-database, stream and computed views across independent providers.
-
-Pin the specifications to an SDK tag; see [VERSION](VERSION). The runtime
-([`ozmalabs/ozma`](https://github.com/ozmalabs/ozma)) consumes them through the
-`sdk/` submodule. See [`spec/README.md`](spec/README.md) for the rules.
-
-**Implementation targets:** the [reference index](spec/README.md) identifies
-contract revisions, encoded boundaries and evidence by profile.
-**Available here:** TypeScript protocol bindings, Python contract and authoring
-tools, [draft Rust interaction types](rust/ozma-interaction/), examples and
-conformance fixtures.
-**Qualification targets:** Fabric assurance, provider commissioning and other
-draft profiles have only the evidence listed in the index.
-
-```
-spec/
-  proto/ozma/v1/      Canonical protobuf protocol (14 files, package ozma.v1)
-  proto/baseline.bin  buf breaking baseline
-  schemas/device/     Device IR and partial-import JSON Schemas
-  schemas/display/    Widget IR, display definition, application graph, asset
-                      packs, fonts, sources, reports, vibe
-  schemas/runtime/    Portable application runtime envelope
-  registry.json       Every org.ozma.*/N schema id, owner and status
-  prose/              Device IR, display platform, widget and app authoring specs
-  prose/protocol/     Wire protocol prose (HID, discovery, video, audio, OTA)
-  openapi/            Reviewed controller HTTP subset; node snapshot pending; controller API coverage notes
-rust/                 Draft ozma-interaction wire types for native and WASM
-typescript/           @ozma/sdk: committed protobuf-es bindings, tests (M3)
-python/               Installable Python contract bindings and local context client
-kotlin/ cpp/          Reserved for planned generated packages
-tools/                Validators, importers, codegen (M4)
-conformance/          Golden vectors and language-agnostic suites
-examples/             Widget, app, module, device and client examples
-docs/                 Authoring guides
+```json
+{
+  "contract": "nodes",
+  "revision": "1",
+  "operation": "activate",
+  "permissions": ["focus.activate"],
+  "confirmation": true,
+  "updates": "focus"
+}
 ```
 
-The reference index distinguishes existing contracts from draft profiles and
-records the qualification evidence for each. SDK reference and language
-package releases are separate; see the TypeScript package for its version.
+The distinction that matters is **selecting a node versus activating it**.
+Moving through the list changes `selected`, a local state slot. Activation
+requires an explicit invocation, confirmation and permission. The service owns
+`focus`. Restoring a selection after a restart must never activate the node.
 
-## Licensing
+This is why [application semantics](spec/prose/profiles/application-interaction.md)
+come before widgets. The application defines state ownership and tasks. The
+interaction trace records edits, invocations, results and failures. Presentation
+hints help each host choose controls. A widget, CLI command or browser tool can
+expose a task without granting permission to perform it.
 
-MIT — see [LICENSE](LICENSE). The Ozma runtime remains AGPL-3.0. The SDK never
-depends on AGPL code; the runtime consumes the SDK.
+The goal is one Rust core across native applications, WebAssembly, terminal UIs
+and the CLI. The example above exercises the CLI and terminal paths. See the
+[portable application roadmap](docs/portable-app-roadmap.md) for the remaining
+host work and [WebMCP](spec/prose/profiles/webmcp.md) for the browser bridge.
 
-## TypeScript
+## Choose a starting point
 
-[`typescript/`](typescript/README.md) contains the unpublished local package
-`@ozma/sdk` (MIT), with generated `protobuf-es` bindings for `ozma.v1`.
-It is not available from public npm. Install from a pinned SDK checkout and
-follow the local package instructions in the TypeScript guide. Generated
-modules are committed, so consumers do not need `buf`.
+| I want to… | Start with | What to check |
+|---|---|---|
+| Build a widget or application | [Temperature widgets and hall controls](examples/authoring/README.md) | Validate the manifest, window composition and binding references locally. |
+| Define a service | [Service contracts](spec/prose/core/service-contract.md) · [Cleaning job](conformance/golden/cleaning-job-contract.json) · [Status query](conformance/golden/cleaning-status-contract.json) | Follow `passId` from the accepted job into the coverage query. Acceptance alone says nothing about coverage. |
+| Connect an HTTP client | [Web-service profile and TypeScript example](spec/prose/profiles/web-service.md#consumer-and-evidence) | Use the reviewed binding for routes, effects and event streams. |
+| Describe a device | [Characterization examples](examples/device-characterization/) · [Profile](spec/prose/profiles/device-characterization.md) | Separate measured behaviour from unverified device claims. |
+| Provide data or local context | [Python client](python/README.md) · [Data services draft](spec/prose/profiles/ozmads.md) | Check the exact provider, operation and scope exercised by the fixture. |
+| Implement a protocol peer | [Protobuf sources](spec/proto/ozma/v1/) · [Wire protocol](spec/prose/protocol/) | Preserve field numbers and presence semantics across revisions. |
 
-```ts
-import { create, toBinary } from "@bufbuild/protobuf";
-import { HelloSchema, WireFormat } from "@ozma/sdk";
+## How an intent reaches a provider
+
+1. **Describe the outcome.** An [intent](spec/prose/core/temporal-intent.md)
+   names a target, constraints and when the result is useful. [Attention](spec/prose/core/attention.md)
+   describes what needs a person's involvement.
+2. **Find a permitted route.** The World Graph relates identities, capabilities,
+   resources and transports. A matching capability is evidence that a route may
+   work. Access still depends on [scope and grants](spec/prose/core/scoped-access.md).
+3. **Reserve resources when needed.** A [host lease](spec/prose/core/resource-lease.md)
+   bounds capacity and lifetime. A task claim and a host lease have separate
+   owners. Neither substitutes for the other.
+4. **Observe the result.** Record what happened, what failed and what remains
+   unknown. A missing observation cannot establish success.
+
+For a local video stream, a D-Bus adapter could negotiate access and pass a
+DMA-BUF descriptor. The display could then read the producer's buffer directly.
+The [Fabric draft](spec/prose/core/fabric-assurance.md#local-ipc-and-zero-copy-payloads)
+prefers zero payload copies where safe and supports extensible IPC. A descriptor
+handoff alone cannot prove zero-copy: a later conversion or GPU readback may
+still copy the frame. Adapter support and copy counts need target-specific
+evidence.
+
+## Trace a contract change
+
+The SDK has an offline graph of its own definitions and evidence. Use it to
+find who owns a contract, which rules constrain it and what could be affected
+by a change. It reads the checkout and needs only Python 3.11 or later.
+
+```sh
+python3 -B tools/sdk_graph.py
+python3 -B tools/sdk_graph.py --explain org.ozma.resource-lease/1
+python3 -B tools/sdk_graph.py --impact org.ozma.service-contract/1
+python3 -B tools/sdk_graph.py --aperture verify --subject org.ozma.service-contract/1 --depth 2
 ```
 
-Codegen is pinned (`buf` 1.47.2, `protoc-gen-es` 2.13.0) and CI regenerates and
-fails on drift. Never hand-edit `typescript/src/gen`.
+The [graph guide](docs/sdk-graph.md) explains the output. The four
+[apertures](docs/sdk-apertures.md) focus on orientation, implementation, review
+and verification. A link to a test identifies where to look; a passing result
+must come from running that test against the revision under review.
 
-## Python
+For a contract change, update the [registry](spec/registry.json), schema, prose
+and [conformance fixtures](conformance/) together where applicable. Include a
+case that should fail. Review [record and operation coverage](docs/results/meta-G02.md)
+and [wire and ABI checks](docs/results/meta-G04.md) before changing a consumer.
 
-Install the [Python bindings](python/README.md) from the `python/` directory
-of a pinned SDK checkout. The package includes the native read-only repository
-context declaration and shared graph-only inference artifacts.
+## Packages, revisions and licensing
 
-## Using the SDK from the Ozma repository
+Use a reviewed SDK tag or commit. [VERSION](VERSION) identifies this checkout's
+reference version. Language package versions and individual contract revisions
+are tracked separately. The [specification index](spec/README.md) distinguishes
+implemented interfaces, draft requirements and qualification evidence.
 
-For authoring and clean-checkout setup, see the [widget set and app quickstart](examples/authoring/README.md); its validator checks Widget IR, logical window composition and binding references offline. For service clients, follow the reviewed [web-service profile](spec/prose/profiles/web-service.md) and its [TypeScript example](spec/prose/profiles/web-service.md#consumer-and-evidence); routes and effects come from trusted bindings, not inferred operation names. For device claims, start with the [characterization examples](examples/device-characterization/) and [profile](spec/prose/profiles/device-characterization.md), then run `python3 -m unittest conformance.suites.device.test_characterization -v`. For providers, use the [Python repository-context client guide](python/README.md) and its isolated SDK/provider environment command; passing that fixture does not qualify unrelated provider operations. TypeScript and Python packages are local checkout installs only; see the package install notes above and in [Python](python/README.md).
+- [TypeScript](typescript/README.md): install `@ozma/sdk` from a pinned checkout.
+  The package is unpublished. Generated protobuf bindings are committed;
+  consumers do not need `buf`. Regenerate rather than editing `typescript/src/gen`.
+- [Python](python/README.md): install from `python/` for contract tools and the
+  read-only repository context client.
+- [Rust](rust/ozma-interaction/): draft interaction types, examples and host tests.
 
-The SDK is mounted in `ozmalabs/ozma` as the `sdk/` git submodule, pinned to a
-reviewed commit. Contributors change contracts here, then bump the submodule there.
+The SDK is [MIT licensed](LICENSE). The [Ozma runtime](https://github.com/ozmalabs/ozma)
+is AGPL-3.0 and consumes a reviewed SDK revision through its `sdk/` submodule.
+Updating that pin is a separate release decision.
 
-## Further reading
-
-- [Specification index](spec/README.md) — profile revisions and qualification evidence.
-- [Application authoring](spec/prose/profiles/app-authoring.md) — required semantics and presentation alternatives.
-- [Web services](spec/prose/profiles/web-service.md) — HTTP requests and server-sent events.
-- [Portable application runtime](spec/prose/profiles/portable-app-runtime.md) — application packaging and host contracts.
+[Contract qualification](docs/contract-coherence.md) · [SDK delivery plan](docs/sdk-delivery-dag.md) ·
+[Graph maintenance plan](docs/sdk-graph-plan.md) · [Application authoring](spec/prose/profiles/app-authoring.md)

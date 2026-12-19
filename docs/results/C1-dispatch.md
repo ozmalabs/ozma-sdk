@@ -25,9 +25,7 @@ Base revision: `ba895e1e317b3912fe70817eeb1150e46179a453`.
 ## Command and result
 
 ```sh
-flock /applications/data/projects/ozmadev/.worker-recovery/heavy.lock \
-  env PYTHONPATH=python \
-  /applications/data/projects/ozmadev/.sdk-delivery-build/conformance-ci/bin/python \
+PYTHONPATH=python python \
   -B -m pytest -q -p no:cacheprovider conformance/suites/core/test_service_dispatch.py
 ```
 
