@@ -1,0 +1,33 @@
+{
+  "format": "org.ozma.lease-request-binding/1",
+  "writer": "rust/ozma-interaction/examples/resource_lease.rs",
+  "schema_path": "spec/schemas/core/resource-lease-v1.schema.json",
+  "schema_pointer": "/$defs/request",
+  "expected": {
+    "request": {
+      "requestId": "b3-attempt-42-host-reservation",
+      "expectedHostEpoch": 4,
+      "owner": {
+        "mesh": "local",
+        "id": "ozagia-bootstrap"
+      },
+      "taskClaim": {
+        "source": "ozagia-bootstrap",
+        "taskId": "B3",
+        "claimEpoch": 9,
+        "claimReceipt": "task-claim-receipt-9"
+      },
+      "workloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "cpuMillis": 1500,
+        "memoryBytes": 6442450944,
+        "processCount": 4,
+        "storageBytes": 1048576
+      },
+      "retainedSharedMemoryBytes": 536870912,
+      "ttlMs": 60000,
+      "minimumEnforcement": "hard"
+    },
+    "expectedRevision": 12
+  }
+}
