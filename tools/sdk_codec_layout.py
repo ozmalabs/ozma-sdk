@@ -35,6 +35,7 @@ def _parse_layout_dump(dump, target, header_sha256):
                 if not current.get('ignored'):
                     raise ValueError(f'incomplete clang record layout: {current["name"]}')
             name = header.group(1)
+            _require(name not in layouts, f'duplicate clang record layout: {name}')
             current = {'name': name, 'fields': []} if name in RECORD_FIELDS else {'ignored': True}
             continue
         if current is None:
@@ -89,8 +90,10 @@ def _parse_layout_dump(dump, target, header_sha256):
             'alignment': record['alignment'],
             'fields': sorted(fields, key=lambda field: (field['offset'], field['name'])),
         })
-    return {'format': FORMAT, 'target': target, 'header_sha256': header_sha256,
-            'records': result}
+    index = {'format': FORMAT, 'target': target, 'header_sha256': header_sha256,
+             'records': result}
+    _validate_index(index)
+    return index
 
 
 def index_header(header_path, target):
@@ -114,7 +117,7 @@ _Static_assert(sizeof(struct ozma_flush_ctx) > 0, "complete");
 _Static_assert(sizeof(struct ozma_deliver_to) > 0, "complete");
 ''')
         command = [
-            '/usr/bin/clang', '-target', target, '-x', 'c', '-fsyntax-only',
+            '/usr/bin/clang', '-target', target, '-std=c11', '-x', 'c', '-fsyntax-only',
             '-Xclang', '-fdump-record-layouts-complete', str(wrapper),
         ]
         try:
@@ -143,11 +146,14 @@ def _validate_index(index):
         name = record['name']
         _require(name not in by_name, f'ambiguous codec ABI record: {name}')
         _require(type(record.get('size')) is int and record['size'] > 0
-                 and type(record.get('alignment')) is int and record['alignment'] > 0,
+                 and type(record.get('alignment')) is int and record['alignment'] > 0
+                 and record['alignment'] & (record['alignment'] - 1) == 0
+                 and record['size'] % record['alignment'] == 0,
                  f'invalid codec ABI size or alignment: {name}')
         fields = record.get('fields')
         _require(isinstance(fields, list), f'invalid codec ABI fields: {name}')
         field_names = set()
+        offsets = set()
         for field in fields:
             _require(isinstance(field, dict) and isinstance(field.get('name'), str)
                      and bool(field['name']) and isinstance(field.get('type'), str)
@@ -157,6 +163,8 @@ def _validate_index(index):
             _require(field['name'] not in field_names,
                      f'ambiguous codec ABI field: {name}.{field["name"]}')
             field_names.add(field['name'])
+            _require(field['offset'] not in offsets, f'ambiguous codec ABI offset: {name}')
+            offsets.add(field['offset'])
         _require(RECORD_FIELDS[name] <= field_names, f'incomplete codec ABI fields: {name}')
         by_name[name] = record
     _require(set(by_name) == set(RECORD_FIELDS), 'incomplete codec ABI record index')

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import copy
 import hashlib
 from pathlib import Path
 import sys
@@ -42,6 +43,18 @@ class SDKCodecLayoutTests(unittest.TestCase):
         self.assertEqual(codec_layout.diff_layouts(indexes['bpfel'], indexes['bpfel'])['changes'], [])
         with self.assertRaisesRegex(ValueError, 'different codec ABI targets'):
             codec_layout.diff_layouts(indexes['bpfel'], indexes['x86_64-linux-gnu'])
+
+    def test_saved_index_rejects_invalid_alignment_and_colliding_offsets(self):
+        original = codec_layout.index_header(self.HEADER, 'bpfel')
+        for alignment in (3, 64):
+            changed = copy.deepcopy(original)
+            changed['records'][0]['alignment'] = alignment
+            with self.assertRaisesRegex(ValueError, 'size or alignment'):
+                codec_layout.diff_layouts(original, changed)
+        changed = copy.deepcopy(original)
+        changed['records'][0]['fields'][1]['offset'] = 0
+        with self.assertRaisesRegex(ValueError, 'ambiguous codec ABI offset'):
+            codec_layout.diff_layouts(original, changed)
 
     def test_len_stream_swap_is_reported_by_name_and_offset(self):
         original = self.HEADER.read_text()
