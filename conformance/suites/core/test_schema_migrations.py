@@ -26,6 +26,14 @@ def schema_at(revision, path):
 
 
 class SchemaMigrations(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        for revision in (*FIXTURE['historical_revisions'], FIXTURE['downstream_pin'],
+                         FIXTURE['current_revision']):
+            if subprocess.run(['git', 'cat-file', '-e', f'{revision}^{{tree}}'],
+                              cwd=SDK, capture_output=True).returncode:
+                raise RuntimeError(f'Missing SDK history for {revision}; use a full checkout')
+
     def test_directory_ir_is_bidirectionally_readable_at_both_historical_revisions(self):
         row = FIXTURE["schemas"]["directory-ir/1"]
         current = json.loads((SDK / row["path"]).read_text(encoding="utf-8"))
