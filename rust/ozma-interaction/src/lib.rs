@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub mod interface_intent;
+pub mod admissibility;
 pub mod terminal_resize;
 
 /// Static same-origin transport metadata, separate from the renderer and session.

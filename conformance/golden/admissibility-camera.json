@@ -1,0 +1,15 @@
+{
+  "format": "org.ozma.admissibility/1",
+  "context": {"actor":"viewer","scope":"desk","subject":"camera.front@display","incarnation":"screen.7","intent_revision":"show.1","occurrence":"attempt.9","snapshot":"graph.42"},
+  "now_ms": 100,
+  "goal": "picture.visible",
+  "attempted": [],
+  "rules": [
+    {"task":"select.camera","kind":"local","requires":[],"proposes":"selected"},
+    {"task":"probe.sink","kind":"observe","requires":["selected","probe.allowed"],"proposes":"compatible"},
+    {"task":"confirm.route","kind":"decide","requires":["selected","compatible"],"proposes":"confirmed"},
+    {"task":"activate.route","kind":"effect","requires":["selected","compatible","confirmed","view.grant","capacity","input.preserved"],"proposes":"route.accepted"},
+    {"task":"observe.render","kind":"observe","requires":["route.accepted","probe.allowed"],"proposes":"picture.visible"}
+  ],
+  "facts": []
+}

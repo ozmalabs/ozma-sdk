@@ -38,6 +38,10 @@ delegation and detect cycles; planners cannot enlarge the scope they received.
 
 ## Request and result
 
+Use [admissibility](admissibility.md) to derive possible next steps from the
+same conditions that constrain planning. Keep predicted contributions separate
+from observed facts when evaluating later steps.
+
 | Boundary | Meaning |
 |---|---|
 | Planning request | A scoped intent revision and occurrence, authorized graph projection or snapshot reference, mandatory constraints and preferences, candidate or evidence references where applicable, and time and resource budget. |

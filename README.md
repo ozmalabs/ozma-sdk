@@ -73,6 +73,10 @@ host work and [WebMCP](spec/prose/profiles/webmcp.md) for the browser bridge.
 
 ## How an intent reaches a provider
 
+[Admissibility](spec/prose/core/admissibility.md) lets a host or agent ask
+which tasks can advance an intent now. The camera example derives available
+steps from scoped facts and shows why a step is blocked. It runs offline.
+
 1. **Describe the outcome.** An [intent](spec/prose/core/temporal-intent.md)
    names a target, constraints and when the result is useful. [Attention](spec/prose/core/attention.md)
    describes what needs a person's involvement.

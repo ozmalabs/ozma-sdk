@@ -109,6 +109,7 @@ nor models asynchronous provider receipts or constructs a candidate ledger.
 | Intent revision | An immutable expression of an outcome, requirements and optional preferences, with lifetime and activation semantics. A one-shot intent does not continually reassert its effect. |
 | Attention request | A scoped request to make an audience aware of something, with permitted content, a useful delivery window and an acknowledgement policy. Presentation and acknowledgement have their own evidence. |
 | Resolution | Selected or admissible bindings, relevant graph facts and policy, proposed operations, and residuals. An unresolved choice can be a valid result. |
+| [Admissibility](admissibility.md) | Whether a particular participant can propose a transition for this occurrence, given scoped evidence at a particular time. A resolution can expose the next steps, unmet conditions and recourse without granting authority. |
 | [Fulfillment declaration](fulfillment-declaration.md) | Scoped, versioned link from an outcome and subject to a provider operation and its evidence. Advertisement does not grant use or establish any effect. |
 | [Intent planning service](intent-planning.md) | Discoverable provider of plan proposals for scoped intent. Proposing a plan is distinct from admitting, executing or fulfilling it. |
 | Setup grant and installed binding | Authority to install is distinct from authority to use. A provider's supported operation is not installed merely because it was advertised or a setup command was sent. |
