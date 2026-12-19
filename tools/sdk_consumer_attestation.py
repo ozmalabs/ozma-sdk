@@ -45,7 +45,7 @@ def parse_observations(text: str) -> dict[str, Any]:
         raise ValueError('observation input must be JSON text')
     try:
         value = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
-    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+    except (RecursionError, json.JSONDecodeError, TypeError, ValueError) as exc:
         raise ValueError(f'invalid consumer observation JSON: {exc}') from exc
     if not isinstance(value, dict) or set(value) != {'format', 'observations'}:
         raise ValueError('observation envelope must contain exactly format and observations')

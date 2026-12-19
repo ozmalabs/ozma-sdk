@@ -35,7 +35,7 @@ def parse_snapshot(text: str, label: str = 'snapshot') -> dict[str, Any]:
         raise ValueError(f'{label} must be JSON text')
     try:
         graph = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
-    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+    except (RecursionError, json.JSONDecodeError, TypeError, ValueError) as exc:
         raise ValueError(f'invalid {label} JSON: {exc}') from exc
     try:
         sdk_graph.validate_graph(graph)
