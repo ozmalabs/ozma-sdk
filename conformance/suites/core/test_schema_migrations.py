@@ -56,7 +56,7 @@ class SchemaMigrations(unittest.TestCase):
                         errors = list(Draft202012Validator(schema).iter_errors(row["fixture"]))
                         self.assertEqual(errors, [], f"{name} rejected by {revision}: {errors}")
 
-    def test_pin_only_directory_residual_is_rejected_by_old_and_current_readers(self):
+    def test_directory_residual_accepted_by_old_and_current_rejected_by_downstream_pin(self):
         row = FIXTURE["schemas"]["directory-ir/1"]
         boundary = row["compatibility_boundary"]
         unsupported = json.loads(json.dumps(row["fixture"]))
