@@ -478,16 +478,37 @@
             ></textarea>
             <div class="actions">
               <label class="track"
-                ><input id="trackToggle" type="checkbox" checked /> Track Changes</label
+                ><input id="trackToggle" type="checkbox" checked /> Track
+                Changes</label
               ><button id="editButton">Apply edit</button>
             </div>
             <p id="editNotice" class="notice hidden" role="alert"></p>
+            <details id="direct">
+              <summary>Live typing · applies directly without review</summary>
+              <p>
+                Type below to update the accepted document. Use the passage
+                editor above for suggestions.
+              </p>
+              <textarea
+                id="live"
+                aria-label="Live document"
+                rows="8"
+              ></textarea>
+              <span role="status" id="liveStatus"></span>
+              <button id="reloadLive" class="secondary" hidden>
+                Discard local draft and reload
+              </button>
+            </details>
           </div>
         </section>
         <aside class="card side" aria-label="Collaboration details">
           <section>
             <h2>People here <span id="peopleCount"></span></h2>
             <div id="people"></div>
+          </section>
+          <section>
+            <h2>Discussion</h2>
+            <div id="threads"></div>
           </section>
           <section>
             <h2>Tracked changes</h2>
@@ -499,6 +520,9 @@
         </aside>
       </div>
     </div>
+    <script src="/discussion.js"></script>
+    <script src="/review.js"></script>
+    <script src="/typing.js"></script>
     <script>
       (() => {
         "use strict";
@@ -536,7 +560,7 @@
             body = await res.json();
           } catch {}
           if (!res.ok)
-            throw new Error(`${res.status}: ${body.error || 'Request failed'}`);
+            throw new Error(`${res.status}: ${body.error || "Request failed"}`);
           return body;
         }
         function codeOffset(node, offset) {
@@ -626,44 +650,44 @@
           overlays.replaceChildren();
           const box = doc.getBoundingClientRect();
           people.forEach((p, i) => {
-              if (p.me) return;
-              const color = colors[i % colors.length],
-                start = Math.max(0, p.start | 0),
-                end = Math.max(start, p.end | 0);
-              const rs = rectsFor(start, end);
-              if (start === end) {
-                const r = rectsFor(start, start)[0];
-                if (!r) return;
-                const c = document.createElement("span");
-                c.className = "caret";
-                Object.assign(c.style, {
-                  left: `${r.left - box.left + doc.scrollLeft}px`,
-                  top: `${r.top - box.top + doc.scrollTop}px`,
-                  height: `${Math.max(18, r.height)}px`,
-                  background: color,
-                });
-                const label = document.createElement("span");
-                label.className = "caret-label";
-                label.style.background = color;
-                label.textContent = p.name;
-                c.append(label);
-                overlays.append(c);
-                return;
-              }
-              for (const r of rs) {
-                if (!r.width) continue;
-                const mark = document.createElement("span");
-                mark.className = "remote";
-                Object.assign(mark.style, {
-                  left: `${r.left - box.left + doc.scrollLeft}px`,
-                  top: `${r.top - box.top + doc.scrollTop}px`,
-                  width: `${r.width}px`,
-                  height: `${r.height}px`,
-                  background: color,
-                });
-                overlays.append(mark);
-              }
-            });
+            if (p.me) return;
+            const color = colors[i % colors.length],
+              start = Math.max(0, p.start | 0),
+              end = Math.max(start, p.end | 0);
+            const rs = rectsFor(start, end);
+            if (start === end) {
+              const r = rectsFor(start, start)[0];
+              if (!r) return;
+              const c = document.createElement("span");
+              c.className = "caret";
+              Object.assign(c.style, {
+                left: `${r.left - box.left + doc.scrollLeft}px`,
+                top: `${r.top - box.top + doc.scrollTop}px`,
+                height: `${Math.max(18, r.height)}px`,
+                background: color,
+              });
+              const label = document.createElement("span");
+              label.className = "caret-label";
+              label.style.background = color;
+              label.textContent = p.name;
+              c.append(label);
+              overlays.append(c);
+              return;
+            }
+            for (const r of rs) {
+              if (!r.width) continue;
+              const mark = document.createElement("span");
+              mark.className = "remote";
+              Object.assign(mark.style, {
+                left: `${r.left - box.left + doc.scrollLeft}px`,
+                top: `${r.top - box.top + doc.scrollTop}px`,
+                width: `${r.width}px`,
+                height: `${r.height}px`,
+                background: color,
+              });
+              overlays.append(mark);
+            }
+          });
         }
         function renderPeople() {
           const host = $("people");
@@ -688,68 +712,37 @@
           });
           if (!people.length) host.textContent = "No one connected";
         }
-        function renderChanges() {
-          const host = $("changes");
-          host.replaceChildren();
-          if (!changes.length) {
-            const empty = document.createElement("p");
-            empty.className = "empty";
-            empty.textContent = "No tracked changes yet.";
-            host.append(empty);
-            return;
+        const live = liveTyping(request, renderState);
+        let sequence = -1,
+          lastThreads = null;
+        function selectRange(start, end) {
+          const a = pointAt(start),
+            b = pointAt(end);
+          doc.focus();
+          getSelection().setBaseAndExtent(a.node, a.offset, b.node, b.offset);
+          capture();
+        }
+        async function discuss(path, data) {
+          if (path === "/comment") {
+            if (dirty) throw new Error("Reselect the text to comment on.");
+            data = { ...data, ...selection };
           }
-          changes.forEach((c) => {
-            const box = document.createElement("article");
-            box.className = "change";
-            const top = document.createElement("div");
-            top.className = "change-top";
-            const author = document.createElement("span");
-            author.textContent = c.author;
-            const state = document.createElement("span");
-            state.className = "change-state";
-            state.textContent = c.status;
-            top.append(author, state);
-            const diff = document.createElement("div");
-            diff.className = "diff";
-            if (c.before) {
-              const del = document.createElement("del");
-              del.textContent = c.before;
-              diff.append(del);
-            }
-            if (c.before && c.after)
-              diff.append(document.createTextNode(" → "));
-            if (c.after) {
-              const ins = document.createElement("ins");
-              ins.textContent = c.after;
-              diff.append(ins);
-            }
-            if (!c.before && !c.after) diff.textContent = "(empty change)";
-            box.append(top, diff);
-            if (c.reviewer) box.append(document.createTextNode(`Reviewed by ${c.reviewer}`));
-            if (c.status === "pending" || c.status === "conflicted") {
-              const controls = document.createElement("div");
-              controls.className = "review";
-              [
-                ["Accept", "accepted"],
-                ["Reject", "rejected"],
-              ].forEach(([label, decision]) => {
-                if (c.status === "conflicted" && decision === "accepted") return;
-                const b = document.createElement("button");
-                b.className = decision === "rejected" ? "danger" : "secondary";
-                b.textContent = label;
-                b.addEventListener("click", () => review(c.id, decision));
-                controls.append(b);
-              });
-              box.append(controls);
-            }
-            host.append(box);
-          });
+          renderState(await request(path, { ...data, revision }));
+        }
+        async function bulk(ids, decision) {
+          try {
+            renderState(
+              await request("/review_many", { ids, decision, revision }),
+            );
+          } catch (e) {
+            window.alert(e.message);
+          }
         }
         function renderState(s) {
-          if (s.revision < revision || leaving) return;
+          if (s.sequence < sequence || leaving) return;
+          sequence = s.sequence;
+          live.update(s);
           if (revision === null) selectionRevision = s.revision;
-          if (revision === s.revision && (s.changes.length < changes.length ||
-              changes.some((c,i) => c.status !== "pending" && s.changes[i].status === "pending"))) return;
           revision = s.revision;
           tracking = !!s.tracking;
           people = Array.isArray(s.people) ? s.people : [];
@@ -763,7 +756,12 @@
           $("revision").textContent = `Revision ${revision}`;
           renderPeople();
           const key = JSON.stringify(changes);
-          if (lastChanges !== key) renderChanges();
+          if (lastChanges !== key)
+            showReview($("changes"), changes, review, bulk);
+          const threadKey = JSON.stringify(s.threads);
+          if (threadKey !== lastThreads)
+            showThreads($("threads"), s.threads, discuss, selectRange);
+          lastThreads = threadKey;
           lastChanges = key;
           renderOverlays();
           if (selectionRevision !== revision) {
@@ -884,7 +882,7 @@
           $("joinError").textContent = "You left the document.";
         });
         let lastChanges = null;
-        setInterval(() => dirty ? poll() : presence(), 900);
+        setInterval(() => (dirty || live.active() ? poll() : presence()), 900);
         window.addEventListener("resize", renderOverlays);
       })();
     </script>

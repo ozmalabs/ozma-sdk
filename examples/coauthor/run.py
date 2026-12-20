@@ -26,6 +26,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path in ('/discussion.js', '/review.js', '/typing.js'):
+            return self.reply(200, Path(__file__).with_name(self.path[1:]).read_bytes(), 'text/javascript')
         if self.path != '/':
             return self.send_error(404)
         self.reply(200, Path(__file__).with_name('index.html').read_bytes(), 'text/html')
@@ -42,7 +44,18 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if self.path == '/join':
                 result = {'token': doc.join(data['name'], review=True)}
-            elif self.path in ('/state', '/presence', '/edit', '/review', '/leave'):
+            elif self.path in (
+                '/state',
+                '/presence',
+                '/edit',
+                '/review',
+                '/leave',
+                '/splice',
+                '/comment',
+                '/reply',
+                '/resolve',
+                '/review_many',
+            ):
                 result = getattr(doc, self.path[1:])(**data)
             else:
                 return self.send_error(404)

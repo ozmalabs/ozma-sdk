@@ -12,6 +12,8 @@ A proposal identifies an author, base, target, expected content and replacement.
 
 The [Python text example](../../../examples/coauthor/README.md) uses Unicode ranges. Rich documents need provider-specific anchors for paragraphs, cells, slides and formatting. A connector must declare coverage for presence, revision checks, review metadata and write-back. Do not infer those capabilities from file access alone.
 
+Distinguish the revision of accepted content from the sequence of durable collaboration decisions. A reply can advance the latter alone. A bulk decision can apply several amendments together. Validate the combined result before exposing any of it. A discussion anchor follows independent edits; if its subject disappears or becomes ambiguous, keep the original quotation and mark the anchor detached. Apply document retention and access rules to quotations as well as revisions.
+
 ## Storage changes without a content edit
 
 [Native synchronization and tiering](../../../examples/ozmafs/sync.md) use an explicit reconciliation plan. Copy, mirror, two-way synchronization and tier selection are OzmaDelta operations. A transfer adapter moves staged bytes; the coordinator owns conflicts, destination verification and the separate decision to remove a named copy. A successful tool exit alone cannot fulfill a relocation.

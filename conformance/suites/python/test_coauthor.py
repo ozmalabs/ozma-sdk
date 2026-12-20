@@ -79,6 +79,39 @@ class Coauthor(unittest.TestCase):
         with self.assertRaises(ValueError):
             Document(path, tracking=True)
 
+    def test_stale_splice_and_thread(self):
+        s = self.doc.comment(self.a, 0, 6, 9, 'why?')
+        self.assertEqual((s['revision'], s['sequence']), (0, 1))
+        self.doc.splice(self.b, 0, 0, 0, '', 'Hi ', False)
+        s = self.doc.splice(self.a, 0, 2, 5, 'one', '1', False)
+        self.assertEqual(s['text'], 'Hi 🌱 1 two')
+        self.assertEqual(s['threads'][0]['start'], 7)
+        with self.assertRaises(Conflict):
+            self.doc.splice(self.b, 0, 3, 4, 'n', 'N', False)
+        self.doc.reply(self.b, 2, 1, 'because')
+        self.doc.resolve(self.a, 2, 1, True)
+        self.doc.splice(self.b, 2, 7, 10, 'two', '2', False)
+        reopened = Document(self.path)
+        thread = reopened.state(reopened.join('C'))['threads'][0]
+        self.assertEqual(thread['quote'], 'two')
+        self.assertTrue(thread['detached'] and thread['resolved'])
+        self.assertEqual(thread['messages'][1]['body'], 'because')
+
+    def test_bulk_approval_contract_and_conflict(self):
+        doc = Document(self.path.with_name('pair.db'), 'aa', validate=lambda text: text[0] == text[1])
+        a = doc.join('A', review=True)
+        doc.edit(a, 0, 0, 1, 'b')
+        doc.edit(a, 0, 1, 2, 'b')
+        with self.assertRaises(ValueError):
+            doc.review_many(a, 0, [1], 'accepted')
+        self.assertEqual(doc.review_many(a, 0, [1, 2], 'accepted')['text'], 'bb')
+        doc.edit(a, 2, 0, 2, 'cc')
+        doc.edit(a, 2, 0, 2, 'dd')
+        original = doc.state(a)
+        with self.assertRaises(Conflict):
+            doc.review_many(a, 2, [3, 4], 'accepted')
+        self.assertEqual(doc.state(a), original)
+
     def test_concurrent_review(self):
         self.doc.edit(self.a, 0, 0, 0, 'Intro ')
 
