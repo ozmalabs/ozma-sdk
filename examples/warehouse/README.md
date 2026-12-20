@@ -47,6 +47,24 @@ Use `Table.objects(snapshot)` for metadata, or `include_body=True` for raw objec
 
 Per-step defaults: 10,000 output rows, approximately two million SQLite VM instructions and 32 MiB of result values. Inputs, intermediate tables and outputs are materialized in memory. These bounds do not form a security sandbox or guarantee total memory use. Use trusted recipes and authorize all data before registration. Each published object is limited to 16 MiB. JSON uses a header row followed by rows and `$binary` base64 wrappers; CSV escapes formula-leading cells and has weaker type fidelity. Use the SQLite image for typed results.
 
+## Concurrent and remote compute
+
+Pass a `ThreadPoolExecutor` or `ProcessPoolExecutor` as `executor=` to `Warehouse.run` to parallelize ready stages. Each stage receives only its declared inputs. Failure propagates to the coordinator and queued tasks are cancelled where possible. Already running work may finish. Only the coordinator publishes results.
+
+For separate worker endpoints, create `worker.json` on each worker with `cert`, `key` and `ca` paths relative to that file and `clients` containing the authorized coordinator certificate SHA-256 fingerprints (lowercase hex over DER bytes). Use a private CA, distinct keys and server certificates with the appropriate DNS/IP subject alternative names. Start each with `PYTHONPATH=python python3 -m ozma_sdk.report_worker worker.json --port 9443`. The default host is loopback. Use `--host` only on a protected network.
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+from ozma_sdk.report_worker import RemoteSQL
+
+remote = RemoteSQL([('worker-a.example', 9443), ('worker-b.example', 9443)],
+                   cert='coordinator.pem', key='coordinator.key', ca='workers-ca.pem')
+with ThreadPoolExecutor(max_workers=2) as pool:
+    result = warehouse.run(queries, executor=pool, execute=remote)
+```
+
+Workers process one request at a time; the client assigns requests round-robin. The wire format is JSON with base64 binary values. Each request and response is limited to 8 MiB. SQLite versions must match. The server refuses budgets above 10,000 output rows or two million VM steps. The caller checks the request digest echoed by its authenticated worker. This catches misassociated responses; it does not independently prove SQL execution. Use only trusted compute peers authorized for all data, recipes and parameters sent. There is no automatic retry, sandbox, distributed scheduler or confidentiality from the worker itself. The [endpoint test](../../conformance/suites/python/test_report_worker.py) uses two disposable loopback servers.
+
 ## Review and publish object edits
 
 ```python
@@ -95,3 +113,20 @@ protected.create('program', rule='program-v1')
 Choose the rule at creation of a new strong bucket. The rule ID persists. A verifier must be bound by the trusted service for each writer; never let a client choose the implementation of an existing rule. A missing or throwing verifier blocks publication. Plain buckets remain ungated. A raw validator receives the complete proposed map of keys to immutable bytes, including effects of deletion, and must return exactly `True` or `Approval(method, claim, evidence)`. `code_gate` additionally requires a single well-formed graph-authoritative document and checks the selected projection. Supply a raw validator for cross-file or history-specific contracts. Generic preview describes the proposed state; actual validation runs before commit outside the write lock. The rule and base are checked again in the transaction. Failure leaves the previous revision unchanged. `approval(bucket, frontier)` retrieves an explicit approval recorded with that commit.
 
 The contract defines what must be established. It can require structural validity, compilation, selected tests, exhaustive evaluation or an independently checked proof of a universal property. State model, assumptions, trusted verifier and coverage explicitly. The SDK records the verifier's assertion and evidence reference; it does not check arbitrary proof systems itself. The [Rust conformance test](../../conformance/suites/python/test_graph_admission.py) contrasts two boundary checks with compile-time evaluation of all 256 values of a pure `u8` function. Keep external contracts outside writable candidate data. Never compile or execute anonymous uploads on the local demonstration server. Use an isolated verifier for untrusted code. Direct database access is privileged and outside this enforcement boundary.
+
+## Integer predicate proof
+
+With the optional `z3-solver` Python package installed, an authority can require equivalence to a trusted predicate over every mathematical integer:
+
+```python
+from ozma_sdk.graph_admission import z3_contract_gate
+from ozma_sdk.ozmads_objects import Objects
+
+rule, validate = z3_contract_gate('program.json', 'n <= 8', rule='admission-limit/1')
+objects = Objects('proof.db', validators={rule.rule: validate})
+objects.create('predicates', rule=rule)
+```
+
+The bucket must contain only the specified graph-authoritative document. The selected projection must be one expression marked `python` or `python3`. The verifier parses a restricted language without evaluating Python: integer variable `n`, integer literals, unary signs, addition, subtraction, multiplication by a literal, integer comparisons and boolean `and`, `or`, `not`. Both candidate and specification must be predicates. It asks Z3 whether a counterexample exists and approves only an unsatisfiable difference. Unsupported syntax, inconclusive checks and missing solvers cannot publish. The default solver timeout is one second; inputs are limited to 4,096 characters and 256 syntax nodes each.
+
+The evidence digest identifies the projected bytes and trusted specification. It is not a standalone proof certificate. Trust depends on the translation and solver. This establishes the selected predicate's behavior in the declared integer model only. See [tests](../../conformance/suites/python/test_graph_proof.py).

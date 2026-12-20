@@ -7,6 +7,7 @@ import json
 import math
 import re
 import sqlite3
+from concurrent.futures import FIRST_COMPLETED, Executor, wait
 from dataclasses import dataclass
 from graphlib import TopologicalSorter
 from types import MappingProxyType
@@ -144,8 +145,9 @@ class Warehouse:
     def fork(self, **overrides):
         return Warehouse({**self.tables, **overrides}, max_rows=self.max_rows, max_steps=self.max_steps)
 
-    def run(self, queries, *, outputs=None):
-        """Evaluate only the requested report dependency closure in topological order."""
+    def run(self, queries, *, outputs=None, executor: Executor | None = None, execute=None):
+        """Evaluate the requested report dependency closure, optionally concurrently."""
+        execute = report_sql.execute if execute is None else execute
         names = [*self.tables, *queries]
         if len({_name(k).lower() for k in names}) != len(names):
             raise ValueError('duplicate relation name')
@@ -165,32 +167,84 @@ class Warehouse:
                 pending.extend(graph[name])
             else:
                 raise ValueError(f'unknown relation {name}')
+        order = tuple(TopologicalSorter(graph).static_order())
         tables, sources, steps = {}, {}, {}
-        for name in TopologicalSorter(graph).static_order():
-            if name in self.tables:
-                table = self.tables[name]
-                sources[name] = {
-                    'point': table.point,
-                    'consistency': table.consistency,
-                    'digest': _digest([table.columns, table.rows]),
-                }
-            else:
-                query = queries[name]
-                params = {_name(k): _scalar(v) for k, v in (query.params or {}).items()}
-                inputs = {k: (tables[k].columns, tables[k].rows) for k in graph[name]}
-                columns, rows = report_sql.execute(
-                    inputs, query.sql, params, max_rows=self.max_rows, max_steps=self.max_steps
-                )
-                step = {
-                    'inputs': list(graph[name]),
-                    'recipe': _digest([query.sql, params]),
-                    'result': _digest([columns, rows]),
-                    'rows': len(rows),
-                    'columns': list(columns),
-                }
-                steps[name] = step
-                table = Table(_digest([step, {k: tables[k].point for k in inputs}]), columns, rows)
-            tables[name] = table
+        if executor is None:
+            for name in order:
+                if name in self.tables:
+                    table = self.tables[name]
+                    sources[name] = {
+                        'point': table.point,
+                        'consistency': table.consistency,
+                        'digest': _digest([table.columns, table.rows]),
+                    }
+                else:
+                    query = queries[name]
+                    params = {_name(k): _scalar(v) for k, v in (query.params or {}).items()}
+                    inputs = {k: (tables[k].columns, tables[k].rows) for k in graph[name]}
+                    columns, rows = execute(
+                        inputs, query.sql, params, max_rows=self.max_rows, max_steps=self.max_steps
+                    )
+                    step = {
+                        'inputs': list(graph[name]),
+                        'recipe': _digest([query.sql, params]),
+                        'result': _digest([columns, rows]),
+                        'rows': len(rows),
+                        'columns': list(columns),
+                    }
+                    steps[name] = step
+                    table = Table(_digest([step, {k: tables[k].point for k in inputs}]), columns, rows)
+                tables[name] = table
+        else:
+            remaining = set(graph)
+            futures = {}
+            try:
+                while remaining or futures:
+                    ready = [n for n in order if n in remaining and all(dep in tables for dep in graph[n])]
+                    for name in ready:
+                        remaining.remove(name)
+                        if name in self.tables:
+                            table = self.tables[name]
+                            sources[name] = {
+                                'point': table.point,
+                                'consistency': table.consistency,
+                                'digest': _digest([table.columns, table.rows]),
+                            }
+                            tables[name] = table
+                        else:
+                            query = queries[name]
+                            params = {_name(k): _scalar(v) for k, v in (query.params or {}).items()}
+                            inputs = {k: (tables[k].columns, tables[k].rows) for k in graph[name]}
+                            futures[
+                                executor.submit(
+                                    execute,
+                                    inputs,
+                                    query.sql,
+                                    params,
+                                    max_rows=self.max_rows,
+                                    max_steps=self.max_steps,
+                                )
+                            ] = (name, inputs, query, params)
+                    if futures:
+                        completed, _ = wait(futures, return_when=FIRST_COMPLETED)
+                        for future in completed:
+                            name, inputs, query, params = futures.pop(future)
+                            columns, rows = future.result()
+                            step = {
+                                'inputs': list(graph[name]),
+                                'recipe': _digest([query.sql, params]),
+                                'result': _digest([columns, rows]),
+                                'rows': len(rows),
+                                'columns': list(columns),
+                            }
+                            steps[name] = step
+                            tables[name] = Table(
+                                _digest([step, {k: tables[k].point for k in inputs}]), columns, rows
+                            )
+            except BaseException:
+                for future in futures:
+                    future.cancel()
+                raise
         manifest = {
             'engine': 'sqlite/' + sqlite3.sqlite_version,
             'consistency': 'input-vector',

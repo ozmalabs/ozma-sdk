@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: MIT
+"""Optional Playwright smoke test with two independent document users."""
+
+import tempfile
+import threading
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+from run import SEED, Document, Handler
+
+
+def select(page, word):
+    page.locator('#document').evaluate(
+        """(doc, word) => {
+        const start = doc.textContent.indexOf(word);
+        getSelection().setBaseAndExtent(doc.firstChild, start, doc.firstChild, start + word.length);
+        doc.dispatchEvent(new MouseEvent('mouseup'));
+    }""",
+        word,
+    )
+
+
+with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+    server.document = Document(Path(tmp) / 'demo.db', SEED)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.firefox.launch()
+            alice, bob = browser.new_page(), browser.new_page()
+            for page, name in ((alice, 'Alice'), (bob, 'Bob')):
+                page.goto(f'http://127.0.0.1:{server.server_port}/')
+                page.on('pageerror', lambda error: print(error))
+                page.fill('#nameInput', name)
+                page.press('#nameInput', 'Enter')
+                expect(page.locator('#document')).to_contain_text('Monday')
+            expect(alice.locator('#people')).to_contain_text('Bob')
+            expect(bob.locator('.caret-label')).to_have_text('Alice')
+            select(alice, 'Monday')
+            expect(alice.locator('#selectionSummary')).to_have_text('Selected 6 characters')
+            expect(bob.locator('.remote')).to_be_visible()
+            alice.fill('#replacement', 'Friday')
+            alice.click('#editButton')
+            expect(bob.locator('del')).to_have_text('Monday')
+            expect(bob.locator('ins')).to_have_text('Friday')
+            expect(bob.locator('#document')).to_contain_text('Monday')
+            bob.get_by_text('Accept', exact=True).click()
+            expect(alice.locator('#document')).to_contain_text('Friday')
+            select(alice, 'Friday')
+            alice.fill('#replacement', 'Saturday')
+            alice.click('#editButton')
+            bob.get_by_text('Reject', exact=True).click(timeout=5000)
+            expect(alice.locator('#changes')).to_contain_text('rejected')
+            expect(alice.locator('#document')).to_contain_text('Friday')
+            bob.click('#leaveButton')
+            expect(alice.locator('#people')).not_to_contain_text('Bob')
+            browser.close()
+    finally:
+        server.shutdown()
+        thread.join()

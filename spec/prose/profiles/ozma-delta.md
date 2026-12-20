@@ -1,5 +1,17 @@
 # OzmaDelta — change management across OzmaFS and OzmaDS
 
+**Git is version control for a particular representation of information. OzmaDelta is infrastructure for change itself.**
+
+A change can concern meaning, representation, location, policy or participation. Identify the resource and the intended effect independently of how a provider records it. For example, accepting one amendment may update a document, a search index and a Git projection. Those writes are effects of one decision. Moving a replica can leave every document byte unchanged. A participant joining an editing session need not create any persistent version at all.
+
+## Coauthoring and Track Changes
+
+OzmaDelta owns shared editing sessions, participant presence, proposed edits and review decisions. A document library, SharePoint adapter or editor maps its native resource, revision and locations into that shared model. Bind authorization to the resource and participant. Separate permissions to view presence, edit, review and publish. Expire heartbeats and drop session credentials on leave. Presence must not become part of retained document history by default.
+
+A proposal identifies an author, base, target, expected content and replacement. Show pending proposals separately from accepted content. A resource may require tracking for every edit. Review records the reviewer and decision; acceptance and direct edits must respect the current authority's admission rules. Preserve independent proposals across edits by updating their locations. Surface overlaps and stale selections explicitly. Never silently accept a proposal against a different passage. Retain review information according to the document's access and retention policies, including removed text.
+
+The [Python text example](../../../examples/coauthor/README.md) uses Unicode ranges. Rich documents need provider-specific anchors for paragraphs, cells, slides and formatting. A connector must declare coverage for presence, revision checks, review metadata and write-back. Do not infer those capabilities from file access alone.
+
 ## Storage changes without a content edit
 
 [Native synchronization and tiering](../../../examples/ozmafs/sync.md) use an explicit reconciliation plan. Copy, mirror, two-way synchronization and tier selection are OzmaDelta operations. A transfer adapter moves staged bytes; the coordinator owns conflicts, destination verification and the separate decision to remove a named copy. A successful tool exit alone cannot fulfill a relocation.

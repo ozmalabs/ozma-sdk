@@ -9,6 +9,7 @@ from . import (
     change_ir_zfs,
     delta_fidelity,
 )
+from .coauthor import Conflict, Document
 from .delta_sync import Endpoint, Sync
 from .ozmafs_objects import object_delta
 from .ozmafs_sessions import Authority, Sessions, View
@@ -16,6 +17,8 @@ from .ozmafs_store import SnapshotStore
 
 __all__ = [
     'Authority',
+    'Conflict',
+    'Document',
     'Endpoint',
     'Sessions',
     'SnapshotStore',

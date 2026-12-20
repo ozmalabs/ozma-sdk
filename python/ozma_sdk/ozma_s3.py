@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Loopback-only anonymous S3 subset for a trusted local OzmaDS demonstration."""
+"""Loopback S3 subset with optional mutual TLS for trusted OzmaDS deployments."""
 
 import argparse
 import base64
@@ -24,6 +24,7 @@ def _xml(name, values):
 
 
 class _Handler(BaseHTTPRequestHandler):
+    timeout = 15
     def log_message(self, *args):
         pass
 
@@ -42,6 +43,12 @@ class _Handler(BaseHTTPRequestHandler):
         self._answer(error.status, body, {'Content-Type': 'application/xml'})
 
     def _request(self):
+        tls = getattr(self.server, 'tls', None)
+        if tls is not None:
+            peer = self.connection.getpeercert(binary_form=True)
+            bucket = self.path.partition('?')[0][1:].partition('/')[0]
+            if not peer or not tls.allows(peer, bucket, self.command):
+                return self._error(ObjectError('AccessDenied', 403))
         try:
             self._dispatch()
         except ObjectError as error:
@@ -225,10 +232,13 @@ class _Handler(BaseHTTPRequestHandler):
         self._answer(200, ET.tostring(root, encoding='utf-8'), {'Content-Type': 'application/xml'})
 
 
-def server(objects, *, port=0, mode=STRONG, lag_ms=0):
+def server(objects, *, port=0, mode=STRONG, lag_ms=0, tls=None):
     """The policy applies to newly created buckets. Existing buckets retain theirs."""
+    context = tls.context() if tls is not None else None
     http = ThreadingHTTPServer(('127.0.0.1', port), _Handler)
-    http.objects, http.mode, http.lag_ms = objects, mode, lag_ms
+    http.objects, http.mode, http.lag_ms, http.tls = objects, mode, lag_ms, tls
+    if context is not None:
+        http.socket = context.wrap_socket(http.socket, server_side=True, do_handshake_on_connect=False)
     return http
 
 
@@ -237,16 +247,22 @@ def main():
     parser.add_argument('database')
     parser.add_argument('--port', type=int, default=9080)
     parser.add_argument('--eventual-ms', type=int, default=0)
+    parser.add_argument('--tls-config', help='JSON file containing TLS files and client grants')
     args = parser.parse_args()
     if not 0 <= args.eventual_ms <= 86400000:
         parser.error('expected 0 to 86400000 milliseconds')
+    from .ozma_tls import TLSConfig
+
+    tls = TLSConfig.from_json(args.tls_config) if args.tls_config else None
     with server(
         Objects(args.database),
         port=args.port,
         mode=EVENTUAL if args.eventual_ms else STRONG,
         lag_ms=args.eventual_ms,
+        tls=tls,
     ) as http:
-        print(f'Anonymous S3 demo: http://127.0.0.1:{http.server_port}', flush=True)
+        scheme = 'https' if tls else 'http'
+        print(f'S3 server: {scheme}://127.0.0.1:{http.server_port}', flush=True)
         http.serve_forever()
 
 

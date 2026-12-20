@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Coauthor · OzmaDelta</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #182332;
+        --muted: #657487;
+        --line: #dce3eb;
+        --paper: #fff;
+        --wash: #f3f6fa;
+        --blue: #315eea;
+        --mint: #e8f7ef;
+        font:
+          15px/1.5 Inter,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--wash);
+        color: var(--ink);
+      }
+      button,
+      input,
+      textarea {
+        font: inherit;
+      }
+      button {
+        border: 0;
+        border-radius: 9px;
+        padding: 0.62rem 0.95rem;
+        background: var(--blue);
+        color: white;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #e9eef6;
+        color: #26364a;
+      }
+      button.danger {
+        background: #fff0ef;
+        color: #a3312b;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      input,
+      textarea {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 0.65rem 0.75rem;
+        color: var(--ink);
+        background: #fff;
+      }
+      :focus-visible {
+        outline: 3px solid #91a9ff;
+        outline-offset: 2px;
+      }
+      .shell {
+        max-width: 1160px;
+        margin: auto;
+        padding: 28px 22px 54px;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        margin-bottom: 25px;
+      }
+      .brand {
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        font-size: 1.18rem;
+      }
+      .brand span {
+        color: var(--blue);
+      }
+      .tag {
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 300px;
+        gap: 18px;
+      }
+      .card {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        box-shadow: 0 5px 22px #29394b08;
+      }
+      .main {
+        padding: 24px;
+      }
+      .heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .heading h1 {
+        font-size: 1.55rem;
+        line-height: 1.2;
+        margin: 0 0 5px;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .pill {
+        border-radius: 99px;
+        padding: 0.3rem 0.65rem;
+        background: var(--mint);
+        color: #17653d;
+        font-size: 0.78rem;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .doc-wrap {
+        position: relative;
+        border: 1px solid var(--line);
+        background: #fff;
+        border-radius: 11px;
+        min-height: 285px;
+        overflow: hidden;
+      }
+      .doc {
+        position: relative;
+        z-index: 1;
+        min-height: 285px;
+        padding: 22px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        line-height: 1.85;
+        outline: none;
+        cursor: text;
+      }
+      .doc:focus-visible {
+        outline: 3px solid #91a9ff;
+        outline-offset: -3px;
+      }
+      .overlay {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 2;
+      }
+      .remote {
+        position: absolute;
+        border-radius: 3px;
+        opacity: 0.24;
+      }
+      .caret {
+        position: absolute;
+        width: 2px;
+        border-radius: 2px;
+      }
+      .caret-label {
+        position: absolute;
+        top: -22px;
+        left: -2px;
+        padding: 1px 6px;
+        border-radius: 5px;
+        color: #fff;
+        font-size: 11px;
+        white-space: nowrap;
+        line-height: 18px;
+      }
+      .toolbar {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+        margin: 13px 2px;
+        color: var(--muted);
+        font-size: 0.84rem;
+      }
+      .status {
+        color: var(--muted);
+      }
+      .editor {
+        border-top: 1px solid var(--line);
+        padding-top: 17px;
+        margin-top: 17px;
+      }
+      .editor-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 9px;
+      }
+      .editor h2,
+      .side h2 {
+        font-size: 1rem;
+        margin: 0;
+      }
+      .selection {
+        color: var(--muted);
+        font-size: 0.83rem;
+      }
+      .selection code {
+        color: #27384d;
+        background: #f1f4f8;
+        padding: 2px 5px;
+        border-radius: 4px;
+      }
+      .editor textarea {
+        width: 100%;
+        min-height: 92px;
+        resize: vertical;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 11px;
+      }
+      .track {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 0.88rem;
+        color: #34455a;
+      }
+      .track input {
+        accent-color: var(--blue);
+      }
+      .side {
+        padding: 20px;
+        align-self: start;
+      }
+      .side section + section {
+        border-top: 1px solid var(--line);
+        margin-top: 18px;
+        padding-top: 17px;
+      }
+      .person {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin-top: 12px;
+        color: #334356;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .you {
+        color: var(--muted);
+        font-size: 0.78rem;
+      }
+      .changes {
+        display: grid;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .change {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 11px;
+      }
+      .change-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.83rem;
+        font-weight: 700;
+      }
+      .change-state {
+        font-size: 0.72rem;
+        color: var(--muted);
+        font-weight: 600;
+        text-transform: capitalize;
+      }
+      .diff {
+        font-size: 0.82rem;
+        margin: 8px 0;
+        color: #45566a;
+        overflow-wrap: anywhere;
+      }
+      .diff del {
+        background: #fff0ef;
+        color: #9b3630;
+        text-decoration: line-through;
+      }
+      .diff ins {
+        background: #e9f7ee;
+        color: #17653d;
+        text-decoration: none;
+      }
+      .review {
+        display: flex;
+        gap: 7px;
+      }
+      .review button {
+        font-size: 0.77rem;
+        padding: 0.4rem 0.6rem;
+      }
+      .empty {
+        font-size: 0.85rem;
+        color: var(--muted);
+        margin: 12px 0 0;
+      }
+      .join {
+        max-width: 480px;
+        margin: 12vh auto;
+        padding: 28px;
+      }
+      .join h1 {
+        margin: 0 0 8px;
+      }
+      .join form {
+        display: flex;
+        gap: 9px;
+        margin-top: 20px;
+      }
+      .join input {
+        flex: 1;
+        min-width: 0;
+      }
+      .error {
+        min-height: 1.5em;
+        color: #a3312b;
+        font-size: 0.87rem;
+        margin-top: 10px;
+      }
+      .hidden {
+        display: none !important;
+      }
+      .notice {
+        margin: 12px 0 0;
+        color: #a3312b;
+        font-size: 0.86rem;
+      }
+      .leave {
+        margin-top: 18px;
+        width: 100%;
+      }
+      @media (max-width: 780px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        .side {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 16px;
+        }
+        .side section + section {
+          border: 0;
+          border-left: 1px solid var(--line);
+          margin: 0;
+          padding: 0 0 0 16px;
+        }
+      }
+      @media (max-width: 520px) {
+        .shell {
+          padding: 17px 12px 34px;
+        }
+        .main {
+          padding: 17px;
+        }
+        .side {
+          display: block;
+        }
+        .side section + section {
+          border: 0;
+          border-top: 1px solid var(--line);
+          margin-top: 18px;
+          padding: 17px 0 0;
+        }
+        .top {
+          margin-bottom: 15px;
+        }
+        .heading h1 {
+          font-size: 1.35rem;
+        }
+        .join {
+          margin: 8vh 12px;
+          padding: 21px;
+        }
+        .join form,
+        .actions {
+          align-items: stretch;
+          flex-direction: column;
+        }
+        .actions button {
+          width: 100%;
+        }
+        .toolbar {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="joinView" class="card join">
+      <div class="brand"><span>Ozma</span>Delta / Coauthor</div>
+      <h1>Join the document</h1>
+      <p class="sub">Choose a display name to collaborate on this live text.</p>
+      <form id="joinForm">
+        <label class="hidden" for="nameInput">Display name</label
+        ><input
+          id="nameInput"
+          name="name"
+          autocomplete="nickname"
+          maxlength="80"
+          placeholder="Your display name"
+          required
+        /><button>Join room</button>
+      </form>
+      <div id="joinError" class="error" role="alert"></div>
+    </main>
+    <div id="app" class="shell hidden">
+      <header class="top">
+        <div class="brand"><span>Ozma</span>Delta / Coauthor</div>
+        <div class="tag">Live collaborative document</div>
+      </header>
+      <div class="layout">
+        <section class="card main" aria-label="Document workspace">
+          <div class="heading">
+            <div>
+              <h1>Shared document</h1>
+              <div class="sub">
+                Select a passage or place your caret, then write a replacement
+                below.
+              </div>
+            </div>
+            <span id="trackingPill" class="pill">Tracking on</span>
+          </div>
+          <div class="doc-wrap">
+            <div
+              id="document"
+              class="doc"
+              tabindex="0"
+              role="textbox"
+              aria-label="Shared document. Select text or place a caret; editing is done in the replacement box."
+              aria-multiline="true"
+            ></div>
+            <div id="overlays" class="overlay" aria-hidden="true"></div>
+          </div>
+          <div class="toolbar">
+            <span id="revision">Revision —</span
+            ><span id="saveStatus" class="status" aria-live="polite"
+              >Connected</span
+            >
+          </div>
+          <div class="editor">
+            <div class="editor-head">
+              <h2>Make an edit</h2>
+              <span class="selection" id="selectionSummary"
+                >No range selected</span
+              >
+            </div>
+            <label class="hidden" for="replacement">Replacement text</label
+            ><textarea
+              id="replacement"
+              placeholder="Type text to insert, replace, or leave blank to delete the selection"
+            ></textarea>
+            <div class="actions">
+              <label class="track"
+                ><input id="trackToggle" type="checkbox" checked /> Track Changes</label
+              ><button id="editButton">Apply edit</button>
+            </div>
+            <p id="editNotice" class="notice hidden" role="alert"></p>
+          </div>
+        </section>
+        <aside class="card side" aria-label="Collaboration details">
+          <section>
+            <h2>People here <span id="peopleCount"></span></h2>
+            <div id="people"></div>
+          </section>
+          <section>
+            <h2>Tracked changes</h2>
+            <div id="changes"></div>
+          </section>
+          <button id="leaveButton" class="secondary leave">
+            Leave document
+          </button>
+        </aside>
+      </div>
+    </div>
+    <script>
+      (() => {
+        "use strict";
+        const $ = (id) => document.getElementById(id);
+        const joinView = $("joinView"),
+          app = $("app"),
+          doc = $("document"),
+          overlays = $("overlays");
+        let token = null,
+          revision = null,
+          tracking = false,
+          people = [],
+          changes = [],
+          selection = { start: 0, end: 0 },
+          selectionRevision = null,
+          dirty = false,
+          polling = false,
+          leaving = false;
+        const colors = [
+          "#e44d9c",
+          "#159b82",
+          "#e18a27",
+          "#7959d6",
+          "#2488c9",
+          "#d14d50",
+        ];
+        async function request(path, data = {}) {
+          const res = await fetch(path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(token ? { ...data, token } : data),
+          });
+          let body = {};
+          try {
+            body = await res.json();
+          } catch {}
+          if (!res.ok)
+            throw new Error(`${res.status}: ${body.error || 'Request failed'}`);
+          return body;
+        }
+        function codeOffset(node, offset) {
+          const r = document.createRange();
+          r.selectNodeContents(doc);
+          try {
+            r.setEnd(node, offset);
+          } catch {
+            return 0;
+          }
+          return [...r.toString()].length;
+        }
+        function capture() {
+          const s = getSelection();
+          if (
+            !s ||
+            !s.rangeCount ||
+            !doc.contains(s.anchorNode) ||
+            !doc.contains(s.focusNode)
+          )
+            return;
+          const r = s.getRangeAt(0);
+          selection = {
+            start: codeOffset(r.startContainer, r.startOffset),
+            end: codeOffset(r.endContainer, r.endOffset),
+          };
+          selectionRevision = revision;
+          dirty = false;
+          updateSelection();
+          presence();
+        }
+        function updateSelection() {
+          const count = [...doc.textContent].length;
+          selection.start = Math.max(0, Math.min(count, selection.start));
+          selection.end = Math.max(0, Math.min(count, selection.end));
+          $("selectionSummary").textContent =
+            selection.start === selection.end
+              ? `Caret at ${selection.start}`
+              : `Selected ${selection.end - selection.start} character${selection.end - selection.start === 1 ? "" : "s"}`;
+          const selected = [...doc.textContent]
+            .slice(selection.start, selection.end)
+            .join("");
+          $("selectionSummary").title = selected || "No text selected";
+        }
+        function renderDocument(text) {
+          if (doc.textContent !== text) {
+            doc.replaceChildren(document.createTextNode(text));
+            selection = { start: 0, end: 0 };
+            updateSelection();
+          }
+        }
+        function pointAt(offset) {
+          const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+          let n = walker.nextNode(),
+            left = offset;
+          if (!n) return { node: doc, offset: 0 };
+          while (n) {
+            const len = [...n.nodeValue].length;
+            if (left <= len) {
+              let units = 0,
+                i = 0;
+              for (const c of n.nodeValue) {
+                if (i >= left) break;
+                units += c.length;
+                i++;
+              }
+              return { node: n, offset: units };
+            }
+            left -= len;
+            n = walker.nextNode();
+          }
+          return { node: doc, offset: doc.childNodes.length };
+        }
+        function rectsFor(start, end) {
+          const a = pointAt(start),
+            b = pointAt(end),
+            range = document.createRange();
+          try {
+            range.setStart(a.node, a.offset);
+            range.setEnd(b.node, b.offset);
+          } catch {
+            return [];
+          }
+          return [...range.getClientRects()];
+        }
+        function renderOverlays() {
+          overlays.replaceChildren();
+          const box = doc.getBoundingClientRect();
+          people.forEach((p, i) => {
+              if (p.me) return;
+              const color = colors[i % colors.length],
+                start = Math.max(0, p.start | 0),
+                end = Math.max(start, p.end | 0);
+              const rs = rectsFor(start, end);
+              if (start === end) {
+                const r = rectsFor(start, start)[0];
+                if (!r) return;
+                const c = document.createElement("span");
+                c.className = "caret";
+                Object.assign(c.style, {
+                  left: `${r.left - box.left + doc.scrollLeft}px`,
+                  top: `${r.top - box.top + doc.scrollTop}px`,
+                  height: `${Math.max(18, r.height)}px`,
+                  background: color,
+                });
+                const label = document.createElement("span");
+                label.className = "caret-label";
+                label.style.background = color;
+                label.textContent = p.name;
+                c.append(label);
+                overlays.append(c);
+                return;
+              }
+              for (const r of rs) {
+                if (!r.width) continue;
+                const mark = document.createElement("span");
+                mark.className = "remote";
+                Object.assign(mark.style, {
+                  left: `${r.left - box.left + doc.scrollLeft}px`,
+                  top: `${r.top - box.top + doc.scrollTop}px`,
+                  width: `${r.width}px`,
+                  height: `${r.height}px`,
+                  background: color,
+                });
+                overlays.append(mark);
+              }
+            });
+        }
+        function renderPeople() {
+          const host = $("people");
+          host.replaceChildren();
+          $("peopleCount").textContent = `(${people.length})`;
+          people.forEach((p, i) => {
+            const row = document.createElement("div");
+            row.className = "person";
+            const dot = document.createElement("span");
+            dot.className = "dot";
+            dot.style.background = p.me ? "#315eea" : colors[i % colors.length];
+            const name = document.createElement("span");
+            name.textContent = p.name;
+            row.append(dot, name);
+            if (p.me) {
+              const me = document.createElement("span");
+              me.className = "you";
+              me.textContent = "you";
+              row.append(me);
+            }
+            host.append(row);
+          });
+          if (!people.length) host.textContent = "No one connected";
+        }
+        function renderChanges() {
+          const host = $("changes");
+          host.replaceChildren();
+          if (!changes.length) {
+            const empty = document.createElement("p");
+            empty.className = "empty";
+            empty.textContent = "No tracked changes yet.";
+            host.append(empty);
+            return;
+          }
+          changes.forEach((c) => {
+            const box = document.createElement("article");
+            box.className = "change";
+            const top = document.createElement("div");
+            top.className = "change-top";
+            const author = document.createElement("span");
+            author.textContent = c.author;
+            const state = document.createElement("span");
+            state.className = "change-state";
+            state.textContent = c.status;
+            top.append(author, state);
+            const diff = document.createElement("div");
+            diff.className = "diff";
+            if (c.before) {
+              const del = document.createElement("del");
+              del.textContent = c.before;
+              diff.append(del);
+            }
+            if (c.before && c.after)
+              diff.append(document.createTextNode(" → "));
+            if (c.after) {
+              const ins = document.createElement("ins");
+              ins.textContent = c.after;
+              diff.append(ins);
+            }
+            if (!c.before && !c.after) diff.textContent = "(empty change)";
+            box.append(top, diff);
+            if (c.reviewer) box.append(document.createTextNode(`Reviewed by ${c.reviewer}`));
+            if (c.status === "pending" || c.status === "conflicted") {
+              const controls = document.createElement("div");
+              controls.className = "review";
+              [
+                ["Accept", "accepted"],
+                ["Reject", "rejected"],
+              ].forEach(([label, decision]) => {
+                if (c.status === "conflicted" && decision === "accepted") return;
+                const b = document.createElement("button");
+                b.className = decision === "rejected" ? "danger" : "secondary";
+                b.textContent = label;
+                b.addEventListener("click", () => review(c.id, decision));
+                controls.append(b);
+              });
+              box.append(controls);
+            }
+            host.append(box);
+          });
+        }
+        function renderState(s) {
+          if (s.revision < revision || leaving) return;
+          if (revision === null) selectionRevision = s.revision;
+          if (revision === s.revision && (s.changes.length < changes.length ||
+              changes.some((c,i) => c.status !== "pending" && s.changes[i].status === "pending"))) return;
+          revision = s.revision;
+          tracking = !!s.tracking;
+          people = Array.isArray(s.people) ? s.people : [];
+          changes = Array.isArray(s.changes) ? s.changes : [];
+          renderDocument(String(s.text ?? ""));
+          $("trackingPill").textContent = tracking
+            ? "Tracking on"
+            : "Tracking optional";
+          $("trackToggle").disabled = tracking;
+          if (tracking) $("trackToggle").checked = true;
+          $("revision").textContent = `Revision ${revision}`;
+          renderPeople();
+          const key = JSON.stringify(changes);
+          if (lastChanges !== key) renderChanges();
+          lastChanges = key;
+          renderOverlays();
+          if (selectionRevision !== revision) {
+            selectionRevision = revision;
+            dirty = true;
+            $("editNotice").textContent =
+              "The document changed. Re-select your range before applying this draft.";
+            $("editNotice").classList.remove("hidden");
+          } else if (!dirty) $("editNotice").classList.add("hidden");
+        }
+        async function poll() {
+          if (!token || leaving || polling) return;
+          polling = true;
+          try {
+            const s = await request("/state");
+            renderState(s);
+            $("saveStatus").textContent = "Connected";
+          } catch (e) {
+            $("saveStatus").textContent = e.message;
+          } finally {
+            polling = false;
+          }
+        }
+        async function presence() {
+          if (!token || leaving || selectionRevision !== revision) return;
+          try {
+            const s = await request("/presence", {
+              revision,
+              start: selection.start,
+              end: selection.end,
+            });
+            renderState(s);
+            $("saveStatus").textContent = "Connected";
+          } catch (e) {
+            $("saveStatus").textContent = e.message;
+            if (e.message.includes("409")) dirty = true;
+          }
+        }
+        async function review(id, decision) {
+          if (revision === null) return;
+          try {
+            renderState(await request("/review", { id, decision, revision }));
+          } catch (e) {
+            $("saveStatus").textContent = e.message;
+            if (e.message.includes("409")) {
+              dirty = true;
+              await poll();
+            }
+          }
+        }
+        $("joinForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          $("joinError").textContent = "";
+          try {
+            const r = await request("/join", {
+              name: $("nameInput").value.trim(),
+            });
+            token = r.token;
+            joinView.classList.add("hidden");
+            app.classList.remove("hidden");
+            await poll();
+          } catch (err) {
+            $("joinError").textContent = err.message;
+          }
+        });
+        doc.addEventListener("mouseup", capture);
+        doc.addEventListener("keyup", capture);
+        doc.addEventListener("touchend", capture);
+        doc.addEventListener("focus", capture);
+        $("replacement").addEventListener("input", () => {
+          if (selectionRevision !== revision) {
+            $("editNotice").textContent =
+              "The document changed. Re-select your range before applying this draft.";
+            $("editNotice").classList.remove("hidden");
+          }
+        });
+        $("editButton").addEventListener("click", async () => {
+          if (selectionRevision !== revision || dirty) {
+            $("editNotice").textContent =
+              "The document or draft changed. Select the range again and review your replacement.";
+            $("editNotice").classList.remove("hidden");
+            return;
+          }
+          try {
+            const s = await request("/edit", {
+              revision,
+              start: selection.start,
+              end: selection.end,
+              after: $("replacement").value,
+              track: tracking ? true : $("trackToggle").checked,
+            });
+            $("replacement").value = "";
+            dirty = false;
+            renderState(s);
+          } catch (e) {
+            $("editNotice").textContent = e.message;
+            $("editNotice").classList.remove("hidden");
+            if (e.message.includes("409")) {
+              dirty = true;
+              await poll();
+            }
+          }
+        });
+        $("leaveButton").addEventListener("click", async () => {
+          if (!token) return;
+          leaving = true;
+          try {
+            await request("/leave");
+          } catch (e) {
+            $("saveStatus").textContent = e.message;
+            leaving = false;
+            return;
+          }
+          token = null;
+          location.reload();
+          app.classList.add("hidden");
+          joinView.classList.remove("hidden");
+          $("joinError").textContent = "You left the document.";
+        });
+        let lastChanges = null;
+        setInterval(() => dirty ? poll() : presence(), 900);
+        window.addEventListener("resize", renderOverlays);
+      })();
+    </script>
+  </body>
+</html>

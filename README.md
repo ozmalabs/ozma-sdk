@@ -76,6 +76,7 @@ host work and [WebMCP](spec/prose/profiles/webmcp.md) for the browser bridge.
 | Register editable OzmaFS views | [Python session API](examples/ozmafs/sessions.md) · [Settings example](examples/ozmafs/settings.py) | Supply domain transformations and publication rules; share checkout, preview and generation checks. |
 | Synchronize and tier files | [OzmaDelta synchronization](examples/ozmafs/sync.md) | Review copy, mirror, two-way and tiering plans; transfer locally or via rsync or rclone. |
 | Serve and project one object bucket | [OzmaDS object service](examples/ozmafs/s3.md) | Write through S3 or the native API, compare visible revisions with OzmaDelta and mount pinned files, SQLite and Git. |
+| Coauthor a document | [OzmaDelta Track Changes](examples/coauthor/README.md) | See other participants and selections, propose text edits and review changes. |
 | Compose SQL reports across snapshots | [Local analytical warehouse](examples/warehouse/README.md) | Join pinned sources, branch inputs, reuse report outputs and publish CSV, JSON and SQLite through OzmaDS. |
 | Publish reviewed object changes | [Working copies and write contracts](examples/warehouse/README.md#review-and-publish-object-edits) | Reconcile Git, files and SQLite with live S3 and native writes. Apply optional provider-defined admission checks. |
 | Implement a protocol peer | [Protobuf sources](spec/proto/ozma/v1/) · [Wire protocol](spec/prose/protocol/) | Preserve field numbers and presence semantics across revisions. |
