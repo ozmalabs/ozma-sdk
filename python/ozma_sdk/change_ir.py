@@ -94,6 +94,9 @@ def validate(document):
     elif document['mapping'] in ('storage-placement/1', 'storage-copies/1'):
         from .change_ir_storage import validate_mapping
         validate_mapping(changes, native, document['mapping'])
+    elif document['mapping'] == 'infrastructure-apply/1':
+        from .infrastructure import validate_mapping
+        validate_mapping(document)
     elif document['mapping'] == 'sqlite-wal/1':
         from .change_ir_wal import validate_mapping
         validate_mapping(changes, native)

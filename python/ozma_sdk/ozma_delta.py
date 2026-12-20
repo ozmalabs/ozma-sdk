@@ -11,6 +11,7 @@ from . import (
 )
 from .coauthor import Conflict, Document
 from .delta_sync import Endpoint, Sync
+from .infrastructure import DeploymentPolicy, Infrastructure
 from .ozmafs_objects import object_delta
 from .ozmafs_sessions import Authority, Sessions, View
 from .ozmafs_store import SnapshotStore
@@ -18,8 +19,10 @@ from .ozmafs_store import SnapshotStore
 __all__ = [
     'Authority',
     'Conflict',
+    'DeploymentPolicy',
     'Document',
     'Endpoint',
+    'Infrastructure',
     'Sessions',
     'SnapshotStore',
     'Sync',

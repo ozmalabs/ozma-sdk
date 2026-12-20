@@ -4,6 +4,12 @@
 
 A change can concern meaning, representation, location, policy or participation. Identify the resource and the intended effect independently of how a provider records it. For example, accepting one amendment may update a document, a search index and a Git projection. Those writes are effects of one decision. Moving a replica can leave every document byte unchanged. A participant joining an editing session need not create any persistent version at all.
 
+## Infrastructure execution and drift
+
+An infrastructure declaration, a resolved plan, an authorized attempt, provider-reported completion and independently observed effects are distinct changes. One source revision can drive different plans and repeated attempts across targets. Preserve the environment, resource identities, plan identity, prior observations, executor outcome and observed effects. Report partial fulfillment and uncertainty explicitly. An observation can change without a deployment, including manual changes, controller reconciliation and failures.
+
+The [infrastructure-apply/1 mapping](change-ir.md#infrastructure-apply1) records these distinctions. External side effects need their own authorization, concurrency controls and recovery. Reverting source history cannot undo them. Treat compensation as a new planned and verified operation.
+
 ## Coauthoring and Track Changes
 
 OzmaDelta owns shared editing sessions, participant presence, proposed edits and review decisions. A document library, SharePoint adapter or editor maps its native resource, revision and locations into that shared model. Bind authorization to the resource and participant. Separate permissions to view presence, edit, review and publish. Expire heartbeats and drop session credentials on leave. Presence must not become part of retained document history by default.

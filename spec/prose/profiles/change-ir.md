@@ -100,3 +100,15 @@ git -C "$out/restored.git" fsck --full --strict
 ```
 
 For a read-only file view, see the [FUSE example](../../../examples/code-graph/README.md). Restoring a new bare repository is intentionally separate from advancing an existing Git ref. The latter requires the Git graph contract's independent authority, expected point and receipt semantics.
+## infrastructure-apply/1
+
+Each scope identifies one deployment target and a serial journal. `native.events` contains ordered records with `kind` and Unix `time_ns`. Point identities are SHA-256 of the compact sorted-key Python JSON encoding of `[scope, previous_point_or_null, event]` with ASCII escaping. Each point identifies a journal observation, not an immutable snapshot of live infrastructure.
+
+- `plan`: a source reference, the saved artifact's SHA-256, and `before` and `desired` maps over the same resource addresses. Use safe opaque state references or selected observable values. Null at an address denotes confirmed absence. `policy` is a fixed policy name or null. `compensates` is null or a completed attempt point whose baseline equals the new desired state.
+- `approved`: for protected scopes, a reviewer authorizes the exact plan point. The executor must be a different principal.
+- `started`: the approved plan point and actor. Persist this before invoking the executor. A new plan supersedes an unstarted plan, but cannot supersede an outstanding attempt.
+- `uncertain`: an executor raised or returned no valid exit code. Preserve whatever could be observed. The attempt remains open and blocks further plans.
+- `finished`: the attempt point, exit code (null on manual reconciliation, with `recovered_by`) and observed map. A null map means unavailable evidence. A nonzero exit may accompany real effects. Even a successful exit requires verification.
+- `observed`: a subsequent resource map for the last executed plan. Compare with the desired and previous observations to distinguish convergence, divergence and later drift. An observation does not prove causation.
+
+For `uncertain`, `finished` and `observed`, `verified` is the independent policy result or null when unavailable or unconfigured. Verification may cover a different property from equality of desired and observed values. See the [Terraform apply demonstration](../../../examples/infrastructure/README.md). The journal omits the saved plan and raw provider state. It does not promise replay or reversal.

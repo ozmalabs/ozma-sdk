@@ -7,7 +7,7 @@
   "properties": {
     "schema": {"const":"org.ozma.change-ir/1"},
     "scope": {"$ref":"#/$defs/id"},
-    "mapping": {"enum":["code-graph/1","git-objects/1","inventory-public/1","zfs-send-incremental/1","sqlite-wal/1","storage-placement/1","storage-copies/1"]},
+    "mapping": {"enum":["code-graph/1","git-objects/1","inventory-public/1","zfs-send-incremental/1","sqlite-wal/1","storage-placement/1","storage-copies/1","infrastructure-apply/1"]},
     "changes": {"type":"object", "propertyNames":{"$ref":"#/$defs/id"}, "additionalProperties":{
       "type":"object", "additionalProperties":false, "required":["parents","result"],
       "properties":{"parents":{"type":"array","items":{"$ref":"#/$defs/id"}},"result":{"$ref":"#/$defs/id"}}
@@ -15,6 +15,9 @@
     "native": {"type":"object"}
   },
   "allOf":[{
+    "if":{"properties":{"mapping":{"const":"infrastructure-apply/1"}}},
+    "then":{"properties":{"native":{"type":"object","additionalProperties":false,"required":["events"],"properties":{"events":{"type":"array","items":{"type":"object","required":["kind","time_ns"],"properties":{"kind":{"enum":["plan","approved","started","uncertain","finished","observed"]},"time_ns":{"type":"integer"}}}}}}}}
+  },{
     "if":{"properties":{"mapping":{"const":"storage-copies/1"}}},
     "then":{"properties":{"native":{"$ref":"#/$defs/copies"}}}
   },{
