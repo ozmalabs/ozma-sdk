@@ -258,13 +258,16 @@ class Infrastructure:
         return self._append({'kind': 'approved', 'plan': point, 'reviewer': reviewer}, len(events))
 
     def apply(self, approved, artifact, *, actor, execute, observe):
+        return self._apply_checked(approved, artifact, actor, execute, observe, incident=None)
+
+    def _apply_checked(self, approved, artifact, actor, execute, observe, *, incident):
         from .infra_lock import scope_lock
 
         self._guard()
         with scope_lock(self.path, self.scope):
-            return self._execute(approved, artifact, actor, execute, observe)
+            return self._execute(approved, artifact, actor, execute, observe, incident)
 
-    def _execute(self, approved, artifact, actor, execute, observe):
+    def _execute(self, approved, artifact, actor, execute, observe, incident):
         history = self.history()
         events = history['native']['events']
         if (
@@ -274,6 +277,10 @@ class Infrastructure:
         ):
             raise ValueError('expected current approved plan')
         plan = events[-2] if self.required else events[-1]
+        if (plan['source'].startswith('incident:') or incident is not None) and (
+            not incident or plan['source'] != 'incident:' + incident or not self.required
+        ):
+            raise PermissionError('incident plans require protected Operations.repair')
         plan_id = events[-1]['plan'] if self.required else approved
         self._authorize('apply', actor, plan)
         if type(artifact) is not bytes or hashlib.sha256(artifact).hexdigest() != plan['artifact']:

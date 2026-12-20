@@ -10,6 +10,9 @@ from . import (
     delta_fidelity,
 )
 from .coauthor import Conflict, Document
+from .delta_lease import Leases
+from .delta_ledger import Ledger
+from .delta_operations import Operations, deployment_status
 from .delta_sync import Endpoint, Sync
 from .infrastructure import DeploymentPolicy, Infrastructure
 from .ozmafs_objects import object_delta
@@ -23,6 +26,9 @@ __all__ = [
     'Document',
     'Endpoint',
     'Infrastructure',
+    'Leases',
+    'Ledger',
+    'Operations',
     'Sessions',
     'SnapshotStore',
     'Sync',
@@ -33,5 +39,6 @@ __all__ = [
     'change_ir_wal',
     'change_ir_zfs',
     'delta_fidelity',
+    'deployment_status',
     'object_delta',
 ]

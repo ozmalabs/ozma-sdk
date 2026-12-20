@@ -4,6 +4,12 @@
 
 A change can concern meaning, representation, location, policy or participation. Identify the resource and the intended effect independently of how a provider records it. For example, accepting one amendment may update a document, a search index and a Git projection. Those writes are effects of one decision. Moving a replica can leave every document byte unchanged. A participant joining an editing session need not create any persistent version at all.
 
+## Cross-authority dependencies and evidence
+
+Keep source-local history points and cross-authority dependency points distinct. A ledger entry identifies its scope, kind, reference and ordered prerequisites. Preserve native change and result identities when projecting ChangeIR. A declared edge can express a prerequisite or a decision's downstream effect. Neither chronological adjacency nor reachability alone establishes that an action caused a physical outcome. Keep graph links stable across replay. Permission to follow a reference must be checked separately from permission to read a record.
+
+The [operations example](../../../examples/infrastructure/README.md#external-observations-and-repair) links a runbook requirement to an external observation, protected execution and signed recovery observation. Observation, verification and authentication of evidence are separate claims. Missing or stale evidence cannot authorize repair. Keep unresolved deadlines visible even while evidence is unavailable. A lease permits one current holder; every external target must enforce fencing to exclude delayed actions from a previous holder.
+
 ## Infrastructure execution and drift
 
 An infrastructure declaration, a resolved plan, an authorized attempt, provider-reported completion and independently observed effects are distinct changes. One source revision can drive different plans and repeated attempts across targets. Preserve the environment, resource identities, plan identity, prior observations, executor outcome and observed effects. Report partial fulfillment and uncertainty explicitly. An observation can change without a deployment, including manual changes, controller reconciliation and failures.
