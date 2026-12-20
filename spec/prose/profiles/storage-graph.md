@@ -22,6 +22,10 @@ other data services and qualify their answers.
   pin: a node version, a committed change, a Git tree, a transaction snapshot
   or a manifest of files. Record scope and retention. A read can span several
   bindings without claiming they share an atomic snapshot.
+- A **change** describes a transition affecting a node, edge, view or
+  relationship. [ChangeIR](change-ir.md) is the shared OzmaFS/OzmaDS model
+  for relating such transitions. A point identifies a state; a change can
+  explain how it arose. Observation and retention are separate capabilities.
 - **Views** expose file trees, object keys, relational rows, document
   collections, [HTTP resources and workspaces](http-resources.md), native Git
   history or typed graph traversals. Preserve native

@@ -1,0 +1,24 @@
+{
+  "schema":"org.ozma.change-ir/1", "mapping":"storage-copies/1", "scope":"example:file-42",
+  "changes":{
+    "a":{"parents":[],"result":"copies:0"},
+    "b":{"parents":["a"],"result":"copies:2"},
+    "c":{"parents":["b"],"result":"copies:3"},
+    "d":{"parents":["c"],"result":"copies:3"}
+  },
+  "native":{
+    "revision":"r8", "selected":"local",
+    "copies":{
+      "local":{"binding":"disk","generation":"1","tier":"hot","access":"online"},
+      "mirror":{"binding":"remote","generation":"7","tier":"warm","access":"online"}
+    },
+    "events":[
+      {"id":"a","request":"archive","step":"requested","evidence":"policy:30-days",
+       "goal":"relocate","source":"local","target":"vault",
+       "placement":{"binding":"archive","generation":"4","tier":"cold","access":"recall-required"}},
+      {"id":"b","request":"archive","step":"copy-verified","evidence":"receipt:vault"},
+      {"id":"c","request":"archive","step":"pointer-switched","evidence":"receipt:cutover"},
+      {"id":"d","request":"archive","step":"failed","evidence":"hold:local"}
+    ]
+  }
+}

@@ -13,6 +13,7 @@ OzmaDS takes over the general data-service role of OzmaFS. OzmaFS remains the fi
 | Fabric | Identity, discovery, resolution, grants, delegation, admission, assurance, transport selection | ODS supplies data-specific requirements and evidence, never a parallel authority system |
 | SDK | Versioned Contract IR declarations, data dialects, profile semantics, test vectors | One observable contract across languages and carriers |
 | ODS | Data references, typed views, operations, results, transformations, obligations | Profiles qualify behaviour; a provider need not implement every operation |
+| [ChangeIR](change-ir.md), shared by OzmaFS and OzmaDS | Change identity, history and relationships between transitions across domains | Domain profiles define effects; providers qualify observation, retention and recovery |
 | OzmaFS | Entries, paths, byte handles, file locks, mounts, editor integration | A file view can refer to a record; a file grant does not grant database access |
 | OzmaOS / `ozmad` | Reference broker, process isolation, leases, placement, resource accounting | Uses Storage IR for physical topology; peers can bind directly |
 
@@ -75,6 +76,8 @@ Profiles compose independently. Names below are proposed SDK aliases, not replac
 | `stream`, `log` | Observe scoped ordered changes / tail records; partition, retention, gap and replay rules | v1 subset |
 | `computed` | Evaluate a pinned definition over declared input points; determinism, provenance and refresh policy | v1 subset |
 | `document`, `graph` | Read field paths / traverse typed edges; preserve absence, cardinality, cycles and traversal bounds | extensions |
+| [code-graph](ozmads-code-graph.md) | Project an exact retained program revision; preserve ordered syntax ownership, source bytes, authority and point identity | draft extension |
+| [ChangeIR history exchange](change-ir.md#common-history) | Exchange a retained history with ordered parent edges and result points; initial mappings cover Git and code graphs | draft capability of the shared model |
 | `object`, `repository`, `http`, `search` | Range/version, native history, variant-aware resource, ranked lookup; retain existing SDK profile semantics | extensions |
 | `array`, `spatial`, `vector` | Slice axes, select geometry, find neighbours; coordinates, metric, exactness, recall evidence | extensions |
 | `native` | Provider-qualified language and revision, typed parameters, effect classification, budgets and result contract | opt-in extension |

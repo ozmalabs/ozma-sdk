@@ -99,7 +99,8 @@ class ApplicationInteraction(unittest.TestCase):
         service_paths = sorted((ROOT / 'spec/contracts').glob('*.json'))
         contracts = [json.loads(path.read_text()) for path in service_paths
                      if json.loads(path.read_text()).get('schema') == 'org.ozma.service-contract/1']
-        self.assertEqual(len(contracts), 7)
+        self.assertEqual(len(contracts), 8)
+        self.assertIn(('code-graph', 'draft-1'), {(c['id'], c['revision']) for c in contracts})
         for service in contracts:
             with self.subTest(contract=service['id'], revision=service['revision']):
                 path = index[f"{service['id']}/{service['revision']}"]

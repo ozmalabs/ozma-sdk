@@ -1,0 +1,18 @@
+{
+  "sources": {
+    "sales": {"bucket":"orders", "key":"sales.json", "columns":["sku","qty"]},
+    "catalog": {"bucket":"catalog", "key":"prices.json", "columns":["sku","region","cents"]}
+  },
+  "queries": {
+    "leaderboard": {
+      "inputs":["totals"],
+      "sql":"SELECT region, revenue, rank() OVER (ORDER BY revenue DESC) AS position FROM totals ORDER BY position, region"
+    },
+    "totals": {
+      "inputs":["sales","catalog"],
+      "sql":"SELECT region, sum(qty*cents) AS revenue FROM sales JOIN catalog USING (sku) GROUP BY region HAVING sum(qty*cents) >= :minimum ORDER BY region",
+      "params":{"minimum":100}
+    }
+  },
+  "outputs":["leaderboard"]
+}

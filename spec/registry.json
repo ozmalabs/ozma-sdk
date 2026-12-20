@@ -3,6 +3,9 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.delta-fidelity/1","owner":"core","status":"draft","document":"schemas/core/delta-fidelity-draft-1.schema.json","description":"Optional scoped OzmaDelta fidelity windows and reconstruction prerequisites."},
+    {"id":"org.ozma.change-ir/1","owner":"core","status":"draft","document":"schemas/core/change-ir-draft-1.schema.json","description":"OzmaDelta scoped histories, storage transitions and physical deltas shared by OzmaFS and OzmaDS."},
+    {"id":"org.ozma.data.code-graph/1","owner":"core","status":"draft","document":"schemas/core/code-graph-draft-1.schema.json","description":"OzmaDS ordered syntax and code revision history."},
     {"id":"org.ozma.web-service/1","owner":"core","status":"draft","document":"schemas/core/web-service-draft-1.schema.json","description":"Same-origin JSON and snapshot SSE binding for pinned service operations."},
     {"id":"org.ozma.application/1","owner":"display","status":"draft","document":"schemas/display/application-draft-1.schema.json","description":"Renderer-independent application, state and service tasks."},
     {"id":"org.ozma.interaction/1","owner":"display","status":"draft","document":"schemas/display/interaction-draft-1.schema.json","description":"Correlated application invocation, outcome and local state changes."},
@@ -222,6 +225,7 @@
   "documents": [
     {"id":"binding-generation-management/draft-1","owner":"core","status":"draft","path":"contracts/generation-management-draft-1.json","description":"Binding generation changes and recovery."},
     {"id":"git-graph/draft-1","owner":"core","status":"draft","path":"contracts/git-graph-draft-1.json","description":"Native Git graph operations."},
+    {"id":"code-graph/draft-1","owner":"core","status":"draft","path":"contracts/code-graph-draft-1.json","description":"OzmaDS pinned code projection."},
     {"id":"item-catalog/draft-1","owner":"core","status":"draft","path":"contracts/item-catalog-draft-1.json","description":"Snapshot item enumeration."},
     {"id":"item-store/draft-1","owner":"core","status":"draft","path":"contracts/item-store-draft-1.json","description":"Item revisions, commits and receipts."},
     {"id":"storage-open/draft-1","owner":"core","status":"draft","path":"contracts/storage-open-draft-1.json","description":"Pinned or following storage handles."},

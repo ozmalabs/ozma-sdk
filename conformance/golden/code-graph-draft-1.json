@@ -1,0 +1,19 @@
+{
+  "schema": "org.ozma.data.code-graph/1",
+  "authority": "graph",
+  "version": 1,
+  "head": "8d661be823210c77e7bac3e9965cc1f35f33920f0ec788aa48a56c315ddb561e",
+  "history": {
+    "8d661be823210c77e7bac3e9965cc1f35f33920f0ec788aa48a56c315ddb561e": {
+      "action": "import", "parent": null,
+      "tree": {
+        "path": "lib.rs", "language": "rust", "parser_status": "available", "root": "r",
+        "nodes": {
+          "a": {"kind":"gap","children":[],"data":"DQo="},
+          "b": {"kind":"line_comment","children":[],"data":"Ly94"},
+          "r": {"kind":"document","children":["b","a"]}
+        }
+      }
+    }
+  }
+}

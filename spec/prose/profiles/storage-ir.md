@@ -74,6 +74,11 @@ approved changes to their backing attachments; the new binding still requires
 its own admission. Matching API surfaces and a successful copy do not supply
 continuity evidence.
 
+[OzmaDelta copy history](change-ir.md#storage-copies1) records placement requests,
+verified replicas, pointer switches and individual removals separately. A
+request to move a revision to cold storage can select an existing copy. If
+source retirement is required, cutover alone leaves the request incomplete.
+
 A feature can originate at one layer, be composed across layers, and disappear
 at an access boundary. Record the providing layer(s), dependency edges,
 consistency boundary and the interface that exposes it. Examples:

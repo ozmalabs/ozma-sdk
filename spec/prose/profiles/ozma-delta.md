@@ -1,0 +1,41 @@
+# OzmaDelta — change management across OzmaFS and OzmaDS
+
+## Storage changes without a content edit
+
+[Native synchronization and tiering](../../../examples/ozmafs/sync.md) use an explicit reconciliation plan. Copy, mirror, two-way synchronization and tier selection are OzmaDelta operations. A transfer adapter moves staged bytes; the coordinator owns conflicts, destination verification and the separate decision to remove a named copy. A successful tool exit alone cannot fulfill a relocation.
+
+Treat “move” as a request. The [copy and pointer history](change-ir.md#storage-copies1) distinguishes selecting an existing copy, adding a replica, switching to a verified destination and retiring a specific source. A file can be served from cold storage while copies still exist on disk. The result of a request and the actual set of recorded copies must both be observable where authorized.
+
+The [storage placement mapping](change-ir.md#storage-placement1) can record a file moving from hot disk to cold archive and back. A confirmed archive may change the retrieval method while the file's path, revision and exact bytes remain unchanged. A recall request does not make the file immediately readable. Keep the last confirmed placement and the pending request distinct. A new binding generation requires its own fidelity evidence; a tier change alone establishes neither loss nor preservation.
+
+## Optional fidelity and lifecycle
+
+OzmaDelta makes **no default losslessness guarantee**. A provider may start with a summary, retain a selected projection, or offer exact reconstruction for a limited period. Retention, completeness, authorization and present availability are independent. An immutable point can remain identifiable after its data has expired.
+
+The optional [`org.ozma.delta-fidelity/1` companion](../../schemas/core/delta-fidelity-draft-1.schema.json) binds a declaration to one provider generation, scope, mapping, point, representation and boundary. The boundary identifies a versioned definition of what is covered, what is omitted and how equivalence is tested. Never transfer a claim from one representation to another. Use a separate schedule for the WAL bytes, a reconstructed database, and a logical query result. Keep these declarations outside immutable ChangeIR documents so policies can evolve without rewriting history.
+
+| Level | Declared capability within the boundary |
+|---|---|
+| `exact` | Reproduce all specified bytes or native identities exactly, subject to the listed prerequisites. |
+| `equivalent` | Recover the defined logical result; physical encoding may differ. |
+| `partial` | Recover only the identified subset. No completeness claim for omitted content. |
+| `summary` | Report metadata or aggregate evidence only. |
+| `none` | Explicitly offer no reconstruction for this window. |
+
+Windows use absolute Unix seconds, inclusive `from` and exclusive `until`. Order them without overlap. A null end means no scheduled end in this declaration. Missing declarations, gaps and expiry without a successor yield `unknown`. No level progression is mandatory. Reinstating an exact claim after compaction requires independent evidence of recovery. Consult the current admitted provider for supersession and revocation; this local schedule has no power to enforce either.
+
+The [fixture](../../../conformance/golden/delta-fidelity-draft-1.json) starts at Unix epoch for testing. It declares exact SQLite checkpoint pages for seven days given the base and WAL, equivalent schema and row values through day 30 from a logical snapshot, then a summary through day 90. A missing base blocks exact reconstruction even on day one. A ZFS send stream can still be byte-exact when its origin snapshot is unavailable for receive.
+
+`ozma_delta.delta_fidelity.declared_at(schedule, subject=subject, at=seconds, available=ids)` reports the declaration and missing prerequisites. This is policy evaluation only. Verify actual inputs, evidence and current authorization separately. A consumer requiring exact recovery must reject weaker or unknown levels and unmet prerequisites. Report an unmet active promise explicitly. Expiry does not erase independent copies, prove deletion, or change the integrity of a previously downloaded artifact. Apply the [data lifecycle rules](../core/security-and-data-lifecycle.md) to each copy and the declarations themselves.
+
+## Working copies and native deltas
+
+OzmaDelta also carries [physical storage changes](../../../examples/ozmafs/deltas.md): an OpenZFS incremental send or a SQLite write-ahead log. These mappings preserve native bytes and explicit prerequisites. They do not turn storage operations into application-level edit proposals.
+
+OzmaDelta is the shared capability for proposing, combining, validating and publishing changes to resources exposed through [OzmaFS](ozmafs.md) and [OzmaDS](ozmads.md). Each domain defines which edits are meaningful, which invariants must hold and which state remains private.
+
+The [Python SDK](../../../python/ozma_sdk/ozma_delta.py) exposes `View`, `Sessions`, `Authority` and `SnapshotStore`. A session starts at a retained generation. Its views translate local edits into proposals. Preview evaluates the selected proposals together. Conditional publication checks that the reviewed candidate and the authority's generation still match.
+
+[ChangeIR](change-ir.md) is OzmaDelta's portable history representation. Its draft identifier remains `org.ozma.change-ir/1`. A working copy or unpublished proposal does not automatically have a ChangeIR mapping. Existing Python modules and saved histories remain compatible.
+
+See the [JSON and INI settings example](../../../examples/ozmafs/sessions.md) and the [files, Git and SQLite inventory](../../../examples/inventory/README.md). The current coordinator operates locally. Live cross-session notifications and distributed publication remain [research directions](../../../docs/change-ir-research.md).

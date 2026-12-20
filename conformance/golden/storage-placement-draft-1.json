@@ -1,0 +1,22 @@
+{
+  "schema":"org.ozma.change-ir/1",
+  "scope":"example:file-42",
+  "mapping":"storage-placement/1",
+  "changes":{
+    "a":{"parents":[],"result":"placement:0"},
+    "b":{"parents":["a"],"result":"placement:2"},
+    "c":{"parents":["b"],"result":"placement:2"}
+  },
+  "native":{
+    "revision":"r8",
+    "initial":{"binding":"disk","generation":"1","tier":"hot","access":"online"},
+    "events":[
+      {"id":"a","request":"archive-1","status":"requested","evidence":"policy:30-days",
+       "target":{"binding":"archive","generation":"4","tier":"cold","access":"recall-required"}},
+      {"id":"b","request":"archive-1","status":"confirmed","evidence":"receipt:archived",
+       "target":{"binding":"archive","generation":"4","tier":"cold","access":"recall-required"}},
+      {"id":"c","request":"restore-1","status":"requested","evidence":"request:restore",
+       "target":{"binding":"disk","generation":"2","tier":"hot","access":"online"}}
+    ]
+  }
+}

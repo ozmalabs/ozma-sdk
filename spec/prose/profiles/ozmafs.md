@@ -14,6 +14,45 @@ database, object and native graph projections over arbitrary providers.
 [HTTP resources](http-resources.md) use the same graph and open model, whether
 the URL names a public page or an authenticated shared document.
 
+[ChangeIR](change-ir.md) is shared with OzmaDS. It distinguishes changes to
+items from changes to entries, references and views. For example, renaming
+an entry can leave its target revision unchanged. A mount and a record view
+can expose one underlying change when their provider establishes that link.
+The file interface retains its own open, write and durability rules.
+
+## Git and SQLite projections
+
+OzmaFS can present the same pinned entries as ordinary files, a bare Git
+repository or a standalone SQLite database. The backing provider and the
+client format are independent choices. [Reference projections](../../../examples/ozmafs/README.md)
+produce ordinary files that can themselves be served by FUSE. A generated Git
+snapshot has synthetic ancestry; preserving native history requires a qualified
+mapping such as [ChangeIR](change-ir.md). A generated SQLite image has a
+declared relational schema and a fixed observation point per input. Neither
+format implies writeback, push support or a shared transaction across providers.
+
+## FUSE is an OzmaFS view
+
+OzmaFS owns the filesystem projection: names, directory enumeration, handles,
+range reads, mount lifetime, cache behavior and errors. FUSE is one OS-facing
+adapter. It can compose any providers that satisfy the requested file semantics.
+Providers may expose OzmaDS rows, object versions, code graph points, Git blobs,
+stable computations or existing files in one namespace. ChangeIR is useful for
+providers with retained history; a provider can serve a pinned file without it.
+
+The [read-only Linux example](../../../examples/ozmafs/README.md) accepts an
+explicit set of relative entries. Each binds a provider-local point, exact byte
+length and a range reader valid for that point. No provider path is interpreted
+as a mount name by default. Reject collisions. If the requested bytes cannot be
+served, report an error rather than substitute a newer point or truncate silently.
+Multiple entries do not imply one atomic snapshot. A live stream needs a defined
+window or separately qualified streaming view before it can promise random reads.
+
+Only expose data already authorized for the mount's lifetime and local caching.
+The reference adapter cannot enforce revocation of already cached bytes. Writable
+views, refresh, dynamic enumeration and remote lease management require separate
+qualification. No write, execute or publication authority follows from mounting.
+
 ## First SDK contracts
 
 [`org.ozma.storage-reference/1`](../../schemas/core/storage-reference-v1.schema.json)

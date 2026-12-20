@@ -25,6 +25,48 @@ rescan can identify unchanged bytes without establishing continuity of the
 catalog entry, annotations or album relationships. Mark unresolved bindings as
 such; do not migrate permissions or private annotations based on byte equality.
 
+## Optional admission contracts
+
+A provider may require a versioned contract before publishing any mutation to
+a resource. State the applicable model, claim, acceptable verification methods
+and evidence requirements. The claim may quantify over every behavior of the
+specified model. Neither a passing sample nor a verifier's method name implies
+that coverage. The trusted verifier must establish the required property for
+the actual candidate under the declared assumptions.
+
+Enforce the contract at the authority across every admitted write interface,
+including deletes and batches. Validate the complete proposed state, recheck
+the rule and base at the commit boundary, and commit required evidence with
+the accepted point. Missing verification, mismatched evidence, or a stale
+base cannot authorize publication. Private drafts can remain incomplete.
+See the [local implementation and exhaustive example](../../../examples/warehouse/README.md#contract-gated-writes).
+
+## Visibility and S3 access
+
+Declare consistency for each binding, operation and scope. A storage tier,
+replica count, transfer receipt or file format does not decide visibility.
+In the [local S3 subset](../../../examples/ozmafs/s3.md), a bucket selects:
+
+- **Read-after-write:** after success, a later GET, HEAD or ListObjectsV2
+  request from any client of the same authority observes the committed PUT,
+  overwrite or deletion, or a subsequent change. Each list page has its own
+  observation point. Concurrent requests can race.
+- **Eventual:** a successful write commits at the authority while reads can
+  still return the previous value or absence. Under quiescence and a progressing
+  clock the reference view converges. A stale absence cannot authorize pruning.
+
+Both modes evaluate write conditions against the latest committed state at
+the authority. A client requiring read-after-write must reject an eventual
+binding or use a separately qualified confirmation mechanism. Do not silently
+downgrade after failover. Neither mode promises multi-object transactions,
+visibility at another provider, or updates to existing pinned handles.
+
+The [bucket projection](../../../examples/ozmafs/s3.md#view-the-same-bucket-through-ozmafs-sqlite-and-git)
+separately declares live source consistency and pinned representation semantics.
+Capture membership, revisions and bodies at one visibility cutoff. Identify
+changes by object key within the authority and bucket, even if the projected
+path changes. A visible comparison is not a journal or retirement instruction.
+
 ## Libraries, shares and reachability
 
 A library is a named, scoped view with its own identity and a membership

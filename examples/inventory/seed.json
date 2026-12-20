@@ -1,0 +1,7 @@
+{
+  "locations": [{"id":1,"name":"Workshop"},{"id":2,"name":"Office"}],
+  "devices": [
+    {"id":1,"name":"Fan","location_id":1,"limit":60,"calibration":"private-offset-a"},
+    {"id":2,"name":"Lamp","location_id":1,"limit":80,"calibration":"private-offset-b"}
+  ]
+}

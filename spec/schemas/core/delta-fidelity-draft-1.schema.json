@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/delta-fidelity-draft-1.schema.json",
+  "title": "OzmaDelta optional representation fidelity schedule",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "subject", "windows"],
+  "properties": {
+    "schema": {"const": "org.ozma.delta-fidelity/1"},
+    "subject": {
+      "type": "object", "additionalProperties": {"$ref":"#/$defs/id"}, "maxProperties": 7,
+      "required": ["provider", "generation", "scope", "mapping", "point", "representation", "boundary"]
+    },
+    "windows": {"type":"array", "items": {
+      "type":"object", "additionalProperties":false,
+      "required":["from", "until", "level", "requires"],
+      "properties": {
+        "from":{"$ref":"#/$defs/time"},
+        "until":{"anyOf":[{"$ref":"#/$defs/time"},{"type":"null"}]},
+        "level":{"enum":["exact", "equivalent", "partial", "summary", "none"]},
+        "requires":{"type":"array", "uniqueItems":true, "items":{"$ref":"#/$defs/id"}}
+      }
+    }}
+  },
+  "$defs": {
+    "id":{"type":"string", "pattern":"\\S"},
+    "time":{"type":"integer", "minimum":0, "maximum":9007199254740991}
+  }
+}

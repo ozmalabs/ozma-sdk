@@ -69,6 +69,15 @@ host work and [WebMCP](spec/prose/profiles/webmcp.md) for the browser bridge.
 | Connect an HTTP client | [Web-service profile and TypeScript example](spec/prose/profiles/web-service.md#consumer-and-evidence) | Use the reviewed binding for routes, effects and event streams. |
 | Describe a device | [Characterization examples](examples/device-characterization/) · [Profile](spec/prose/profiles/device-characterization.md) | Separate measured behaviour from unverified device claims. |
 | Provide data or local context | [Python client](python/README.md) · [Data services draft](spec/prose/profiles/ozmads.md) | Check the exact provider, operation and scope exercised by the fixture. |
+| Exchange program graphs | [OzmaDS code graph](spec/prose/profiles/ozmads-code-graph.md) · [Python binding](python/ozma_sdk/ozmads_code_graph.py) | Draft representation and pinned source projection; no execution rights. |
+| Manage changes across OzmaFS and OzmaDS | [OzmaDelta](spec/prose/profiles/ozma-delta.md) · [Python API](python/ozma_sdk/ozma_delta.py) | Preview and publish changes, and exchange retained history through [ChangeIR](spec/prose/profiles/change-ir.md). |
+| Mount data through OzmaFS | [FUSE adapter](examples/ozmafs/README.md) · [Code and Git providers](examples/code-graph/README.md) | Compose pinned files from independent backends in a read-only Linux mount. |
+| Edit one inventory through files, SQLite and Git | [Three-client pilot](examples/inventory/README.md) | Preview and publish independent edits atomically, export public ChangeIR history and mount any generation. |
+| Register editable OzmaFS views | [Python session API](examples/ozmafs/sessions.md) · [Settings example](examples/ozmafs/settings.py) | Supply domain transformations and publication rules; share checkout, preview and generation checks. |
+| Synchronize and tier files | [OzmaDelta synchronization](examples/ozmafs/sync.md) | Review copy, mirror, two-way and tiering plans; transfer locally or via rsync or rclone. |
+| Serve and project one object bucket | [OzmaDS object service](examples/ozmafs/s3.md) | Write through S3 or the native API, compare visible revisions with OzmaDelta and mount pinned files, SQLite and Git. |
+| Compose SQL reports across snapshots | [Local analytical warehouse](examples/warehouse/README.md) | Join pinned sources, branch inputs, reuse report outputs and publish CSV, JSON and SQLite through OzmaDS. |
+| Publish reviewed object changes | [Working copies and write contracts](examples/warehouse/README.md#review-and-publish-object-edits) | Reconcile Git, files and SQLite with live S3 and native writes. Apply optional provider-defined admission checks. |
 | Implement a protocol peer | [Protobuf sources](spec/proto/ozma/v1/) · [Wire protocol](spec/prose/protocol/) | Preserve field numbers and presence semantics across revisions. |
 
 ## How an intent reaches a provider

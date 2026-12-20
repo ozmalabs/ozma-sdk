@@ -45,6 +45,9 @@
     }
   ],
   "aliases": [
+    {"id":"https://ozma.dev/schemas/core/delta-fidelity-draft-1.schema.json","path":"spec/schemas/core/delta-fidelity-draft-1.schema.json"},
+    {"id":"https://ozma.dev/schemas/core/change-ir-draft-1.schema.json","path":"spec/schemas/core/change-ir-draft-1.schema.json"},
+    {"id":"https://ozma.dev/schemas/core/code-graph-draft-1.schema.json","path":"spec/schemas/core/code-graph-draft-1.schema.json"},
     {"id": "https://ozma.dev/contracts/inference/request.schema.json", "path": "spec/contracts/inference/request.schema.json"},
     {"id": "https://ozma.dev/contracts/inference/result.schema.json", "path": "spec/contracts/inference/result.schema.json"},
     {"id": "https://ozma.dev/schemas/core/boot-integrity-claim-v1.schema.json", "path": "spec/schemas/core/boot-integrity-claim-v1.schema.json"},

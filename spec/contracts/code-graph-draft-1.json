@@ -1,0 +1,16 @@
+{
+  "schema": "org.ozma.service-contract/1",
+  "id": "code-graph",
+  "revision": "draft-1",
+  "operations": {
+    "readProjection": {
+      "description": {"purpose": "Project the exact source bytes for a retained revision of the admitted OzmaDS code graph resource."},
+      "pattern": "read", "effects": [],
+      "input": {"type":"object","additionalProperties":false,"required":["revision"],"properties":{"revision":{"type":"string","pattern":"^[0-9a-f]{64}$","maxLength":64}}},
+      "output": {"type":"object","additionalProperties":false,"required":["revision","bodyBase64"],"properties":{"revision":{"type":"string","pattern":"^[0-9a-f]{64}$","maxLength":64},"bodyBase64":{"type":"string"}}},
+      "failures": {"denied":{"type":"null"},"not_found":{"type":"null"},"invalid_graph":{"type":"null"},"too_large":{"type":"null"},"unavailable":{"type":"null"}},
+      "assumes": ["A binding selects one scoped code graph and enforces its issuer, generation and resource budgets."],
+      "guarantees": ["Authorize full byte disclosure before returning canonical RFC 4648 base64. Echo the exact requested revision. Never substitute current head. Hide undisclosable and absent points behind the same not_found result. No write or execution rights are implied."]
+    }
+  }
+}

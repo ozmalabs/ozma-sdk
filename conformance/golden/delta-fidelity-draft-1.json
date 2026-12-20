@@ -1,0 +1,14 @@
+{
+  "schema":"org.ozma.delta-fidelity/1",
+  "subject":{
+    "provider":"fixture:archive", "generation":"3", "scope":"fixture:database",
+    "mapping":"sqlite-wal/1", "point":"epoch-7:commit-12",
+    "representation":"sqlite-database-image", "boundary":"fixture:checkpoint-pages-v1"
+  },
+  "windows":[
+    {"from":0, "until":604800, "level":"exact", "requires":["fixture:base-7", "fixture:wal-7"]},
+    {"from":604800, "until":2592000, "level":"equivalent", "requires":["fixture:row-snapshot-12"]},
+    {"from":2592000, "until":7776000, "level":"summary", "requires":[]},
+    {"from":7776000, "until":null, "level":"none", "requires":[]}
+  ]
+}

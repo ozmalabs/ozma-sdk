@@ -1,0 +1,12 @@
+{
+  "schema": "org.ozma.change-ir/1",
+  "scope": "fixture:binary-blob",
+  "mapping": "git-objects/1",
+  "changes": {},
+  "native": {
+    "format": "sha1",
+    "refs": {"cmVmcy90YWdzL2VtcHR5": {"oid": "sha1:e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"}},
+    "head": {"symbolic": "cmVmcy9oZWFkcy9tYWlu"},
+    "objects": {"sha1:e69de29bb2d1d6434b8b29ae775ad8c2e48c5391": {"kind": "blob", "bodyBase64": "", "edges": []}}
+  }
+}
