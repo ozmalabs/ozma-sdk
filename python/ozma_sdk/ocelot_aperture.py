@@ -275,6 +275,11 @@ class Aperture:
         self._consistent()
         return _decode(raw)
 
+    def spans(self,section):
+        if section not in self.sections:
+            raise ValueError('unknown section')
+        yield from self.db.execute('SELECT start,stop FROM entries WHERE section=? ORDER BY i',(section,))
+
     def page(self, section='nodes', offset=0, limit=16, budget=65536):
         if (
             type(offset) is not int

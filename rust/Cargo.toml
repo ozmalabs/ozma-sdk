@@ -2,6 +2,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/ozmapack",
     "crates/ozma-broker-contracts",
     "crates/ozma-peer-credentials",
     "crates/ozma-component-signing",

@@ -1,0 +1,10 @@
+[package]
+name = "ozmapack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rusqlite = {version="0.37",features=["bundled","limits"]}
+sha2.workspace = true
+serde_json.workspace = true

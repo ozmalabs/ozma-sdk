@@ -1,0 +1,92 @@
+# OzmaPack 1 — portable resources and changes (.ozma)
+
+Status: experimental interoperability profile. The extension is advisory.
+OzmaDS owns information, OzmaDelta owns change, OzmaFS owns projections.
+Repositories, seed libraries, documents and project histories are content
+profiles. No path, checkout, provider installation or agent is required.
+
+## Design review
+
+| Source reviewed | Useful property | Decision |
+|---|---|---|
+| [SQLite file format](https://sqlite.org/fileformat2.html) and [atomic commit](https://sqlite.org/atomiccommit.html) | Portable binary pages, overflow cells, B-trees, transactions | Use as the physical format. Publish closed single-file snapshots; DELETE rollback journal during local writes. |
+| [Git pack](https://git-scm.com/docs/gitformat-pack) | Deduplication, separately indexed objects, delta bases | Deduplicate chunks. Avoid unbounded delta chains for reads. |
+| [CARv2](https://ipld.io/specs/transport/car/carv2/) | Addressed blocks and optional indexes | Require indexed lookup and separate logical IDs from block digests. |
+| [PMTiles v3](https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md) | Directory hierarchy for range reads | Use bounded fan-out trees with subtree byte lengths. HTTP mounting requires a range-capable VFS. |
+| [Parquet](https://parquet.apache.org/docs/file-format/) | Independently locatable column chunks | Keep columnar payloads as resources. Column scanning alone cannot supply change semantics. |
+| [Zarr v3](https://zarr-specs.readthedocs.io/en/latest/v3/core/index.html) | Chunked typed arrays | Keep typed metadata separate from byte spans. Do not prescribe a single application schema. |
+
+An append-only custom footer would simplify object-store writes but require
+independent locking, torn-write recovery, index and compaction implementations.
+SQLite overwrites physical pages, so generations use immutable logical roots.
+All local writers must cooperate with SQLite locking. Never copy a live file
+or distribute a hot journal. Use the snapshot operation. No network filesystem
+locking claim. Logical identities are deterministic for identical ordered input
+and package ID; SQLite page layout is not canonical.
+
+## Wire contract
+
+SQLite 3, application_id 0x4f5a504b (OZPK), user_version 1, UTF-8. The
+normative table definitions are in `python/ozma_sdk/ozmapack.py` (`DDL`).
+Reject other versions. Hashes are lowercase SHA-256 hex. `H(x)` for structured
+records hashes compact UTF-8 JSON arrays, literal Unicode, no whitespace,
+integers only for numeric fields. Metadata is a UTF-8 JSON object stored and
+hashed as an opaque string. Writers use sorted keys. No normalization.
+
+* Leaf = SHA256(0x00 || bytes), 0..65536 bytes. Empty resource = empty leaf.
+* Branch = H(["branch", [[child_hash, byte_count], ...]]), 1..64 ordered
+  children. Height decreases by one per edge. Readers check lengths and
+  hashes on the traversed path. Tree shape contributes to revision identity.
+* Revision = H(["revision", resource_id, representation_id, kind, metadata,
+  root_hash, size, height]). The pair of logical IDs selects a representation.
+* Change = H(["change", resource_id, representation_id, prior_revision_or_null,
+  new_revision_or_null, prior_change_or_null, evidence]). Evidence is an opaque
+  JSON string, never a grant. A null new revision retires the binding.
+* Generation = H(["generation", package_id, sequence, parent_or_null,
+  ordered_change_hashes]). Genesis is sequence 0, empty changes, null parent.
+  Each batch atomically advances exactly one head. No duplicate binding in
+  a batch. Select the most recent change at or before a generation per pair.
+  A historical revision is immutable even after retirement.
+* Optional path is metadata `path`. No implicit extraction, executable hooks,
+  embedded credentials, authority or dependency fetching. Content profiles
+  use `kind` and metadata. Typed relations, contracts, proposals and external
+  references can be normal resources. Embedded Delta event payloads retain
+  original points and ordered parents; package commits are transport history.
+
+## Limits and trust
+
+Signed 63-bit sizes, height at most 16, at most 4096 changes per transaction,
+1 MiB metadata/evidence, 4096-byte nonempty identifiers. Fail closed on
+unsupported required versions. Open read-only by default. Verify against a
+separately trusted head before relying on origin. Hashes alone cannot assert
+authorship or prevent rollback. No signing, confidentiality, remote mutation,
+automatic merge or universal completeness claim in this profile. Use local
+authorization for execution. Untrusted containers should be inspected with
+current SQLite in a resource-limited process. Logical verification checks
+reachable content and history, not unused SQLite pages or application truth.
+
+## Profiles and interoperability vector
+
+Ocelot native JSON may carry one `index:<representation>:<section>` resource
+per section under the same ID. Its kind is `org.ozma.ocelot.ranges/1` and
+metadata `source` pins the exact source revision. Records are 16 bytes:
+unsigned little-endian 64-bit start and length. A changed source invalidates
+old indexes. Rebuild on structured replacement. Relationships are empty-body
+`org.ozma.relationship/1` resources with subject, predicate, object, status and
+evidence metadata. References may be external. Delta events are UTF-8 JSON
+`org.ozma.delta.event/1` resources, ordered under a single stream prefix by
+20-digit zero-padded sequence and source point. They preserve ledger records,
+not external blobs named by those records. Native arrays use row-major shape
+and little-endian Python struct dtype `<d`, `<f`, `<q`, `<i`, `<H` or `<B`.
+
+Package ID `vector`, one transaction with empty evidence object, resource
+`greeting`, rep `native`, kind `bytes`, empty metadata object, payload hex
+`68656c6c6f`:
+
+* Genesis `83f9aede4dba616b2effa702a0f0faf5ae2fcc0c690cbedd51f027f4582aef20`
+* Revision `2a965f5d13b1a8347a5101a69c85f5499a720da1f4464e8095dfe72185b6b8fb`
+* Head `c3173279e142b947dc03fa3ddf9c6bbd436a0d8681f8ddf7427e2601c7f88630`
+
+Python provides the writer and full verifier. Rust `ozmapack` is an independent
+range decoder that checks the selected revision and traversed blocks. Verify
+generation membership separately before trusting a package from another host.
