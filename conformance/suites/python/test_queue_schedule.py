@@ -1,4 +1,6 @@
+import sqlite3
 import tempfile
+from contextlib import closing
 import unittest
 from pathlib import Path
 
@@ -23,6 +25,39 @@ class ScheduleTests(unittest.TestCase):
         self.now = 100
         self.s = OzmaQueueSchedule(OzmaQueue(self.path, clock=lambda: self.now))
         self.assertEqual(self.s.tick(), 0)
+
+    def test_migration_persists_pending_schedules(self):
+        self.s.create('legacy', 'jobs', b'old', 10, start_ns=100)
+        with self.q._tx() as db:
+            db.execute('DROP INDEX IF EXISTS ozma_schedule_due')
+            db.execute('ALTER TABLE ozma_schedules DROP COLUMN next_ns')
+        upgraded = OzmaQueueSchedule(self.q)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('SELECT next_ns FROM ozma_schedules').fetchone(), (100,))
+            self.assertIn('ozma_schedule_due', [r[1] for r in db.execute('PRAGMA index_list(ozma_schedules)')])
+        self.assertEqual(upgraded.tick(), 1)
+        self.assertEqual(OzmaQueueSchedule(self.q).tick(), 0)
+
+    def test_last_representable_occurrence_does_not_block_others(self):
+        maximum = 2**63 - 1
+        self.now = maximum - 1
+        self.s.create('final', 'a', b'last', 10, start_ns=maximum - 11)
+        self.s.create('other', 'b', b'normal', 1, start_ns=self.now)
+        self.assertEqual(self.s.tick(), 2)
+        with self.q._tx() as db:
+            self.assertEqual(dict(db.execute('SELECT id,cancelled FROM ozma_schedules')),
+                             {'final': 1, 'other': 0})
+        self.assertEqual(OzmaQueueSchedule(self.q).tick(), 0)
+        self.assertEqual(self.q.counts('a'), {'ready': 1})
+        self.assertEqual(self.q.counts('b'), {'ready': 1})
+
+    def test_exhausted_tick_counter_is_isolated(self):
+        self.s.create('old', 'a', b'old', 1, start_ns=-(2**63))
+        self.s.create('other', 'b', b'normal', 10)
+        self.assertEqual(self.s.tick(), 1)
+        self.assertEqual(self.q.counts('a'), {})
+        self.assertEqual(self.q.counts('b'), {'ready': 1})
+        self.assertEqual(OzmaQueueSchedule(self.q).tick(), 0)
 
     def test_missed_overlap_pause_cancel(self):
         self.s.create("s", "c", b"x", 10, start_ns=95, grace_ns=0)

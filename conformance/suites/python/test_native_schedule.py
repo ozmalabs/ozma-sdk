@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 
 from ozma_sdk.ozmaqueue import OzmaQueue
@@ -83,22 +84,23 @@ class NativeScheduleTests(unittest.TestCase):
             self.schedule.create(
                 "c%02d" % i, "native", b"x", 86400_000_000_000, start_ns=self.now
             )
-        commands = [[BINARY, self.path] for _ in range(4)]
-        processes = [
-            subprocess.Popen(
-                c, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
-            )
-            for c in commands
-        ]
-        for p in processes:
-            p.stdin.write(json.dumps({"operation": "tick", "args": {}}))
-            p.stdin.close()
-        python_count = self.schedule.tick()
-        native_count = 0
-        for p in processes:
-            output = p.stdout.read()
-            self.assertEqual(p.wait(timeout=5), 0)
-            native_count += json.loads(output)["body"]["enqueued"]
+        with ExitStack() as stack:
+            processes = [
+                stack.enter_context(subprocess.Popen(
+                    [BINARY, self.path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+                ))
+                for _ in range(4)
+            ]
+            for p in processes:
+                p.stdin.write(json.dumps({"operation": "tick", "args": {}}))
+                p.stdin.close()
+            python_count = self.schedule.tick()
+            native_count = 0
+            for p in processes:
+                self.assertEqual(p.wait(timeout=5), 0)
+                response = json.load(p.stdout)
+                self.assertEqual(response['status'], 200)
+                native_count += response["body"]["enqueued"]
         self.assertEqual(python_count + native_count, 20)
         self.assertEqual(self.queue.counts("native").get("ready"), 20)
 

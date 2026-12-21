@@ -143,6 +143,13 @@ fn tick(db: &mut Connection, args: &Value) -> Result<Value, u16> {
             if latest < 0 {
                 continue;
             }
+            // A pre-epoch anchor can exhaust the signed tick counter before the deadline.
+            let Ok(t) = i64::try_from(latest) else {
+                tx.execute("UPDATE ozma_schedules SET cancelled=1 WHERE id=?1", [&id])
+                    .map_err(|_| 503u16)?;
+                skipped += 1;
+                continue;
+            };
             let due = anchor as i128 + latest * int as i128;
             // A final representable occurrence must not block other schedules.
             let next = i64::try_from(due + int as i128).ok();
@@ -155,7 +162,6 @@ fn tick(db: &mut Connection, args: &Value) -> Result<Value, u16> {
                 skipped += 1;
                 continue;
             }
-            let t = i64::try_from(latest).map_err(|_| 503u16)?;
             if single != 0 {
                 let p: Option<i64> = tx
                     .query_row(

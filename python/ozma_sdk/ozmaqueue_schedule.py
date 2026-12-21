@@ -11,7 +11,7 @@ class OzmaQueueSchedule:
 
     def __init__(self, queue):
         self.queue = queue
-        with closing(sqlite3.connect(queue.path)) as db:
+        with closing(sqlite3.connect(queue.path)) as db, db:
             db.executescript("""CREATE TABLE IF NOT EXISTS ozma_schedules(
                 id TEXT PRIMARY KEY, channel TEXT NOT NULL, body BLOB NOT NULL,
                 interval_ns INTEGER NOT NULL, anchor_ns INTEGER NOT NULL,
@@ -21,6 +21,7 @@ class OzmaQueueSchedule:
                 CREATE TABLE IF NOT EXISTS ozma_schedule_ticks(
                 schedule_id TEXT NOT NULL, tick INTEGER NOT NULL,
                 PRIMARY KEY(schedule_id,tick));""")
+            db.execute("BEGIN IMMEDIATE")
             columns = {r[1] for r in db.execute("PRAGMA table_info(ozma_schedules)")}
             if "next_ns" not in columns:
                 db.execute("ALTER TABLE ozma_schedules ADD COLUMN next_ns INTEGER")
@@ -112,9 +113,9 @@ class OzmaQueueSchedule:
     def tick(self, *, limit=100):
         if type(limit) is not int or not 1 <= limit <= 10000:
             raise ValueError("invalid tick limit")
-        now = self.queue.clock()
         count = 0
         with self.queue._tx() as db:
+            now = self.queue.clock()
             rows = db.execute(
                 "SELECT id,channel,interval_ns,anchor_ns,grace_ns,single_flight,next_ns FROM ozma_schedules WHERE paused=0 AND cancelled=0 AND next_ns<=? ORDER BY next_ns,id LIMIT ?",
                 (now, limit),
@@ -123,11 +124,20 @@ class OzmaQueueSchedule:
                 latest = (now - anchor) // interval
                 if latest < 0:
                     continue
+                if latest > 2**63 - 1:
+                    # A pre-epoch anchor can exhaust the signed tick counter first.
+                    db.execute("UPDATE ozma_schedules SET cancelled=1 WHERE id=?", (sid,))
+                    continue
                 due = anchor + latest * interval
                 next_ns = anchor + (latest + 1) * interval
-                db.execute(
-                    "UPDATE ozma_schedules SET next_ns=? WHERE id=?", (next_ns, sid)
-                )
+                # Match the native scheduler: finish the last representable tick
+                # without binding an overflowing deadline or replaying it on reopen.
+                if next_ns > 2**63 - 1:
+                    db.execute("UPDATE ozma_schedules SET cancelled=1 WHERE id=?", (sid,))
+                else:
+                    db.execute(
+                        "UPDATE ozma_schedules SET next_ns=? WHERE id=?", (next_ns, sid)
+                    )
                 if now - due > grace:
                     continue
                 occurrence = self.occurrence_id(sid, latest)

@@ -51,6 +51,35 @@ fn failed_enqueue_rolls_back_schedule_advance_and_tick() {
 }
 
 #[test]
+fn exhausted_tick_counter_does_not_rollback_other_jobs() {
+    let mut db = db();
+    for (id, start) in [("old", i64::MIN), ("normal", 0)] {
+        schedule::dispatch(
+            &mut db,
+            "create",
+            &json!({"id":id,"channel":"jobs","body":[1],"interval_ns":1,"start_ns":start}),
+        )
+        .unwrap();
+    }
+    let result = schedule::dispatch(&mut db, "tick", &json!({})).unwrap();
+    assert_eq!(result, json!({"enqueued":1,"skipped":1}));
+    let cancelled: bool = db
+        .query_row(
+            "SELECT cancelled FROM ozma_schedules WHERE id='old'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(cancelled);
+    let ticks: String = db
+        .query_row("SELECT schedule_id FROM ozma_schedule_ticks", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(ticks, "normal");
+}
+
+#[test]
 fn single_flight_skips_active_occurrence_then_catches_up() {
     let mut db = db();
     schedule::dispatch(
