@@ -1,0 +1,344 @@
+# SPDX-License-Identifier: MIT
+"""Opt-in isolated control-plane integration; never reads kubeconfig or contacts a configured service."""
+
+import http.client
+import json
+import os
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+
+from ozma_sdk.delta_etcd import EtcdLeases
+from ozma_sdk.delta_kube import Kubernetes, KubernetesError
+from ozma_sdk.delta_rollout import ReplicaFloor
+from ozma_sdk.delta_scheduler import Schedule
+from ozma_sdk.ozma_delta import DeploymentPolicy, Infrastructure, Ledger, Operations
+
+
+def endpoints(count):
+    sockets = []
+    try:
+        for _ in range(count):
+            sock = socket.socket()
+            sockets.append(sock)
+            sock.bind(('127.0.0.1', 0))
+        return [s.getsockname()[1] for s in sockets]
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+@unittest.skipUnless(
+    os.getenv('OZMA_TEST_CONTROL_PLANE') == '1' and shutil.which('etcd'), 'opt-in local etcd'
+)
+class ControlPlane(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def start(self, name, args):
+        log = self.root / (name + '.log')
+        with log.open('wb') as output:
+            proc = subprocess.Popen(
+                args,
+                cwd=self.root,
+                env={'PATH': os.environ['PATH'], 'HOME': str(self.root)},
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+
+        def stop():
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(8)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+        self.addCleanup(stop)
+        return proc, log
+
+    def ready(self, proc, log, port, context=None):
+        deadline = time.monotonic() + 30
+        while proc.poll() is None and time.monotonic() < deadline:
+            try:
+                client = (
+                    http.client.HTTPSConnection('127.0.0.1', port, context=context, timeout=1)
+                    if context
+                    else http.client.HTTPConnection('127.0.0.1', port, timeout=1)
+                )
+                with closing(client):
+                    client.request('GET', '/readyz' if context else '/health')
+                    if client.getresponse().status == 200:
+                        return
+            except (OSError, http.client.HTTPException):
+                pass
+            time.sleep(0.1)
+        self.fail(log.read_text()[-1600:])
+
+    def cluster(self, n):
+        ports = endpoints(2 * n)
+        peers = [f'http://127.0.0.1:{p}' for p in ports[n:]]
+        nodes = [f'http://127.0.0.1:{p}' for p in ports[:n]]
+        members = ','.join(f'm{i}={p}' for i, p in enumerate(peers))
+        processes = []
+        for i, node in enumerate(nodes):
+            processes.append(
+                self.start(
+                    f'm{i}',
+                    [
+                        'etcd',
+                        '--name',
+                        f'm{i}',
+                        '--data-dir',
+                        f'data{i}',
+                        '--listen-client-urls',
+                        node,
+                        '--advertise-client-urls',
+                        node,
+                        '--listen-peer-urls',
+                        peers[i],
+                        '--initial-advertise-peer-urls',
+                        peers[i],
+                        '--initial-cluster',
+                        members,
+                    ],
+                )
+            )
+        for i, (proc, log) in enumerate(processes):
+            self.ready(proc, log, ports[i])
+        return nodes, processes
+
+    def test_quorum(self):
+        nodes, processes = self.cluster(3)
+        clients = [EtcdLeases(url) for url in nodes]
+
+        def contender(i):
+            try:
+                return clients[i].acquire('demo', f'client{i}', 30_000_000_000)
+            except ValueError:
+                return None
+
+        with ThreadPoolExecutor(3) as pool:
+            winners = [item for item in pool.map(contender, range(3)) if item]
+        self.assertEqual(len(winners), 1)
+        old = winners[0]
+        processes[0][0].terminate()
+        processes[0][0].wait(10)
+        clients[1].check(old)
+        clients[2].release(old)
+        new = clients[1].acquire('demo', 'next', 30_000_000_000)
+        self.assertGreater(new.fence, old.fence)
+        with self.assertRaises(ValueError):
+            clients[2].release(old)
+        clients[2].check(new)
+        with self.assertRaises(ValueError):
+            clients[2].release(replace(new, token='wrong'))
+        clients[1].release(new)
+        short = clients[1].acquire('demo', 'old', 1_000_000_000)
+        deadline = time.monotonic() + 15
+        # Local expiry is conservative. Wait for the quorum to remove the leased key.
+        while time.monotonic() < deadline:
+            try:
+                fresh = clients[2].acquire('demo', 'new', 10_000_000_000)
+                break
+            except ValueError as error:
+                self.assertIn('active lease', str(error))
+                time.sleep(0.2)
+        else:
+            self.fail('lease did not expire')
+        with self.assertRaises(ValueError):
+            clients[2].check(short)
+        self.assertGreater(fresh.fence, short.fence)
+        with self.assertRaises(ValueError):
+            clients[1].release(short)
+        clients[2].release(fresh)
+
+    def identity(self):
+        def openssl(*args):
+            subprocess.run(['openssl', *args], cwd=self.root, capture_output=True, check=True, timeout=15)
+
+        openssl(
+            'req',
+            '-x509',
+            '-newkey',
+            'rsa:2048',
+            '-nodes',
+            '-days',
+            '1',
+            '-subj',
+            '/CN=demo-ca',
+            '-keyout',
+            'ca.key',
+            '-out',
+            'ca.pem',
+        )
+        for name, subject in [('server', '/CN=localhost'), ('test', '/CN=fixture/O=system:masters')]:
+            openssl(
+                'req',
+                '-newkey',
+                'rsa:2048',
+                '-nodes',
+                '-keyout',
+                name + '.key',
+                '-out',
+                name + '.csr',
+                '-subj',
+                subject,
+            )
+            (self.root / 'ext').write_text(
+                'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n'
+                if name == 'server'
+                else 'extendedKeyUsage=clientAuth\n'
+            )
+            openssl(
+                'x509',
+                '-req',
+                '-in',
+                name + '.csr',
+                '-CA',
+                'ca.pem',
+                '-CAkey',
+                'ca.key',
+                '-CAcreateserial',
+                '-days',
+                '1',
+                '-out',
+                name + '.pem',
+                '-extfile',
+                'ext',
+            )
+        context = ssl.create_default_context(cafile=self.root / 'ca.pem')
+        context.load_cert_chain(self.root / 'test.pem', self.root / 'test.key')
+        return context
+
+    @unittest.skipUnless(
+        shutil.which('kube-apiserver') and shutil.which('openssl'), 'requires Kubernetes API and OpenSSL'
+    )
+    def test_scale(self):
+        nodes, _ = self.cluster(1)
+        context = self.identity()
+        port = endpoints(1)[0]
+        proc, log = self.start(
+            'api',
+            [
+                'kube-apiserver',
+                '--bind-address=127.0.0.1',
+                '--advertise-address=127.0.0.1',
+                f'--secure-port={port}',
+                f'--etcd-servers={nodes[0]}',
+                '--service-cluster-ip-range=10.96.0.0/24',
+                '--anonymous-auth=false',
+                '--authorization-mode=RBAC',
+                '--client-ca-file=ca.pem',
+                '--tls-cert-file=server.pem',
+                '--tls-private-key-file=server.key',
+                '--service-account-key-file=server.key',
+                '--service-account-signing-key-file=server.key',
+                '--service-account-issuer=https://fixture.invalid',
+                '--cert-dir=certs',
+                '--audit-log-path=-',
+                '--allow-privileged=false',
+            ],
+        )
+        self.ready(proc, log, port, context)
+
+        def fixture(method, path, obj):
+            with closing(
+                http.client.HTTPSConnection('127.0.0.1', port, context=context, timeout=8)
+            ) as client:
+                client.request(
+                    method, path, body=json.dumps(obj), headers={'Content-Type': 'application/json'}
+                )
+                response = client.getresponse()
+                data = json.loads(response.read())
+                self.assertIn(response.status, (200, 201), data.get('message'))
+                return data
+
+        path = '/apis/apps/v1/namespaces/default/deployments'
+        labels = {'app': 'test'}
+        obj = fixture(
+            'POST',
+            path,
+            {
+                'apiVersion': 'apps/v1',
+                'kind': 'Deployment',
+                'metadata': {'name': 'api'},
+                'spec': {
+                    'replicas': 1,
+                    'selector': {'matchLabels': labels},
+                    'template': {
+                        'metadata': {'labels': labels},
+                        'spec': {'containers': [{'name': 'api', 'image': 'fixture.invalid/no-runtime'}]},
+                    },
+                },
+            },
+        )
+        uid = obj['metadata']['uid']
+        client = Kubernetes(f'https://127.0.0.1:{port}', context=context)
+        policy = DeploymentPolicy(
+            'scale/1',
+            lambda op, actor, plan: (op, actor) in {('approve', 'alice'), ('apply', 'bob')},
+            lambda plan, actual: actual == plan['desired'],
+        )
+        journal = Infrastructure(self.root / 'journal', uid, policy=policy)
+        leases = EtcdLeases(nodes[0])
+        ops = Operations(
+            Ledger(self.root / 'ledger'),
+            leases,
+            journal,
+            obligation='floor/2',
+            grace_ns=0,
+            max_age_ns=60_000_000_000,
+        )
+        target = ReplicaFloor(ops, client, 'default', 'api', uid, 2)
+        target.sample()
+        self.assertEqual(ops.status()['status'], 'unknown')
+
+        def available(deployment, n):
+            deployment['status'] = {
+                'observedGeneration': deployment['metadata']['generation'],
+                'availableReplicas': n,
+                'replicas': n,
+                'readyReplicas': n,
+            }
+            return fixture('PUT', path + '/api/status', deployment)
+
+        prior = available(obj, 1)
+        schedule = Schedule(self.root / 'jobs')
+        schedule.register('sample', 10**9)
+        self.assertTrue(schedule.run_due({'sample': target.sample}, lease_ns=10**10)['sample'])
+        point = ops.status()['point']
+        proposal = target.propose(point)
+        approval = journal.approve(proposal, reviewer='alice')
+        with self.assertRaisesRegex(ValueError, 'already proposed'):
+            target.propose(point)
+        lease = leases.acquire(uid, 'bob', 30_000_000_000)
+        result = target.apply(point, approval, actor='bob', lease=lease)
+        self.assertTrue(result['converged'])
+        current = client.read('default', 'api')
+        self.assertEqual(current['spec']['replicas'], 2)
+        self.assertEqual(current['metadata']['annotations']['ozma.dev/fence'], str(lease.fence))
+        for version, fence in [
+            (prior['metadata']['resourceVersion'], lease.fence + 1),
+            (current['metadata']['resourceVersion'], lease.fence),
+        ]:
+            with self.assertRaises(KubernetesError):
+                client.scale('default', 'api', uid=uid, version=version, replicas=3, fence=fence)
+        target.sample()
+        self.assertEqual(ops.status()['status'], 'unknown')
+        available(current, 2)
+        final = target.sample()
+        self.assertIn(final, ops.ledger.impact(ops.project()))
+        self.assertEqual(ops.status()['status'], 'healthy')
+        leases.release(lease)

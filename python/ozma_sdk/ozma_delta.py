@@ -10,9 +10,13 @@ from . import (
     delta_fidelity,
 )
 from .coauthor import Conflict, Document
+from .delta_etcd import EtcdLeases
+from .delta_kube import Kubernetes
 from .delta_lease import Leases
 from .delta_ledger import Ledger
 from .delta_operations import Operations, deployment_status
+from .delta_rollout import ReplicaFloor
+from .delta_scheduler import Schedule
 from .delta_sync import Endpoint, Sync
 from .infrastructure import DeploymentPolicy, Infrastructure
 from .ozmafs_objects import object_delta
@@ -25,10 +29,14 @@ __all__ = [
     'DeploymentPolicy',
     'Document',
     'Endpoint',
+    'EtcdLeases',
     'Infrastructure',
+    'Kubernetes',
     'Leases',
     'Ledger',
     'Operations',
+    'ReplicaFloor',
+    'Schedule',
     'Sessions',
     'SnapshotStore',
     'Sync',
