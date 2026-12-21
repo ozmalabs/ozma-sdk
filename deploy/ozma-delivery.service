@@ -1,0 +1,39 @@
+[Unit]
+Description=Ozma Delivery service (experimental loopback deployment)
+Documentation=file:/opt/ozma/share/doc/ozma-delivery/README.md
+After=network.target
+
+[Service]
+Type=simple
+User=ozma-delivery
+Group=ozma-delivery
+StateDirectory=ozma-delivery
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/ozma-delivery
+UMask=0077
+ExecStart=/opt/ozma/venv/bin/python -m ozma_sdk.delivery serve /var/lib/ozma-delivery/host --port 18766 --projection-provider /opt/ozma/bin/ozma-projections
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+KillSignal=SIGTERM
+LimitNOFILE=4096
+LimitNPROC=128
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

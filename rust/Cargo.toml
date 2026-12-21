@@ -9,6 +9,7 @@ members = [
     "crates/ozma-component-signing",
     "crates/ozma-crypto-suite",
     "ozma-interaction",
+    "crates/ozma-projections",
 ]
 
 [workspace.package]

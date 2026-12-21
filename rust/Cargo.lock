@@ -994,6 +994,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-projections"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ozmapack"
 version = "0.1.0"
 dependencies = [

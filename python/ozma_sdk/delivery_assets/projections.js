@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   window.ozmaProjections = (host, api) => {
+    let liveCleanup = null;
     let alive = true,
       sequence = 0,
       timer = null,
@@ -34,7 +35,9 @@
       timer = null;
       poll.checked = false;
     };
-    const leave = () => !edit || confirm("Discard unsaved changes?");
+    const leave = () =>
+      (!edit || confirm("Discard unsaved changes?")) &&
+      (!liveCleanup?.canLeave || liveCleanup.canLeave());
     host.canLeave = leave;
     const call = async (op, args) => {
       const seq = ++sequence;
@@ -78,6 +81,8 @@
       say(`${r.source || key} — revision ${r.revision || "unknown"}`);
     };
     root.append(el("h1", "Ozma projections"), status);
+    if (typeof window.ozmaLivePanel === "function")
+      liveCleanup = window.ozmaLivePanel(root, api);
     for (const [label, key] of [
       ["Catalog", "catalog"],
       ["OzmaQueue", "queue"],
@@ -311,6 +316,7 @@
       alive = false;
       ++sequence;
       clearInterval(timer);
+      liveCleanup?.();
     };
   };
 })();

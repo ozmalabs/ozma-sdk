@@ -1,0 +1,43 @@
+name: Live projections
+
+on:
+  push:
+    paths:
+      - 'rust/crates/ozma-projections/**'
+      - 'rust/Cargo.*'
+      - 'python/ozma_sdk/delivery*.py'
+      - 'python/ozma_sdk/delivery_assets/**'
+      - 'conformance/suites/python/test_delivery_live.py'
+      - '.github/workflows/live-projections.yml'
+  pull_request:
+    paths:
+      - 'rust/crates/ozma-projections/**'
+      - 'rust/Cargo.*'
+      - 'python/ozma_sdk/delivery*.py'
+      - 'python/ozma_sdk/delivery_assets/**'
+      - 'conformance/suites/python/test_delivery_live.py'
+      - '.github/workflows/live-projections.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  live-projections:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Test projections crate
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections
+      - name: Build projections provider
+        run: cargo build --release --locked --manifest-path rust/Cargo.toml -p ozma-projections
+      - name: Run delivery tests
+        env:
+          PYTHONPATH: python
+          OZMA_PROJECTION_PROVIDER: ${{ github.workspace }}/rust/target/release/ozma-projections
+        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py

@@ -33,7 +33,29 @@ Board history shows prior revisions. Current members can see earlier revisions a
 
 ### Resources
 
-Live projections in **Resources** are read-only; personal OzmaDS documents are editable. **Catalog** grants are limited to 100 resources. **OzmaQueue** is limited to 50 of the user's own events within the recent 500-event outbox. Ozagia access requires a dedicated grant and a configured service. Use **Edit copy** to make a local editable copy; it does not write changes back to the resource. When Live polling is selected, projections refresh every 5 seconds.
+Live projections in **Resources** are read-only; personal OzmaDS documents are editable. **Catalog** grants are limited to 100 resources. **OzmaQueue** is limited to 50 of the user's own events within the recent 500-event outbox. Ozagia access requires a dedicated grant and a configured service. Use **Edit copy** to make a local editable copy; it does not write changes back to the resource. When Live polling is selected, diagrams refresh every 5 seconds. This polling is separate from the **Refresh live** action in the **Live resources** panel: refresh is explicit and on demand, not part of the diagram polling loop. Live mutability is optional and remains disabled unless an operator configures both a trusted projection provider and a grant. The default behavior is read-only.
+
+With live mutability enabled, an owner can use **Notes** to submit a draft proposal exchanging notes for a resource, scoped to the authenticated principal, drawing revision, and expected notes version. This is a narrow proposal operation, not general resource editing. Local annotations and **Simulate** remain local and do not write to resources. A projection grant is not permission to write directly through the Notes application; direct Notes app writes remain separately governed by that application's own authorization.
+
+An operator grants the feature with the CLI projection-policy command, for example:
+
+```sh
+projection-policy ROOT --user alice --edit --control
+```
+
+The policy replaces the prior grant for that user; invoking it with no flags disables the grant. A grant is tied to the applicable deployment, user, and resource/pin context. Pin changes or grant changes invalidate the grant and any associated authorization state; reconfigure deliberately after such changes.
+
+The server may be configured with `--projection-provider /absolute/path/to/ozma-projections`. This must be an operator-installed, trusted on-demand Rust binary, built from the repository with:
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml -p ozma-projections
+```
+
+The server invokes the provider with JSON on stdin and a SQLite path as an argument. Treat both the executable and its database access as trusted operator-controlled inputs; this is not a browser-supplied command or a general-purpose plugin interface. The provider is invoked on demand, not by the five-second diagram poll.
+
+The Live resources panel exposes at most 50 recent, ready `delivery.state` events belonging to the current user's own Notes. The owner may request pause or resume using an expected boolean state. This expected-state check is not a lease or broker control, and an ABA transition is possible (the state may change away and back between observation and request). It does not grant access to other users' events or provide general queue administration.
+
+Writes use version/generation checks and a receipt recorded transactionally with the change. A replay is accepted only while the caller remains authorized, and returns the recorded result rather than applying the operation again. The notes value is limited to 60,000 bytes and the wire request to 128 KiB. The ledger and outbox update roll back together on failure. If the configured destination queue policy cannot accept the operation, the service fails closed with HTTP 503; it does not silently fall back to a local or untracked write. Receipts are retained without garbage collection so replay protection is not weakened by expiry.
 
 JSON transfer supports importing and exporting JSON documents. **OzmaDS** personal-key publishing and loading uses conditional ETag writes. **Ocelot Graph/Seed** JSON handling is local-reference-only and limited to 500 total nodes plus edges; it does not invoke an Ocelot engine.
 

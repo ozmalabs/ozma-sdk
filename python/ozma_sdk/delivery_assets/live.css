@@ -1,0 +1,35 @@
+.ozlive {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #aab4c3;
+  border-radius: 0.75rem;
+  background: #f7f9fc;
+  color: #172033;
+}
+.ozlive h2 {
+  margin-top: 0;
+}
+.ozlive section,
+.ozlive article {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid #d4dae4;
+  border-radius: 0.5rem;
+  background: white;
+}
+.ozlive button {
+  margin: 0.3rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.35rem;
+  cursor: pointer;
+}
+.ozlive textarea {
+  display: block;
+  width: min(100%, 48rem);
+  min-height: 5rem;
+  box-sizing: border-box;
+  font: inherit;
+}
+.ozlive p {
+  white-space: pre-wrap;
+}

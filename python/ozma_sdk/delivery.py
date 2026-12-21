@@ -28,7 +28,7 @@ from . import delivery_records
 from .delta_ledger import Ledger
 from .ozmaqueue import OzmaQueue
 from .delivery_ozagia import invoke as ozagia_invoke
-from . import delivery_boards, delivery_projections
+from . import delivery_boards, delivery_projections, delivery_live
 
 KINDS = (
     "calculator",
@@ -506,6 +506,37 @@ class Handler(BaseHTTPRequestHandler):
                         body["args"],
                         queue=self.server.queue,
                     )
+                elif body["operation"] in ("live", "edit", "control"):
+                    try:
+                        result = delivery_live.invoke(
+                            self.server.projection_provider,
+                            self.server.root,
+                            self.user,
+                            self.pin,
+                            body["operation"],
+                            body["args"],
+                            self.server.workers,
+                        )
+                    except PermissionError:
+                        raise Denied(403) from None
+                    except OverflowError:
+                        raise Denied(413) from None
+                    except BlockingIOError:
+                        raise Denied(503) from None
+                    except Exception:
+                        raise Denied(502) from None
+                    status, payload = result["status"], result["body"]
+                    if status != 200:
+                        raise Denied(
+                            status if status in (400, 403, 409, 413, 503) else 502
+                        ) from None
+                    if isinstance(payload, dict):
+                        payload = {
+                            **payload,
+                            "principal": self.user,
+                            "revision": revision,
+                        }
+                    return self.reply(200, payload)
                 else:
                     result = delivery_projections.invoke(
                         self.server, self.db, self.user, body["operation"], body["args"]
@@ -733,18 +764,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Host(ThreadingHTTPServer):
-    def __init__(self, root, port, *, tls=None, ozagia=None):
+    def __init__(self, root, port, *, tls=None, ozagia=None, projection_provider=None):
         Ledger(root / "host.sqlite")
         self.queue = OzmaQueue(root / "host.sqlite")
         with closing(connect(root)) as db:
             delivery_boards.ensure(db)
+            delivery_live.ensure(db)
         with closing(connect(root)) as db:
             db.execute(
                 "CREATE INDEX IF NOT EXISTS delivery_scope ON delta_ledger(scope,seq)"
             )
         self.scheme = "https://" if tls else "http://"
         self.workers = threading.BoundedSemaphore(2)
-        self.root = root
+        self.root = root.resolve()
         if ozagia is not None:
             if not isinstance(ozagia, dict):
                 raise ValueError("invalid Ozagia bindings")
@@ -764,6 +796,13 @@ class Host(ThreadingHTTPServer):
                 ports.append(value["port"])
             if len(ports) != len(set(ports)):
                 raise ValueError("duplicate Ozagia ports")
+        if projection_provider is not None and (
+            not Path(os.fspath(projection_provider)).is_absolute()
+            or not Path(os.fspath(projection_provider)).is_file()
+            or not os.access(os.fspath(projection_provider), os.X_OK)
+        ):
+            raise ValueError("projection provider must be an executable absolute path")
+        self.projection_provider = projection_provider
         self.ozagia = ozagia
         self.started = time.monotonic()
         self.slots = threading.BoundedSemaphore(8)
@@ -784,6 +823,7 @@ class Host(ThreadingHTTPServer):
                 "sheets.css",
                 "design.css",
                 "draw.css",
+                "live.css",
                 "boards.css",
                 "ozagia.css",
             )
@@ -800,6 +840,8 @@ class Host(ThreadingHTTPServer):
                 "draw.js",
                 "boards.js",
                 "graphio.js",
+                "proposals.js",
+                "live.js",
                 "projections.js",
                 "office.js",
                 "ozagia.js",
@@ -834,7 +876,7 @@ class Host(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True, dest="action")
-    for task in ("init", "serve", "admit", "revoke", "bundle"):
+    for task in ("init", "serve", "admit", "revoke", "bundle", "projection-policy"):
         p = sub.add_parser(task)
         p.add_argument("root", type=Path)
         if task == "init":
@@ -844,11 +886,16 @@ def main():
             p.add_argument("--cert")
             p.add_argument("--key")
             p.add_argument("--ozagia-config", type=Path)
+            p.add_argument("--projection-provider")
         elif task == "revoke":
             p.add_argument("--user", required=True)
             p.add_argument("--app", required=True)
         elif task == "bundle":
             p.add_argument("manifest", type=Path)
+        elif task == "projection-policy":
+            p.add_argument("--user", required=True)
+            p.add_argument("--edit", action="store_true")
+            p.add_argument("--control", action="store_true")
         else:
             p.add_argument("image", type=Path)
             p.add_argument("--pin", required=True)
@@ -862,6 +909,24 @@ def main():
         admit(a.root, a.image, a.pin, a.app, a.user, capabilities=a.capability)
     elif a.action == "bundle":
         print(json.dumps(bundle(a.root, json.loads(a.manifest.read_text()))))
+    elif a.action == "projection-policy":
+        with closing(connect(a.root)) as db:
+            delivery_live.ensure(db)
+            db.execute("BEGIN IMMEDIATE")
+            if any(
+                not db.execute(
+                    "SELECT 1 FROM grants WHERE name=? AND app=? AND capability=app",
+                    (a.user, app),
+                ).fetchone()
+                for app in ("notes", "draw")
+            ):
+                db.rollback()
+                parser.error("user must have notes and draw capabilities")
+            db.execute(
+                "INSERT INTO live_policy VALUES(?,1,?,?) ON CONFLICT(name) DO UPDATE SET generation=generation+1,edit=excluded.edit,control=excluded.control",
+                (a.user, int(a.edit), int(a.control)),
+            )
+            db.commit()
     elif a.action == "revoke":
         with closing(connect(a.root)) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -885,7 +950,13 @@ def main():
         if a.ozagia_config:
             bindings = json.loads(a.ozagia_config.read_text())
 
-        with Host(a.root, a.port, tls=tls, ozagia=bindings) as host:
+        with Host(
+            a.root,
+            a.port,
+            tls=tls,
+            ozagia=bindings,
+            projection_provider=a.projection_provider,
+        ) as host:
             print(
                 json.dumps({"url": f"{host.scheme}127.0.0.1:{host.server_port}"}),
                 flush=True,
