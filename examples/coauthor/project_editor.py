@@ -70,4 +70,14 @@ def project_request(root, registry, actor, body):
         if item.get('status') == 'open':
             items.append({**item, 'diff': changes.diff(actor, key, point=item['point'])})
     plan = changes.read(actor, 'plan')
-    return {'items': [plan, *items], 'chart': projects.view(actor, 'plan', point=plan['point'])['gantt']}
+    view = projects.view(actor, 'plan', point=plan['point'])
+    return {
+        'items': [plan, *items],
+        'chart': view['gantt'],
+        'columns': view['board']['columns'],
+        'results': view['results'],
+        'history': [
+            {'version': r['version'], 'actor': r['actor'], 'title': r['value']['plan']['title']}
+            for r in changes.history(actor, 'plan')
+        ],
+    }

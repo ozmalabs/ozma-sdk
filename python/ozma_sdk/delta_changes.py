@@ -84,6 +84,10 @@ class Changes:
         )
 
     def _validate(self, db, actor, key, kind, old, value):
+        if kind == 'delegation':
+            from .delta_federation import check_grant
+
+            check_grant(value)
         if kind == 'contract':
             from .delta_acceptance import validate_contract
 
@@ -111,16 +115,18 @@ class Changes:
         if self.admit(actor, key, kind, deepcopy(old), deepcopy(value)) is not True:
             raise ValueError('admission declined')
 
-    def _relation(self, db, actor, value):
+    def _relation(self, db, actor, value, visited=None):
         from .delta_relations import anchor, validate_relation
 
         validate_relation(value)
+        if visited is None:
+            visited = set()
         for end in ('source', 'target'):
             pin = value[end]
             record = self._get(db, pin['id'], _label(pin['point']))
-            if record['kind'] == 'relation':
-                raise ValueError('anchor the underlying resource directly')
-            self._access(db, actor, 'read', record, historical=True)
+            if record['point'] not in visited:
+                visited.add(record['point'])
+                self._access(db, actor, 'read', record, historical=True, visited=visited)
             if _json(anchor(record, pin['path'])) != _json(pin):
                 raise ValueError('anchor differs from authoritative revision')
 
@@ -165,7 +171,7 @@ class Changes:
                 result.append(record)
             return result
 
-    def _access(self, db, actor, action, record, *, historical=False):
+    def _access(self, db, actor, action, record, *, historical=False, visited=None):
         seen = set()
         desired = []
         while True:
@@ -175,11 +181,11 @@ class Changes:
             self._allow(actor, action, record['id'])
             if record['kind'] != 'proposal':
                 if record['kind'] == 'relation':
-                    self._relation(db, actor, record['value'])
+                    self._relation(db, actor, record['value'], visited)
                     for candidate in desired:
                         while 'desired' in candidate:
                             candidate = candidate['desired']
-                        self._relation(db, actor, candidate)
+                        self._relation(db, actor, candidate, visited)
                 if record['kind'] == 'project':
                     from .delta_projects import validate_resource
 

@@ -19,6 +19,8 @@ Device <code id="device"></code><br>Public key <code id="key"></code></details>
 <details><summary>Delivery project</summary>
 <button id="plan">Load project</button><span id="message" role="status"></span>
 <iframe title="Project schedule" sandbox style="width:100%;height:15rem"></iframe>
+<section><h3>Dependencies and operations</h3><div id="graph"></div><output id="activity"></output>
+<details><summary>Baseline history</summary><ol id="baselines"></ol></details></section>
 <div id="proposals"></div></details>
 <script type="module">
 import {browserDevice,forgetDevice} from '/device_store.js';
@@ -48,6 +50,19 @@ async function project(action){
     if(action)await call({project:true,...action});
     const result=await call({project:true,action:'read'});
     document.querySelector('iframe').srcdoc=result.chart;
+    const nodes=result.items[0].value.plan.nodes;
+    $('graph').replaceChildren();$('activity').textContent='';$('baselines').replaceChildren();
+    for(const item of result.history) node($('baselines'),'li',`${item.version} · ${item.title} · ${item.actor}`);
+    for(const [column,ids] of Object.entries(result.columns)){
+      for(const id of ids){
+        const info=nodes[id];
+        const button=node($('graph'),'button',`${id} · ${column}`);
+        button.onclick=()=>{
+          const next=Object.keys(nodes).filter(n=>nodes[n].parents.includes(id));
+          $('activity').textContent=`${id} · ${info.assignee} · ${info.capability} · Requires: ${info.parents.join(', ')||'none'} · Enables: ${next.join(', ')||'none'} · Result: ${result.results[id]||'pending'}`;
+        };
+      }
+    }
     $('proposals').replaceChildren();
     for(const item of result.items){
       const card=node($('proposals'),'article');

@@ -3,7 +3,23 @@
 
 import json
 
-KINDS = frozenset({'requires', 'realizes', 'alternative', 'excludes', 'maintains', 'compensates', 'verifies'})
+KINDS = frozenset(
+    {
+        'requires',
+        'realizes',
+        'alternative',
+        'excludes',
+        'maintains',
+        'compensates',
+        'verifies',
+        'supports',
+        'challenges',
+        'supersedes',
+        'commits',
+        'measures',
+        'depends_on',
+    }
+)
 
 
 def _path_value(record, path):

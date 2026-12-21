@@ -64,6 +64,9 @@ with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0),
             expect(carol.locator('#message')).to_have_text('Plan revision 1')
             carol.get_by_text('Approve', exact=True).click()
             expect(carol.locator('#message')).to_have_text('Plan revision 2')
+            carol.get_by_text('prepare · ready', exact=True).click()
+            expect(carol.locator('#activity')).to_contain_text('Enables: publish')
+            expect(carol.locator('#baselines li')).to_have_count(2)
             browser.close()
     finally:
         server.shutdown()
