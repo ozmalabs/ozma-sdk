@@ -83,6 +83,7 @@ class Provider:
     operations: dict
     render: Callable | None = None
     isolated_sha256: str | None = None
+    aperture: Callable | None = None
 
     def capabilities(self):
         actions = ['inspect', 'graph', 'validate', 'observe']
@@ -90,6 +91,11 @@ class Provider:
             actions += ['propose', 'preview']
         return {
             'format': self.name,
+            **(
+                {'aperture': {'resource_limit': None, 'page_bytes': 65536, 'eager_bytes': self.limit}}
+                if self.aperture
+                else {}
+            ),
             'limit': self.limit,
             'actions': actions,
             'operations': _json(self.operations),

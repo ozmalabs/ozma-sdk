@@ -2,6 +2,27 @@
 import pytest
 from ozma_sdk.ocelot_data import Graph, Seed
 from ozma_sdk.representations import Resource
+from io import BytesIO
+
+
+def test_streaming_aperture(monkeypatch):
+    from ozma_sdk import ocelot_aperture as api
+
+    monkeypatch.setattr(api, 'CHUNK', 7)
+    raw = b'{"id":"s", "graph":{"next_id":2,"nodes":[{"id":0,"type":"A","attrs":{"text":"a\\"[,"}}, {"id":1,"type":"B"}], "edges":[{"src":0,"type":"x","tgt":1}]}}'
+    with Seed.aperture(BytesIO(raw)) as view:
+        assert view.page('graph.nodes', limit=1)['next'] == 1
+        assert view.page('graph.nodes', budget=2)['items'][0]['omitted']
+        assert view.read('graph.nodes', 0, 0, 4) == b'{"id'
+        assert view.node(1, embedded=True)['type'] == 'B'
+        out = BytesIO()
+        view.render([{'op': 'set_attrs', 'id': 1, 'attrs': {'name': 'updated'}}], out, expected=view.revision)
+        assert out.getvalue().startswith(raw.split(b'{"id":1')[0])
+        assert Seed(out.getvalue()).data['graph']['nodes'][1]['attrs']['name'] == 'updated'
+        with pytest.raises(ValueError):
+            view.render([{'op': 'remove_node', 'id': 0}], out, expected=view.revision)
+        with pytest.raises(ValueError):
+            view.render([{'op': 'remove_node', 'id': 1}], out, expected='stale')
 
 
 def append(section, item):

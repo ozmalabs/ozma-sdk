@@ -121,6 +121,12 @@ class Graph:
         _validate(obj, self.schema == SEED)
 
     @classmethod
+    def aperture(cls, stream):
+        from .ocelot_aperture import Aperture
+
+        return Aperture(stream, cls)
+
+    @classmethod
     def create(cls):
         return cls.from_dict({'next_id': 0, 'nodes': [], 'edges': []})
 
@@ -259,4 +265,5 @@ def make(cls):
         lambda raw: cls(raw).inspect(),
         operations,
         render,
+        aperture=cls.aperture,
     )
