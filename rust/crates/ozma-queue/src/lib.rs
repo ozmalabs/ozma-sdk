@@ -1,3 +1,8 @@
+pub mod admin;
+pub mod control;
+pub mod schema;
+pub mod worker;
+
 use rusqlite::{OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 
