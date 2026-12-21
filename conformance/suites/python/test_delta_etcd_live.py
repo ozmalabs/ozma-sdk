@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Opt-in isolated control-plane integration; never reads kubeconfig or contacts a configured service."""
 
+import hashlib
 import http.client
 import json
 import os
@@ -19,13 +20,16 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
+from ozma_sdk.delta_archive import dump
 from ozma_sdk.delta_checkpoints import checkpoint
 from ozma_sdk.delta_dispatch import Dispatch
 from ozma_sdk.delta_etcd import EtcdLeases
 from ozma_sdk.delta_fenced import FencedConfig
 from ozma_sdk.delta_history import counts, project_run
 from ozma_sdk.delta_kube import Kubernetes, KubernetesError
+from ozma_sdk.delta_observer import Observer
 from ozma_sdk.delta_provider import FencedBlob, deployment_scale
+from ozma_sdk.delta_restore import restore
 from ozma_sdk.delta_rollout import ReplicaFloor
 from ozma_sdk.delta_scheduler import Schedule
 from ozma_sdk.delta_takeover import Takeover
@@ -156,6 +160,38 @@ class ControlPlane(unittest.TestCase):
         final = recovered.apply(observed, {'phase': 'verified'}, fresh)
         self.assertEqual(target.observe(), (final, {'phase': 'verified'}))
         successor.release(fresh)
+
+    def test_isolated_restore(self):
+        recipe = {
+            'schema': 'org.ozma.delta-workflow/1',
+            'run': 'restore',
+            'nodes': {'a': {'scope': 'config', 'parents': [], 'forward': 'apply', 'compensate': 'undo'}},
+        }
+        nodes, procs = self.cluster(1)
+        source = Takeover(recipe, EtcdLeases(nodes[0]), owner='original', ttl_ns=10**10)
+
+        def lost(*_):
+            raise TimeoutError
+
+        with self.assertRaises(TimeoutError):
+            source.run({'apply': lost})
+        checkpoint(source)
+        archive = dump(source)
+        digest = hashlib.sha256(archive).hexdigest()
+        procs[0][0].terminate()
+        procs[0][0].wait(10)
+        self.root = self.root / 'replacement'
+        self.root.mkdir()
+        nodes, _ = self.cluster(1)
+        destination = Takeover(recipe, EtcdLeases(nodes[0]), owner='new', ttl_ns=10**10)
+        self.assertEqual(restore(destination, archive, digest)['nodes']['a'], 'running')
+        with self.assertRaises(ValueError):
+            restore(destination, archive, digest)
+        with self.assertRaisesRegex(ValueError, 'reconciliation'):
+            destination.run({'apply': self.fail})
+        destination.reconcile('a', True, evidence='operator:checked')
+        destination.run({'apply': self.fail})
+        self.assertEqual(len(destination.status()['audit']), 2)
 
     def test_quorum(self):
         nodes, processes = self.cluster(3)
@@ -546,6 +582,14 @@ Takeover(json.loads(sys.argv[2]),leases,owner='child',ttl_ns=10**9).run({'put':p
             )
 
         coordinator.run({'up': handler(3)})
+        monitor = Observer(self.root / 'observation', 'deployment')
+
+        def observe():
+            return {'replicas': client.read('default', 'api')['spec']['replicas']}
+
+        self.assertEqual(monitor.sample(observe, {'replicas': 2})['status'], 'drifted')
         self.assertEqual(client.read('default', 'api')['spec']['replicas'], 3)
         coordinator.run({'down': handler(2)}, compensate=True)
+        self.assertEqual(monitor.sample(observe, {'replicas': 2})['status'], 'matched')
+        self.assertEqual(len(monitor.project(ops.ledger)), 2)
         self.assertEqual(client.read('default', 'api')['spec']['replicas'], 2)

@@ -71,6 +71,10 @@ class GridHandler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
+        if self.path == '/device_store.js':
+            return self.reply(
+                200, Path(__file__).with_name('device_store.js').read_bytes(), 'text/javascript'
+            )
         if self.path != '/':
             return self.send_error(404)
         self.reply(200, Path(__file__).with_name('grid.html').read_bytes(), 'text/html')

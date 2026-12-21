@@ -4,6 +4,7 @@
 from copy import deepcopy
 from graphlib import TopologicalSorter
 
+from .delta_archive import validate_history
 from .delta_journal import EtcdJournal
 from .delta_recipe import dependencies, validate
 from .delta_renew import Renewing
@@ -63,6 +64,9 @@ class Takeover:
     def status(self):
         state = self._load()[1]
         state['audit'].extend(self.journal.history(state['count']))
+        normalized = {**state, 'count': len(state['audit'])}
+        normalized.pop('packed', None)
+        validate_history(self.recipe, normalized, self.digest)
         return state
 
     def reconcile(self, name, success, *, evidence):

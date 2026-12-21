@@ -11,6 +11,7 @@ from . import (
 )
 from .coauthor import Conflict, Document
 from .delta_anchors import Anchor, Resource
+from .delta_archive import dump as archive_workflow
 from .delta_calc import evaluate, read_xlsx
 from .delta_checkpoints import checkpoint
 from .delta_controller import Observer
@@ -23,15 +24,20 @@ from .delta_etcd import EtcdLeases
 from .delta_events import envelope, verify_event
 from .delta_fenced import FencedConfig
 from .delta_graph_sync import GraphChanges
+from .delta_index import Index
 from .delta_kube import Kubernetes
 from .delta_lease import Leases
 from .delta_ledger import Ledger
 from .delta_media import media, media_resource, replace_media
+from .delta_meta import MetaChanges
+from .delta_observer import Observer as ProviderObserver
+from .delta_office_sync import OfficeSync
 from .delta_operations import Operations, deployment_status
 from .delta_projection import Projection
 from .delta_provider import FencedBlob, approved_apply, deployment_scale
 from .delta_replica import Replica
 from .delta_reports import report
+from .delta_restore import restore
 from .delta_rollout import ReplicaFloor
 from .delta_scheduler import Schedule
 from .delta_sharepoint import GraphDrive
@@ -41,6 +47,7 @@ from .delta_subscription import Subscription, pull, serve
 from .delta_sync import Endpoint, Sync
 from .delta_takeover import Takeover
 from .delta_tools import Ansible, OpenTofu
+from .delta_typed import calculate, cell_anchor
 from .delta_webhook import GraphWebhook
 from .delta_word import propose_word
 from .delta_word_patch import patch_docx
@@ -68,14 +75,18 @@ __all__ = [
     'GraphChanges',
     'GraphDrive',
     'GraphWebhook',
+    'Index',
     'Infrastructure',
     'Kubernetes',
     'Leases',
     'Ledger',
+    'MetaChanges',
     'Observer',
+    'OfficeSync',
     'OpenTofu',
     'Operations',
     'Projection',
+    'ProviderObserver',
     'Replica',
     'ReplicaFloor',
     'Resource',
@@ -90,6 +101,9 @@ __all__ = [
     'View',
     'Workflow',
     'approved_apply',
+    'archive_workflow',
+    'calculate',
+    'cell_anchor',
     'change_ir',
     'change_ir_git',
     'change_ir_storage',
@@ -113,6 +127,7 @@ __all__ = [
     'read_xlsx',
     'replace_media',
     'report',
+    'restore',
     'serve',
     'verify_event',
 ]

@@ -3,6 +3,7 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.meta-change/1","owner":"core","status":"draft","document":"schemas/core/meta-change-draft-1.schema.json","description":"Reviewable group of pinned ledger points and nested meta-change revisions."},
     {"id":"org.ozma.delta-workflow/1","owner":"core","status":"draft","document":"schemas/core/delta-workflow-draft-1.schema.json","description":"Portable OzmaDelta workflow dependency and compensation bindings."},
     {"id":"org.ozma.delta-event/1","owner":"core","status":"draft","document":"schemas/core/delta-event-draft-1.schema.json","description":"Signed OzmaDelta ledger record with ordered prerequisites."},
     {"id":"org.ozma.delta-fidelity/1","owner":"core","status":"draft","document":"schemas/core/delta-fidelity-draft-1.schema.json","description":"Optional scoped OzmaDelta fidelity windows and reconstruction prerequisites."},

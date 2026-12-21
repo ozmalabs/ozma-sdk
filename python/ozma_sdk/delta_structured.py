@@ -10,6 +10,7 @@ from . import delta_structure as structure
 from .coauthor import Conflict
 from .delta_blocks import ids, rearrange
 from .delta_merge import rebase_blocks
+from .delta_typed import calculate
 
 
 class Structured:
@@ -53,7 +54,7 @@ class Structured:
                 'proposal': item['id'],
                 'status': item['status'],
                 'revision': data['state']['revision'],
-                'kind': 'structure' if 'operations' in item else 'text',
+                'kind': 'structure' if 'operations' in item else 'typed' if 'bindings' in item else 'text',
                 'sequence': len(events) + 1,
             }
         )
@@ -133,16 +134,48 @@ class Structured:
                 raise Conflict('stale or unchanged target')
         return candidate
 
-    def propose(self, actor, base, edits):
+    def typed_snapshot(self, actor):
+        with closing(sqlite3.connect(self.path)) as db:
+            data = self._load(db, actor, 'read')
+            return {k: data.get(k) for k in ('state', 'bindings', 'calculation')}
+
+    def propose(self, actor, base, edits, *, receipt=None, bindings=None):
         edits = deepcopy(edits)
+        bindings = deepcopy(bindings)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('BEGIN IMMEDIATE')
             data = self._load(db, actor, 'edit')
-            self._check(data, base, edits)
+            if receipt is not None:
+                if type(receipt) is not str or not receipt.strip():
+                    raise ValueError('invalid proposal receipt')
+                previous = data.setdefault('receipts', {}).get(receipt)
+                if previous:
+                    item = data['reviews'][previous - 1]
+                    if (item['author'], item['base'], item['edits'], item.get('bindings')) != (
+                        actor,
+                        base,
+                        edits,
+                        bindings,
+                    ):
+                        raise Conflict('receipt reused for different proposal')
+                    return previous
+            if bindings is None:
+                self._check(data, base, edits)
+            else:
+                if type(base) is not int or base != data['state']['revision'] or type(edits) is not list:
+                    raise Conflict('typed baseline changed')
+                if not edits and data.get('bindings') == bindings:
+                    raise ValueError('unchanged bindings')
+                candidate = structure.replace(data['state'], edits)
+                calculate(candidate, bindings)
             ident = len(data['reviews']) + 1
             data['reviews'].append(
                 {'id': ident, 'author': actor, 'base': base, 'edits': edits, 'status': 'pending'}
             )
+            if receipt is not None:
+                data['receipts'][receipt] = ident
+            if bindings is not None:
+                data['reviews'][-1]['bindings'] = bindings
             self._record(data, data['reviews'][-1])
             self._save(db, data)
             return ident
@@ -165,8 +198,18 @@ class Structured:
                     data.setdefault('retired', []).extend(sorted(old - new))
                     for target in new - old:
                         data['changed'][target] = candidate['revision']
+                elif 'bindings' in item:
+                    if item['base'] != data['state']['revision']:
+                        raise Conflict('typed baseline changed')
+                    candidate = structure.replace(data['state'], item['edits'])
+                    data['bindings'] = item['bindings']
+                    data['typed_revision'] = candidate['revision']
                 else:
+                    if item['base'] < data.get('typed_revision', 0):
+                        raise Conflict('cell semantics changed')
                     candidate = self._check(data, item['base'], item['edits'])
+                if 'bindings' in data:
+                    data['calculation'] = calculate(candidate, data['bindings'])
                 if self.validate(deepcopy(candidate)) is not True:
                     raise ValueError('contract rejected proposal')
                 data['state'] = candidate

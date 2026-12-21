@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/meta-change-draft-1.schema.json",
+  "title": "OzmaDelta meta-change ledger reference",
+  "$defs": {"point": {"type":"string", "pattern":"^[0-9a-f]{64}$"}},
+  "type":"object",
+  "required":["id","revision","status"],
+  "properties": {
+    "id":{"type":"string","minLength":1},
+    "revision":{"type":"integer","minimum":1},
+    "status":{"enum":["open","approved","rejected","applied"]}
+  },
+  "oneOf":[
+    {"required":["author","title","members"],"properties":{
+      "status":{"const":"open"},"author":{"type":"string","minLength":1},"title":{"type":"string","minLength":1},
+      "members":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/point"}}
+    }},
+    {"required":["proposal","reviewer"],"properties":{
+      "status":{"enum":["approved","rejected"]},"proposal":{"$ref":"#/$defs/point"},"reviewer":{"type":"string","minLength":1}
+    }},
+    {"required":["proposal","reviewer","approval","actor","evidence"],"properties":{
+      "status":{"const":"applied"},"proposal":{"$ref":"#/$defs/point"},"approval":{"$ref":"#/$defs/point"},
+      "actor":{"type":"string","minLength":1},"reviewer":{"type":"string","minLength":1},
+      "evidence":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/point"},"additionalProperties":{"$ref":"#/$defs/point"}}
+    }}
+  ],
+  "unevaluatedProperties":false
+}

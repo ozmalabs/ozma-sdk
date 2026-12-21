@@ -10,17 +10,19 @@ table{margin:1rem 0} input{width:100%;box-sizing:border-box}del{color:#9d3131}in
 </style>
 <h1>Structured review</h1>
 <details open><summary>Enroll this tab with the local host</summary>
-<p>Verify the device ID and public key before enrollment. Reloading creates a new device.</p>
+<p>Verify this browser profile’s public key before enrollment. Revoke access with the host before removing the key.</p>
+<button id="forget">Forget local identity</button>
 Device <code id="device"></code><br>Public key <code id="key"></code></details>
 <button id="refresh">Load latest</button><span role="status" id="status"></span>
 <section hidden id="editor"><div id="blocks"></div><button id="submit">Propose changes</button></section>
 <div id="reviews"></div>
 <script type="module">
-const $=id=>document.getElementById(id), device=crypto.randomUUID();
-const encode=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
-const keys=await crypto.subtle.generateKey('Ed25519',false,['sign','verify']);
+import {browserDevice,forgetDevice} from '/device_store.js';
+const $=id=>document.getElementById(id);
+const {device,publicKey,sign}=await browserDevice().catch(e=>{ $('status').textContent=e.message;throw e; });
+$('forget').onclick=async()=>{if(confirm('Remove the local key and discard unsaved edits?')){await forgetDevice();location.reload();}};
 $('device').textContent=device;
-$('key').textContent=encode(await crypto.subtle.exportKey('raw',keys.publicKey));
+$('key').textContent=publicKey;
 async function call(body){
   const payload=JSON.stringify(body);
   async function post(path,signature){
@@ -33,7 +35,7 @@ async function call(body){
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload));
   const hex=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
   if(binding[0]!=='ozma-device-challenge-v1'||binding[1]!==device||binding[2]!==`example:sheet:${body.action}:${hex}`)throw Error('Unexpected challenge');
-  return post('/call',encode(await crypto.subtle.sign('Ed25519',keys.privateKey,bytes)));
+  return post('/call',await sign(bytes));
 }
 let fields=[],revision,busy=false;
 const edits=()=>fields.filter(x=>x.input.value!==x.before).map(x=>({target:x.target,before:x.before,after:x.input.value}));
@@ -59,7 +61,8 @@ async function load(action){
     });
     for(const proposal of result.reviews.filter(p=>p.status==='pending')){
       const card=node($('reviews'),'article');node(card,'strong',`${proposal.author} · #${proposal.id}`);
-      for(const edit of proposal.edits){const line=node(card,'p',labels.get(edit.target)+' ');node(line,'del',edit.before);node(line,'span',' → ');node(line,'ins',edit.after);}
+      for(const edit of proposal.edits ?? []){const line=node(card,'p',labels.get(edit.target)+' ');node(line,'del',edit.before);node(line,'span',' → ');node(line,'ins',edit.after);}
+      if(proposal.operations || proposal.bindings){node(card,'p','Use a structured review client to inspect this proposal.');continue;}
       for(const accept of [true,false])node(card,'button',accept?'Accept':'Reject').onclick=()=>load({action:'review',id:proposal.id,accept});
     }
     $('editor').hidden=false; $('status').textContent=`Revision ${revision}`;
