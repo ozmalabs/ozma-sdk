@@ -119,13 +119,100 @@ class Resource:
         return data
 
     def pinned(self):
+        if self.kind == 'org.ozma.frame/1':
+            from .ozmapack_codec import decode
+
+            return decode(self.encoded(), keys=self.pack.keys, require_key=self.metadata.get('required_key'))
+        return self.encoded()
+
+    def encoded(self):
         return PinnedFile(self.revision, self.size, self.read)
 
     def open(self):
         return self.pinned().open()
 
+    def nested(self):
+        _require(
+            self.kind == 'org.ozma.pack/1'
+            or self.kind == 'org.ozma.frame/1'
+            and self.metadata.get('content_kind') == 'org.ozma.pack/1',
+            'expected nested volume',
+        )
+        return Package.open(self.pinned(), keys=self.pack.keys)
+
+    def extents(self):
+        """Yield logical offset, physical offset, size and leaf digest for aligned volumes."""
+        _require(self.pack.volume, 'no aligned extent map')
+
+        def walk(key, size, height, offset):
+            if not height:
+                row = self.pack.db.execute('SELECT data FROM blocks WHERE hash=?', (key,)).fetchone()
+                _require(row)
+                start, n = self.pack.volume.span(row[0])
+                _require(n == size)
+                yield offset, start, n, key
+            else:
+                for child, n in self.pack._block(key, size, height):
+                    yield from walk(child, n, height - 1, offset)
+                    offset += n
+
+        yield from walk(self.root, self.size, self.height, 0)
+
     def history(self):
         return self.pack.history(self.resource_id, self.representation_id)
+
+    def restore(self, path, *, mode='independent'):
+        """Publish a new, verified file. Never overwrite or silently change sharing policy."""
+        _require(mode in ('independent', 'shared'), 'invalid restore mode')
+        _require(self.kind != 'org.ozma.link/1', 'resolve link before restoration')
+        if mode == 'shared':
+            _require(self.kind != 'org.ozma.frame/1', 'decoded resources require independent restore')
+            return self.reflink(path)
+        path = Path(path)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            staged = Path(tmp) / 'resource'
+            expected = hashlib.sha256()
+            with self.open() as src, staged.open('x+b') as out:
+                while data := src.read(262144):
+                    expected.update(data)
+                    _require(out.write(data) == len(data), 'short restore')
+                out.flush()
+                os.fsync(out.fileno())
+                out.seek(0)
+                _require(
+                    hashlib.file_digest(out, 'sha256').digest() == expected.digest(),
+                    'restore readback mismatch',
+                )
+            os.chmod(staged, 0o600)
+            os.link(staged, path)
+
+    def reflink(self, path):
+        """Clone contiguous runs into a new host file, checking all cloned bytes."""
+        from .ozmapack_disk import clone_range
+
+        volume = self.pack.volume
+        _require(volume and not volume.provider and self.size > 0, 'expected local aligned data')
+        path = Path(path)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            staged = Path(tmp) / 'resource'
+            with staged.open('x+b') as out:
+                start = None
+                total = target = 0
+                for logical, physical, length, _ in self.extents():
+                    if start is None or physical != start + total:
+                        if start is not None:
+                            clone_range(volume.file.fileno(), out.fileno(), start, total, target)
+                        start = physical
+                        total = 0
+                        target = logical
+                    total += length
+                clone_range(volume.file.fileno(), out.fileno(), start, total, target)
+                os.fsync(out.fileno())
+                _require(os.fstat(out.fileno()).st_size == self.size)
+                for logical, _, length, digest in self.extents():
+                    _require(_leaf(os.pread(out.fileno(), length, logical)) == digest, 'cloned bytes differ')
+            os.chmod(staged, 0o600)
+            os.link(staged, path)
 
     def element(self, *indices):
         """Read a row-major fixed-width typed array element without decoding adjacent values."""
@@ -185,11 +272,43 @@ class Resource:
 
 
 class Package:
-    def __init__(self, path, *, writable=False):
-        self.path = Path(path).resolve(strict=True)
+    def __init__(self, path, *, writable=False, keys=None, require_key=None, blocks=None):
+        self.blocks = blocks
+        self.keys = keys
+        self.path = None if isinstance(path, PinnedFile) else Path(path).resolve(strict=True)
+        from .ozmapack_disk import Volume
+        from .ozmapack_codec import MAGIC as FRAMED, decode
+
+        self._outer = None
+        if self.path is not None:
+            with self.path.open('rb') as f:
+                encoded = f.read(8) == FRAMED
+            if encoded:
+                _require(not writable, 'sealed package is immutable')
+                self._outer = self.path.open('rb')
+                fd = self._outer.fileno()
+                path = PinnedFile('frame', os.fstat(fd).st_size, lambda a, n: os.pread(fd, n, a))
+                self.path = None
+        if isinstance(path, PinnedFile) and path.read(0, 8) == FRAMED:
+            path = decode(path, keys=keys, require_key=require_key)
+        else:
+            _require(require_key is None, 'expected sealed volume')
+        self.volume = None
+        if self.path is None:
+            try:
+                self.volume = Volume(path, writable)
+            except BaseException:
+                if self._outer:
+                    self._outer.close()
+                raise
+        else:
+            with self.path.open('rb') as f:
+                if f.read(16) != b'SQLite format 3\0':
+                    self.volume = Volume(self.path, writable)
+        catalog = self.volume.catalog if self.volume else self.path
         self.writable = writable
         self.db = sqlite3.connect(
-            self.path.as_uri() + ('?mode=rw' if writable else '?mode=ro'),
+            catalog.as_uri() + ('?mode=rw' if writable else '?mode=ro'),
             uri=True,
             isolation_level=None,
             timeout=10,
@@ -201,7 +320,7 @@ class Package:
             db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 3 * 1024**2)
             _require(
                 db.execute('PRAGMA application_id').fetchone() == (MAGIC,)
-                and db.execute('PRAGMA user_version').fetchone() == (1,),
+                and db.execute('PRAGMA user_version').fetchone() == ((2,) if self.volume else (1,)),
                 'unsupported OzmaPack',
             )
             _require(
@@ -224,13 +343,18 @@ class Package:
             ids = db.execute('SELECT id FROM package LIMIT 2').fetchall()
             _require(len(ids) == 1)
             self.id = _id(ids[0][0])
-            self.head
+            _require(self.head and (not self.volume or self.volume.head == self.head))
         except BaseException:
             self.close()
             raise
 
     @classmethod
-    def create(cls, path, *, package_id=None):
+    def create(cls, path, *, package_id=None, alignment=None, keys=None):
+        if alignment is not None:
+            with tempfile.TemporaryDirectory() as tmp:
+                with cls.create(Path(tmp) / 'new', package_id=package_id) as src:
+                    src.snapshot(path, alignment=alignment)
+            return cls.open(path, writable=True, keys=keys)
         name = _id(str(uuid.uuid4()) if package_id is None else package_id)
         path = Path(path)
         with path.open('xb'):
@@ -242,17 +366,21 @@ class Package:
                 db.execute(
                     'INSERT INTO generations VALUES(0,?,NULL)', (_hash(['generation', name, 0, None, []]),)
                 )
-            return cls(path, writable=True)
+            return cls(path, writable=True, keys=keys)
         except BaseException:
             path.unlink(missing_ok=True)
             raise
 
     @classmethod
-    def open(cls, path, *, writable=False):
-        return cls(path, writable=writable)
+    def open(cls, path, *, writable=False, keys=None, require_key=None, blocks=None):
+        return cls(path, writable=writable, keys=keys, require_key=require_key, blocks=blocks)
 
     def close(self):
         self.db.close()
+        if self.volume:
+            self.volume.close()
+        if self._outer:
+            self._outer.close()
 
     def __enter__(self):
         return self
@@ -312,9 +440,34 @@ class Package:
                 )
             )
 
-    def files(self, *, at=None):
+    def follow(self, key, resolver, rep='native', *, at=None, depth=16):
+        """Caller owns resolved package lifetimes and authorizes each lookup."""
+        _require(type(depth) is int and 0 <= depth <= 64)
+        current = self.resolve(key, rep, at=at)
+        seen = set()
+        while current.kind == 'org.ozma.link/1':
+            marker = (current.pack.id, current.revision)
+            _require(marker not in seen and len(seen) < depth, 'link cycle or depth exceeded')
+            seen.add(marker)
+            link = current.metadata['target']
+            target = resolver(link['package'], link['generation'])
+            _require(target.id == link['package'], 'wrong linked package')
+            current = target.resolve(link['resource'], link['rep'], at=link['generation'])
+            _require(current.revision == link['revision'], 'wrong linked revision')
+        return current
+
+    def files(self, *, at=None, resolver=None):
         return namespace(
-            (r.metadata['path'], r.pinned()) for r in self.resources(at=at) if 'path' in r.metadata
+            (
+                r.metadata['path'],
+                (
+                    self.follow(r.resource_id, resolver, r.representation_id, at=at)
+                    if r.kind == 'org.ozma.link/1'
+                    else r
+                ).pinned(),
+            )
+            for r in self.resources(at=at)
+            if 'path' in r.metadata and (resolver or r.kind != 'org.ozma.link/1')
         )
 
     def relationships(self, key, *, incoming=False, at=None):
@@ -348,10 +501,60 @@ class Package:
                 count += 1
             return count
 
-    def _block(self, key, size, height):
+    def block(self, key):
+        """Read a local immutable block for an explicitly authorized peer."""
         row = self.db.execute('SELECT data FROM blocks WHERE hash=?', (key,)).fetchone()
-        _require(row and type(row[0]) is bytes and len(row[0]) <= CHUNK, 'missing or oversized block')
-        raw = row[0]
+        if row is None:
+            raise KeyError(key)
+        _require(type(row[0]) is bytes and len(row[0]) <= CHUNK, 'oversized block')
+        raw = self.volume.read(row[0]) if self.volume else row[0]
+        _require(_leaf(raw) == key or hashlib.sha256(raw).hexdigest() == key, 'corrupt block')
+        return raw
+
+    def standalone(self, path):
+        """Restore all referenced blocks locally, including past generations, with fresh writes."""
+        _require(not self.db.in_transaction)
+        path = Path(path)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            staged = Path(tmp) / 'standalone'
+            self.db.execute('BEGIN')
+            try:
+                head = self.head
+                with closing(sqlite3.connect(staged)) as db, db:
+                    db.executescript(f'PRAGMA application_id={MAGIC};PRAGMA user_version=1;' + DDL)
+                    for table in ('package', 'revisions', 'generations', 'changes', 'relations'):
+                        for row in self.db.execute('SELECT * FROM ' + table):
+                            db.execute(
+                                'INSERT INTO ' + table + ' VALUES(' + ','.join('?' * len(row)) + ')', row
+                            )
+
+                    def copy(key, size, height):
+                        if db.execute('SELECT 1 FROM blocks WHERE hash=?', (key,)).fetchone():
+                            return
+                        data = self._block(key, size, height)
+                        if height:
+                            for child, n in data:
+                                copy(child, n, height - 1)
+                            data = _json(['branch', data]).encode()
+                        db.execute('INSERT INTO blocks VALUES(?,?)', (key, data))
+
+                    for key, size, height in self.db.execute('SELECT root,size,height FROM revisions'):
+                        _require(type(height) is int and 0 <= height <= 16)
+                        copy(key, size, height)
+            finally:
+                self.db.rollback()
+            with Package.open(staged) as check:
+                check.verify(expected=head)
+            os.chmod(staged, 0o600)
+            os.link(staged, path)
+
+    def _block(self, key, size, height):
+        try:
+            raw = self.block(key)
+        except KeyError:
+            _require(self.blocks is not None, 'missing shared block')
+            raw = self.blocks(key)
+            _require(type(raw) is bytes and len(raw) <= CHUNK, 'invalid shared block')
         if not height:
             _require(len(raw) == size and _leaf(raw) == key, 'corrupt leaf')
             return raw
@@ -374,25 +577,84 @@ class Package:
         _require(sum(c[1] for c in children) == size, 'incorrect subtree size')
         return children
 
+    def thin(self, path, *, publish):
+        """Copy a catalog and branches, publishing leaves by content ID to an external store."""
+        _require(not self.volume and not self.db.in_transaction, 'thin export requires local SQLite layout')
+        path = Path(path)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            staged = Path(tmp) / 'thin'
+            with closing(sqlite3.connect(staged)) as db, db:
+                db.executescript(f'PRAGMA application_id={MAGIC};PRAGMA user_version=1;' + DDL)
+                self.db.execute('BEGIN')
+                try:
+                    for table in ('package', 'revisions', 'generations', 'changes', 'relations'):
+                        for row in self.db.execute('SELECT * FROM ' + table):
+                            db.execute(
+                                'INSERT INTO ' + table + ' VALUES(' + ','.join('?' * len(row)) + ')', row
+                            )
+                    for key, raw in self.db.execute('SELECT hash,data FROM blocks'):
+                        if _leaf(raw) == key:
+                            publish(key, raw)
+                        else:
+                            _require(hashlib.sha256(raw).hexdigest() == key, 'corrupt branch')
+                            db.execute('INSERT INTO blocks VALUES(?,?)', (key, raw))
+                finally:
+                    self.db.rollback()
+            os.chmod(staged, 0o600)
+            os.link(staged, path)
+
     @contextmanager
     def workspace(self, *, expected, evidence=None):
         _require(self.writable and not self.db.in_transaction, 'writable package required')
-        self.db.execute('BEGIN IMMEDIATE')
+        if self.volume:
+            self.volume.begin()
         try:
+            self.db.execute('BEGIN IMMEDIATE')
             _require(expected == self.head, 'stale generation')
             batch = Workspace(self, expected, {} if evidence is None else evidence)
             self._batch = batch
             yield batch
             batch._publish()
             self.db.commit()
+            if self.volume:
+                try:
+                    self.volume.publish(batch.generation)
+                except BaseException:
+                    self.writable = False
+                    self.db.close()
+                    raise
         except BaseException:
-            self.db.rollback()
+            if self.writable:
+                self.db.rollback()
             raise
         finally:
             self._batch = None
+            if self.volume:
+                self.volume.unlock()
 
-    def snapshot(self, path):
+    def seal(self, path, *, codec, keys=None, alignment=4096):
+        from .ozmapack_codec import encode
+
+        path = Path(path)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            raw = Path(tmp) / 'image'
+            encoded = Path(tmp) / 'sealed'
+            self.snapshot(raw, alignment=alignment)
+            with raw.open('rb') as inp, encoded.open('xb') as out:
+                encode(inp, out, codec=codec, keys=keys)
+                os.fsync(out.fileno())
+            os.chmod(encoded, 0o600)
+            os.link(encoded, path)
+
+    def snapshot(self, path, *, alignment=None, reflink=False):
         _require(not self.db.in_transaction, 'active transaction')
+        if reflink:
+            _require(self.volume and alignment is None, 'physical snapshots require unchanged volume layout')
+            return self.volume.reflink(path)
+        if alignment is not None or self.volume:
+            from .ozmapack_disk import export
+
+            return export(self, path, self.volume.alignment if alignment is None else alignment)
         path = Path(path)
         with path.open('xb'):
             pass
@@ -486,7 +748,7 @@ class Workspace:
         self.pending = {}
         self.generation = None
 
-    def _store(self, data, children=None):
+    def _store(self, data, children=None, physical=None):
         if children is None:
             key = _leaf(data)
             n = len(data)
@@ -494,14 +756,20 @@ class Workspace:
             data = _json(['branch', children]).encode()
             key = hashlib.sha256(data).hexdigest()
             n = sum(x[1] for x in children)
-        if self.pack.db.execute('INSERT OR IGNORE INTO blocks VALUES(?,?)', (key, data)).rowcount == 0:
-            _require(
-                self.pack.db.execute('SELECT data FROM blocks WHERE hash=?', (key,)).fetchone() == (data,),
-                'corrupt existing block',
+        old = self.pack.db.execute('SELECT data FROM blocks WHERE hash=?', (key,)).fetchone()
+        volume = self.pack.volume
+        if old:
+            _require((volume.read(old[0]) if volume else old[0]) == data, 'corrupt existing block')
+        else:
+            from .ozmapack_disk import SPAN
+
+            stored = (
+                SPAN.pack(physical, n) if physical is not None else volume.write(data) if volume else data
             )
+            self.pack.db.execute('INSERT INTO blocks VALUES(?,?)', (key, stored))
         return key, n
 
-    def _tree(self, source):
+    def _tree(self, source, physical=None):
         levels = [[]]
 
         def add(level, pair):
@@ -525,7 +793,9 @@ class Workspace:
                 if not extra:
                     break
                 data += extra
-            add(0, self._store(data))
+            add(0, self._store(data, physical=physical))
+            if physical is not None:
+                physical += len(data)
         if not any(levels):
             add(0, self._store(b''))
         for h, level in enumerate(levels):
@@ -565,8 +835,36 @@ class Workspace:
             self.pack.db.execute('INSERT OR IGNORE INTO relations VALUES(?,?,?,?)', (revision, *triple))
         return self._stage(key, rep, revision)
 
-    def put(self, key, source, *, rep='native', kind='bytes', metadata=None):
+    def put(
+        self, key, source, *, rep='native', kind='bytes', metadata=None, codec=None, keys=None, reflink=False
+    ):
         self._active()
+        if reflink:
+            _require(
+                self.pack.volume and codec is None, 'physical sharing requires an untransformed local volume'
+            )
+            volume = self.pack.volume
+            start, size = volume.import_range(source)
+            pinned = PinnedFile('staged', size, lambda a, n: os.pread(volume.file.fileno(), n, start + a))
+            with pinned.open() as stream:
+                tree = self._tree(stream, physical=start)
+            return self._revision(key, rep, kind, _json({} if metadata is None else metadata), tree)
+        if codec is not None:
+            from .ozmapack_codec import encode, Codec
+
+            with tempfile.TemporaryFile() as output:
+                encode(
+                    io.BytesIO(source) if isinstance(source, bytes) else source,
+                    output,
+                    codec=codec,
+                    keys=keys or self.pack.keys,
+                )
+                meta = {
+                    **(metadata or {}),
+                    'content_kind': kind,
+                    'required_key': codec.key_id if isinstance(codec, Codec) else None,
+                }
+                return self.put(key, output, rep=rep, kind='org.ozma.frame/1', metadata=meta)
         return self._revision(key, rep, kind, _json({} if metadata is None else metadata), self._tree(source))
 
     def ocelot(self, key, source, *, seed=True, rep='native', metadata=None):
@@ -592,6 +890,37 @@ class Workspace:
 
     def retire(self, key, rep='native'):
         self._stage(key, rep, None)
+
+    def clone(self, key, source, *, rep='native', metadata=None):
+        """Reflink an immutable tree. No payload I/O, including for encrypted resources."""
+        self._active()
+        _require(source.pack is self.pack, 'clone requires the same package')
+        r = Resource(self.pack, source.revision)
+        meta = dict(r.metadata)
+        meta.pop('path', None)
+        if metadata is not None:
+            _require(not {'required_key', 'content_kind'}.intersection(metadata), 'protected codec metadata')
+            meta.update(metadata)
+        return self._revision(key, rep, r.kind, _json(meta), (r.root, r.size, r.height))
+
+    def link(self, key, target, resource, rep='native', *, at=None, path=None):
+        point = target.head if at is None else at
+        value = target.resolve(resource, rep, at=point)
+        meta = {
+            'target': dict(
+                package=target.id, generation=point, resource=resource, rep=rep, revision=value.revision
+            )
+        }
+        if path is not None:
+            meta['path'] = _path(path)
+        return self.put(key, b'', kind='org.ozma.link/1', metadata=meta)
+
+    def nest(self, key, package, *, codec=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'nested'
+            package.snapshot(path, alignment=4096)
+            with path.open('rb') as stream:
+                return self.put(key, stream, kind='org.ozma.pack/1', codec=codec)
 
     def relate(self, key, subject, predicate, target, *, status='declared', evidence=None):
         return self.put(
@@ -628,6 +957,7 @@ class Workspace:
     def patch(self, key, offset, data, *, rep='native', expected):
         self._active()
         r = self.pack.resolve(key, rep)
+        _require(r.kind != 'org.ozma.frame/1', 'replace framed content through the codec')
         _require(r.revision == expected, 'stale revision')
         _require(
             type(data) is bytes
@@ -657,6 +987,7 @@ class Workspace:
 
     def _publish(self):
         self._active()
+        _object(self.text)
         _require(self.pending, 'empty generation')
         changes = []
         for (key, rep), (prior, revision, previous) in sorted(self.pending.items()):

@@ -1,0 +1,109 @@
+# OzmaPack storage review and experimental profiles
+
+The [logical contract](ozmapack.md) is independent of placement. The compact
+SQLite profile is the default. Keep an aligned volume for direct extent access
+or physical sharing. Use a thin catalog for external leaf storage. Sealing an
+image or transforming a resource creates new physical bytes.
+
+## Second investigation
+
+* [Btrfs copy-on-write](https://btrfs.readthedocs.io/en/latest/dev/dev-btrfs-design.html),
+  [EROFS](https://docs.kernel.org/filesystems/erofs.html) and
+  [FICLONERANGE](https://man7.org/linux/man-pages/man2/ioctl_ficlonerange.2.html):
+  separate immutable logical blocks, shared physical extents and host alignment.
+  The host controls allocation. An aligned offset does not guarantee direct I/O,
+  sector placement, contiguous physical storage or atomic device writes.
+* [CephFS layouts](https://docs.ceph.com/en/latest/cephfs/file-layouts/) and
+  [Zarr sharding](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html):
+  placement and fetch units can differ from graph or application boundaries.
+* [OCI descriptors](https://github.com/opencontainers/image-spec/blob/main/descriptor.md),
+  [nested indexes](https://github.com/opencontainers/image-spec/blob/main/image-index.md)
+  and [Merkle DAGs](https://docs.ipfs.tech/concepts/merkle-dag/): pin the logical
+  target and immutable content separately. Resolvers are caller-owned. Links
+  carry no implicit authority or network access.
+* [RFC 9110 ranges](https://www.rfc-editor.org/rfc/rfc9110.html#section-14) and
+  [S3 GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html):
+  a remote OzmaFS provider must enforce version pins, exact offsets and lengths.
+  Reject an ignored range request. No arbitrary URL fetching by the parser.
+* [OpenZFS send](https://openzfs.github.io/openzfs-docs/man/master/8/zfs-send.8.html)
+  and [record definitions](https://github.com/openzfs/zfs/blob/master/include/sys/zfs_ioctl.h):
+  preserve the original replay stream. A stream does not convey the original
+  pool's physical allocations. Incremental GUIDs are prerequisites, not proof
+  that a receiver has the right base.
+
+Prototype measurements: 10,000 distinct 32-byte values occupied 5,988,352
+bytes in compact form versus 46,817,280 and 661,217,280 bytes at 4 and 64 KiB
+alignment. The latter figures are logical file lengths, including sparse holes.
+A one-byte mutation appended about 5.7 MiB because the prototype checkpoints
+the entire catalog. Opening over a range provider fetched 5,726,496 bytes.
+Before bounded caching, wrapping an 8 MiB payload in three nested volumes
+raised a cold one-byte read from 132,242 to 7,404,766 transferred bytes.
+Prefer links over deep nesting. A paged remote catalog and incremental catalog
+checkpoints are open work. No POSIX writeback, automatic replication or
+distributed consensus is implied.
+
+## Restore policy
+
+`resource.restore(path, mode='independent')` streams decoded bytes to a fresh
+file, fsyncs it and compares a complete readback before no-overwrite publication.
+Every output has its own inode. This path issues no range clone, hard link to
+the original, or optimized filesystem copy. Transparent host deduplication
+may still share allocations. Use `mode='shared'` to require kernel range
+cloning instead. Neither mode overwrites an existing destination. For an
+entire catalog use `pack.standalone(path)` to hydrate external blocks into a
+new compact package including all historical generations. Internal immutable
+deduplication remains; explicit package links stay links. Resolve links via
+the host before restoring linked files. A ZFS replay stream restores as a
+stream, not a mounted filesystem; receiver allocation is controlled by ZFS.
+
+## Volume profile
+
+Two 64 KiB root slots at offsets 0 and 65536. Each starts with little-endian
+`<8sIIQQQQ32s32s`: `OZMAPK01`, version 1, alignment, serial, catalog offset,
+catalog length, committed end, logical head digest, catalog SHA-256. Follow
+with SHA-256 of the header. Select the highest valid serial in its parity
+slot, rejecting unsupported fields and catalog corruption. Linux writers
+lock, check serial, truncate only uncommitted tail, append data and catalog,
+fsync, switch slots and fsync. Reopen after failure. The private local catalog
+is SQLite application OZPK version 2, with `blocks.data` replaced by `<QI>`
+offset and length. Extent starts use power-of-two alignment 4 KiB to 16 MiB;
+a shared run may contain multiple consecutive 64 KiB leaves. Root slots and
+data are distinct. Snapshots repack by default. `reflink=True` requests a
+strict filesystem clone; unsupported geometry or devices fail. Data must
+already be in stored form. The range export requires cloneable contiguous
+runs; scattered or unaligned tails can be refused. No silent copy fallback.
+
+## Distribution and optional codecs
+
+`Package.open(PinnedFile(...))` opens remote volumes. Host keeps provider and
+parent packages alive. `workspace.link` binds package, generation, resource,
+representation and revision; `follow` enforces a bounded chain. `nest` embeds
+a snapshot. `thin(path,publish=...)` exports compact local leaves to a store;
+`Package.open(path,blocks=...)` verifies fetched blocks. Store retention and
+authorization are host responsibilities. Shared content is immutable. `clone`
+reuses a tree, `patch` replaces touched paths. Full verification needs all
+reachable blocks. It does not follow links or verify external authority.
+
+`Codec(compress=True,key_id='k')` optionally compresses with zlib then uses
+the cryptography library's AES-256-GCM with a fresh 96-bit nonce per frame.
+Keys come from a trusted resolver. A callable may select different settings
+per 64 KiB frame. `OZFRAME1` header `<8s16sQQ>` contains random stream ID,
+logical size and count. Each `<QII64s12s32s>` entry contains offset, stored
+length, flags (1 zlib, 2 GCM), padded UTF-8 key ID, nonce and SHA-256 of AAD
+and stored bytes. AAD `<8s16sQQQII64s12s>` binds magic, stream ID, logical
+size, frame number, offset, length, flags, key ID, nonce. Enforce `require_key`
+for protected images and a separately trusted head for origin/rollback. Raw
+`Resource.read` addresses encoded bytes; `pinned()`/`open()` decode them.
+Per-resource transforms leave catalog metadata visible. `seal` covers a whole
+immutable image, still revealing sizes, flags and key IDs. Temporary plaintext
+catalog and staging files require trusted local storage. Independent encryption
+does not deduplicate plaintext. Reflink existing ciphertext to preserve sharing.
+
+## ZFS profile
+
+`ozmapack_zfs.ingest` accepts one full or incremental filesystem/volume
+substream using the SDK ChangeIR feature allowlist. Reject compound, resumed,
+redacted, unsupported, truncated and trailing streams. Verify replay checksums,
+retain exact bytes and a `<QQI4x>` offset, length, kind index. Export validates
+before emitting bytes. No pool access or automatic receive. Tests include
+synthetic streams and optional native `zstream dump` verification.
