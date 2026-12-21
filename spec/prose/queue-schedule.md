@@ -1,0 +1,5 @@
+# Durable recurring schedules
+
+`OzmaQueueSchedule(queue)` stores schedules alongside the queue database. Create schedules with an immutable ID, channel, byte body, positive interval in nanoseconds, optional UTC `start_ns`, non-negative `grace_ns`, and `single_flight` (true by default). The queue clock is nanoseconds; intervals are fixed durations, not calendar periods.
+
+Ticks process bounded work and atomically record/enqueue occurrences through the queue's transaction. Occurrence IDs are stable hashes of schedule identity plus tick number. Concurrent ticks serialize through SQLite, so an occurrence is not duplicated across processes or restarts. By default an occurrence more than the grace window late is skipped. Single-flight schedules do not enqueue another occurrence while an earlier item remains active. A blocked schedule does not prevent other schedules from being considered. `pause`, `resume`, and `cancel` persist; cancellation suppresses future ticks, without deleting queued messages. Schedule IDs cannot be changed or reused after cancellation.

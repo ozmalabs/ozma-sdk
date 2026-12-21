@@ -40,9 +40,11 @@ class OzmaQueue:
                 body BLOB, digest BLOB NOT NULL, status TEXT NOT NULL, ready INTEGER NOT NULL,
                 token TEXT, attempts INTEGER NOT NULL, UNIQUE(channel,id));
                 CREATE INDEX IF NOT EXISTS ozmaqueue_ready ON ozmaqueue(channel,status,ready,seq);
+                CREATE TABLE IF NOT EXISTS ozmaqueue_audit(seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, message_id TEXT NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, outcome TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ozmaqueue_controls(
                     channel TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0,
                     manual INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS ozmaqueue_policy(channel TEXT PRIMARY KEY, max_items INTEGER, max_bytes INTEGER, slots INTEGER, state TEXT NOT NULL DEFAULT 'active');
                 """)
             db.execute("BEGIN IMMEDIATE")
             columns = {row[1] for row in db.execute("PRAGMA table_info(ozmaqueue)")}
@@ -53,9 +55,13 @@ class OzmaQueue:
                 ("total", "INTEGER"),
                 ("checkpoint", "TEXT"),
                 ("yield_requested", "INTEGER NOT NULL DEFAULT 0"),
+                ("expires_ns", "INTEGER"),
             ]:
                 if column not in columns:
                     db.execute(f"ALTER TABLE ozmaqueue ADD COLUMN {column} {kind}")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS ozmaqueue_expiry ON ozmaqueue(channel,expires_ns) WHERE expires_ns IS NOT NULL"
+            )
             db.commit()
 
     @contextmanager
@@ -64,7 +70,9 @@ class OzmaQueue:
             db.execute("BEGIN IMMEDIATE")
             yield db
 
-    def enqueue(self, channel, body, *, message_id=None, db=None):
+    def enqueue(
+        self, channel, body, *, message_id=None, db=None, due_ns=None, expires_ns=None
+    ):
         """Pass a live transaction on this database for atomic outbox writes."""
         if message_id is None:
             message_id = secrets.token_hex(16)
@@ -79,13 +87,53 @@ class OzmaQueue:
             raise ValueError("invalid message")
         if db is None:
             with self._tx() as tx:
-                return self.enqueue(channel, body, message_id=message_id, db=tx)
+                return self.enqueue(
+                    channel,
+                    body,
+                    message_id=message_id,
+                    db=tx,
+                    due_ns=due_ns,
+                    expires_ns=expires_ns,
+                )
         if not db.in_transaction:
             raise ValueError("expected active transaction")
+        if any(v is not None and type(v) is not int for v in (due_ns, expires_ns)):
+            raise ValueError("invalid schedule")
         digest = hashlib.sha256(body).digest()
+        exists = db.execute(
+            "SELECT digest FROM ozmaqueue WHERE channel=? AND id=?",
+            (channel, message_id),
+        ).fetchone()
+        if exists is None:
+            policy = db.execute(
+                "SELECT max_items,max_bytes,state FROM ozmaqueue_policy WHERE channel=?",
+                (channel,),
+            ).fetchone()
+            if policy and policy[2] != "active":
+                raise ValueError("channel retired")
+            if policy:
+                self._expire(db, channel, self.clock())
+                count, size = db.execute(
+                    "SELECT count(*),coalesce(sum(length(body)),0) FROM ozmaqueue WHERE channel=? AND body IS NOT NULL",
+                    (channel,),
+                ).fetchone()
+                if (
+                    policy[0] is not None
+                    and count >= policy[0]
+                    or policy[1] is not None
+                    and size + len(body) > policy[1]
+                ):
+                    raise ValueError("channel capacity exceeded")
         db.execute(
-            "INSERT INTO ozmaqueue(channel,id,body,digest,status,ready,attempts) VALUES(?,?,?,?,'ready',?,0) ON CONFLICT(channel,id) DO NOTHING",
-            (channel, message_id, body, digest, self.clock()),
+            "INSERT INTO ozmaqueue(channel,id,body,digest,status,ready,attempts,expires_ns) VALUES(?,?,?,?,'ready',?,0,?) ON CONFLICT(channel,id) DO NOTHING",
+            (
+                channel,
+                message_id,
+                body,
+                digest,
+                self.clock() if due_ns is None else due_ns,
+                expires_ns,
+            ),
         )
         if db.execute(
             "SELECT digest FROM ozmaqueue WHERE channel=? AND id=?",
@@ -93,6 +141,53 @@ class OzmaQueue:
         ).fetchone() != (digest,):
             raise ValueError("message identity mismatch")
         return message_id
+
+    def configure(self, channel, *, max_items=None, max_bytes=None, slots=None):
+        if any(
+            v is not None and (type(v) is not int or v < 1)
+            for v in (max_items, max_bytes, slots)
+        ):
+            raise ValueError("invalid policy")
+        with self._tx() as db:
+            row = db.execute(
+                "SELECT state FROM ozmaqueue_policy WHERE channel=?", (channel,)
+            ).fetchone()
+            if row and row[0] != "active":
+                raise ValueError("channel retired")
+            db.execute(
+                "INSERT INTO ozmaqueue_policy VALUES(?,?,?,?, 'active') ON CONFLICT(channel) DO UPDATE SET max_items=excluded.max_items,max_bytes=excluded.max_bytes,slots=excluded.slots",
+                (channel, max_items, max_bytes, slots),
+            )
+
+    def drain(self, channel):
+        with self._tx() as db:
+            if db.execute(
+                "SELECT state FROM ozmaqueue_policy WHERE channel=?", (channel,)
+            ).fetchone() == ("retired",):
+                raise ValueError("channel retired")
+            db.execute(
+                "INSERT INTO ozmaqueue_policy(channel,state) VALUES(?,'draining') ON CONFLICT(channel) DO UPDATE SET state='draining'",
+                (channel,),
+            )
+
+    def _expire(self, db, channel, now):
+        db.execute(
+            "UPDATE ozmaqueue SET status='expired',body=NULL,checkpoint=NULL,token=NULL WHERE channel=? AND expires_ns IS NOT NULL AND expires_ns<=? AND status IN ('ready','leased','running')",
+            (channel, now),
+        )
+
+    def retire(self, channel):
+        with self._tx() as db:
+            self._expire(db, channel, self.clock())
+            if db.execute(
+                "SELECT 1 FROM ozmaqueue WHERE channel=? AND status IN ('ready','leased','running') LIMIT 1",
+                (channel,),
+            ).fetchone():
+                raise ValueError("outstanding messages")
+            db.execute(
+                "INSERT INTO ozmaqueue_policy(channel,state) VALUES(?,'retired') ON CONFLICT(channel) DO UPDATE SET state='retired'",
+                (channel,),
+            )
 
     def _control(self, db, channel):
         return db.execute(
@@ -126,9 +221,10 @@ class OzmaQueue:
         return (
             not held
             and deadline <= now
-            and (status == 'ready' or (
-                status in ('leased', 'running') and attempts < self.max_attempts
-            ))
+            and (
+                status == "ready"
+                or (status in ("leased", "running") and attempts < self.max_attempts)
+            )
         )
 
     def reorder(self, channel, order, *, expected, interrupt=False):
@@ -140,10 +236,14 @@ class OzmaQueue:
         if len(order) != len(set(order)) or set(order) != set(expected):
             raise ValueError("expected a permutation")
         with self._tx() as db:
+            now = self.clock()
+            self._expire(db, channel, now)
             manual = self._control(db, channel)[1]
             sort = "coalesce(position,seq)" if manual else "status='ready',ready,seq"
             scope = (
-                "status!='dead' AND status!='done'" if interrupt else "status='ready'"
+                "status IN ('ready','leased','running')"
+                if interrupt
+                else "status='ready'"
             )
             rows = db.execute(
                 "SELECT id,coalesce(position,seq),status,paused,ready,attempts FROM ozmaqueue WHERE channel=? AND "
@@ -170,8 +270,7 @@ class OzmaQueue:
                 eligible = [
                     mid
                     for mid in order
-                    if mid in active
-                    or self._eligible(*previous[mid], now)
+                    if mid in active or self._eligible(*previous[mid], now)
                 ]
                 requested = [mid for mid in eligible[len(active) :] if mid in active]
                 db.execute(
@@ -199,10 +298,10 @@ class OzmaQueue:
         """Current work, without payloads, private checkpoints or lease credentials."""
         if not 1 <= limit <= 1000 or offset < 0:
             raise ValueError("invalid page")
-        with closing(sqlite3.connect(self.path)) as db:
-            db.execute("BEGIN")
-            paused, manual = self._control(db, channel)
+        with self._tx() as db:
             now = self.clock()
+            self._expire(db, channel, now)
+            paused, manual = self._control(db, channel)
             sort = "coalesce(position,seq)" if manual else "status='ready',ready,seq"
             rows = db.execute(
                 "SELECT id,status,paused,completed,total,attempts,ready,yield_requested FROM ozmaqueue WHERE channel=? AND status!='done' ORDER BY "
@@ -233,7 +332,8 @@ class OzmaQueue:
                         pause_requested=bool(active and (paused or held)),
                         interrupt_requested=bool(active and preempt),
                         expired=status in ("leased", "running") and not active,
-                        eligible=not paused and self._eligible(status, held, deadline, attempts, now),
+                        eligible=not paused
+                        and self._eligible(status, held, deadline, attempts, now),
                     )
                 )
             return dict(paused=bool(paused), manual=bool(manual), items=items)
@@ -259,9 +359,9 @@ class OzmaQueue:
             raise ValueError("checkpoint too large")
         with self._tx() as db:
             now = self.clock()
-            args = (item.channel, item.message_id, item.token, now)
+            args = (item.channel, item.message_id, item.token, now, now)
             row = db.execute(
-                "SELECT paused,completed,total,yield_requested FROM ozmaqueue WHERE channel=? AND id=? AND token=? AND ready>? AND status IN ('leased','running')",
+                "SELECT paused,completed,total,yield_requested FROM ozmaqueue WHERE channel=? AND id=? AND token=? AND ready>? AND (expires_ns IS NULL OR expires_ns>?) AND status IN ('leased','running')",
                 args,
             ).fetchone()
             if not row:
@@ -294,9 +394,22 @@ class OzmaQueue:
             raise ValueError("invalid lease")
         with self._tx() as db:
             paused, manual = self._control(db, channel)
+            now = self.clock()
+            policy = db.execute(
+                "SELECT state,slots FROM ozmaqueue_policy WHERE channel=?", (channel,)
+            ).fetchone()
+            if policy and policy[0] == "retired":
+                return None
+            self._expire(db, channel, now)
             if paused:
                 return None
-            now = self.clock()
+            if policy and policy[1] is not None:
+                occupied = db.execute(
+                    "SELECT count(*) FROM ozmaqueue WHERE channel=? AND status IN ('leased','running') AND ready>?",
+                    (channel, now),
+                ).fetchone()[0]
+                if occupied >= policy[1]:
+                    return None
             token = secrets.token_hex(24)
             db.execute(
                 "UPDATE ozmaqueue SET status='dead',token=NULL WHERE channel=? AND status IN ('leased','running') AND ready<=? AND attempts>=?",
@@ -331,12 +444,13 @@ class OzmaQueue:
         with self._tx() as db:
             now = self.clock()
             changed = db.execute(
-                """UPDATE ozmaqueue SET token=NULL,yield_requested=0,ready=?,body=CASE WHEN ? THEN NULL ELSE body END,
+                """UPDATE ozmaqueue SET token=NULL,yield_requested=0,ready=?,body=CASE WHEN ? THEN NULL ELSE body END,checkpoint=CASE WHEN ? THEN NULL ELSE checkpoint END,
                 status=CASE WHEN ? THEN 'done' WHEN attempts>=? THEN 'dead' ELSE 'ready' END
-                WHERE channel=? AND id=? AND status IN ('leased','running') AND token=? AND ready>?
+                WHERE channel=? AND id=? AND status IN ('leased','running') AND token=? AND ready>? AND (expires_ns IS NULL OR expires_ns>?)
                 AND (?=0 OR total IS NULL OR total=completed)""",
                 (
                     now + int(delay * 1e9),
+                    success,
                     success,
                     success,
                     self.max_attempts,
@@ -344,14 +458,63 @@ class OzmaQueue:
                     item.message_id,
                     item.token,
                     now,
+                    now,
                     success,
                 ),
             )
             if changed.rowcount != 1:
                 raise ValueError("expired or superseded lease")
 
-    def redrive(self, channel, message_id):
+    def cancel(self, channel, message_id):
         with self._tx() as db:
+            if (
+                db.execute(
+                    "UPDATE ozmaqueue SET status='cancelled',token=NULL,body=NULL,checkpoint=NULL WHERE channel=? AND id=? AND status IN ('ready','leased','running')",
+                    (channel, message_id),
+                ).rowcount
+                != 1
+            ):
+                raise ValueError("not cancellable")
+            self._audit(db, channel, message_id, "local", "cancelled")
+
+    def _audit(self, db, channel, message_id, actor, outcome):
+        clean = (
+            "".join(c if c.isalnum() or c in "._-@" else "_" for c in str(actor))[:128]
+            or "local"
+        )
+        db.execute(
+            "INSERT INTO ozmaqueue_audit(channel,message_id,at,actor,outcome) VALUES(?,?,?,?,?)",
+            (channel, message_id, self.clock(), clean, outcome),
+        )
+
+    def history(self, channel, message_id):
+        with closing(sqlite3.connect(self.path)) as db:
+            return [
+                dict(timestamp=r[0], actor=r[1], outcome=r[2])
+                for r in db.execute(
+                    "SELECT at,actor,outcome FROM ozmaqueue_audit WHERE channel=? AND message_id=? ORDER BY seq",
+                    (channel, message_id),
+                )
+            ]
+
+    def discard_dead(self, channel, message_id, *, actor):
+        with self._tx() as db:
+            if (
+                db.execute(
+                    "UPDATE ozmaqueue SET status='discarded',body=NULL,checkpoint=NULL,token=NULL WHERE channel=? AND id=? AND status='dead'",
+                    (channel, message_id),
+                ).rowcount
+                != 1
+            ):
+                raise ValueError("not dead")
+            self._audit(db, channel, message_id, actor, "dead-discarded")
+
+    def redrive(self, channel, message_id, *, actor="local"):
+        with self._tx() as db:
+            if db.execute(
+                "SELECT state FROM ozmaqueue_policy WHERE channel=?", (channel,)
+            ).fetchone() == ("retired",):
+                raise ValueError("channel retired")
             if (
                 db.execute(
                     "UPDATE ozmaqueue SET status='ready',ready=?,attempts=0 WHERE channel=? AND id=? AND status='dead'",
@@ -360,6 +523,7 @@ class OzmaQueue:
                 != 1
             ):
                 raise ValueError("not dead")
+            self._audit(db, channel, message_id, actor, "redrive")
 
     def counts(self, channel):
         with closing(sqlite3.connect(self.path)) as db:
@@ -401,12 +565,22 @@ class OzmaQueue:
         item = self.claim(channel, seconds=seconds)
         if not item:
             return None
+        with self._tx() as db:
+            self._audit(db, channel, item.message_id, "broker", "publishing")
         try:
-            if broker.publish(item.body, item.message_id) is False:
-                raise RuntimeError("publication not confirmed")
+            result = broker.publish(item.body, item.message_id)
         except Exception:
+            with self._tx() as db:
+                self._audit(db, channel, item.message_id, "broker", "unknown")
             self.settle(item, success=False, delay=min(300, 2 ** min(item.attempts, 8)))
             raise
+        if result is False:
+            with self._tx() as db:
+                self._audit(db, channel, item.message_id, "broker", "rejected")
+            self.settle(item, success=False, delay=min(300, 2 ** min(item.attempts, 8)))
+            raise RuntimeError("publication not confirmed")
+        with self._tx() as db:
+            self._audit(db, channel, item.message_id, "broker", "confirmed")
         self.settle(item, success=True)
         return item.message_id
 

@@ -1,0 +1,11 @@
+# OzmaQueue lifecycle operations
+
+OzmaQueue stores durable messages in SQLite. `enqueue` deduplicates by `(channel, message_id)` and validates a repeated identity against the original body digest. Expired work is reaped during claim, reorder, and retirement; expiration removes the body and checkpoint. Channel policies can impose item/byte limits and concurrent lease slots; `drain` prevents new configuration/production paths from treating a channel as active, while `retire` requires no live ready, leased, or running messages. `inspect` returns paged operational metadata, never bodies, checkpoints, or lease tokens.
+
+Workers claim leased deliveries and must settle or report progress using the lease token. Progress checkpoints are durable and may renew the lease; successful settlement clears both body and checkpoint. `pause` and `resume` control a channel or one active message. `reorder` accepts an expected current order to reject stale operator edits and can request cooperative interruption. `cancel` clears payload and checkpoint for active work. Exhausted work is marked dead; `redrive(channel, message_id, actor='local')` resets attempts and makes it ready again. `discard_dead(channel, message_id, *, actor)` permanently disposes a dead item while retaining its identity tombstone.
+
+The append-only `ozmaqueue_audit` table records administrative actions with nanosecond timestamps, sanitized actor labels, and outcomes. `history(channel, message_id)` returns those records in insertion order. Audit entries are written in the same SQLite transaction as the corresponding redrive or dead disposal.
+
+`forward` performs one outbound publish attempt using the queue message ID as the broker identity, then settles on confirmation. A broker exception or negative confirmation schedules a retry. Broker delivery may be repeated if confirmation is lost; consumers should deduplicate using the preserved message ID. The queue does not claim exactly-once broker delivery. `ingest` acknowledges a source only after the local durable enqueue succeeds.
+
+`admit_action` transfers validated input into the fenced work ledger; it does not execute a handler. Operators should inspect counts and item state, avoid logging message bodies or lease credentials, and use stable actor labels when redriving or disposing dead work.
