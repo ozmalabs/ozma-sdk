@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Versioned graph exchange, bounded Ocelot transport and causal reasoning history."""
 
+import atexit
 import hashlib
 import json
 import os
@@ -75,6 +76,10 @@ def _module(path, pin):
     cfg.consume_fuel = True
     engine = w.Engine(cfg)
     return engine, w.Module(engine, raw)
+
+
+# Release Wasmtime handles while its native finalizers are still available.
+atexit.register(_module.cache_clear)
 
 
 class Ocelot:
