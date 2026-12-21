@@ -453,6 +453,7 @@ class Aperture:
         advance(self.size, True)
         if self.stream.read(1) or sha.hexdigest() != expected:
             raise ValueError('source changed')
+        output.flush()
         with Aperture(output, self.cls) as candidate:
             return {
                 'base_sha256': expected,
