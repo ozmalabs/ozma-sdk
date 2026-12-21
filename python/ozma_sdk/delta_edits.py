@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Durable local edit proposals, single-flight execution and immutable observations."""
 
+import hashlib
 import json
 import sqlite3
 import time
@@ -15,6 +16,45 @@ from .delta_locations import Locations
 SCOPE = 'ozagia:edits'
 RECEIPT = 'ozagia-edit/1'
 PREPARED = 'ozagia-prepared/1'
+
+
+def graph_at(database, path, point, *, phase='before'):
+    if phase not in ('before', 'observed'):
+        raise ValueError('invalid snapshot phase')
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        row = db.execute(
+            'SELECT ref FROM delta_ledger WHERE scope=? AND kind=? AND point=?', (SCOPE, RECEIPT, point)
+        ).fetchone()
+        if not row:
+            raise ValueError('unknown receipt')
+        ref = json.loads(row[0])
+        if ref.get('resource_id') not in Locations(None, SCOPE)._state(db)[1].get(path, []):
+            raise ValueError('receipt belongs to another resource')
+        digest = ref.get(phase + '_snapshot')
+        if not digest:
+            raise ValueError('no graph captured')
+        blob = db.execute('SELECT data FROM edit_graphs WHERE digest=?', (digest,)).fetchone()
+        if not blob or hashlib.sha256(blob[0]).hexdigest() != digest:
+            raise ValueError('missing or corrupt historical graph')
+        return json.loads(blob[0])
+
+
+def _store(db, graph):
+    if graph is None:
+        return None
+    raw = json.dumps(graph, sort_keys=True, allow_nan=False, separators=(',', ':')).encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    db.execute('INSERT OR IGNORE INTO edit_graphs VALUES(?,?)', (digest, raw))
+    return digest
+
+
+def graph_view(database, path, point, *, phase='before'):
+    """An immutable OzmaFS namespace for authorized historical graph consumers."""
+    from .ozmafs import PinnedFile, namespace
+
+    graph = graph_at(database, path, point, phase=phase)
+    data = json.dumps(graph, sort_keys=True, allow_nan=False, separators=(',', ':')).encode()
+    return namespace([(phase + '.json', PinnedFile.from_bytes(point + ':' + phase, data))])
 
 
 def history(database, path, *, resource_id=None, limit=100):
@@ -67,6 +107,7 @@ class EditLog:
         self.locations = Locations(self.ledger, SCOPE)
         self.changes = Changes(self.ledger, SCOPE, authorize=authorize, admit=admit)
         with self._tx() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS edit_graphs(digest TEXT PRIMARY KEY,data BLOB)')
             db.execute(
                 'CREATE TABLE IF NOT EXISTS edit_pending(scope TEXT,resource TEXT,point TEXT UNIQUE,PRIMARY KEY(scope,resource))'
             )
@@ -77,7 +118,7 @@ class EditLog:
             db.execute('BEGIN IMMEDIATE')
             yield db
 
-    def prepare(self, actor, reviewer, ref):
+    def prepare(self, actor, reviewer, ref, *, graph=None):
         rid = self.locations.bind(ref['path'], expected=ref.get('resource_id'))
         if history(self.ledger.path, ref['path'], resource_id=rid)['pending']:
             raise ValueError('pending execution requires reconciliation')
@@ -117,12 +158,13 @@ class EditLog:
                 'proposal_point': pin,
                 'decision': decision,
                 'prepared_ns': time.time_ns(),
+                'before_snapshot': _store(db, graph),
             }
             point = Ledger._insert(db, SCOPE, PREPARED, event, parents)
             db.execute('INSERT INTO edit_pending VALUES(?,?,?)', (SCOPE, rid, point))
             return {**event, 'execution': point}
 
-    def finish(self, point, path, observed, *, status, backup=None):
+    def finish(self, point, path, observed, *, status, backup=None, graph=None):
         if status not in ('returned', 'interrupted', 'reconciled'):
             raise ValueError('invalid execution state')
         with self._tx() as db:
@@ -148,6 +190,7 @@ class EditLog:
                 'verified': observed == ref['after'],
                 'status': status,
                 'backup': backup,
+                'observed_snapshot': _store(db, graph),
             }
             result['determination'] = (
                 'inconclusive' if observed is None else ('matched' if result['verified'] else 'mismatch')
