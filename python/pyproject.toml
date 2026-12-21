@@ -15,7 +15,7 @@ license-files = ["LICENSE"]
 include-package-data = false
 
 [tool.setuptools.package-data]
-ozma_sdk = ["contracts/*.json", "contracts/inference/*.json"]
+ozma_sdk = ["contracts/*.json", "contracts/inference/*.json", "delivery_assets/*.js", "delivery_assets/*.css"]
 
 [tool.setuptools.packages.find]
 include = ["ozma_sdk"]

@@ -1,0 +1,479 @@
+(() => {
+  "use strict";
+  const root = document.getElementById("app");
+  if (!root) return;
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const button = (label, action, cls = "") => {
+    const b = el("button", cls, label);
+    b.type = "button";
+    b.addEventListener("click", action);
+    return b;
+  };
+  const state = {
+    plan: null,
+    appId: null,
+    saving: false,
+    pending: null,
+    generation: 0,
+  };
+  const request = async (url, options = {}) => {
+    const response = await fetch(url, {
+      credentials: "same-origin",
+      ...options,
+    });
+    if (!response.ok) {
+      let message = `${response.status} ${response.statusText}`;
+      try {
+        const data = await response.json();
+        message = data.error || data.message || message;
+      } catch (_) {}
+      const err = new Error(message);
+      err.status = response.status;
+      throw err;
+    }
+    if (response.status === 204) return null;
+    const type = response.headers.get("content-type") || "";
+    return type.includes("json") ? response.json() : response.blob();
+  };
+  const actionHeaders = {
+    "Content-Type": "application/json",
+    "X-Ozma-Action": "1",
+  };
+  function shell() {
+    root.replaceChildren();
+    root.className = "oz-suite";
+    const header = el("header", "oz-header");
+    const brand = el("div", "oz-brand");
+    brand.append(el("span", "oz-mark", "O"), el("span", "", "OzmaPack"));
+    const identity = el(
+      "span",
+      "oz-principal",
+      state.plan.principal || "Trusted session",
+    );
+    header.append(brand, identity);
+    if (state.plan.principal === "guest") {
+      const login = el("a", "", "Sign in");
+      login.href = "/login";
+      header.append(login);
+    }
+    const layout = el("div", "oz-layout");
+    const aside = el("aside", "oz-sidebar");
+    aside.append(el("div", "oz-nav-label", "APPLICATIONS"));
+    for (const app of state.plan.apps || [])
+      aside.append(
+        button(
+          app.title || app.id,
+          () => openApp(app.id),
+          `oz-nav-item${app.id === state.appId ? " active" : ""}`,
+        ),
+      );
+    if (state.plan.more || state.plan.offset) {
+      if (state.plan.offset)
+        aside.append(
+          button("Previous", () =>
+            openApp(state.appId, state.plan.offset - 100),
+          ),
+        );
+      if (state.plan.more)
+        aside.append(
+          button("Next", () => openApp(state.appId, state.plan.offset + 100)),
+        );
+    }
+    const main = el("main", "oz-main");
+    const app = state.plan.app;
+    const top = el("div", "oz-page-head");
+    const title = el("div");
+    title.append(
+      el("div", "oz-eyebrow", app.kind || "APPLICATION"),
+      el("h1", "", app.title || app.id),
+    );
+    top.append(
+      title,
+      el("span", "oz-revision", `Revision ${state.plan.revision.slice(0,12)}`),
+    );
+    main.append(top);
+    const content = el("section", "oz-content");
+    main.append(content);
+    layout.append(aside, main);
+    root.append(header, layout);
+    renderApp(content);
+  }
+  async function openApp(id, offset = state.plan?.offset || 0) {
+    if (state.loading || state.saving) return;
+    if (state.pending && !(await state.pending())) return;
+    state.loading = true;
+    root.inert = true;
+    const url = new URL("/plan", location.origin);
+    if (id) url.searchParams.set("app", id);
+    url.searchParams.set("offset", offset);
+    try {
+      const plan = await request(url);
+      state.plan = plan;
+      state.appId = plan.app.id;
+      state.generation++;
+      state.loadError = null;
+      state.value = "";
+      state.version = 0;
+      shell();
+    } catch (e) {
+      showFatal(e);
+    } finally {
+      state.loading = false;
+      root.inert = false;
+    }
+  }
+  function showFatal(error) {
+    root.replaceChildren();
+    root.className = "oz-suite";
+    const box = el("div", "oz-error-panel");
+    box.append(
+      el("h1", "", "Could not load workspace"),
+      el("p", "", error.message),
+      button("Try again", () => openApp(state.appId)),
+    );
+    root.append(box);
+  }
+  function notice(parent, message, kind = "info") {
+    parent.append(el("div", `oz-notice ${kind}`, message));
+  }
+  function card(parent, title, subtitle) {
+    const c = el("article", "oz-card");
+    const h = el("div", "oz-card-head");
+    h.append(el("h2", "", title));
+    if (subtitle) h.append(el("span", "oz-muted", subtitle));
+    c.append(h);
+    parent.append(c);
+    return c;
+  }
+  function renderApp(host) {
+    const a = state.plan.app,
+      kind = String(a.kind || "").toLowerCase();
+    if (kind === "calculator") return calculator(host);
+    if (kind === "notes" || kind === "markdown") return editor(host, kind);
+    if (kind === "contacts" || kind === "calendar")
+      return records(host, a, kind);
+    if (kind === "files" || kind === "gallery") return resources(host, a, kind);
+    if (kind === "dashboard") {
+      const c = card(host, "Overview", "Published suite");
+      const grid = el("div", "oz-widgets");
+      for (const w of a.widgets || []) {
+        const item = el("div", "oz-widget");
+        item.append(el("span", "oz-muted", w.label), el("strong", "", w.value));
+        grid.append(item);
+      }
+      c.append(grid);
+      return;
+    }
+    if (kind === "monitor" || kind === "report") return invoke(host, a, kind);
+    const c = card(host, a.title || "Application");
+    notice(c, "This application has no supported view.", "info");
+  }
+  function calculator(host) {
+    const c = card(host, "Calculator", "Runs locally in your browser");
+    const input = el("input", "oz-input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.placeholder = "Enter an arithmetic expression";
+    input.setAttribute("aria-label", "Expression");
+    const output = el("div", "oz-result", "Result appears here");
+    c.append(
+      input,
+      button(
+        "Calculate",
+        () => {
+          try {
+            const v = calculate(input.value);
+            output.textContent = String(v);
+            output.className = "oz-result";
+          } catch (e) {
+            output.textContent = e.message;
+            output.className = "oz-result oz-bad";
+          }
+        },
+        "oz-primary",
+      ),
+      output,
+    );
+  }
+  function calculate(s) {
+    if (!s.trim() || !/^[\d\s()+\-*/%.]+$/.test(s))
+      throw new Error("Use numbers and arithmetic operators only.");
+    const tokens = s.match(/\d+(?:\.\d+)?|\.\d+|[()+\-*/%]/g) || [];
+    let p = 0;
+    if (tokens.join("") !== s.replace(/\s/g, ""))
+      throw new Error("Invalid number");
+    const expr = () => {
+      let x = term();
+      while (tokens[p] === "+" || tokens[p] === "-") {
+        const op = tokens[p++],
+          y = term();
+        x = op === "+" ? x + y : x - y;
+      }
+      return x;
+    };
+    const term = () => {
+      let x = factor();
+      while (["*", "/", "%"].includes(tokens[p])) {
+        const op = tokens[p++],
+          y = factor();
+        x = op === "*" ? x * y : op === "/" ? x / y : x % y;
+      }
+      return x;
+    };
+    const factor = () => {
+      if (tokens[p] === "+" || tokens[p] === "-") {
+        const sign = tokens[p++];
+        return (sign === "-" ? -1 : 1) * factor();
+      }
+      if (tokens[p] === "(") {
+        p++;
+        const x = expr();
+        if (tokens[p++] !== ")") throw new Error("Unclosed parenthesis.");
+        return x;
+      }
+      const n = Number(tokens[p++]);
+      if (!Number.isFinite(n)) throw new Error("Invalid expression.");
+      return n;
+    };
+    const result = expr();
+    if (p !== tokens.length || !Number.isFinite(result))
+      throw new Error("Invalid arithmetic expression.");
+    return result;
+  }
+  async function loadState() {
+    const gen = state.generation,
+      id = state.appId;
+    try {
+      const data = await request(`/state/${encodeURIComponent(id)}`);
+      if (gen !== state.generation) return;
+      state.version = data.version;
+      state.value = data.value || "";
+    } catch (e) {
+      if (gen === state.generation) state.loadError = e.message;
+    }
+  }
+  async function editor(host, kind) {
+    const c = card(
+      host,
+      kind === "notes" ? "Notes" : "Markdown",
+      "Your changes are saved to this application",
+    );
+    const status = el("span", "oz-save-status", "Loading…");
+    c.querySelector(".oz-card-head").append(status);
+    await loadState();
+    if (!c.isConnected) return;
+    const area = el("textarea", "oz-editor");
+    area.setAttribute("aria-label", "Document text");
+    area.placeholder =
+      kind === "notes" ? "Write a note…" : "# Write in Markdown…";
+    area.value = state.value;
+    const preview = el("div", "oz-preview");
+    c.append(area, el("h3", "oz-preview-title", "Preview"), preview);
+    if (state.loadError) {
+      area.disabled = true;
+      return notice(
+        c,
+        `Unable to load saved content: ${state.loadError}`,
+        "error",
+      );
+    }
+    status.textContent = "Saved";
+    renderMarkdown(preview, area.value, kind === "notes");
+    area.addEventListener("input", () => {
+      renderMarkdown(preview, area.value, kind === "notes");
+      status.textContent = "Unsaved changes";
+      clearTimeout(state.timer);
+      state.pending = () => save(area.value, status);
+      state.timer = setTimeout(state.pending, 500);
+    });
+  }
+  async function save(value, status) {
+    if (state.saving) return false;
+    clearTimeout(state.timer);
+    state.saving = true;
+    root.inert = true;
+    status.textContent = "Saving…";
+    try {
+      const result = await request(
+        `/state/${encodeURIComponent(state.appId)}`,
+        {
+          method: "PUT",
+          headers: actionHeaders,
+          body: JSON.stringify({ version: state.version, value }),
+        },
+      );
+      state.version = result.version;
+      state.pending = null;
+      status.textContent = "Saved";
+      return true;
+    } catch (e) {
+      status.textContent =
+        e.status === 409
+          ? "Conflict — reload to resolve"
+          : `Save failed: ${e.message}`;
+      status.classList.add("oz-bad");
+    } finally {
+      state.saving = false;
+      root.inert = false;
+    }
+  }
+  function renderMarkdown(parent, text, plain) {
+    parent.replaceChildren();
+    if (plain) {
+      for (const line of text.split("\n"))
+        parent.append(el("p", "", line || "\u00a0"));
+      return;
+    }
+    for (const line of text.split("\n")) {
+      let m;
+      if (!line.trim()) continue;
+      if ((m = /^(#{1,3})\s+(.+)$/.exec(line)))
+        parent.append(el(`h${m[1].length}`, "", m[2]));
+      else if (/^[-*]\s+/.test(line)) {
+        const li = el("li", "", line.replace(/^[-*]\s+/, ""));
+        parent.append(li);
+      } else if (/^>\s?/.test(line))
+        parent.append(el("blockquote", "", line.replace(/^>\s?/, "")));
+      else parent.append(el("p", "", line));
+    }
+  }
+  async function records(host, app, kind) {
+    const c = card(host, app.title, "Private records");
+    await loadState();
+    if (!c.isConnected) return;
+    if (state.loadError) return notice(c, state.loadError, "error");
+    const items = JSON.parse(state.value || "[]");
+    const label = el("input", "oz-input"),
+      value = el("input", "oz-input"),
+      status = el("span", "oz-save-status"),
+      list = el("div", "oz-records");
+    label.placeholder = kind === "contacts" ? "Name" : "Event";
+    value.placeholder = "Phone or email";
+    if (kind === "calendar") value.type = "date";
+    function render() {
+      list.replaceChildren();
+      items.forEach((item, i) => {
+        const row = el("div", "oz-record");
+        row.append(
+          el("strong", "", item.label),
+          el("span", "", item.value),
+          button("Remove", async () => {
+            const copy = items.slice();
+            copy.splice(i, 1);
+            if (await save(JSON.stringify(copy), status)) {
+              items.splice(i, 1);
+              render();
+            }
+          }),
+        );
+        list.append(row);
+      });
+    }
+    c.append(
+      label,
+      value,
+      button(
+        "Add",
+        async () => {
+          if (!label.value.trim() || !value.value.trim()) return;
+          const item = { label: label.value, value: value.value };
+          if (await save(JSON.stringify([...items, item]), status)) {
+            items.push(item);
+            label.value = value.value = "";
+            render();
+          }
+        },
+        "oz-primary",
+      ),
+      status,
+      list,
+    );
+    render();
+  }
+  function safeResource(app, path) {
+    return `/resource/${encodeURIComponent(app)}/${String(path).split("/").map(encodeURIComponent).join("/")}`;
+  }
+  function resources(host, app, kind) {
+    const c = card(
+      host,
+      kind === "gallery" ? "Gallery" : "Files",
+      "Application resources",
+    );
+    const list = el("div", kind === "gallery" ? "oz-gallery" : "oz-file-list");
+    for (const file of app.files || []) {
+      const url = safeResource(app.id, file.path);
+      if (kind === "gallery") {
+        const figure = el("figure", "oz-image");
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = file.path;
+        img.loading = "lazy";
+        figure.append(img, el("figcaption", "", file.path));
+        list.append(figure);
+      } else {
+        const row = el("div", "oz-file-row");
+        const link = el("a", "", file.path);
+        link.href = url;
+        link.rel = "noopener";
+        row.append(link, el("span", "oz-muted", formatSize(file.size)));
+        list.append(row);
+      }
+    }
+    if (!list.childNodes.length) notice(c, "No files available.", "info");
+    else c.append(list);
+  }
+  function formatSize(n) {
+    if (!Number.isFinite(Number(n))) return "";
+    let x = Number(n),
+      i = 0;
+    const units = ["B", "KB", "MB", "GB"];
+    while (x >= 1024 && i < units.length - 1) {
+      x /= 1024;
+      i++;
+    }
+    return `${x.toFixed(i ? 1 : 0)} ${units[i]}`;
+  }
+  async function invoke(host, app, kind) {
+    const c = card(
+      host,
+      kind === "monitor" ? "Monitor" : "Report",
+      "Request a fresh result",
+    );
+    const out = el("pre", "oz-output", "No result yet.");
+    c.append(
+      button(
+        kind === "monitor" ? "Refresh status" : "Generate report",
+        async (e) => {
+          e.target.disabled = true;
+          out.textContent = "Working…";
+          try {
+            const data = await request(
+              `/invoke/${encodeURIComponent(app.id)}`,
+              { method: "POST", headers: actionHeaders, body: "{}" },
+            );
+            out.textContent =
+              typeof data === "string" ? data : JSON.stringify(data, null, 2);
+          } catch (err) {
+            out.textContent = `Request failed: ${err.message}`;
+          } finally {
+            e.target.disabled = false;
+          }
+        },
+        "oz-primary",
+      ),
+      out,
+    );
+  }
+  window.addEventListener("beforeunload", (e) => {
+    if (state.pending || state.saving) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+  openApp(null);
+})();

@@ -1,0 +1,575 @@
+# SPDX-License-Identifier: MIT
+"""Experimental loopback delivery host. The operator owns packages and grants."""
+
+import argparse
+import base64
+import hashlib
+import json
+import mimetypes
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from .ozmapack import Package
+from .ozmapack_ro import Image, export
+from . import ozmapack_widget
+
+KINDS = (
+    "calculator",
+    "notes",
+    "markdown",
+    "contacts",
+    "calendar",
+    "files",
+    "gallery",
+    "dashboard",
+    "monitor",
+    "report",
+)
+SCHEMA = "org.ozma.delivery/1"
+MAX = 65536
+ASSETS = Path(__file__).with_name("delivery_assets")
+DDL = """
+CREATE TABLE apps(id TEXT PRIMARY KEY, title TEXT, kind TEXT, pin TEXT, resource TEXT);
+CREATE TABLE users(name TEXT PRIMARY KEY, digest TEXT, home TEXT);
+CREATE TABLE grants(name TEXT, app TEXT, capability TEXT, PRIMARY KEY(name,app));
+CREATE TABLE state(name TEXT, app TEXT, version INTEGER, value TEXT, PRIMARY KEY(name,app));
+CREATE TABLE events(id INTEGER PRIMARY KEY, stamp INTEGER, name TEXT, app TEXT, operation TEXT, outcome INTEGER, pin TEXT);
+CREATE INDEX user_events ON events(name,id);
+"""
+
+
+def encode(value):
+    return json.dumps(
+        value, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode()
+
+
+def connect(root):
+    db = sqlite3.connect(root / "host.sqlite", timeout=3, isolation_level=None)
+    db.execute("PRAGMA cache_size=-512")
+    return db
+
+
+def identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        "[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", value
+    ):
+        raise ValueError("invalid identifier")
+    return value
+
+
+def validate(app):
+    identifier(app["id"])
+    if (
+        app["kind"] not in KINDS
+        or not isinstance(app["title"], str)
+        or not 1 <= len(app["title"]) <= 128
+        or len(encode(app)) > MAX
+    ):
+        raise ValueError("invalid app")
+    for f in app.get("files", []):
+        if not all(identifier(part) for part in f["path"].split("/")):
+            raise ValueError("invalid resource")
+
+
+def admit(root, image, pin, ids, users, *, capabilities=()):
+    """Operator-side admission; image placement never comes from an HTTP request."""
+    root = Path(root)
+    with tempfile.TemporaryDirectory(dir=root) as tmp, closing(connect(root)) as db:
+        staged = Path(tmp) / "new"
+        shutil.copyfile(image, staged)
+        with Image(staged, pin=pin) as pack:
+            pack.verify()
+            db.execute("BEGIN IMMEDIATE")
+            for u in users:
+                if not db.execute("SELECT 1 FROM users WHERE name=?", (u,)).fetchone():
+                    raise ValueError("unknown principal")
+            for name in ids:
+                key = "app:" + identifier(name)
+                r = pack.resolve(key)
+                if r.kind != SCHEMA or r.size > MAX:
+                    raise ValueError("invalid manifest")
+                app = json.loads(r.read(0, r.size))
+                validate(app)
+                if app["id"] != name:
+                    raise ValueError("wrong app")
+                for f in app.get("files", []):
+                    item = pack.resolve("file:" + name + ":" + f["path"])
+                    if item.size != f["size"]:
+                        raise ValueError("wrong size")
+                db.execute(
+                    "INSERT INTO apps VALUES(?,?,?,?,?)",
+                    (name, app["title"], app["kind"], pin, key),
+                )
+                capability = app["kind"] if app["kind"] in capabilities else None
+                db.executemany(
+                    "INSERT INTO grants VALUES(?,?,?)",
+                    [(u, name, capability) for u in users],
+                )
+            dest = root / (pin + ".ozro")
+            if not dest.exists():
+                os.link(staged, dest)
+            db.commit()
+
+
+def bundle(path, apps, files=()):
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        Package.create(Path(tmp) / "suite") as pack,
+    ):
+        with pack.workspace(expected=pack.head) as w:
+            for app in apps:
+                validate(app)
+                w.put("app:" + app["id"], encode(app), kind=SCHEMA)
+            for name, rel, data in files:
+                w.put("file:" + name + ":" + rel, data)
+        return export(pack, path, expected=pack.head)
+
+
+def init(root, count):
+    if not 1 <= count <= 1000:
+        raise ValueError("count must be 1..1000")
+    root.mkdir(mode=0o700)
+    ids = [KINDS[i] if i < len(KINDS) else f"catalog-{i}" for i in range(count)]
+    credentials = {}
+    with closing(connect(root)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript(DDL)
+        for u, home in [("guest", 0), ("alice", 7), ("bob", 2), ("other.alice", 0)]:
+            password = secrets.token_urlsafe(32)
+            if u != "guest":
+                credentials[u] = password
+            db.execute(
+                "INSERT INTO users VALUES(?,?,?)",
+                (u, hashlib.sha256(password.encode()).hexdigest(), ids[home % count]),
+            )
+    (root / "accounts.json").write_bytes(encode(credentials))
+    (root / "accounts.json").chmod(0o600)
+    with tempfile.TemporaryDirectory() as tmp:
+        widgets = Path(tmp) / "widgets.ozma"
+        source = {
+            "schema": "org.ozma.authoring-package/1",
+            "id": "org.ozma.delivery.widgets",
+            "version": "1.0",
+            "kind": "widget-set",
+            "widgets": {},
+        }
+        for label in ["Applications", "Providers"]:
+            source["widgets"][label] = {
+                "id": label,
+                "label": label,
+                "kind": "number",
+                "source": {"format": "ozma.widget-ir", "source_hash": "0" * 64},
+            }
+        receipt = ozmapack_widget.create(widgets, encode(source))
+        with Package.open(widgets) as pack:
+            cards = []
+            for k, value in [("Applications", count), ("Providers", 3)]:
+                r = pack.resolve("widget:" + k)
+                doc = json.loads(r.open().read())
+                cards.append(
+                    {
+                        "label": doc["label"],
+                        "value": value,
+                        "revision": r.revision,
+                        "source": receipt["head"],
+                    }
+                )
+        shutil.copyfile(widgets, root / "widgets.ozma")
+        apps = []
+        files = []
+        for i, name in enumerate(ids):
+            kind = KINDS[i % 10]
+            app = {
+                "id": name,
+                "kind": kind,
+                "title": name.title(),
+                "widgets": cards if kind == "dashboard" else [],
+                "files": [],
+            }
+            if kind in ("files", "gallery"):
+                if kind == "files":
+                    rel = "projects/ozma/guide/readme.txt"
+                    data = b"OzmaPack resource aperture\n" * 100
+                else:
+                    import struct, zlib
+
+                    def chunk(tag, body):
+                        return (
+                            struct.pack(">I", len(body))
+                            + tag
+                            + body
+                            + struct.pack(">I", zlib.crc32(tag + body))
+                        )
+
+                    rel = "photos/gradient.png"
+                    data = (
+                        b"\x89PNG\r\n\x1a\n"
+                        + chunk(
+                            b"IHDR", struct.pack(">IIBBBBB", 128, 96, 8, 2, 0, 0, 0)
+                        )
+                        + chunk(
+                            b"IDAT",
+                            zlib.compress(
+                                b"".join(
+                                    b"\0"
+                                    + b"".join(
+                                        bytes([x * 2, y * 2, 160]) for x in range(128)
+                                    )
+                                    for y in range(96)
+                                )
+                            ),
+                        )
+                        + chunk(b"IEND", b"")
+                    )
+                files.append((name, rel, data))
+                app["files"].append({"path": rel, "size": len(data)})
+            apps.append(app)
+        path = Path(tmp) / "suite"
+        info = bundle(path, apps, files)
+        admit(root, path, info["pin"], ids, ["alice", "bob"], capabilities=KINDS)
+    with closing(connect(root)) as db:
+        db.execute("INSERT INTO grants VALUES('guest','calculator',NULL)")
+        db.execute("INSERT INTO grants VALUES('other.alice','calculator',NULL)")
+        if count >= 2:
+            db.execute("INSERT INTO grants VALUES('other.alice','notes','notes')")
+        db.execute(
+            "DELETE FROM grants WHERE name='bob' AND app IN (SELECT id FROM apps WHERE kind='monitor')"
+        )
+    return info
+
+
+class Denied(Exception):
+    pass
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, body, mime="application/json", public=False, **headers):
+        if not isinstance(body, bytes):
+            body = encode(body)
+        event = self.db.execute(
+            "INSERT INTO events(stamp,name,app,operation,outcome,pin) VALUES(?,?,?,?,?,?)",
+            (int(time.time()), self.user, self.app, self.op, status, self.pin),
+        ).lastrowid
+        if event % 1024 == 0:
+            self.db.execute("DELETE FROM events WHERE id<=?", (event - 10000,))
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header(
+            "Cache-Control",
+            "public, max-age=31536000, immutable" if public else "private, no-store",
+        )
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        )
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        for k, v in headers.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def identity(self):
+        auth = self.headers.get("Authorization")
+        if auth is None:
+            return "guest"
+        try:
+            scheme, text = auth.split(" ", 1)
+            user, password = (
+                base64.b64decode(text, validate=True).decode().split(":", 1)
+            )
+        except ValueError:
+            raise Denied(401) from None
+        row = self.db.execute(
+            "SELECT digest FROM users WHERE name=?", (user,)
+        ).fetchone()
+        if (
+            scheme.lower() != "basic"
+            or user == "guest"
+            or not row
+            or not secrets.compare_digest(
+                row[0], hashlib.sha256(password.encode()).hexdigest()
+            )
+        ):
+            raise Denied(401)
+        return user
+
+    def handle_request(self):
+        self.user = "unknown"
+        self.app = ""
+        self.pin = ""
+        self.op = "request"
+        with closing(connect(self.server.root)) as self.db:
+            try:
+                self.dispatch()
+            except Denied as e:
+                code = e.args[0]
+                headers = (
+                    {"WWW-Authenticate": 'Basic realm="Ozma"'} if code == 401 else {}
+                )
+                self.reply(code, {"error": code}, **headers)
+            except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+                self.reply(400, {"error": "invalid input"})
+
+    do_GET = do_POST = do_PUT = handle_request
+
+    def dispatch(self):
+        host = self.headers.get("Host")
+        get = self.command == "GET"
+        if host not in (
+            "127.0.0.1:" + str(self.server.server_port),
+            "localhost:" + str(self.server.server_port),
+        ):
+            raise Denied(403)
+        if not get and (
+            self.headers.get("X-Ozma-Action") != "1"
+            or self.headers.get_content_type() != "application/json"
+            or self.headers.get("Origin", "http://" + host) != "http://" + host
+        ):
+            raise Denied(403)
+        url = urlsplit(self.path)
+        path = unquote(url.path, errors="strict")
+        if get and path in self.server.assets:
+            body, mime = self.server.assets[path]
+            return self.reply(200, body, mime, True)
+        self.user = self.identity()
+        if path == "/login" and self.user == "guest":
+            raise Denied(401)
+        if (
+            get
+            and path in ("/", "/login")
+            and "application/json" not in self.headers.get("Accept", "")
+        ):
+            return self.reply(200, self.server.shell, "text/html; charset=utf-8")
+        op, _, tail = path[1:].partition("/")
+        name, _, rel = tail.partition("/")
+        if get and path in ("/", "/plan", "/login"):
+            op = "plan"
+            name = (
+                parse_qs(url.query).get("app", [None])[0]
+                or self.db.execute(
+                    "SELECT home FROM users WHERE name=?", (self.user,)
+                ).fetchone()[0]
+            )
+        if op not in ("plan", "state", "invoke", "resource"):
+            raise Denied(404)
+        self.op = op
+        self.app = identifier(name)
+        row = self.db.execute(
+            "SELECT kind,pin,resource,capability FROM apps JOIN grants ON id=app WHERE name=? AND id=?",
+            (self.user, name),
+        ).fetchone()
+        if not row:
+            raise Denied(403)
+        kind, self.pin, key, capability = row
+        if get and op in ("plan", "resource"):
+            with Image(self.server.root / (self.pin + ".ozro"), pin=self.pin) as image:
+                r = image.resolve(key)
+                app = json.loads(r.read(0, r.size))
+                if op == "plan":
+                    offset = int(parse_qs(url.query).get("offset", ["0"])[0])
+                    if not 0 <= offset < 2**63:
+                        raise Denied(400)
+                    apps = [
+                        {"id": i, "title": t}
+                        for i, t in self.db.execute(
+                            "SELECT id,title FROM grants JOIN apps ON id=app WHERE name=? ORDER BY app LIMIT 101 OFFSET ?",
+                            (self.user, offset),
+                        )
+                    ]
+                    return self.reply(
+                        200,
+                        {
+                            "schema": SCHEMA,
+                            "app": app,
+                            "apps": apps[:100],
+                            "more": len(apps) > 100,
+                            "offset": offset,
+                            "principal": self.user,
+                            "revision": r.revision,
+                            "generation": image.head,
+                            "pin": self.pin,
+                        },
+                    )
+                if not any(f["path"] == rel for f in app["files"]):
+                    raise Denied(404)
+                r = image.resolve("file:" + name + ":" + rel)
+                lo = 0
+                hi = r.size
+                headers = {"Accept-Ranges": "bytes"}
+                if "Range" in self.headers:
+                    m = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers["Range"])
+                    if not m:
+                        raise Denied(416)
+                    lo = int(m[1])
+                    hi = min(hi, int(m[2]) + 1 if m[2] else hi)
+                    if not lo < hi:
+                        raise Denied(416)
+                    headers["Content-Range"] = f"bytes {lo}-{hi - 1}/{r.size}"
+                if hi - lo > 1048576:
+                    raise Denied(416)
+                mime = (
+                    "image/png" if rel.endswith(".png") else "text/plain; charset=utf-8"
+                )
+                return self.reply(
+                    206 if "Range" in self.headers else 200,
+                    r.read(lo, hi - lo),
+                    mime,
+                    **headers,
+                )
+        if self.user == "guest" or rel or capability != kind:
+            raise Denied(403)
+        if op == "invoke" and self.command == "POST" and kind in ("monitor", "report"):
+            if kind == "monitor":
+                return self.reply(
+                    200,
+                    {
+                        "uptime_seconds": int(time.monotonic() - self.server.started),
+                        "threads": threading.active_count(),
+                    },
+                )
+            # The built-in worker receives only the caller's last 256 operation names.
+            ops = [
+                r[0]
+                for r in self.db.execute(
+                    "SELECT operation FROM events WHERE name=? ORDER BY id DESC LIMIT 256",
+                    (self.user,),
+                )
+            ]
+            if not self.server.workers.acquire(blocking=False):
+                raise Denied(503)
+            try:
+                report = subprocess.check_output(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-S",
+                        "-c",
+                        "import collections,json,sys;print(json.dumps(collections.Counter(json.load(sys.stdin))))",
+                    ],
+                    input=encode(ops),
+                    env={},
+                    timeout=5,
+                )
+            except (OSError, subprocess.SubprocessError):
+                raise Denied(503) from None
+            finally:
+                self.server.workers.release()
+            return self.reply(200, report)
+        if (
+            op != "state"
+            or kind not in ("notes", "contacts", "calendar", "markdown")
+            or self.command not in ("GET", "PUT")
+        ):
+            raise Denied(403)
+        if not get:
+            length = int(self.headers.get("Content-Length", "-1"))
+            if not 0 <= length <= MAX:
+                raise Denied(413)
+            body = json.loads(self.rfile.read(length))
+            value = body["value"]
+            if not isinstance(value, str) or type(body["version"]) != int:
+                raise Denied(400)
+            if kind in ("contacts", "calendar"):
+                items = json.loads(value)
+                if not isinstance(items, list) or not all(
+                    isinstance(item, dict)
+                    and all(isinstance(item.get(k), str) for k in ("label", "value"))
+                    for item in items
+                ):
+                    raise Denied(400)
+            self.db.execute("BEGIN IMMEDIATE")
+        version, current = self.db.execute(
+            "SELECT version,value FROM state WHERE name=? AND app=?", (self.user, name)
+        ).fetchone() or (0, "")
+        if not get:
+            if version != body["version"]:
+                self.db.rollback()
+                raise Denied(409)
+            version += 1
+            current = value
+            self.db.execute(
+                "INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
+                (self.user, name, version, value),
+            )
+            self.db.commit()
+        self.reply(200, {"version": version, "value": current})
+
+
+class Host(ThreadingHTTPServer):
+    def __init__(self, root, port):
+        self.workers = threading.BoundedSemaphore(2)
+        self.root = root
+        self.started = time.monotonic()
+        self.slots = threading.BoundedSemaphore(8)
+        self.assets = {}
+
+        def asset(name):
+            body = (ASSETS / name).read_bytes()
+            url = "/static/" + hashlib.sha256(body).hexdigest() + "/" + name
+            self.assets[url] = (body, mimetypes.guess_type(name)[0])
+            return url
+
+        self.shell = f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ozma</title><link rel="stylesheet" href="{asset("suite.css")}"><div id="app"></div><script defer src="{asset("suite.js")}"></script></html>'.encode()
+        super().__init__(("127.0.0.1", port), Handler)
+
+    def process_request(self, request, address):
+        request.settimeout(5)
+        self.slots.acquire()
+        super().process_request(request, address)
+
+    def process_request_thread(self, *args):
+        try:
+            super().process_request_thread(*args)
+        finally:
+            self.slots.release()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(required=True, dest="action")
+    for task in ("init", "serve", "admit"):
+        p = sub.add_parser(task)
+        p.add_argument("root", type=Path)
+        if task == "init":
+            p.add_argument("--count", type=int, default=10)
+        elif task == "serve":
+            p.add_argument("--port", type=int, default=8080)
+        else:
+            p.add_argument("image", type=Path)
+            p.add_argument("--pin", required=True)
+            p.add_argument("--app", action="append", required=True)
+            p.add_argument("--user", action="append", required=True)
+            p.add_argument("--capability", choices=KINDS, action="append", default=[])
+    a = parser.parse_args()
+    if a.action == "init":
+        print(json.dumps(init(a.root, a.count)))
+    elif a.action == "admit":
+        admit(a.root, a.image, a.pin, a.app, a.user, capabilities=a.capability)
+    else:
+        with Host(a.root, a.port) as host:
+            print(
+                json.dumps({"url": f"http://127.0.0.1:{host.server_port}"}), flush=True
+            )
+            host.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
