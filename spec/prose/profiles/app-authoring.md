@@ -1,5 +1,17 @@
 # Draft profile: authoring widget sets and apps
 
+## Widget OzmaPacks
+
+`ozma_sdk.ozmapack_widget.create` packages a single Widget IR JSON object or
+an `org.ozma.authoring-package/1` widget set. `authoring-source` preserves the
+exact source. Each `widget:ID` is a canonical JSON resource connected through
+`relation:ID` (member-of) to the source. `inspect` checks identity, version,
+source digest, reconstruction and membership at the selected generation.
+One transaction holds up to 2047 widgets. Packaging checks do not replace full
+schema validation, binding resolution, renderer admission or grants. Assets
+referenced in source remain dependencies. A widget pack can be projected into
+an OZMARO01 image for bounded reads without activating a renderer.
+
 For tasks shared with web, native, terminal and noninteractive clients, see
 the optional [application and interaction profile](application-interaction.md).
 

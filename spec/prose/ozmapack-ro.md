@@ -65,3 +65,23 @@ Verification checks reachable pages and extents, excluding unreferenced padding;
 it assumes a trusted projection builder and does not re-prove source lineage.
 Keep devices immutable and authenticate pins independently. No filesystem mount,
 bootloader, update transaction or automatic execution is defined.
+
+## Experimental extent extensions
+
+For D values, stored length uses the high four bits as a selector. Zero keeps
+the original raw/zlib rule. One stores up to 32 plain bytes inline in the digest
+field, padded with zeros and authenticated by the leaf page. Two uses the digest
+of plain external bytes with offset zero. In both cases low 28 bits equal plain
+length. Three is raw LZ4 block, four is a single size-declared Zstandard frame;
+the digest covers compressed bytes. Python supports these through optional
+`lz4` and `zstandard` modules and explicit `publish(hash,bytes)`/`blocks(hash,n)`
+callbacks. No automatic network access. Select `direct` IDs to force local raw
+power-of-two aligned blocks. Verify each span before mapping a stable device.
+Rust supports inline, raw and optionally zlib; unsupported encodings fail closed.
+
+The A tag maps relationship revision / 0 to the B binding identifier in the
+digest field. New Rust edge queries require it. Change and edge IDs are paged
+by caller buffers. Older images without A can be re-exported. Incremental
+construction accepts an authenticated ancestor image and reuses matching
+encoded extents and identical index pages. It still walks source history,
+rebuilds index keys and emits a complete new file. No in-place mutations.

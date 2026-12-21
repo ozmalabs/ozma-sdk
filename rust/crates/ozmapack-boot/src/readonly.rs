@@ -123,6 +123,109 @@ impl<'a, D: Device> Image<'a, D> {
             revision: row[16..].try_into().unwrap(),
         })
     }
+    /// Ordered generation changes from a zero-based position, bounded by out.
+    pub fn change_ids(
+        &self,
+        generation: Hash,
+        start: u16,
+        out: &mut [Hash],
+        page: &mut [u8; 4096],
+    ) -> Result<usize, Error> {
+        let seq = number(&self.lookup(key(b'G', generation, 0), page)?[..8]);
+        if seq > u64::MAX >> 12 || start >= 4096 {
+            return Err(Error::Invalid);
+        }
+        let mut count = 0;
+        for (slot, pos) in out.iter_mut().zip(start..4096) {
+            match self.lookup(key(b'L', [0; 32], (seq << 12) | u64::from(pos)), page) {
+                Ok(row) => {
+                    slot.copy_from_slice(&row[16..]);
+                    count += 1;
+                }
+                Err(Error::Missing) => break,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(count)
+    }
+
+    /// Seek the next indexed relationship. Keep the cursor for subsequent calls.
+    pub fn edge_revision_ids(
+        &self,
+        name: &str,
+        incoming: bool,
+        generation: Hash,
+        cursor: &mut u64,
+        out: &mut [Hash],
+        page: &mut [u8; 4096],
+    ) -> Result<usize, Error> {
+        let seq = number(&self.lookup(key(b'G', generation, 0), page)?[..8]);
+        let tag = if incoming { b'I' } else { b'O' };
+        let digest: Hash = Sha256::digest(name.as_bytes()).into();
+        let mut count = 0;
+        while count < out.len() {
+            let k = key(tag, digest, *cursor);
+            let (mut pos, mut expected) = (self.root, self.digest);
+            let mut next = None;
+            let mut found = None;
+            for level in (0..=self.depth).rev() {
+                self.device.read_exact(pos, page)?;
+                if Sha256::digest(&page[..])[..] != expected
+                    || page[0] as u32 != level
+                    || !(1..=45).contains(&page[1])
+                {
+                    return Err(Error::Invalid);
+                }
+                let rows = page[2..2 + 89 * usize::from(page[1])].chunks_exact(89);
+                if level == 0 {
+                    found = rows
+                        .into_iter()
+                        .find(|r| r[..41] >= k[..])
+                        .map(|r| <[u8; 89]>::try_from(r).unwrap());
+                    break;
+                }
+                let mut child = None;
+                for row in rows {
+                    if child.is_some() && row[..41] > k[..] {
+                        next = Some(<[u8; 41]>::try_from(&row[..41]).unwrap());
+                        break;
+                    }
+                    child = Some(row);
+                }
+                let row = child.ok_or(Error::Invalid)?;
+                let offset = number(&row[41..49]);
+                if offset < 4096 || offset >= pos || offset % 4096 != 0 {
+                    return Err(Error::Invalid);
+                }
+                pos = offset;
+                expected.copy_from_slice(&row[57..]);
+            }
+            let Some(row) = found else {
+                if let Some(n) = next.filter(|n| n[..33] == k[..33]) {
+                    *cursor = u64::from_be_bytes(n[33..].try_into().unwrap());
+                    continue;
+                }
+                break;
+            };
+            if row[..33] != k[..33] {
+                break;
+            }
+            let order = u64::from_be_bytes(row[33..41].try_into().unwrap());
+            if order >> 12 > seq {
+                break;
+            }
+            let rev: Hash = row[57..].try_into().unwrap();
+            let a = self.lookup(key(b'A', rev, 0), page)?;
+            let binding = self.lookup(key(b'B', a[16..].try_into().unwrap(), seq), page)?;
+            if binding[16..] == rev {
+                out[count] = rev;
+                count += 1;
+            }
+            *cursor = order.checked_add(1).ok_or(Error::Invalid)?;
+        }
+        Ok(count)
+    }
+
     /// Read a verified decoded block. Discard output on error.
     pub fn read_block(
         &self,
@@ -140,6 +243,18 @@ impl<'a, D: Device> Image<'a, D> {
         let pos = number(&row[..8]);
         let n = u32le(&row[8..12]) as usize;
         let size = u32le(&row[12..16]) as usize;
+        if n >> 28 == 1 {
+            if pos != 0
+                || size > 32
+                || n & 0xfffffff != size
+                || out.len() < size
+                || size != (r.size - start).min(self.block as u64) as usize
+            {
+                return Err(Error::Invalid);
+            }
+            out[..size].copy_from_slice(&row[16..16 + size]);
+            return Ok(size);
+        }
         if size != (r.size - start).min(self.block as u64) as usize
             || n == 0
             || n > size

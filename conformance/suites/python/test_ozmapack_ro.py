@@ -5,6 +5,55 @@ from ozma_sdk.ozmapack_ro import Image, export, key
 from ozma_sdk.ozmafs import PinnedFile
 
 
+def test_storage_options(tmp_path):
+    store = {}
+    blob = b"z" * 8192
+    with Package.create(tmp_path / "p") as p:
+        with p.workspace(expected=p.head) as w:
+            w.put("program", blob)
+            w.put("data", blob)
+            w.put("small", b"abc")
+            for i in range(60):
+                w.put("item:" + str(i), str(i).encode())
+        opts = dict(block_size=4096, direct=["program"], alignment=8192)
+        first = export(p, tmp_path / "first", expected=p.head, **opts)
+        with Image(tmp_path / "first", pin=first["pin"]) as base:
+            with p.workspace(expected=p.head) as w:
+                w.put("small", b"new")
+            next_image = export(
+                p, tmp_path / "next", expected=p.head, base=base, **opts
+            )
+            assert next_image["reused_blocks"] and next_image["reused_pages"]
+            assert (
+                export(p, tmp_path / "full", expected=p.head, **opts)["pin"]
+                == next_image["pin"]
+            )
+        info = export(
+            p, tmp_path / "thin", expected=p.head, publish=store.__setitem__, **opts
+        )
+    with Image(
+        tmp_path / "thin", pin=info["pin"], blocks=lambda h, n: store[h]
+    ) as image:
+        assert image.resolve("small").read(0, 3) == b"new"
+        off, n = image.resolve("program").direct_extent(0)
+        assert off % 8192 == 0 and n == 4096
+        assert image.resolve("data").open().read() == blob
+        store.update({k: b"x" * len(v) for k, v in store.items()})
+        with pytest.raises(ValueError):
+            image.verify()
+
+
+@pytest.mark.parametrize("codec,module", [("zstd", "zstandard"), ("lz4", "lz4.block")])
+def test_extra_codec(tmp_path, codec, module):
+    pytest.importorskip(module)
+    with Package.create(tmp_path / "p") as p:
+        with p.workspace(expected=p.head) as w:
+            w.put("data", b"hello" * 10000)
+        info = export(p, tmp_path / "ro", expected=p.head, codec=codec)
+    with Image(tmp_path / "ro", pin=info["pin"]) as image:
+        assert image.resolve("data").open().read() == b"hello" * 10000
+
+
 def test_native(tmp_path):
     path = tmp_path / "ro"
     data = os.urandom(4096) + b"a" * 9000

@@ -12,8 +12,10 @@ import os,sys,tempfile
 with tempfile.TemporaryDirectory() as tmp, Package.create(Path(tmp)/'p') as p:
     with p.workspace(expected=p.head) as w:
         for i in range(50):w.put(str(i),b'a'*8192)
+        for i in range(56):w.relate('edge'+str(i),'a','uses','b')
+        w.put('tiny',b'123')
     old=p.head
-    with p.workspace(expected=p.head) as w:w.retire('11')
+    with p.workspace(expected=p.head) as w:w.retire('11');w.retire('edge2')
     path=Path(tmp)/'r';info=export(p,path,expected=p.head,compress=os.getenv('ZIP')=='1',block_size=4096)
     sys.stdout.buffer.write(bytes.fromhex(info['pin']+old)+path.read_bytes())
 "#).output().unwrap();
@@ -37,6 +39,38 @@ with tempfile.TemporaryDirectory() as tmp, Package.create(Path(tmp)/'p') as p:
         Ok(4096)
     );
     assert_eq!(out, [b'a'; 4096]);
+    let tiny = image.resolve("tiny", "native", None, &mut page).unwrap();
+    assert_eq!(
+        image.read_block(&tiny, 0, &mut page, &mut scratch, &mut out),
+        Ok(3)
+    );
+    assert_eq!(&out[..3], b"123");
+    let mut ids = [[0; 32]; 128];
+    assert_eq!(image.change_ids(old, 0, &mut ids, &mut page), Ok(107));
+    assert_eq!(
+        image.change_ids(image.head(), 0, &mut ids, &mut page),
+        Ok(2)
+    );
+    assert_eq!(
+        image.edge_revision_ids("a", false, old, &mut 0, &mut ids, &mut page),
+        Ok(56)
+    );
+    let mut cursor = 0;
+    assert_eq!(
+        image.edge_revision_ids(
+            "b",
+            true,
+            image.head(),
+            &mut cursor,
+            &mut ids[..20],
+            &mut page
+        ),
+        Ok(20)
+    );
+    assert_eq!(
+        image.edge_revision_ids("b", true, image.head(), &mut cursor, &mut ids, &mut page),
+        Ok(35)
+    );
     let n = bytes.0.len();
     bytes.0[n - 1] ^= 1;
     let image = ozmapack_boot::readonly::Image::open(&bytes, pin, &mut page).unwrap();
