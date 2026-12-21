@@ -36,6 +36,35 @@ class PinnedFile:
             raise OSError('provider returned an incomplete or oversized range')
         return data
 
+    def open(self):
+        """Adapt a pinned range provider to a seekable SDK input without a full read."""
+        import io
+        source = self
+
+        class Cursor(io.RawIOBase):
+            pos = 0
+
+            def readable(self): return True
+            def seekable(self): return True
+            def tell(self): return self.pos
+
+            def seek(self, offset, whence=0):
+                if whence not in (0, 1, 2):
+                    raise ValueError('invalid seek mode')
+                pos = (0, self.pos, source.size)[whence] + offset
+                if pos < 0:
+                    raise ValueError('negative seek')
+                self.pos = pos
+                return pos
+
+            def readinto(self, buffer):
+                data = source.read(self.pos, min(len(buffer), 256 * 1024))
+                buffer[:len(data)] = data
+                self.pos += len(data)
+                return len(data)
+
+        return io.BufferedReader(Cursor())
+
 
 def namespace(entries: Iterable[tuple[str, PinnedFile]]) -> Mapping[str, PinnedFile]:
     """Compose one fixed namespace. Source-local points need not share a clock."""

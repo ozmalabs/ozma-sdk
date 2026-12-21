@@ -2,6 +2,7 @@
 """Seekable disk-backed native JSON projections. Byte positions are revision-local."""
 
 import hashlib
+import os
 import json
 import re
 import sqlite3
@@ -107,6 +108,7 @@ class Aperture:
 
     def __init__(self, stream, cls):
         self.stream = stream
+        self.stamp = self._stamp()
         self.cls = cls
         self.stack = ExitStack()
         self.sections = {}
@@ -129,6 +131,7 @@ class Aperture:
             ).fetchone():
                 raise ValueError('dangling graph reference')
             self.revision = rd.sha.hexdigest()
+            self._consistent()
         except BaseException:
             self.close()
             raise
@@ -141,6 +144,17 @@ class Aperture:
 
     def close(self):
         self.stack.close()
+
+    def _stamp(self):
+        try:
+            stat = os.fstat(self.stream.fileno())
+        except (AttributeError, OSError):
+            return None
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+    def _consistent(self):
+        if self.stamp != self._stamp():
+            raise ValueError('source changed during aperture access')
 
     def _object(self, rd, prefix, cls):
         rd.take(b'{')
@@ -251,11 +265,14 @@ class Aperture:
 
     def _read(self, a, b):
         if b - a > ROW:
-            return Reader(self.stream, a).value()[2]
+            value = Reader(self.stream, a).value()[2]
+            self._consistent()
+            return value
         self.stream.seek(a)
         raw = self.stream.read(b - a)
         if len(raw) != b - a:
             raise ValueError('short read')
+        self._consistent()
         return _decode(raw)
 
     def page(self, section='nodes', offset=0, limit=16, budget=65536):
@@ -300,7 +317,9 @@ class Aperture:
             raise ValueError('invalid range')
         _, a, b = self._lookup(section, index)
         self.stream.seek(a + min(offset, b - a))
-        return self.stream.read(min(length, max(0, b - a - offset)))
+        data = self.stream.read(min(length, max(0, b - a - offset)))
+        self._consistent()
+        return data
 
     def _lookup(self, section, key, by_id=False):
         if type(key) != int or key < 0:
@@ -402,6 +421,15 @@ class Aperture:
             edits.append((end, end, b',' + _encode(updates).strip()[1:-1]))
         if output is self.stream:
             raise ValueError('separate candidate required')
+        self._consistent()
+        if self.stamp:
+            try:
+                dest = os.fstat(output.fileno())
+            except (AttributeError, OSError):
+                pass
+            else:
+                if self.stamp[:2] == (dest.st_dev, dest.st_ino):
+                    raise ValueError('candidate aliases input')
         output.seek(0)
         output.truncate()
         self.stream.seek(0)
