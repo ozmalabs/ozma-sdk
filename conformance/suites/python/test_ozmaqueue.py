@@ -75,6 +75,33 @@ def test_interrupt_only_displaced_worker(tmp_path):
     assert q.claim("q").message_id == "c"
 
 
+@pytest.mark.parametrize('attempts', [1, 2])
+def test_expired_priority_after_restart(tmp_path, attempts):
+    now = [0]
+    path = tmp_path / 'queue'
+    q = OzmaQueue(path, clock=lambda: now[0], max_attempts=attempts)
+    for mid in ('first', 'second'):
+        q.enqueue('jobs', b'work', message_id=mid)
+    first = q.claim('jobs', seconds=1)
+    second = q.claim('jobs', seconds=10)
+    assert q.progress(first, 2, checkpoint={'page': 1}, seconds=1)
+    now[0] = 10**9
+    q = OzmaQueue(path, clock=lambda: now[0], max_attempts=attempts)
+    order = ['first', 'second']
+    assert q.inspect('jobs')['items'][0]['eligible'] == (attempts > 1)
+    requested = q.reorder('jobs', order, expected=order, interrupt=True)
+    assert requested == (['second'] if attempts > 1 else [])
+    assert q.progress(second, 1) == (attempts == 1)
+    with pytest.raises(ValueError):
+        q.progress(first, 3)
+    replacement = q.claim('jobs')
+    if attempts == 1:
+        assert replacement is None and q.counts('jobs') == {'dead': 1, 'running': 1}
+    else:
+        assert replacement.message_id == 'first' and replacement.token != first.token
+        assert replacement.completed == 2 and replacement.checkpoint == {'page': 1}
+
+
 def test_lease(tmp_path):
     now = [1]
     q = OzmaQueue(tmp_path / "q", clock=lambda: now[0], max_attempts=2)

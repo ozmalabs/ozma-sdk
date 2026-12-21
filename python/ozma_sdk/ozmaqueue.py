@@ -122,6 +122,15 @@ class OzmaQueue:
             ):
                 raise ValueError("item is not active")
 
+    def _eligible(self, status, held, deadline, attempts, now):
+        return (
+            not held
+            and deadline <= now
+            and (status == 'ready' or (
+                status in ('leased', 'running') and attempts < self.max_attempts
+            ))
+        )
+
     def reorder(self, channel, order, *, expected, interrupt=False):
         """Reorder waiting IDs, optionally including active IDs and requesting cooperative preemption."""
         if type(interrupt) is not bool:
@@ -137,7 +146,7 @@ class OzmaQueue:
                 "status!='dead' AND status!='done'" if interrupt else "status='ready'"
             )
             rows = db.execute(
-                "SELECT id,coalesce(position,seq),status,paused,ready FROM ozmaqueue WHERE channel=? AND "
+                "SELECT id,coalesce(position,seq),status,paused,ready,attempts FROM ozmaqueue WHERE channel=? AND "
                 + scope
                 + " ORDER BY "
                 + sort,
@@ -149,24 +158,20 @@ class OzmaQueue:
             if interrupt:
                 now = self.clock()
                 previous = {
-                    mid: (status, held, deadline)
-                    for mid, _, status, held, deadline in rows
+                    mid: (status, held, deadline, attempts)
+                    for mid, _, status, held, deadline, attempts in rows
                 }
                 # Keep running jobs inside the new active window. Skip delayed/held work.
                 active = {
                     mid
-                    for mid, (status, held, deadline) in previous.items()
+                    for mid, (status, held, deadline, _) in previous.items()
                     if status in ("leased", "running") and deadline > now and not held
                 }
                 eligible = [
                     mid
                     for mid in order
                     if mid in active
-                    or (
-                        previous[mid][0] == "ready"
-                        and not previous[mid][1]
-                        and previous[mid][2] <= now
-                    )
+                    or self._eligible(*previous[mid], now)
                 ]
                 requested = [mid for mid in eligible[len(active) :] if mid in active]
                 db.execute(
@@ -228,10 +233,7 @@ class OzmaQueue:
                         pause_requested=bool(active and (paused or held)),
                         interrupt_requested=bool(active and preempt),
                         expired=status in ("leased", "running") and not active,
-                        eligible=status != "dead"
-                        and not (paused or held)
-                        and deadline <= now
-                        and (status == "ready" or attempts < self.max_attempts),
+                        eligible=not paused and self._eligible(status, held, deadline, attempts, now),
                     )
                 )
             return dict(paused=bool(paused), manual=bool(manual), items=items)
