@@ -28,6 +28,7 @@ from . import delivery_records
 from .delta_ledger import Ledger
 from .ozmaqueue import OzmaQueue
 from .delivery_ozagia import invoke as ozagia_invoke
+from . import delivery_boards, delivery_projections
 
 KINDS = (
     "calculator",
@@ -458,6 +459,64 @@ class Handler(BaseHTTPRequestHandler):
                 )
         if self.user == "guest" or rel or capability != kind:
             raise Denied(403)
+        if op == "invoke" and name == kind == "draw" and self.command == "POST":
+            length = int(self.headers.get("Content-Length", "-1"))
+            if not 0 <= length <= 1200000:
+                raise Denied(413)
+            try:
+                body = json.loads(self.rfile.read(length))
+            except (ValueError, UnicodeDecodeError):
+                raise Denied(400) from None
+            if (
+                not isinstance(body, dict)
+                or set(body) != {"principal", "revision", "operation", "args"}
+                or not isinstance(body["args"], dict)
+                or not isinstance(body["operation"], str)
+            ):
+                raise Denied(400)
+            if self.user == "guest" or body["principal"] != self.user:
+                raise Denied(403)
+            with Image(self.server.root / (self.pin + ".ozro"), pin=self.pin) as image:
+                revision = image.resolve(key).revision
+            if body["revision"] != revision:
+                raise Denied(409)
+            if not self.db.execute(
+                "SELECT 1 FROM grants JOIN apps ON app=id WHERE name=? AND app=? AND capability=? AND pin=?",
+                (self.user, name, kind, self.pin),
+            ).fetchone():
+                raise Denied(403)
+            try:
+                if body["operation"] == "workflow":
+                    from .draw_workflow import plan
+
+                    result = plan(body["args"]["doc"])
+                elif body["operation"] in (
+                    "create",
+                    "list",
+                    "read",
+                    "save",
+                    "history",
+                    "share",
+                ):
+                    result = delivery_boards.invoke(
+                        self.db,
+                        self.user,
+                        name,
+                        body["operation"],
+                        body["args"],
+                        queue=self.server.queue,
+                    )
+                else:
+                    result = delivery_projections.invoke(
+                        self.server, self.db, self.user, body["operation"], body["args"]
+                    )
+                return self.reply(200, result)
+            except delivery_boards.BoardError as e:
+                raise Denied(e.status) from None
+            except delivery_projections.ProjectionError as e:
+                raise Denied(e.status) from None
+            except ValueError:
+                raise Denied(400) from None
         if op == "invoke" and name == kind == "ozagia" and self.command == "POST":
             length = int(self.headers.get("Content-Length", "-1"))
             if not 0 <= length <= MAX:
@@ -678,6 +737,8 @@ class Host(ThreadingHTTPServer):
         Ledger(root / "host.sqlite")
         self.queue = OzmaQueue(root / "host.sqlite")
         with closing(connect(root)) as db:
+            delivery_boards.ensure(db)
+        with closing(connect(root)) as db:
             db.execute(
                 "CREATE INDEX IF NOT EXISTS delivery_scope ON delta_ledger(scope,seq)"
             )
@@ -723,6 +784,7 @@ class Host(ThreadingHTTPServer):
                 "sheets.css",
                 "design.css",
                 "draw.css",
+                "boards.css",
                 "ozagia.css",
             )
         )
@@ -734,7 +796,11 @@ class Host(ThreadingHTTPServer):
                 "sheets.js",
                 "design.js",
                 "drawio.js",
+                "lenses.js",
                 "draw.js",
+                "boards.js",
+                "graphio.js",
+                "projections.js",
                 "office.js",
                 "ozagia.js",
                 "suite.js",

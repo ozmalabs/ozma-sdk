@@ -1,0 +1,130 @@
+.oz-draw-tabs {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin: 0 0 0.75rem;
+  padding: 0.3rem;
+  border: 1px solid #ccd3dc;
+  border-radius: 0.55rem;
+  background: #eef2f7;
+}
+.oz-draw-tabs .oz-button {
+  font: inherit;
+  color: #334155;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  padding: 0.5rem 0.8rem;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.oz-draw-tabs .oz-button:hover {
+  background: #fff;
+  border-color: #c7d0dc;
+  color: #172033;
+}
+.oz-draw-tabs .oz-button:focus-visible {
+  outline: 2px solid #276ef1;
+  outline-offset: 2px;
+}
+.ozboards,
+.ozprojections {
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.7rem;
+  align-content: start;
+  min-width: 0;
+  padding: clamp(0.75rem, 2vw, 1.15rem);
+  border: 1px solid #ccd3dc;
+  border-radius: 0.6rem;
+  background: #f8fafc;
+  color: #182230;
+  font: inherit;
+  line-height: 1.5;
+}
+.ozboards input,
+.ozboards select,
+.ozboards button,
+.ozboards textarea,
+.ozprojections input,
+.ozprojections select,
+.ozprojections button,
+.ozprojections textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+  font: inherit;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #aeb9c6;
+  border-radius: 0.35rem;
+  background: #fff;
+  color: inherit;
+}
+.ozboards textarea,
+.ozprojections textarea {
+  width: 100%;
+  min-height: 5rem;
+  resize: vertical;
+}
+.ozboards button,
+.ozprojections button {
+  cursor: pointer;
+}
+.ozboards button:hover,
+.ozprojections button:hover {
+  background: #edf3fa;
+}
+.ozboards [role="status"],
+.ozprojections [role="status"] {
+  min-height: 1.4em;
+  color: #425466;
+}
+.ozboards div:has(> button),
+.ozprojections div:has(> button) {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.ozboards section,
+.ozprojections section {
+  min-width: 0;
+}
+.ozboards strong,
+.ozprojections strong {
+  display: block;
+  margin: 0.4rem 0;
+}
+.ozboards button:focus-visible,
+.ozboards input:focus-visible,
+.ozboards select:focus-visible,
+.ozboards textarea:focus-visible,
+.ozprojections button:focus-visible,
+.ozprojections input:focus-visible,
+.ozprojections select:focus-visible,
+.ozprojections textarea:focus-visible {
+  outline: 2px solid #276ef1;
+  outline-offset: 2px;
+}
+@media (max-width: 36rem) {
+  .oz-draw-tabs {
+    gap: 0.25rem;
+  }
+  .oz-draw-tabs .oz-button {
+    flex: 1 1 auto;
+    padding: 0.45rem 0.55rem;
+  }
+  .ozboards,
+  .ozprojections {
+    padding: 0.7rem;
+  }
+  .ozboards div:has(> button),
+  .ozprojections div:has(> button) {
+    align-items: stretch;
+  }
+  .ozboards div:has(> button) button,
+  .ozprojections div:has(> button) button {
+    flex: 1 1 auto;
+  }
+}

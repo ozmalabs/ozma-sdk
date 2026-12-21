@@ -1,15 +1,50 @@
 (() => {
   "use strict";
   const LIMIT = 500,
+    semanticDefault = (edge, profile) => ({
+      type: ({
+        flowchart: ["Process", "Flow"],
+        architecture: ["Client", "Service"],
+        network: ["Device", "Router"],
+        database: ["Table", "Relation"],
+        uml: ["Class", "Association"],
+        mindmap: ["Topic", "Branch"],
+        workflow: ["Load", "Transform"],
+        ocelot: ["Evidence", "supports/informs"],
+        ozagia: ["Goal", "Plan"],
+        queue: ["Producer", "Queue"],
+        studio: ["Shot", "Clip"],
+      }[profile] || ["Note", "Link"])[edge ? 1 : 0],
+      resource: "",
+      revision: "",
+      properties: {},
+    }),
     clamp = (n, a, b) => Math.max(a, Math.min(b, Number(n) || 0));
+  function cleanSemantic(s) {
+    if (!s || typeof s !== "object" || Array.isArray(s)) return undefined;
+    let properties = {};
+    try {
+      const p = s.properties;
+      if (p && typeof p === "object" && !Array.isArray(p))
+        properties = JSON.parse(JSON.stringify(p));
+    } catch {}
+    return {
+      type: typeof s.type === "string" ? s.type.slice(0, 200) : "",
+      resource: typeof s.resource === "string" ? s.resource.slice(0, 2000) : "",
+      revision: typeof s.revision === "string" ? s.revision.slice(0, 200) : "",
+      properties,
+    };
+  }
   function ozmaDraw(container, data, change) {
     if (!container || typeof change !== "function")
       throw new TypeError("container and change callback required");
-    const uid = (() => {
-      let seq = 0;
-      return () => "d" + Date.now().toString(36) + (++seq).toString(36);
-    })();
-    const doc = { nodes: [], edges: [], ink: [] },
+    const uid = () => crypto.randomUUID();
+    const doc = {
+        nodes: [],
+        edges: [],
+        ink: [],
+        profile: data?.profile || "whiteboard",
+      },
       validText = (v) => (typeof v === "string" ? v.slice(0, 500) : "");
     if (data && typeof data === "object") {
       for (const n of Array.isArray(data.nodes)
@@ -28,6 +63,8 @@
             w: clamp(n.w, 30, 1000) || 140,
             h: clamp(n.h, 25, 1000) || 90,
             label: validText(n.label),
+            semantic:
+              cleanSemantic(n.semantic) || semanticDefault(false, doc.profile),
             fill: /^#[\da-f]{6}$/i.test(n.fill || "") ? n.fill : "#ffffff",
           });
       const ids = new Set(doc.nodes.map((n) => n.id));
@@ -38,11 +75,12 @@
           from: e.from,
           to: e.to,
           label: validText(e.label),
+          semantic: cleanSemantic(e.semantic),
         }));
       doc.ink = (Array.isArray(data.ink) ? data.ink.slice(0, 200) : [])
         .filter((p) => Array.isArray(p.points))
         .map((p) => ({
-          id: uid(),
+          id: /^[\w-]{1,80}$/.test(String(p.id || "")) ? String(p.id) : uid(),
           points: p.points
             .slice(0, 2000)
             .map((q) => [clamp(q[0], -1e5, 1e5), clamp(q[1], -1e5, 1e5)]),
@@ -90,6 +128,7 @@
             w: 140,
             h: 90,
             label: tool === "sticky" ? "Note" : "",
+            semantic: semanticDefault(false, doc.profile),
             fill: tool === "sticky" ? "#fff1a8" : "#ffffff",
           };
           if (doc.nodes.length >= LIMIT) {
@@ -108,6 +147,10 @@
       toolbar.append(b);
       buttons[name] = b;
     }
+    const lens =
+      typeof window.ozmaLenses === "function"
+        ? window.ozmaLenses(toolbar, doc, emit, render, fit)
+        : null;
     const body = document.createElement("div");
     body.className = "ozdraw-body";
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -268,6 +311,7 @@
         p.setAttribute("stroke", "#53677f");
         p.setAttribute("stroke-width", "2");
         g.append(p);
+        if (lens) lens.decorate(g, e, true);
         if (e.label) {
           const t = document.createElementNS(svg.namespaceURI, "text");
           t.setAttribute("x", (x1 + dx * ra + x2) / 2);
@@ -318,6 +362,7 @@
         t.setAttribute("dominant-baseline", "middle");
         t.textContent = n.label;
         g.append(t);
+        if (lens) lens.decorate(g, n, false);
         g.addEventListener("pointerdown", (e) => {
           e.stopPropagation();
           if (tool === "connect") {
@@ -326,7 +371,13 @@
                 err.textContent = "Connector limit reached";
                 return;
               }
-              doc.edges.push({ id: uid(), from: connect, to: n.id, label: "" });
+              doc.edges.push({
+                id: uid(),
+                from: connect,
+                to: n.id,
+                label: "",
+                semantic: semanticDefault(true, doc.profile),
+              });
               connect = null;
               tool = "select";
               updateTools();
@@ -442,6 +493,7 @@
         };
         l.append(input);
         inspector.append(l);
+        if (lens) lens.inspect(inspector, edge, true);
         const del = document.createElement("button");
         del.textContent = "Delete connector";
         del.onclick = () => {
@@ -480,6 +532,7 @@
         l.append(input);
         inspector.append(l);
       }
+      if (lens) lens.inspect(inspector, n, false);
       const del = document.createElement("button");
       del.textContent = "Delete";
       del.setAttribute("aria-label", "Delete selected node");

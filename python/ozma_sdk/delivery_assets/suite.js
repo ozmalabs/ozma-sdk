@@ -124,6 +124,9 @@
   }
   async function openApp(id, offset = state.plan?.offset || 0) {
     if (state.loading || state.saving) return;
+    const pane = document.querySelector(".oz-draw-pane");
+    if (typeof pane?.canLeave === "function" && !(await pane.canLeave()))
+      return;
     if (state.pending && !(await state.pending())) return;
     state.loading = true;
     root.inert = true;
@@ -173,7 +176,8 @@
   function renderApp(host) {
     const a = state.plan.app,
       kind = String(a.kind || "").toLowerCase();
-    if (["writer", "sheets", "slides", "canvas", "draw"].includes(kind)) {
+    if (kind === "draw") return drawWorkspace(host);
+    if (["writer", "sheets", "slides", "canvas"].includes(kind)) {
       const generation = state.generation;
       return window.ozmaOffice(host, kind, {
         async load() {
@@ -240,6 +244,75 @@
     if (kind === "monitor" || kind === "report") return invoke(host, a, kind);
     const c = card(host, a.title || "Application");
     notice(c, "This application has no supported view.", "info");
+  }
+  function drawWorkspace(host) {
+    const generation = state.generation;
+    const tabs = el("nav", "oz-draw-tabs");
+    const editorHost = el("div", "oz-draw-editor");
+    const pane = el("div", "oz-draw-pane");
+    const editor = window.ozmaOffice(editorHost, "draw", {
+      async load() {
+        await loadState();
+        if (generation !== state.generation || state.loadError)
+          throw new Error(state.loadError || "State unavailable");
+        return state.value || "";
+      },
+      async dirty() {
+        if (generation === state.generation)
+          state.pending = async () => confirm("Discard unsaved changes?");
+      },
+      async save(value) {
+        if (generation !== state.generation || state.saving) return false;
+        return save(
+          value,
+          editorHost.querySelector(".oz-office-status") || el("span"),
+        );
+      },
+    });
+    let active = "editor";
+    let mounted = null;
+    const api = async (operation, args = {}) => {
+      if (generation !== state.generation) throw new Error("Stale workspace");
+      return request("/invoke/draw", {
+        method: "POST",
+        headers: actionHeaders,
+        body: JSON.stringify({
+          principal: state.plan.principal,
+          revision: state.plan.revision,
+          operation,
+          args,
+        }),
+      });
+    };
+    const show = async (name) => {
+      if (name === active) return;
+      if (typeof pane.canLeave === "function" && !(await pane.canLeave()))
+        return;
+      if (typeof mounted === "function") mounted();
+      mounted = null;
+      delete pane.canLeave;
+      active = name;
+      editorHost.hidden = name !== "editor";
+      if (name === "editor") host.insertBefore(editorHost, pane);
+      else editorHost.remove();
+      pane.hidden = name === "editor";
+      pane.replaceChildren();
+      if (name !== "editor") {
+        const mount =
+          name === "shared" ? window.ozmaBoards : window.ozmaProjections;
+        if (mount) mounted = mount(pane, api) || null;
+        else notice(pane, "This view is unavailable.", "error");
+      }
+    };
+    for (const [name, label] of [
+      ["editor", "My drawings"],
+      ["shared", "Shared boards"],
+      ["resources", "Resources"],
+    ])
+      tabs.append(button(label, () => show(name), "oz-button"));
+    host.append(tabs, editorHost, pane);
+    pane.hidden = true;
+    return editor;
   }
   function calculator(host) {
     const c = card(host, "Calculator", "Runs locally in your browser");

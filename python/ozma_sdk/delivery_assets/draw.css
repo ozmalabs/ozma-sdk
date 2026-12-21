@@ -68,6 +68,10 @@
   pointer-events: none;
 }
 .ozdraw-inspector {
+  min-width: 0;
+  max-width: min(280px, 40vw);
+  overflow-y: auto;
+  overflow-x: hidden;
   width: 210px;
   flex: none;
   padding: 14px;
@@ -86,6 +90,12 @@
   gap: 5px;
   color: #5a687a;
   font-size: 12px;
+}
+.ozdraw-inspector input,
+.ozdraw-inspector textarea {
+  min-width: 0;
+  max-width: 100%;
+  font-family: inherit;
 }
 .ozdraw-inspector input {
   width: 100%;
