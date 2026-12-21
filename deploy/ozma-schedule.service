@@ -1,0 +1,28 @@
+[Unit]
+Description=Ozma native scheduler tick
+Documentation=file:/opt/ozma/share/doc/ozma-schedule/native-schedule.md
+
+[Service]
+Type=oneshot
+User=ozma-schedule
+Group=ozma-schedule
+StateDirectory=ozma-schedule
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/ozma-schedule
+UMask=0077
+ExecStart=/opt/ozma/bin/ozma-schedule /var/lib/ozma-schedule/jobs.sqlite --activate
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+ReadWritePaths=/var/lib/ozma-schedule

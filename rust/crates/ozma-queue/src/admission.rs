@@ -26,7 +26,7 @@ fn ascii_json(s: String) -> String {
     }
     out
 }
-fn canonical(v: &Value) -> Result<String, u16> {
+pub(crate) fn canonical(v: &Value) -> Result<String, u16> {
     match v {
         Value::Object(m) => {
             let mut keys: Vec<_> = m.keys().collect();
@@ -53,7 +53,7 @@ fn canonical(v: &Value) -> Result<String, u16> {
         _ => serde_json::to_string(v).map(ascii_json).map_err(|_| 400u16),
     }
 }
-fn route_check(db: &Connection, route: &str, generation: i64) -> Result<(), u16> {
+pub(crate) fn route_check(db: &Connection, route: &str, generation: i64) -> Result<(), u16> {
     let r: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM ozma_action_routes WHERE generation=?1 AND enabled=1 AND operation='text.report' AND version='1' AND package='builtin:text.report:1' AND capability='report' AND route=?2)",rusqlite::params![generation,route],|r|r.get(0)).map_err(|_|503u16)?;
     if r {
         Ok(())

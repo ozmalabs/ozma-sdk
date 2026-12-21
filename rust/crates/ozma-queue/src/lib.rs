@@ -4,6 +4,8 @@ pub mod admission;
 pub mod control;
 pub mod execution;
 pub mod pump;
+pub mod recurring;
+pub mod schedule;
 pub mod schema;
 pub mod worker;
 
@@ -21,6 +23,20 @@ pub fn enqueue(
     body: &[u8],
     now_ns: i64,
 ) -> Result<(), u16> {
+    match try_enqueue(tx, channel, id, body, now_ns) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(503),
+        Err(status) => Err(status),
+    }
+}
+
+pub(crate) fn try_enqueue(
+    tx: &Transaction<'_>,
+    channel: &str,
+    id: &str,
+    body: &[u8],
+    now_ns: i64,
+) -> Result<bool, u16> {
     if !valid_name(channel) || !valid_name(id) || now_ns < 0 || body.len() > 1_048_576 {
         return Err(400);
     }
@@ -35,7 +51,7 @@ pub fn enqueue(
         .map_err(|_| 503u16)?;
     if let Some(old) = existing {
         return if old.as_slice() == digest.as_slice() {
-            Ok(())
+            Ok(true)
         } else {
             Err(409)
         };
@@ -50,7 +66,7 @@ pub fn enqueue(
         .map_err(|_| 503u16)?;
     if let Some((max_items, max_bytes, state)) = policy {
         if state != "active" {
-            return Err(503);
+            return Ok(false);
         }
         tx.execute("UPDATE ozmaqueue SET status='expired',body=NULL,checkpoint=NULL,token=NULL WHERE channel=?1 AND expires_ns IS NOT NULL AND expires_ns<=?2 AND status IN ('ready','leased','running')", (channel, now_ns)).map_err(|_| 503u16)?;
         let (count, size): (i64, i64) = tx.query_row(
@@ -60,14 +76,14 @@ pub fn enqueue(
         if max_items.is_some_and(|n| count >= n)
             || max_bytes.is_some_and(|n| size.saturating_add(body.len() as i64) > n)
         {
-            return Err(503);
+            return Ok(false);
         }
     }
     let inserted = tx.execute("INSERT INTO ozmaqueue(channel,id,body,digest,status,ready,attempts) VALUES(?1,?2,?3,?4,'ready',?5,0)", rusqlite::params![channel,id,body,digest.as_slice(),now_ns]).map_err(|_| 503u16)?;
     if inserted != 1 {
         return Err(503);
     }
-    Ok(())
+    Ok(true)
 }
 
 fn valid_name(s: &str) -> bool {

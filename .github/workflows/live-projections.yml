@@ -13,6 +13,9 @@ on:
       - 'conformance/suites/python/test_native_queue.py'
       - 'conformance/suites/python/test_native_queue_admin.py'
       - 'conformance/suites/python/test_native_actions.py'
+      - 'conformance/suites/python/test_native_schedule.py'
+      - 'deploy/native-schedule.md'
+      - 'deploy/ozma-schedule.*'
       - 'rust/Cargo.*'
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
@@ -31,6 +34,9 @@ on:
       - 'conformance/suites/python/test_native_queue.py'
       - 'conformance/suites/python/test_native_queue_admin.py'
       - 'conformance/suites/python/test_native_actions.py'
+      - 'conformance/suites/python/test_native_schedule.py'
+      - 'deploy/native-schedule.md'
+      - 'deploy/ozma-schedule.*'
       - 'rust/Cargo.*'
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
@@ -61,7 +67,8 @@ jobs:
           PYTHONPATH: python
           OZMA_NATIVE_QUEUE: ${{ github.workspace }}/rust/target/release/ozma-queue
           OZMA_NATIVE_ACTIONS: ${{ github.workspace }}/rust/target/release/ozma-actions
-        run: python -m pytest -q conformance/suites/python/test_native_queue.py conformance/suites/python/test_native_queue_admin.py conformance/suites/python/test_native_actions.py
+          OZMA_NATIVE_SCHEDULE: ${{ github.workspace }}/rust/target/release/ozma-schedule
+        run: python -m pytest -q conformance/suites/python/test_native_queue.py conformance/suites/python/test_native_queue_admin.py conformance/suites/python/test_native_actions.py conformance/suites/python/test_native_schedule.py
       - name: Run delivery tests
         env:
           PYTHONPATH: python
