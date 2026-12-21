@@ -30,7 +30,14 @@ class Handler(BaseHTTPRequestHandler):
             return
 
     def do_GET(self):
-        if self.path in ('/discussion.js', '/review.js', '/typing.js', '/offline.js'):
+        if self.path in (
+            '/discussion.js',
+            '/review.js',
+            '/typing.js',
+            '/offline.js',
+            '/vault.js',
+            '/worker.js',
+        ):
             return self.reply(200, Path(__file__).with_name(self.path[1:]).read_bytes(), 'text/javascript')
         if self.path != '/':
             return self.send_error(404)

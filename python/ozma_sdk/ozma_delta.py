@@ -18,6 +18,8 @@ from .delta_docx import export_docx
 from .delta_docx_read import read_docx
 from .delta_etcd import EtcdLeases
 from .delta_events import envelope, verify_event
+from .delta_fenced import FencedConfig
+from .delta_graph_sync import GraphChanges
 from .delta_kube import Kubernetes
 from .delta_lease import Leases
 from .delta_ledger import Ledger
@@ -34,7 +36,9 @@ from .delta_sync import Endpoint, Sync
 from .delta_takeover import Takeover
 from .delta_tools import Ansible, OpenTofu
 from .delta_word import propose_word
+from .delta_word_patch import patch_docx
 from .delta_workflow import Workflow
+from .delta_xlsx import export_xlsx
 from .infrastructure import DeploymentPolicy, Infrastructure
 from .ozmafs_objects import object_delta
 from .ozmafs_sessions import Authority, Sessions, View
@@ -51,6 +55,8 @@ __all__ = [
     'Document',
     'Endpoint',
     'EtcdLeases',
+    'FencedConfig',
+    'GraphChanges',
     'GraphDrive',
     'Infrastructure',
     'Kubernetes',
@@ -82,7 +88,9 @@ __all__ = [
     'deployment_status',
     'envelope',
     'export_docx',
+    'export_xlsx',
     'object_delta',
+    'patch_docx',
     'propose_word',
     'pull',
     'read_docx',

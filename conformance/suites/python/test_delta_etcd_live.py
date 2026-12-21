@@ -8,6 +8,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -18,6 +19,8 @@ from pathlib import Path
 
 from ozma_sdk.delta_dispatch import Dispatch
 from ozma_sdk.delta_etcd import EtcdLeases
+from ozma_sdk.delta_fenced import FencedConfig
+from ozma_sdk.delta_history import counts, project_run
 from ozma_sdk.delta_kube import Kubernetes, KubernetesError
 from ozma_sdk.delta_rollout import ReplicaFloor
 from ozma_sdk.delta_scheduler import Schedule
@@ -166,6 +169,13 @@ class ControlPlane(unittest.TestCase):
         with self.assertRaises(ValueError):
             clients[2].check(short)
         self.assertGreater(fresh.fence, short.fence)
+        config = FencedConfig(clients[2], 'demo')
+        with self.assertRaises(ValueError):
+            config.apply(0, {'replicas': 0}, short)
+        version = config.apply(0, {'replicas': 2}, fresh)
+        with self.assertRaises(ValueError):
+            config.apply(0, {'replicas': 3}, fresh)
+        self.assertEqual(config.observe(), (version, {'replicas': 2}))
         with self.assertRaises(ValueError):
             clients[1].release(short)
         clients[2].release(fresh)
@@ -222,10 +232,69 @@ class ControlPlane(unittest.TestCase):
         clients[1].release(old_owner)
         with self.assertRaises(ValueError):
             first.journal.commit(rev, state, old_owner)
+        blocker = clients[1].acquire('database', 'blocker', 10**10)
+        with self.assertRaisesRegex(ValueError, 'active lease'):
+            second.run({'remove': self.fail, 'stop': self.fail}, compensate=True)
+        clients[1].release(blocker)
+        with self.assertRaisesRegex(ValueError, 'forward execution closed'):
+            first.run(handlers)
         failed = second.run({'remove': self.fail, 'stop': lambda *_: False}, compensate=True)
         self.assertEqual(failed['nodes'], {'a': 'succeeded', 'b': 'compensation_failed'})
         second.run({'remove': invoke, 'stop': invoke}, compensate=True)
         self.assertEqual(first.status()['nodes'], {'a': 'compensated', 'b': 'compensated'})
+        self.assertEqual(first.journal.read()[1]['audit'], [])
+        self.assertEqual(first.status()['audit'][1]['evidence'], 'fixture:observed-resource-a')
+        slow = Takeover({**recipe, 'run': 'slow'}, clients[1], owner='slow', ttl_ns=2_000_000_000)
+
+        def write(scope, lease):
+            time.sleep(2.4)
+            target = FencedConfig(clients[2], scope)
+            target.apply(0, {'enabled': True}, lease)
+            return True
+
+        self.assertEqual(slow.run({'create': write, 'start': invoke})['nodes']['b'], 'succeeded')
+
+        crash = {
+            'schema': recipe['schema'],
+            'run': 'crash',
+            'nodes': {
+                'publish': {'scope': 'fixture-config', 'parents': [], 'forward': 'put', 'compensate': 'undo'}
+            },
+        }
+        script = """
+import sys, os, json
+from ozma_sdk.delta_takeover import Takeover
+from ozma_sdk.delta_etcd import EtcdLeases
+from ozma_sdk.delta_fenced import FencedConfig
+leases=EtcdLeases(sys.argv[1])
+def publish(scope,lease):
+    FencedConfig(leases,scope).apply(0,{'enabled':True},lease)
+    os._exit(71)
+Takeover(json.loads(sys.argv[2]),leases,owner='child',ttl_ns=10**9).run({'put':publish})
+"""
+        proc = subprocess.run(
+            [sys.executable, '-c', script, clients[1].endpoint, json.dumps(crash)], timeout=20, check=False
+        )
+        self.assertEqual(proc.returncode, 71)
+        successor = Takeover(crash, clients[2], owner='replacement', ttl_ns=10**10)
+        self.assertEqual(successor.status()['nodes']['publish'], 'running')
+        target = FencedConfig(clients[2], 'fixture-config')
+        observed, config = target.observe()
+        self.assertEqual(config, {'enabled': True})
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                successor.reconcile('publish', True, evidence=f'etcd:{observed}')
+                break
+            except ValueError as exc:
+                if 'active lease' not in str(exc) or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.2)
+        successor.run({'put': self.fail})
+        ledger = Ledger(self.root / 'history')
+        point = project_run(successor, ledger)
+        self.assertEqual(counts(ledger, point)[(successor.scope, 'workflow-transition/1', 'succeeded')], 1)
+        self.assertEqual(target.observe(), (observed, config))
 
     def identity(self):
         def openssl(*args):

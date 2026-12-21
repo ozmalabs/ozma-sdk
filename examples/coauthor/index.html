@@ -429,6 +429,8 @@
         /><button>Join room</button>
       </form>
       <div id="joinError" class="error" role="alert"></div>
+      <button id="resumeDraft" type="button">Open saved draft offline</button>
+      <div id="detached"></div>
     </main>
     <div id="app" class="shell hidden">
       <header class="top">
@@ -484,7 +486,7 @@
             </div>
             <p id="editNotice" class="notice hidden" role="alert"></p>
             <details id="draftPanel"><summary>Offline tracked draft</summary>
-              <p>Anyone using your name in this browser can read this draft, even after you leave. Use one tab on a private device. Discard when finished.</p>
+              <p>Use a unique draft passphrase. It stays on this device and cannot be recovered. Your display name and resource ID remain visible.</p>
               <div id="offline"></div>
             </details>
             <details id="direct">
@@ -527,6 +529,7 @@
     <script src="/discussion.js"></script>
     <script src="/review.js"></script>
     <script src="/typing.js"></script>
+    <script src="/vault.js"></script>
     <script src="/offline.js"></script>
     <script>
       (() => {
@@ -719,6 +722,23 @@
         }
         const live = liveTyping(request, renderState);
         const local = offlineEditor($('offline'),request,renderState);
+        if ('serviceWorker' in navigator) navigator.serviceWorker.register('/worker.js').catch(() => {
+          $('resumeDraft').textContent='Offline reload unavailable';
+        });
+        $('resumeDraft').onclick=()=>{
+          try {
+            const name=$('nameInput').value.trim();
+            const resources=Object.keys(localStorage).filter(k=>k.startsWith('ozma-draft-vault:'))
+              .map(k=>JSON.parse(k.slice('ozma-draft-vault:'.length))).filter(pair=>pair[1]===name).map(pair=>pair[0]);
+            const last=localStorage.getItem('ozma-last:'+name);
+            const resource=resources.includes(last)?last:resources[0];
+            if (!name || !resource) throw new Error('Enter the name used to save a draft.');
+            $('detached').append($('offline'));
+            local.update({resource_id:resource,people:[{name,me:true}]});
+            $('resumeDraft').hidden=true;
+            $('nameInput').readOnly=true;
+          } catch(e){ $('joinError').textContent=e.message; }
+        };
         let sequence = -1,
           lastThreads = null;
         function selectRange(start, end) {
@@ -838,12 +858,14 @@
         }
         $("joinForm").addEventListener("submit", async (e) => {
           e.preventDefault();
+          if (!local.canLeave()) { $('joinError').textContent='Save the draft before joining.'; return; }
           $("joinError").textContent = "";
           try {
             const r = await request("/join", {
               name: $("nameInput").value.trim(),
             });
             token = r.token;
+            $('draftPanel').append($('offline'));
             joinView.classList.add("hidden");
             app.classList.remove("hidden");
             await poll();
@@ -892,7 +914,7 @@
         });
         $("leaveButton").addEventListener("click", async () => {
           if (!token) return;
-          if (!local.canLeave() && !confirm('Your draft may be unsaved or submitting. Leave anyway?')) return;
+          if (!local.canLeave()) { $('saveStatus').textContent='Wait for the draft to save or copy and discard it before leaving.'; return; }
           leaving = true;
           try {
             await request("/leave");

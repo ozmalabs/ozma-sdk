@@ -6,6 +6,7 @@ from graphlib import TopologicalSorter
 
 from .delta_journal import EtcdJournal
 from .delta_recipe import dependencies, validate
+from .delta_renew import Renewing
 
 
 class Takeover:
@@ -28,6 +29,7 @@ class Takeover:
                 'undo': False,
                 'nodes': {n: 'pending' for n in self.order},
                 'audit': [],
+                'count': 0,
             }
         if state.get('digest') != self.digest or validate(self.recipe) != self.digest:
             raise ValueError('workflow binding changed')
@@ -49,10 +51,19 @@ class Takeover:
             or any(type(e) is not dict or e.get('status') not in allowed for e in state['audit'])
         ):
             raise ValueError('invalid workflow journal')
+        state.setdefault('count', 0)
+        if type(state['count']) is not int or state['count'] < 0:
+            raise ValueError('invalid event count')
         return revision, state
 
+    def _transition(self, rev, state, leader, lease, event):
+        state['count'] += 1
+        return self.journal.commit(rev, state, leader, target=lease, event=event)
+
     def status(self):
-        return self._load()[1]
+        state = self._load()[1]
+        state['audit'].extend(self.journal.history(state['count']))
+        return state
 
     def reconcile(self, name, success, *, evidence):
         """Operator only, after stopping the old worker and observing the external target."""
@@ -71,19 +82,17 @@ class Takeover:
                     ('succeeded', 'failed') if prior == 'running' else ('compensated', 'compensation_failed')
                 )
                 state['nodes'][name] = outcomes[0 if success else 1]
-                state['audit'].append(
-                    {
-                        'node': name,
-                        'owner': self.owner,
-                        'evidence': evidence,
-                        'status': state['nodes'][name],
-                        'fence': lease.fence,
-                    }
-                )
-                self.journal.commit(rev, state, leader, target=lease)
+                event = {
+                    'node': name,
+                    'owner': self.owner,
+                    'evidence': evidence,
+                    'status': state['nodes'][name],
+                    'fence': lease.fence,
+                }
+                self._transition(rev, state, leader, lease, event)
             finally:
                 self.leases.release(lease)
-            return state
+            return self.status()
         finally:
             self.leases.release(leader)
 
@@ -99,48 +108,54 @@ class Takeover:
             raise ValueError('expected exact approved operation bindings')
         leader = self.leases.acquire(self.scope, self.owner, self.ttl_ns)
         try:
-            rev, state = self._load()
-            statuses = state['nodes']
-            if {'running', 'compensating'}.intersection(statuses.values()):
-                raise ValueError('operator reconciliation required')
-            if state['undo'] and not compensate:
-                raise ValueError('forward execution closed')
-            if not rev:
-                rev = self.journal.commit(rev, state, leader)
-            for name in reversed(self.order) if compensate else self.order:
-                if compensate:
-                    if statuses[name] not in ('succeeded', 'compensation_failed') or any(
-                        statuses[child] not in ('compensated', 'failed', 'pending')
-                        for child, parents in self.deps.items()
-                        if name in parents
-                    ):
-                        continue
-                    state['undo'] = True
-                    start, done, failed = 'compensating', 'compensated', 'compensation_failed'
-                else:
-                    if statuses[name] != 'pending' or any(
-                        statuses[p] != 'succeeded' for p in self.deps[name]
-                    ):
-                        continue
-                    start, done, failed = 'running', 'succeeded', 'failed'
-                node = nodes[name]
-                lease = self.leases.acquire(node['scope'], self.owner, self.ttl_ns)
-                try:
-                    statuses[name] = start
-                    audit = {'node': name, 'owner': self.owner, 'fence': lease.fence, 'leader': leader.fence}
-                    state['audit'].append({**audit, 'status': start})
-                    rev = self.journal.commit(rev, state, leader, target=lease)
-                    self.leases.check(leader)
-                    self.leases.check(lease)
-                    result = handlers[node[key]](node['scope'], lease)
-                    if type(result) is not bool:
-                        raise ValueError('ambiguous result')
-                    self.leases.check(lease)
-                    statuses[name] = done if result else failed
-                    state['audit'].append({**audit, 'status': statuses[name]})
-                    rev = self.journal.commit(rev, state, leader, target=lease)
-                finally:
-                    self.leases.release(lease)
-            return state
+            with Renewing(self.leases, leader, self.ttl_ns) as ownership:
+                return self._execute(handlers, compensate, nodes, key, ownership)
         finally:
             self.leases.release(leader)
+
+    def _execute(self, handlers, compensate, nodes, key, ownership):
+        leader = ownership.current()
+        rev, state = self._load()
+        statuses = state['nodes']
+        if {'running', 'compensating'}.intersection(statuses.values()):
+            raise ValueError('operator reconciliation required')
+        if state['undo'] and not compensate:
+            raise ValueError('forward execution closed')
+        if not rev or (compensate and not state['undo']):
+            state['undo'] = compensate
+            rev = self.journal.commit(rev, state, leader)
+        for name in reversed(self.order) if compensate else self.order:
+            if compensate:
+                if statuses[name] not in ('succeeded', 'compensation_failed') or any(
+                    statuses[child] not in ('compensated', 'failed', 'pending')
+                    for child, parents in self.deps.items()
+                    if name in parents
+                ):
+                    continue
+                state['undo'] = True
+                start, done, failed = 'compensating', 'compensated', 'compensation_failed'
+            else:
+                if statuses[name] != 'pending' or any(statuses[p] != 'succeeded' for p in self.deps[name]):
+                    continue
+                start, done, failed = 'running', 'succeeded', 'failed'
+            node = nodes[name]
+            lease = self.leases.acquire(node['scope'], self.owner, self.ttl_ns)
+            try:
+                statuses[name] = start
+                audit = {'node': name, 'owner': self.owner, 'fence': lease.fence, 'leader': leader.fence}
+                with Renewing(self.leases, lease, self.ttl_ns) as target:
+                    rev = self._transition(
+                        rev, state, ownership.current(), target.current(), {**audit, 'status': start}
+                    )
+                    self.leases.check(ownership.current())
+                    self.leases.check(target.current())
+                    result = handlers[node[key]](node['scope'], target.current())
+                    if type(result) is not bool:
+                        raise ValueError('ambiguous result')
+                    statuses[name] = done if result else failed
+                    rev = self._transition(
+                        rev, state, ownership.current(), target.current(), {**audit, 'status': statuses[name]}
+                    )
+            finally:
+                self.leases.release(lease)
+        return self.status()

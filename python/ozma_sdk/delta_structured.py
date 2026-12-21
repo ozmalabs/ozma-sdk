@@ -8,6 +8,7 @@ from copy import deepcopy
 
 from . import delta_structure as structure
 from .coauthor import Conflict
+from .delta_blocks import ids, rearrange
 
 
 class Structured:
@@ -43,6 +44,54 @@ class Structured:
     def _save(self, db, data):
         db.execute('UPDATE structured SET body=? WHERE resource=?', (json.dumps(data), self.resource))
 
+    @staticmethod
+    def _record(data, item):
+        events = data.setdefault('events', [])
+        events.append(
+            {
+                'proposal': item['id'],
+                'status': item['status'],
+                'revision': data['state']['revision'],
+                'kind': 'structure' if 'operations' in item else 'text',
+                'sequence': len(events) + 1,
+            }
+        )
+
+    def project(self, actor, ledger, *, parents=()):
+        with closing(sqlite3.connect(self.path)) as db:
+            events = self._load(db, actor, 'publish').get('events', [])
+        last = None
+        for event in events:
+            last = ledger.append(
+                self.resource, 'structured-review/1', event, parents=[last] if last else parents
+            )
+        return last
+
+    @staticmethod
+    def _structure(data, base, operations):
+        state = data['state']
+        if type(base) is not int or base != state['revision']:
+            raise Conflict('structural revision changed')
+        candidate = rearrange(state, operations)
+        retired = set(data.get('retired', []))
+        for op in operations:
+            if op['op'] == 'insert' and retired.intersection(ids({**state, 'blocks': [op['block']]})):
+                raise Conflict('retired document identity')
+        return candidate
+
+    def propose_blocks(self, actor, base, operations):
+        operations = deepcopy(operations)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            data = self._load(db, actor, 'edit')
+            self._structure(data, base, operations)
+            ident = len(data['reviews']) + 1
+            item = {'id': ident, 'author': actor, 'base': base, 'operations': operations, 'status': 'pending'}
+            data['reviews'].append(item)
+            self._record(data, item)
+            self._save(db, data)
+            return ident
+
     def snapshot(self, actor):
         with closing(sqlite3.connect(self.path)) as db:
             return self._load(db, actor, 'read')['state']
@@ -71,6 +120,7 @@ class Structured:
             data['reviews'].append(
                 {'id': ident, 'author': actor, 'base': base, 'edits': edits, 'status': 'pending'}
             )
+            self._record(data, data['reviews'][-1])
             self._save(db, data)
             return ident
 
@@ -84,14 +134,22 @@ class Structured:
             if item['status'] != 'pending':
                 raise Conflict('proposal already reviewed')
             if accept:
-                candidate = self._check(data, item['base'], item['edits'])
+                if 'operations' in item:
+                    candidate = self._structure(data, item['base'], item['operations'])
+                    old, new = ids(data['state']), ids(candidate)
+                    data.setdefault('retired', []).extend(sorted(old - new))
+                    for target in new - old:
+                        data['changed'][target] = candidate['revision']
+                else:
+                    candidate = self._check(data, item['base'], item['edits'])
                 if self.validate(deepcopy(candidate)) is not True:
                     raise ValueError('contract rejected proposal')
                 data['state'] = candidate
                 item['revision'] = candidate['revision']
-                for edit in item['edits']:
+                for edit in item.get('edits', []):
                     data['changed'][edit['target']] = candidate['revision']
             item.update(status='accepted' if accept else 'rejected', reviewer=actor)
+            self._record(data, item)
             self._save(db, data)
             return item
 

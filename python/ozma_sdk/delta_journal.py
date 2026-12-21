@@ -17,6 +17,7 @@ class EtcdJournal:
         self.run = run
         digest = hashlib.sha256(run.encode('utf-8')).hexdigest()
         self.key = leases._b64('/ozma/workflows/' + digest)
+        self.entries = '/ozma/workflow-events/' + digest + '/'
         self.lease_scope = 'workflow:' + run
 
     @staticmethod
@@ -70,7 +71,17 @@ class EtcdJournal:
             {'key': lease_key, 'target': 'LEASE', 'lease': lease_id},
         ]
 
-    def commit(self, expected, state, lease, *, target=None):
+    def history(self, count, *, after=0):
+        if type(count) is not int or type(after) is not int or not 0 <= after <= count:
+            raise ValueError('invalid audit interval')
+        for seq in range(after + 1, count + 1):
+            key = self.leases._b64(self.entries + str(seq))
+            rows = self.leases._post('/v3/kv/range', {'key': key}).get('kvs', [])
+            if len(rows) != 1:
+                raise ValueError('missing audit record')
+            yield json.loads(self.leases._unb64(rows[0]['value']))
+
+    def commit(self, expected, state, lease, *, target=None, event=None):
         if type(expected) is not int or expected < 0:
             raise ValueError('expected revision must be a nonnegative integer')
         if lease.scope != self.lease_scope:
@@ -84,12 +95,17 @@ class EtcdJournal:
         ]
         if target is not None:
             compare.extend(self._guard(target))
+        writes = [{'request_put': {'key': self.key, 'value': self.leases._b64(value)}}]
+        if event is not None:
+            key = self.leases._b64(self.entries + str(state['count']))
+            compare.append({'key': key, 'target': 'VERSION', 'version': '0'})
+            writes.append({'request_put': {'key': key, 'value': self.leases._b64(self._encode(event))}})
         result = self.leases._post(
             '/v3/kv/txn',
             {
                 'compare': compare,
                 # Only the lock expires. The journal must outlive its writer.
-                'success': [{'request_put': {'key': self.key, 'value': self.leases._b64(value)}}],
+                'success': writes,
                 'failure': [],
             },
         )
