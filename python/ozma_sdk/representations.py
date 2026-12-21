@@ -195,6 +195,21 @@ def registry():
         '.docx': WORD,
         '.xlsx': Provider(sheet.name, sheet.limit, sheet.inspect, {}),
     }
+    from pathlib import Path
+
+    from .isolated_provider import load
+
+    directory = Path.home() / '.config' / 'ozagia' / 'providers'
+    manifest = directory / 'isolated.json'
+    if manifest.is_file():
+        for suffix, digest in json.loads(manifest.read_text()).items():
+            if not re.fullmatch(r'\.[a-z0-9_+-]+', suffix) or suffix in result:
+                raise ValueError('invalid or reserved isolated provider suffix')
+            source = directory / (suffix[1:] + '.py')
+            if source.is_symlink() or source.stat().st_size > 2 * 1024**2:
+                raise ValueError('invalid isolated provider source')
+            item = load(source.read_bytes(), digest)
+            result[suffix] = Provider(item.name, item.limit, item.inspect, item.operations, item.render)
     for entry in metadata.entry_points(group=GROUP):
         suffix = '.' + entry.name.lower()
         if suffix in result or not re.fullmatch(r'\.[a-z0-9_+-]+', suffix):

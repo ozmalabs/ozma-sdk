@@ -5,6 +5,9 @@ import json
 import sqlite3
 import uuid
 from contextlib import closing
+from pathlib import PurePosixPath
+
+from .representation_ids import Representations
 
 
 class Locations:
@@ -38,9 +41,48 @@ class Locations:
         return active, history, last
 
     def _append(self, db, op, path, identity, parents=(), **extra):
-        return self.ledger._insert(
+        point = self.ledger._insert(
             db, self.scope, 'location', {'op': op, 'path': path, 'id': identity, **extra}, parents
         )
+        entries, points = Representations(self.ledger, self.scope)._state(db)
+        if op == 'bind':
+            if any(e['path'] == path for e in entries.values()):
+                raise ValueError('occupied representation')
+            self.ledger._insert(
+                db,
+                self.scope,
+                'representation.bind',
+                {
+                    'id': str(uuid.uuid4()),
+                    'resource_id': identity,
+                    'path': path,
+                    'format': PurePosixPath(path).suffix.lower().lstrip('.') or 'bytes',
+                },
+                [point],
+            )
+        else:
+            old = extra.get('old', path)
+            for key, item in entries.items():
+                if item['resource_id'] == identity and item['path'] == old:
+                    self.ledger._insert(
+                        db,
+                        self.scope,
+                        'representation.' + op,
+                        {'id': key, 'old_path': old, 'path': path},
+                        [point, points[key]],
+                    )
+        return point
+
+    def attach(self, path, identity):
+        if not path or not identity:
+            raise ValueError('expected path and resource')
+        with closing(sqlite3.connect(self.ledger.path, timeout=30)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            active, _, last = self._state(db)
+            if identity not in active.values() or path in active:
+                raise ValueError('unknown identity or occupied path')
+            parents = [last[p] for p, r in active.items() if r == identity]
+            self._append(db, 'bind', path, identity, parents)
 
     def bind(self, path, *, expected=None):
         if not isinstance(path, str) or not path:

@@ -12,6 +12,7 @@ from pathlib import Path
 from .delta_changes import Changes
 from .delta_ledger import Ledger
 from .delta_locations import Locations
+from .representation_ids import Representations
 
 SCOPE = 'ozagia:edits'
 RECEIPT = 'ozagia-edit/1'
@@ -71,7 +72,9 @@ def history(database, path, *, resource_id=None, limit=100):
         if resource_id and resource_id not in ids:
             raise ValueError('unknown resource at location')
         rid = resource_id or active.get(path) or (ids[-1] if ids else None)
+        entries, _ = Representations(None, SCOPE)._state(db)
         result = {
+            'representations': [item for item in entries.values() if item['resource_id'] == rid],
             'file': path,
             'resource_id': rid,
             'active_id': active.get(path),
@@ -88,7 +91,11 @@ def history(database, path, *, resource_id=None, limit=100):
                 {
                     'point': point,
                     'parents': json.loads(parents),
-                    **{k: v for k, v in ref.items() if k not in ('operations', 'backup')},
+                    **{
+                        k: v
+                        for k, v in ref.items()
+                        if k not in ('operations', 'backup', 'policy', 'approvals')
+                    },
                 }
             )
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='edit_pending'").fetchone():
@@ -120,6 +127,14 @@ class EditLog:
 
     def prepare(self, actor, reviewer, ref, *, graph=None):
         rid = self.locations.bind(ref['path'], expected=ref.get('resource_id'))
+        rep = next(
+            (r for r in Representations(self.ledger, SCOPE).list(rid) if r['path'] == ref['path']), None
+        )
+        if rep is None:
+            key = Representations(self.ledger, SCOPE).bind(rid, ref['path'], ref.get('format', 'source'))
+        else:
+            key = rep['id']
+        ref = {**ref, 'representation_id': key}
         if history(self.ledger.path, ref['path'], resource_id=rid)['pending']:
             raise ValueError('pending execution requires reconciliation')
         attempt = uuid.uuid4().hex
