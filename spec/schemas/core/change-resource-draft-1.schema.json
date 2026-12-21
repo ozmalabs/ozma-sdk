@@ -1,0 +1,28 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://ozma.dev/schemas/core/change-resource-draft-1.schema.json",
+  "title":"OzmaDelta versioned resource ledger reference",
+  "$defs":{
+    "label":{"type":"string","pattern":"\\S"},
+    "point":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "people":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/label"}},
+    "intent":{"type":"object","required":["title","desired"],"additionalProperties":false,"properties":{"title":{"$ref":"#/$defs/label"},"desired":{"type":"object"}}}
+  },
+  "type":"object",
+  "required":["id","kind","version","actor","policy","value"],
+  "properties":{
+    "id":{"$ref":"#/$defs/label"},"kind":{"$ref":"#/$defs/label"},
+    "version":{"type":"integer","minimum":1},"actor":{"$ref":"#/$defs/label"},
+    "policy":{"$ref":"#/$defs/label"},"value":{"type":"object"}
+  },
+  "if":{"properties":{"kind":{"const":"proposal"}}},
+  "then":{
+    "required":["target","base","governance","authors","votes","status"],
+    "properties":{
+      "target":{"$ref":"#/$defs/label"},"base":{"$ref":"#/$defs/point"},"governance":{"$ref":"#/$defs/point"},
+      "authors":{"$ref":"#/$defs/people","minItems":1},"votes":{"$ref":"#/$defs/people"},
+      "status":{"enum":["open","accepted","rejected"]},"value":{"$ref":"#/$defs/intent"}
+    }
+  },
+  "unevaluatedProperties":false
+}

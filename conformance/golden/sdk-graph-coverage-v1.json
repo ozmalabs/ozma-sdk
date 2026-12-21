@@ -45,6 +45,7 @@
     }
   ],
   "aliases": [
+    {"id":"https://ozma.dev/schemas/core/change-resource-draft-1.schema.json","path":"spec/schemas/core/change-resource-draft-1.schema.json"},
     {"id":"https://ozma.dev/schemas/core/meta-change-draft-1.schema.json","path":"spec/schemas/core/meta-change-draft-1.schema.json"},
     {"id":"https://ozma.dev/schemas/core/delta-workflow-draft-1.schema.json","path":"spec/schemas/core/delta-workflow-draft-1.schema.json"},
     {"id":"https://ozma.dev/schemas/core/delta-event-draft-1.schema.json","path":"spec/schemas/core/delta-event-draft-1.schema.json"},

@@ -13,6 +13,7 @@ from .coauthor import Conflict, Document
 from .delta_anchors import Anchor, Resource
 from .delta_archive import dump as archive_workflow
 from .delta_calc import evaluate, read_xlsx
+from .delta_changes import Changes
 from .delta_checkpoints import checkpoint
 from .delta_controller import Observer
 from .delta_delivery import Delivery
@@ -34,6 +35,7 @@ from .delta_observer import Observer as ProviderObserver
 from .delta_office_sync import OfficeSync
 from .delta_operations import Operations, deployment_status
 from .delta_projection import Projection
+from .delta_projects import Projects
 from .delta_provider import FencedBlob, approved_apply, deployment_scale
 from .delta_replica import Replica
 from .delta_reports import report
@@ -62,6 +64,7 @@ __all__ = [
     'Anchor',
     'Ansible',
     'Authority',
+    'Changes',
     'Conflict',
     'Delivery',
     'DeploymentPolicy',
@@ -86,6 +89,7 @@ __all__ = [
     'OpenTofu',
     'Operations',
     'Projection',
+    'Projects',
     'ProviderObserver',
     'Replica',
     'ReplicaFloor',
