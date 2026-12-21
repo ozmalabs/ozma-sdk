@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from ozma_sdk.delta_adoption import apply_provider
+from ozma_sdk.delta_observer import Observer
 from ozma_sdk.delta_provider import approved_apply
 from ozma_sdk.delta_takeover import Takeover
 from ozma_sdk.ozma_delta import DeploymentPolicy, Infrastructure
@@ -109,7 +111,19 @@ def demo(*, leases=None):
                     observe=observe,
                     on_receipt=receipts.append,
                 )
-                worker.run({action: handler}, compensate=prior is not None)
+
+                def checked(scope, lease):
+                    observed = apply_provider(
+                        handler,
+                        scope,
+                        lease,
+                        Observer(root / 'observations.db', scope),
+                        observe,
+                        {'local:workspace': None if prior else 'directory'},
+                    )
+                    return observed['status'] == 'matched'
+
+                worker.run({action: checked}, compensate=prior is not None)
                 return receipts[0]
             return journal.apply(approved, artifact, actor='operator', execute=execute, observe=observe)
 

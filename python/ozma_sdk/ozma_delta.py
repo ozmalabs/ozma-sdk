@@ -24,6 +24,7 @@ from .delta_docx_read import read_docx
 from .delta_etcd import EtcdLeases
 from .delta_events import envelope, verify_event
 from .delta_fenced import FencedConfig
+from .delta_governed import Governed
 from .delta_graph_sync import GraphChanges
 from .delta_index import Index
 from .delta_kube import Kubernetes
@@ -37,6 +38,7 @@ from .delta_operations import Operations, deployment_status
 from .delta_projection import Projection
 from .delta_projects import Projects
 from .delta_provider import FencedBlob, approved_apply, deployment_scale
+from .delta_queue import WorkQueue
 from .delta_replica import Replica
 from .delta_reports import report
 from .delta_restore import restore
@@ -53,6 +55,7 @@ from .delta_typed import calculate, cell_anchor
 from .delta_webhook import GraphWebhook
 from .delta_word import propose_word
 from .delta_word_patch import patch_docx
+from .delta_work import Work
 from .delta_workflow import Workflow
 from .delta_xlsx import export_xlsx
 from .infrastructure import DeploymentPolicy, Infrastructure
@@ -75,6 +78,7 @@ __all__ = [
     'EtcdLeases',
     'FencedBlob',
     'FencedConfig',
+    'Governed',
     'GraphChanges',
     'GraphDrive',
     'GraphWebhook',
@@ -103,6 +107,8 @@ __all__ = [
     'Sync',
     'Takeover',
     'View',
+    'Work',
+    'WorkQueue',
     'Workflow',
     'approved_apply',
     'archive_workflow',

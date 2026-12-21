@@ -62,6 +62,10 @@ class Changes:
         return {**json.loads(row[1]), 'point': row[0]}
 
     def _append(self, db, ref, parents):
+        if ref['kind'] == 'relation':
+            parents = [*parents, ref['value']['source']['point'], ref['value']['target']['point']]
+        if ref['kind'] == 'request' and 'contract_point' in ref['value']:
+            parents = [*parents, ref['value']['contract_point']]
         if ref['kind'] == 'project':
             parents = [*parents, *ref['value']['pins'].values()]
         point = Ledger._insert(db, self.scope, SCHEMA, ref, list(dict.fromkeys(parents)))
@@ -80,6 +84,16 @@ class Changes:
         )
 
     def _validate(self, db, actor, key, kind, old, value):
+        if kind == 'contract':
+            from .delta_acceptance import validate_contract
+
+            validate_contract(value)
+        if kind == 'team':
+            from .delta_people import validate_team
+
+            validate_team(value)
+        if kind == 'relation':
+            self._relation(db, actor, value)
         if kind in ('project', 'request'):
             from .delta_projects import validate_resource
 
@@ -96,6 +110,19 @@ class Changes:
                 raise ValueError('invalid reviewer quorum')
         if self.admit(actor, key, kind, deepcopy(old), deepcopy(value)) is not True:
             raise ValueError('admission declined')
+
+    def _relation(self, db, actor, value):
+        from .delta_relations import anchor, validate_relation
+
+        validate_relation(value)
+        for end in ('source', 'target'):
+            pin = value[end]
+            record = self._get(db, pin['id'], _label(pin['point']))
+            if record['kind'] == 'relation':
+                raise ValueError('anchor the underlying resource directly')
+            self._access(db, actor, 'read', record, historical=True)
+            if _json(anchor(record, pin['path'])) != _json(pin):
+                raise ValueError('anchor differs from authoritative revision')
 
     def create(self, actor, key, kind, value, *, policy=None):
         """Trusted genesis only. A policy governs its own future revisions."""
@@ -147,6 +174,12 @@ class Changes:
             seen.add(record['id'])
             self._allow(actor, action, record['id'])
             if record['kind'] != 'proposal':
+                if record['kind'] == 'relation':
+                    self._relation(db, actor, record['value'])
+                    for candidate in desired:
+                        while 'desired' in candidate:
+                            candidate = candidate['desired']
+                        self._relation(db, actor, candidate)
                 if record['kind'] == 'project':
                     from .delta_projects import validate_resource
 

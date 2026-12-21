@@ -16,6 +16,10 @@ Device <code id="device"></code><br>Public key <code id="key"></code></details>
 <button id="refresh">Load latest</button><span role="status" id="status"></span>
 <section hidden id="editor"><div id="blocks"></div><button id="submit">Propose changes</button></section>
 <div id="reviews"></div>
+<details><summary>Delivery project</summary>
+<button id="plan">Load project</button><span id="message" role="status"></span>
+<iframe title="Project schedule" sandbox style="width:100%;height:15rem"></iframe>
+<div id="proposals"></div></details>
 <script type="module">
 import {browserDevice,forgetDevice} from '/device_store.js';
 const $=id=>document.getElementById(id);
@@ -38,6 +42,30 @@ async function call(body){
   return post('/call',await sign(bytes));
 }
 let fields=[],revision,busy=false;
+async function project(action){
+  $('message').textContent='Loading…';
+  try{
+    if(action)await call({project:true,...action});
+    const result=await call({project:true,action:'read'});
+    document.querySelector('iframe').srcdoc=result.chart;
+    $('proposals').replaceChildren();
+    for(const item of result.items){
+      const card=node($('proposals'),'article');
+      node(card,'h3',item.id+' · revision '+item.version);
+      if(item.diff){
+        node(card,'p',item.value.title+' → '+item.target+' by '+item.authors.join(', '));
+        node(card,'pre',JSON.stringify(item.diff,null,2));
+        for(const accept of [true,false])node(card,'button',accept?'Approve':'Reject proposal').onclick=()=>project({action:'review',id:item.id,base:item.point,accept});
+      }
+      const field=node(card,'textarea');field.rows=14;field.style.width='100%';field.value=JSON.stringify(item.value,null,2);
+      field.setAttribute('aria-label','Replacement for '+item.id);
+      const title=node(card,'input');title.placeholder='Reason for amendment';
+      node(card,'button','Amend').onclick=()=>{try{project({action:'edit',id:crypto.randomUUID(),target:item.id,base:item.point,title:title.value,desired:JSON.parse(field.value)});}catch(e){$('message').textContent=e.message;}};
+    }
+    $('message').textContent='Plan revision '+result.items[0].version;
+  }catch(e){$('message').textContent=e.message;}
+}
+$('plan').onclick=()=>project();
 const edits=()=>fields.filter(x=>x.input.value!==x.before).map(x=>({target:x.target,before:x.before,after:x.input.value}));
 function node(parent,tag,text=''){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
 async function load(action){

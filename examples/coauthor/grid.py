@@ -42,6 +42,10 @@ def request(root, path, data):
         actor = registry.authenticate(device, action, base64.b64decode(data['signature'], validate=True))
         if not actor or not registry.authorize(RESOURCE, actor, body['action']):
             raise PermissionError('invalid device')
+        if body.get('project'):
+            from project_editor import project_request
+
+            return project_request(root, registry, actor, body)
         initial = create(RESOURCE, ['Forecast'], [[['Team', 'Budget'], ['Research', '100']]])
         doc = Structured(
             root / 'sheet.db',

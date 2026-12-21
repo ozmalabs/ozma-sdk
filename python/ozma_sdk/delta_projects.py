@@ -12,10 +12,14 @@ from .delta_project import forecast, schedule, validate
 
 def validate_resource(changes, db, actor, key, kind, value):
     if kind == 'request':
-        if set(value) != {'outcome', 'contract'}:
+        if set(value) not in ({'outcome', 'contract'}, {'outcome', 'contract', 'contract_point'}):
             raise ValueError('expected outcome and contract identifier')
         _label(value['outcome'])
         _label(value['contract'])
+        if 'contract_point' in value:
+            changes._allow(actor, 'read', value['contract'])
+            if changes._get(db, value['contract'], _label(value['contract_point']))['kind'] != 'contract':
+                raise ValueError('expected pinned contract')
         return
     if set(value) != {'plan', 'pins'} or type(value['pins']) is not dict:
         raise ValueError('expected project plan and pins')
@@ -58,7 +62,11 @@ class Projects:
             pins = {}
             for key in plan['nodes']:
                 self.changes._allow(actor, 'read', key)
-                pins[key] = self.changes._get(db, key)['point']
+                member = self.changes._get(db, key)
+                if member['kind'] not in ('request', 'project'):
+                    raise ValueError('invalid project member')
+                self.changes._access(db, actor, 'read', member, historical=True)
+                pins[key] = member['point']
             return {'plan': plan, 'pins': pins}
 
     def _project(self, db, actor, key, point=None):
@@ -120,6 +128,11 @@ class Projects:
         pinned = self.changes._get(db, node, value['pins'][node])
         return spec, pinned, [done[p] for p in spec['parents']]
 
+    def _authority(self, db, pinned):
+        if 'contract_point' in pinned['value']:
+            raise ValueError('use Governed for pinned contracts')
+        return {}
+
     def realize(self, actor, key, baseline, node, reference):
         """Record an alternative implementation by immutable, host-approved ledger point."""
         with self.changes._transaction() as db:
@@ -134,6 +147,7 @@ class Projects:
                     raise ValueError('subproject incomplete')
                 parents.extend(completed[k] for k in sorted(completed))
             ref = {
+                **self._authority(db, pinned),
                 'project': key,
                 'node': node,
                 'baseline': baseline,
@@ -146,7 +160,17 @@ class Projects:
                 self.changes.scope,
                 'realization/1',
                 ref,
-                list(dict.fromkeys([baseline, pinned['point'], *parents, reference])),
+                list(
+                    dict.fromkeys(
+                        [
+                            baseline,
+                            pinned['point'],
+                            *parents,
+                            reference,
+                            *([ref['team_point']] if 'team_point' in ref else []),
+                        ]
+                    )
+                ),
             )
             db.execute('INSERT OR IGNORE INTO project_attempts VALUES (?,?,?)', (point, baseline, node))
             return point
@@ -164,6 +188,9 @@ class Projects:
         attempt = self.realize(actor, key, baseline, node, reference)
         handler(attempt, pinned, reference)
         return attempt
+
+    def _verify(self, db, actor, pinned, attempt, evidence):
+        return self.verify(deepcopy(pinned), attempt, evidence) is True
 
     def satisfy(self, actor, key, baseline, node, attempt, evidence):
         with self.changes._transaction() as db:
@@ -186,12 +213,12 @@ class Projects:
                 if completed.keys() != pinned['value']['pins'].keys():
                     raise ValueError('subproject incomplete')
                 parents.extend(completed[k] for k in sorted(completed))
-            if (
-                evidence not in self.changes.ledger.impact(attempt)
-                or self.verify(deepcopy(pinned), attempt, evidence) is not True
+            if evidence not in self.changes.ledger.impact(attempt) or not self._verify(
+                db, actor, pinned, attempt, evidence
             ):
                 raise ValueError('unverified evidence')
             ref = {
+                **self._authority(db, pinned),
                 'project': key,
                 'node': node,
                 'baseline': baseline,
@@ -205,7 +232,11 @@ class Projects:
                 self.changes.scope,
                 'satisfaction/1',
                 ref,
-                list(dict.fromkeys([attempt, evidence, *parents])),
+                list(
+                    dict.fromkeys(
+                        [attempt, evidence, *parents, *([ref['team_point']] if 'team_point' in ref else [])]
+                    )
+                ),
             )
             db.execute('INSERT INTO project_results VALUES (?,?,?)', (baseline, node, point))
             return point
