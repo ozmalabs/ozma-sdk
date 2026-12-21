@@ -30,3 +30,19 @@ Run `OZMA_TEST_FUSE=1 PYTHONPATH=python python3 -m unittest discover -s conforma
 For a [ChangeIR Git snapshot](../../spec/prose/profiles/change-ir.md), use `--git-file MOUNT_NAME HISTORY_JSON QUALIFIED_COMMIT GIT_PATH` once per regular file. For example, use `--git-file src/lib.rs "$out/history.json" "sha1:$(git -C "$repo" rev-parse HEAD)" src/lib.rs` with a SHA-1 repository. Use `sha256:` with SHA-256 repositories. The commit must be in the snapshot. The example never follows symlinks or gitlinks; it exposes bytes without Git filters. Each input mapping counts toward the size budget, including repeated uses of the same history file.
 
 `--graph` takes mount-relative name, document and exact revision. `--file` explicitly includes ordinary companion bytes. The example snapshots up to 256 entries and 64 MiB total input in memory before serving. It exposes no backing directory, graph history, implicit files or writer. Remount to change points. Separate mounts can present distinct session snapshots simultaneously. This is a local adapter, with no remote admission, lease revocation or distributed snapshot guarantee. A noexec mount does not sandbox a compiler or test binary.
+## Installed language providers
+
+Register a trusted, installed Python package using a `pyproject.toml` entry point:
+
+```toml
+[project.entry-points."ozma.code_graph.v1"]
+example = "example_language:ingest"
+```
+
+`ingest(relative_path, source_bytes)` returns an `org.ozma.data.code-graph/1`
+document with source authority and an exact lossless projection. The name is the
+file extension without a dot. `ozma_sdk.code_languages.ingest` checks the retained
+chain, authority, path and bytes. Duplicate extensions fail. Install providers
+in the trusted application environment, never from the indexed repository. Restart
+the application and rebuild its index after installation. Parsing, diagnostics
+and language-specific transformations are separate capabilities.
