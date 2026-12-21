@@ -39,3 +39,15 @@ def test_reopen_invalidation_and_stale_head(tmp_path):
 def test_invalid_premises():
     with pytest.raises(ValueError):
         request([], [], ['missing'])
+
+
+def test_policy_projection():
+    from ozma_sdk.reasoning import document_request
+
+    raw = b'Policy R: age <= 900 s\nSetting C: age = 1800 s\nProposal P: age = 900 s\n'
+    graph, refs = document_request('manual.md', raw)
+    assert graph['edges'] == [['C', 'constrained_by', 'R'], ['P', 'alternative_for', 'R']]
+    assert refs['P']['index'] == 2
+    for broken in (raw + raw, raw.replace(b'<=', b'='), raw.replace(b'C: age', b'C: size')):
+        with pytest.raises(ValueError):
+            document_request('manual.md', broken)
