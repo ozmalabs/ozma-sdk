@@ -53,6 +53,8 @@ def describe(path, *, code_suffixes=()):
         return None
     result = provider.capabilities()
     result['provider'] = _origin(representations.registry().get(suffix))
+    if provider.isolated_sha256:
+        result['provider'].update(isolation='bubblewrap', source_sha256=provider.isolated_sha256)
     result.update(
         {
             'schema': 'org.ozma.representation/1',

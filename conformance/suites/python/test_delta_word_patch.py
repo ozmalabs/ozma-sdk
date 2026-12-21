@@ -32,6 +32,15 @@ class WordPatch(unittest.TestCase):
             '<w:r><w:t>untouched</w:t></w:r></w:p></w:body></w:document>'
         ).encode()
         original = package(doc)
+        tracked = contents(
+            patch_docx(
+                original, [{'paragraph': 0, 'run': 0, 'before': 'before', 'after': 'after'}], author='Editor'
+            )
+        )
+        self.assertEqual(tracked['word/media/image.bin'], b'unchanged media')
+        self.assertIn(b'w:delText', tracked['word/document.xml'])
+        self.assertIn(b'w:ins', tracked['word/document.xml'])
+        self.assertEqual(tracked['word/document.xml'].count(b'<w:b/>'), 2)
         assert editable_runs(original)[1] == {'paragraph': 0, 'run': 1, 'before': 'untouched'}
         result = contents(
             patch_docx(original, [{'paragraph': 0, 'run': 0, 'before': 'before', 'after': 'after'}])

@@ -74,7 +74,7 @@ def editable_runs(data):
     return result
 
 
-def patch_docx(data, edits):
+def patch_docx(data, edits, *, author=None):
     """Apply exact text substitutions to direct w:r/w:t runs; reject unsafe/ambiguous input."""
     if not isinstance(edits, list) or not edits:
         raise ValueError('edits must be a list')
@@ -102,6 +102,13 @@ def patch_docx(data, edits):
     zin, root, ET = _document(data)
     infos = zin.infolist()
     ns = '{' + W + '}'
+    if author is not None:
+        if type(author) is not str or not author.strip() or len(author) > 128:
+            raise ValueError('invalid revision author')
+        from copy import deepcopy
+
+        used = {el.get(ns + 'id') for el in root.iter()}
+        next_id = 1
     paragraphs = root.findall(ns + 'body/' + ns + 'p')
     if not paragraphs:
         raise ValueError('no document paragraphs')
@@ -121,6 +128,28 @@ def patch_docx(data, edits):
             raise ValueError('unsupported target run')
         if texts[0].text != e['before']:
             raise ValueError('stale edit')
+        if author is not None:
+            parent = r.getparent()
+            index = parent.index(r)
+            parent.remove(r)
+            for kind, value in [('del', e['before']), ('ins', e['after'])]:
+                if not value:
+                    continue
+                while str(next_id) in used:
+                    next_id += 1
+                change = ET.Element(ns + kind, {ns + 'id': str(next_id), ns + 'author': author})
+                next_id += 1
+                run = deepcopy(r)
+                text = run.find(ns + 't')
+                if kind == 'del':
+                    text.tag = ns + 'delText'
+                text.text = value
+                if value.strip() != value:
+                    text.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+                change.append(run)
+                parent.insert(index, change)
+                index += 1
+            continue
         texts[0].text = e['after']
         if e['after'].strip() != e['after']:
             texts[0].set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')

@@ -82,6 +82,7 @@ class Provider:
     inspect: Callable
     operations: dict
     render: Callable | None = None
+    isolated_sha256: str | None = None
 
     def capabilities(self):
         actions = ['inspect', 'graph', 'validate', 'observe']
@@ -134,8 +135,11 @@ def _edit_markdown(data, ops):
 
 
 def _word(data, ops):
-    edits = [{k: v for k, v in op.items() if k != 'op'} for op in ops]
-    output = patch_docx(data, edits)
+    authors = {op.get('author') for op in ops}
+    if len(authors) != 1:
+        raise ValueError('one revision author or direct edits per proposal')
+    edits = [{k: v for k, v in op.items() if k not in ('op', 'author')} for op in ops]
+    output = patch_docx(data, edits, author=authors.pop())
     return (
         output,
         edits,
@@ -178,7 +182,14 @@ WORD = Provider(
             'run': 'zero-based integer',
             'before': 'string',
             'after': 'string',
-        }
+        },
+        'suggest_run': {
+            'paragraph': 'zero-based integer',
+            'run': 'zero-based integer',
+            'before': 'string',
+            'after': 'string',
+            'author': 'string',
+        },
     },
     _word,
 )
@@ -209,7 +220,9 @@ def registry():
             if source.is_symlink() or source.stat().st_size > 2 * 1024**2:
                 raise ValueError('invalid isolated provider source')
             item = load(source.read_bytes(), digest)
-            result[suffix] = Provider(item.name, item.limit, item.inspect, item.operations, item.render)
+            result[suffix] = Provider(
+                item.name, item.limit, item.inspect, item.operations, item.render, digest
+            )
     for entry in metadata.entry_points(group=GROUP):
         suffix = '.' + entry.name.lower()
         if suffix in result or not re.fullmatch(r'\.[a-z0-9_+-]+', suffix):

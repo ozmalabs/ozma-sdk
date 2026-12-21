@@ -27,8 +27,9 @@ class Locations:
             event = json.loads(encoded)
             path, identity, op = event['path'], event['id'], event['op']
             entries = history.setdefault(path, [])
-            if identity not in entries:
-                entries.append(identity)
+            if identity in entries:
+                entries.remove(identity)
+            entries.append(identity)
             last[path] = point
             if op == 'bind':
                 active[path] = identity

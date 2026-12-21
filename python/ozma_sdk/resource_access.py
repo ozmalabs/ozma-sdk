@@ -4,6 +4,8 @@
 Providers implement ``capabilities(identity)`` and ``read(identity)``; optional
 ``observe`` and ``propose`` methods are available when supported. Authorization
 receives ``(actor, identity, operation)`` and is checked on every operation.
+The host authenticates the actor and validates its application-specific type.
+RecordAdapter.propose is an effectful, conditionally admitted record update.
 """
 
 from collections.abc import Mapping

@@ -85,6 +85,8 @@ def load(source: bytes, expected_sha256: str):
             '/proc',
             '--dev',
             '/dev',
+            '--size',
+            '16777216',
             '--tmpfs',
             '/tmp',
             '--clearenv',
