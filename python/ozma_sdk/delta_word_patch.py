@@ -17,33 +17,9 @@ def _parser():
     return (etree, parser)
 
 
-def patch_docx(data, edits):
-    """Apply exact text substitutions to direct w:r/w:t runs; reject unsafe/ambiguous input."""
+def _document(data):
     if not isinstance(data, (bytes, bytearray)) or len(data) > MAX_INPUT:
         raise ValueError('invalid or oversized DOCX')
-    if not isinstance(edits, list) or not edits:
-        raise ValueError('edits must be a list')
-    normalized = []
-    for e in edits:
-        if (
-            not isinstance(e, dict)
-            or set(e) != {'paragraph', 'run', 'before', 'after'}
-            or type(e['paragraph']) is not int
-            or type(e['run']) is not int
-            or e['paragraph'] < 0
-            or e['run'] < 0
-            or type(e['before']) is not str
-            or type(e['after']) is not str
-            or not e['before']
-            or e['before'] == e['after']
-        ):
-            raise ValueError('invalid edit')
-        if any(c in e['after'] for c in '\t\r\n'):
-            raise ValueError('unsupported run text')
-        normalized.append(e)
-    keys = [(e['paragraph'], e['run']) for e in normalized]
-    if len(keys) != len(set(keys)):
-        raise ValueError('ambiguous edits')
     try:
         zin = ZipFile(BytesIO(data))
         infos = zin.infolist()
@@ -68,28 +44,70 @@ def patch_docx(data, edits):
             raise ValueError('unsupported document type')
     except (BadZipFile, KeyError) as exc:
         raise ValueError('invalid DOCX') from exc
-
     ns = '{' + W + '}'
     if root.tag != ns + 'document' or len(root.findall(ns + 'body')) != 1:
         raise ValueError('invalid document body')
+    return zin, root, ET
+
+
+def _protected(paragraph):
+    tags = {
+        '{' + W + '}' + name
+        for name in ('ins', 'del', 'moveFrom', 'moveTo', 'fldChar', 'instrText', 'rPrChange')
+    }
+    return any(el.tag in tags for el in paragraph.iter())
+
+
+def editable_runs(data):
+    """Addressable plain runs, retaining original direct paragraph and run indices."""
+    archive, root, _ = _document(data)
+    archive.close()
+    ns = '{' + W + '}'
+    result = []
+    for i, p in enumerate(root.findall(ns + 'body/' + ns + 'p')):
+        if _protected(p):
+            continue
+        for j, r in enumerate(p.findall(ns + 'r')):
+            texts = r.findall(ns + 't')
+            if len(texts) == 1 and texts[0].text and all(c.tag in (ns + 'rPr', ns + 't') for c in r):
+                result.append({'paragraph': i, 'run': j, 'before': texts[0].text})
+    return result
+
+
+def patch_docx(data, edits):
+    """Apply exact text substitutions to direct w:r/w:t runs; reject unsafe/ambiguous input."""
+    if not isinstance(edits, list) or not edits:
+        raise ValueError('edits must be a list')
+    normalized = []
+    for e in edits:
+        if (
+            not isinstance(e, dict)
+            or set(e) != {'paragraph', 'run', 'before', 'after'}
+            or type(e['paragraph']) is not int
+            or type(e['run']) is not int
+            or e['paragraph'] < 0
+            or e['run'] < 0
+            or type(e['before']) is not str
+            or type(e['after']) is not str
+            or not e['before']
+            or e['before'] == e['after']
+        ):
+            raise ValueError('invalid edit')
+        if any(c in e['after'] for c in '\t\r\n'):
+            raise ValueError('unsupported run text')
+        normalized.append(e)
+    keys = [(e['paragraph'], e['run']) for e in normalized]
+    if len(keys) != len(set(keys)):
+        raise ValueError('ambiguous edits')
+    zin, root, ET = _document(data)
+    infos = zin.infolist()
+    ns = '{' + W + '}'
     paragraphs = root.findall(ns + 'body/' + ns + 'p')
     if not paragraphs:
         raise ValueError('no document paragraphs')
     runs = []
     for p in paragraphs:
-        if any(e['paragraph'] == len(runs) for e in normalized) and any(
-            el.tag
-            in (
-                ns + 'ins',
-                ns + 'del',
-                ns + 'moveFrom',
-                ns + 'moveTo',
-                ns + 'fldChar',
-                ns + 'instrText',
-                ns + 'rPrChange',
-            )
-            for el in p.iter()
-        ):
+        if any(e['paragraph'] == len(runs) for e in normalized) and _protected(p):
             raise ValueError('tracked or field paragraph unsupported')
         # Only direct runs and their direct text nodes are eligible.
         runs.append([r for r in p.findall(ns + 'r')])

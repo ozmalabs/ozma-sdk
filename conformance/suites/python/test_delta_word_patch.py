@@ -4,7 +4,7 @@ import unittest
 from io import BytesIO
 from zipfile import ZipFile
 
-from ozma_sdk.delta_word_patch import patch_docx
+from ozma_sdk.delta_word_patch import editable_runs, patch_docx
 
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 
@@ -32,6 +32,7 @@ class WordPatch(unittest.TestCase):
             '<w:r><w:t>untouched</w:t></w:r></w:p></w:body></w:document>'
         ).encode()
         original = package(doc)
+        assert editable_runs(original)[1] == {'paragraph': 0, 'run': 1, 'before': 'untouched'}
         result = contents(
             patch_docx(original, [{'paragraph': 0, 'run': 0, 'before': 'before', 'after': 'after'}])
         )
@@ -44,6 +45,7 @@ class WordPatch(unittest.TestCase):
     def test_rejects_stale_ambiguous_and_tracked_targets(self):
         doc = f'<w:document xmlns:w="{W}"><w:body><w:p><w:ins><w:r><w:t>x</w:t></w:r></w:ins></w:p></w:body></w:document>'.encode()
         data = package(doc)
+        assert editable_runs(data) == []
         edit = {'paragraph': 0, 'run': 0, 'before': 'x', 'after': 'y'}
         with self.assertRaises(ValueError):
             patch_docx(data, [edit])
