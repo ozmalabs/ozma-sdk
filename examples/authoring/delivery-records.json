@@ -1,0 +1,15 @@
+[
+  {"id":"inventory","kind":"records","title":"Inventory","fields":[
+    {"id":"product","label":"Product","type":"text","required":true},
+    {"id":"units","label":"Units","type":"number","min":0,"required":true},
+    {"id":"component","label":"Part of","type":"reference"}
+  ]},
+  {"id":"repairs","kind":"records","title":"Repairs","fields":[
+    {"id":"asset","label":"Asset","type":"text","required":true},
+    {"id":"due","label":"Due","type":"date"},
+    {"id":"stage","label":"Stage","type":"choice","required":true,"options":["Open","In progress","Closed"]}
+  ],"transitions":[
+    {"field":"stage","label":"Start repair","from":"Open","to":"In progress"},
+    {"field":"stage","label":"Complete","from":"In progress","to":"Closed"}
+  ]}
+]

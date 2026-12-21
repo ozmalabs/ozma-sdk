@@ -73,15 +73,73 @@ def check(host):
                 p.get_by_text(action, exact=True).click()
                 expect(p.locator("pre")).to_contain_text(text)
             assert p.url == url + "/login"
+            select("Inventory")
+            p.get_by_label("Product", exact=True).fill("Gear")
+            p.get_by_label("Units", exact=True).fill("4")
+            p.get_by_role("button", name="Save", exact=True).click()
+            expect(p.locator("tbody")).to_contain_text("Gear")
+            select("Repairs")
+            p.get_by_label("Asset", exact=True).fill("Pump")
+            p.get_by_role("button", name="Save", exact=True).click()
+            p.get_by_text("Start repair", exact=True).click()
+            expect(p.locator("tbody")).to_contain_text("In progress")
+            select("Notes")
+            p.on("dialog", lambda d: d.accept())
+            p.get_by_text("Keep offline").click()
+            expect(p.get_by_text("Sync draft")).to_be_visible()
+            p.context.set_offline(True)
+            p.reload()
+            expect(p.locator("textarea")).to_have_value("remember")
+            p.locator("textarea").fill("draft")
+            expect(p.locator(".oz-save-status")).to_have_text("Local draft")
+            p.reload()
+            expect(p.locator("textarea")).to_have_value("draft")
+            p.context.set_offline(False)
+            p.get_by_text("Sync draft").click()
+            expect(p.locator(".oz-save-status")).to_have_text("Saved")
+            assert (
+                p.evaluate("fetch('/state/notes').then(r=>r.json()).then(r=>r.value)")
+                == "draft"
+            )
+            p.context.set_offline(True)
+            p.locator("textarea").fill("conflicting")
+            expect(p.locator(".oz-save-status")).to_have_text("Local draft")
+            p.context.set_offline(False)
+            p.evaluate(
+                "async()=>{const s=await fetch('/state/notes').then(r=>r.json());await fetch('/state/notes',{method:'PUT',headers:{'X-Ozma-Action':'1','Content-Type':'application/json'},body:JSON.stringify({version:s.version,value:'remote'})})}"
+            )
+            p.get_by_text("Sync draft").click()
+            expect(p.locator(".oz-save-status")).to_contain_text("Draft retained")
+            expect(p.locator("textarea")).to_have_value("conflicting")
         browser.close()
         assert not errors, errors
-        print("Chromium: ten views, three principals, state and switching passed")
+        print(
+            "Chromium: twelve views, three principals, offline reload, sync and conflict preservation passed"
+        )
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "host"
         init(root, 10)
+        from ozma_sdk.delivery import admit, bundle
+
+        image = Path(tmp) / "records"
+        apps = json.loads(
+            (
+                Path(__file__).resolve().parents[1]
+                / "examples/authoring/delivery-records.json"
+            ).read_text()
+        )
+        info = bundle(image, apps)
+        admit(
+            root,
+            image,
+            info["pin"],
+            ["repairs", "inventory"],
+            ["alice"],
+            capabilities=["records"],
+        )
         with Host(root, 0) as host:
             t = threading.Thread(target=host.serve_forever)
             t.start()

@@ -1,0 +1,72 @@
+{
+  "128": {
+    "catalog_count": 1000,
+    "startup_ms": 90.429,
+    "p50_latency_ms": 15.057,
+    "p95_latency_ms": 19.442,
+    "idle_rss_kib": 25344,
+    "post_workload_rss_kib": 25728,
+    "cpu_seconds": 0.12,
+    "server_child_process_count": 0,
+    "idle_children": 0,
+    "mixed_post_rss_kib": 26688,
+    "mixed_p95_ms": 107.807,
+    "total_disk_bytes": 1920055
+  },
+  "256": {
+    "catalog_count": 1000,
+    "startup_ms": 102.706,
+    "p50_latency_ms": 14.904,
+    "p95_latency_ms": 19.161,
+    "idle_rss_kib": 25536,
+    "post_workload_rss_kib": 25728,
+    "cpu_seconds": 0.12,
+    "server_child_process_count": 0,
+    "idle_children": 0,
+    "mixed_post_rss_kib": 26688,
+    "mixed_p95_ms": 88.505,
+    "total_disk_bytes": 1920055
+  },
+  "512": {
+    "catalog_count": 1000,
+    "startup_ms": 89.793,
+    "p50_latency_ms": 15.123,
+    "p95_latency_ms": 25.717,
+    "idle_rss_kib": 25536,
+    "post_workload_rss_kib": 25728,
+    "cpu_seconds": 0.12,
+    "server_child_process_count": 0,
+    "idle_children": 0,
+    "mixed_post_rss_kib": 26688,
+    "mixed_p95_ms": 107.854,
+    "total_disk_bytes": 1920055
+  },
+  "1024": {
+    "catalog_count": 1000,
+    "startup_ms": 104.716,
+    "p50_latency_ms": 15.021,
+    "p95_latency_ms": 21.134,
+    "idle_rss_kib": 25536,
+    "post_workload_rss_kib": 25728,
+    "cpu_seconds": 0.12,
+    "server_child_process_count": 0,
+    "idle_children": 0,
+    "mixed_post_rss_kib": 26688,
+    "mixed_p95_ms": 49.594,
+    "total_disk_bytes": 1920055
+  },
+  "2048": {
+    "catalog_count": 1000,
+    "startup_ms": 91.585,
+    "p50_latency_ms": 15.07,
+    "p95_latency_ms": 17.736,
+    "idle_rss_kib": 25344,
+    "post_workload_rss_kib": 25536,
+    "cpu_seconds": 0.12,
+    "server_child_process_count": 0,
+    "idle_children": 0,
+    "mixed_post_rss_kib": 26496,
+    "mixed_p95_ms": 108.609,
+    "total_disk_bytes": 1920055
+  }
+}

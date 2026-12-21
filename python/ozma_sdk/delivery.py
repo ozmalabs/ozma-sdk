@@ -24,6 +24,9 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from .ozmapack import Package
 from .ozmapack_ro import Image, export
 from . import ozmapack_widget
+from . import delivery_records
+from .delta_ledger import Ledger
+from .ozmaqueue import OzmaQueue
 
 KINDS = (
     "calculator",
@@ -36,6 +39,7 @@ KINDS = (
     "dashboard",
     "monitor",
     "report",
+    "records",
 )
 SCHEMA = "org.ozma.delivery/1"
 MAX = 65536
@@ -72,6 +76,8 @@ def identifier(value):
 
 def validate(app):
     identifier(app["id"])
+    if app["kind"] == "records":
+        delivery_records.schema(app)
     if (
         app["kind"] not in KINDS
         or not isinstance(app["title"], str)
@@ -142,7 +148,8 @@ def init(root, count):
     if not 1 <= count <= 1000:
         raise ValueError("count must be 1..1000")
     root.mkdir(mode=0o700)
-    ids = [KINDS[i] if i < len(KINDS) else f"catalog-{i}" for i in range(count)]
+    fixture = KINDS[:-1]
+    ids = [fixture[i] if i < len(fixture) else f"catalog-{i}" for i in range(count)]
     credentials = {}
     with closing(connect(root)) as db:
         db.execute("PRAGMA journal_mode=WAL")
@@ -191,7 +198,7 @@ def init(root, count):
         apps = []
         files = []
         for i, name in enumerate(ids):
-            kind = KINDS[i % 10]
+            kind = fixture[i % len(fixture)]
             app = {
                 "id": name,
                 "kind": kind,
@@ -284,7 +291,10 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in headers.items():
             self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            return
 
     def identity(self):
         auth = self.headers.get("Authorization")
@@ -341,11 +351,16 @@ class Handler(BaseHTTPRequestHandler):
         if not get and (
             self.headers.get("X-Ozma-Action") != "1"
             or self.headers.get_content_type() != "application/json"
-            or self.headers.get("Origin", "http://" + host) != "http://" + host
+            or self.headers.get("Origin", self.server.scheme + host)
+            != self.server.scheme + host
         ):
             raise Denied(403)
         url = urlsplit(self.path)
         path = unquote(url.path, errors="strict")
+        if get and path == "/sw.js":
+            return self.reply(200, self.server.worker, "text/javascript")
+        if get and path == "/offline.html":
+            return self.reply(200, self.server.shell, "text/html; charset=utf-8")
         if get and path in self.server.assets:
             body, mime = self.server.assets[path]
             return self.reply(200, body, mime, True)
@@ -368,7 +383,7 @@ class Handler(BaseHTTPRequestHandler):
                     "SELECT home FROM users WHERE name=?", (self.user,)
                 ).fetchone()[0]
             )
-        if op not in ("plan", "state", "invoke", "resource"):
+        if op not in ("plan", "state", "invoke", "resource", "changes"):
             raise Denied(404)
         self.op = op
         self.app = identifier(name)
@@ -436,6 +451,26 @@ class Handler(BaseHTTPRequestHandler):
                 )
         if self.user == "guest" or rel or capability != kind:
             raise Denied(403)
+        if op == "changes" and get:
+            after = int(parse_qs(url.query).get("after", ["0"])[0])
+            scope = encode([self.user, name]).decode()
+            if not 0 <= after < 2**63:
+                raise Denied(400)
+            return self.reply(
+                200,
+                [
+                    {
+                        "cursor": cursor,
+                        "point": point,
+                        "ref": json.loads(ref),
+                        "parents": json.loads(parents),
+                    }
+                    for cursor, point, ref, parents in self.db.execute(
+                        "SELECT seq,point,ref,parents FROM delta_ledger WHERE scope=? AND seq>? ORDER BY seq LIMIT 100",
+                        (scope, after),
+                    )
+                ],
+            )
         if op == "invoke" and self.command == "POST" and kind in ("monitor", "report"):
             if kind == "monitor":
                 return self.reply(
@@ -475,7 +510,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, report)
         if (
             op != "state"
-            or kind not in ("notes", "contacts", "calendar", "markdown")
+            or kind not in ("notes", "contacts", "calendar", "markdown", "records")
             or self.command not in ("GET", "PUT")
         ):
             raise Denied(403)
@@ -495,7 +530,23 @@ class Handler(BaseHTTPRequestHandler):
                     for item in items
                 ):
                     raise Denied(400)
+            if body.get("principal", self.user) != self.user:
+                raise Denied(403)
+            if kind == "records" or "revision" in body:
+                with Image(
+                    self.server.root / (self.pin + ".ozro"), pin=self.pin
+                ) as image:
+                    manifest = image.resolve(key)
+                    if body.get("revision", manifest.revision) != manifest.revision:
+                        raise Denied(409)
+                    app = json.loads(manifest.read(0, manifest.size))
             self.db.execute("BEGIN IMMEDIATE")
+            if not self.db.execute(
+                "SELECT 1 FROM grants WHERE name=? AND app=? AND capability=?",
+                (self.user, name, kind),
+            ).fetchone():
+                self.db.rollback()
+                raise Denied(403)
         version, current = self.db.execute(
             "SELECT version,value FROM state WHERE name=? AND app=?", (self.user, name)
         ).fetchone() or (0, "")
@@ -503,6 +554,35 @@ class Handler(BaseHTTPRequestHandler):
             if version != body["version"]:
                 self.db.rollback()
                 raise Denied(409)
+            if kind == "records":
+                try:
+                    delivery_records.records(app, value, current)
+                except (ValueError, TypeError, KeyError, RecursionError):
+                    self.db.rollback()
+                    raise Denied(422) from None
+            scope = encode([self.user, name]).decode()
+            parent = self.db.execute(
+                "SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",
+                (scope,),
+            ).fetchone()
+            point = Ledger._insert(
+                self.db,
+                scope,
+                "org.ozma.delivery.state/1",
+                {
+                    "version": version + 1,
+                    "base": version,
+                    "pin": self.pin,
+                    "sha256": hashlib.sha256(value.encode()).hexdigest(),
+                },
+                parent or (),
+            )
+            self.server.queue.enqueue(
+                "delivery.state",
+                encode({"point": point, "scope": scope, "version": version + 1}),
+                message_id=point,
+                db=self.db,
+            )
             version += 1
             current = value
             self.db.execute(
@@ -514,7 +594,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Host(ThreadingHTTPServer):
-    def __init__(self, root, port):
+    def __init__(self, root, port, *, tls=None):
+        Ledger(root / "host.sqlite")
+        self.queue = OzmaQueue(root / "host.sqlite")
+        with closing(connect(root)) as db:
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS delivery_scope ON delta_ledger(scope,seq)"
+            )
+        self.scheme = "https://" if tls else "http://"
         self.workers = threading.BoundedSemaphore(2)
         self.root = root
         self.started = time.monotonic()
@@ -527,8 +614,26 @@ class Host(ThreadingHTTPServer):
             self.assets[url] = (body, mimetypes.guess_type(name)[0])
             return url
 
-        self.shell = f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ozma</title><link rel="stylesheet" href="{asset("suite.css")}"><div id="app"></div><script defer src="{asset("suite.js")}"></script></html>'.encode()
+        styles = "".join(
+            f'<link rel="stylesheet" href="{asset(name)}">'
+            for name in ("suite.css", "forms.css")
+        )
+        scripts = "".join(
+            f'<script defer src="{asset(name)}"></script>'
+            for name in ("offline.js", "forms.js", "suite.js")
+        )
+        self.shell = f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ozma</title>{styles}<div id="app"></div>{scripts}</html>'.encode()
+        self.worker = (
+            b"const FILES="
+            + encode(list(self.assets))
+            + b";\n"
+            + (ASSETS / "sw.js").read_bytes()
+        )
         super().__init__(("127.0.0.1", port), Handler)
+        if tls:
+            self.socket = tls.wrap_socket(
+                self.socket, server_side=True, do_handshake_on_connect=False
+            )
 
     def process_request(self, request, address):
         request.settimeout(5)
@@ -545,13 +650,20 @@ class Host(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True, dest="action")
-    for task in ("init", "serve", "admit"):
+    for task in ("init", "serve", "admit", "revoke", "bundle"):
         p = sub.add_parser(task)
         p.add_argument("root", type=Path)
         if task == "init":
             p.add_argument("--count", type=int, default=10)
         elif task == "serve":
             p.add_argument("--port", type=int, default=8080)
+            p.add_argument("--cert")
+            p.add_argument("--key")
+        elif task == "revoke":
+            p.add_argument("--user", required=True)
+            p.add_argument("--app", required=True)
+        elif task == "bundle":
+            p.add_argument("manifest", type=Path)
         else:
             p.add_argument("image", type=Path)
             p.add_argument("--pin", required=True)
@@ -563,10 +675,31 @@ def main():
         print(json.dumps(init(a.root, a.count)))
     elif a.action == "admit":
         admit(a.root, a.image, a.pin, a.app, a.user, capabilities=a.capability)
+    elif a.action == "bundle":
+        print(json.dumps(bundle(a.root, json.loads(a.manifest.read_text()))))
+    elif a.action == "revoke":
+        with closing(connect(a.root)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM grants WHERE name=? AND app=?", (a.user, a.app))
+            db.execute(
+                "UPDATE users SET home=coalesce((SELECT min(app) FROM grants WHERE name=?),home) WHERE name=? AND home=?",
+                (a.user, a.user, a.app),
+            )
+            db.commit()
     else:
-        with Host(a.root, a.port) as host:
+        tls = None
+        if a.cert or a.key:
+            import ssl
+
+            if not (a.cert and a.key):
+                parser.error("provide both --cert and --key")
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.minimum_version = ssl.TLSVersion.TLSv1_3
+            tls.load_cert_chain(a.cert, a.key)
+        with Host(a.root, a.port, tls=tls) as host:
             print(
-                json.dumps({"url": f"http://127.0.0.1:{host.server_port}"}), flush=True
+                json.dumps({"url": f"{host.scheme}127.0.0.1:{host.server_port}"}),
+                flush=True,
             )
             host.serve_forever()
 

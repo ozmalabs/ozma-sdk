@@ -49,6 +49,54 @@ def call(host, path="/", user=None, method="GET", body=None, expected=200, **ext
         c.close()
 
 
+def test_declarative(host, tmp_path):
+    from pathlib import Path
+
+    apps = json.loads(
+        (
+            Path(__file__).parents[3] / "examples/authoring/delivery-records.json"
+        ).read_text()
+    )
+    p = tmp_path / "suite"
+    info = bundle(p, apps)
+    admit(
+        host.root,
+        p,
+        info["pin"],
+        ["repairs", "inventory"],
+        ["alice"],
+        capabilities=["records"],
+    )
+
+    def put(name, v, rows, status=200):
+        return call(
+            host,
+            "/state/" + name,
+            "alice",
+            "PUT",
+            dict(version=v, value=json.dumps(rows)),
+            expected=status,
+        )
+
+    product = dict(id="p", product="gear", units=2)
+    put("inventory", 0, [product])
+    put("inventory", 1, [dict(product, units=-1)], 422)
+    put("inventory", 1, [dict(product, component="other")], 422)
+    put("inventory", 1, [product, dict(product, id="q", component="p")])
+    put("inventory", 2, [dict(product, id="q", component="p")], 422)
+    task = dict(id="x", asset="pump", stage="Open")
+    put("repairs", 0, [task])
+    put("repairs", 1, [dict(task, stage="Closed")], 422)
+    put("repairs", 1, [dict(task, stage="In progress")])
+    changes = call(host, "/changes/repairs", "alice")
+    assert len(changes) == 2 and changes[1]["parents"] == [changes[0]["point"]]
+    assert host.queue.counts("delivery.state") == {"ready": 4}
+    call(host, "/changes/repairs", "bob", expected=403)
+    with connect(host.root) as db:
+        db.execute("DELETE FROM grants WHERE name='alice' AND app='repairs'")
+    put("repairs", 2, [], 403)
+
+
 def test_identity(host):
     for user, app in [
         (None, "calculator"),

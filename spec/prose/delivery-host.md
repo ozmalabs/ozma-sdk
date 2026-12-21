@@ -117,6 +117,41 @@ event recording. [Raw results](delivery-host-results.json).
 All four runs had zero idle application children. Concurrent latency varied
 substantially. Profile per-request database connections and synchronous
 event writes before increasing concurrency or targeting flash storage.
+
+## Declarative applications and offline workspaces
+
+```sh
+python3 -m ozma_sdk.delivery bundle records.ozro examples/authoring/delivery-records.json
+python3 -m ozma_sdk.delivery admit ./demo records.ozro --pin "$PIN" --app inventory --app repairs --user alice --capability records
+python3 -m ozma_sdk.delivery revoke ./demo --user alice --app repairs
+```
+
+The records interpreter shares rendering, search, sorting and validation.
+It supports 32 fields, 512 rows within the existing request budget, typed
+constraints, intra-collection references and named choice transitions.
+Transition fields start at their first option. Deletion is allowed unless a
+remaining record references the deleted ID. These are collection edits,
+not a tamper-proof business workflow. Each accepted state write commits the
+new value, causal OzmaDelta point and [outbox event](ozmaqueue.md) together.
+GET `/changes/APP?after=0` returns scoped digest receipts, not previous values.
+Monitor queue and ledger growth. Revocation gates subsequent server requests.
+
+Notes and Markdown allow one opt-in workspace per browser profile. The service
+worker stores the public shell and hashed assets; IndexedDB holds the selected
+plan and document in plaintext. Use a dedicated trusted profile. Anyone with
+profile access can read it, even after server revocation. While enabled, edits
+are drafts until **Sync draft**. Reconnection checks identity, revision, grant
+and server version; conflicts retain the local draft for manual reconciliation.
+Copy out changes before clearing local data. This transfers a whole changed
+document, not block deltas. Do not edit the same local draft in multiple tabs.
+
+`serve --cert CERT --key KEY` enables TLS 1.3 on loopback. Use trusted local
+certificates; the reference Python host is still unsuitable for public exposure.
+The browser qualification now includes the two example record collections,
+offline reload and conflict retention. [Memory sweep](delivery-memory-limits.json):
+`tools/bench_delivery.py --counts 1000 --memory-mib N` for N=128,256,512,1024,2048,
+one CPU, MALLOC_ARENA_MAX=1. These are process limits on a development host;
+no physical ARM, power-loss, energy or flash-wear qualification is implied.
 Browser checks covered all ten views and three principals. HTTP checks cover
 stale writes, scoped state, range requests, denied actions, grant separation
 and registration of a 120-level path while the server is live.

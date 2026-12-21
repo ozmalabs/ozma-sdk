@@ -1,0 +1,203 @@
+:root {
+  color-scheme: light;
+  --ozf-ink: #202a35;
+  --ozf-muted: #738091;
+  --ozf-line: #e5e9ee;
+  --ozf-paper: #f5f7f9;
+  --ozf-blue: #365f85;
+  --ozf-dark: #294a68;
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: var(--ozf-ink);
+}
+.oz-forms {
+  min-height: 100vh;
+  background: var(--ozf-paper);
+  padding: 34px clamp(18px, 5vw, 64px) 60px;
+}
+.ozf-head {
+  max-width: 1200px;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.ozf-head h1 {
+  margin: 0;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+.ozf-status {
+  max-width: 1200px;
+  margin: 0 auto 18px;
+  color: var(--ozf-muted);
+  font-size: 13px;
+  min-height: 1.3em;
+}
+.ozf-layout {
+  max-width: 1200px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: minmax(240px, 0.72fr) minmax(0, 1.8fr);
+  gap: 18px;
+  align-items: start;
+}
+.ozf-panel {
+  background: #fff;
+  border: 1px solid var(--ozf-line);
+  border-radius: 10px;
+  padding: 20px;
+  box-shadow: 0 2px 5px #1a2b3b05;
+  min-width: 0;
+}
+.ozf-panel h2 {
+  font-size: 16px;
+  margin: 0 0 18px;
+}
+.ozf-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.ozf-field label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ozf-input {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #d8dee5;
+  border-radius: 6px;
+  padding: 10px 11px;
+  background: white;
+  color: var(--ozf-ink);
+}
+.ozf-input:focus,
+.ozf-primary:focus-visible,
+.ozf-secondary:focus-visible,
+.ozf-danger:focus-visible,
+.ozf-sort:focus-visible {
+  outline: 3px solid #365f8540;
+  outline-offset: 2px;
+  border-color: #8aa8c1;
+}
+.ozf-primary,
+.ozf-secondary,
+.ozf-danger {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 9px 13px;
+  font-weight: 600;
+}
+.ozf-primary {
+  border: 0;
+  background: var(--ozf-blue);
+  color: #fff;
+}
+.ozf-primary:hover {
+  background: var(--ozf-dark);
+}
+.ozf-primary:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.ozf-secondary {
+  background: white;
+  color: var(--ozf-dark);
+  border: 1px solid #d8dee5;
+}
+.ozf-secondary:hover {
+  background: #f3f6f8;
+}
+.ozf-danger {
+  background: white;
+  color: #a43939;
+  border: 1px solid #ead3d3;
+}
+.ozf-danger:hover {
+  background: #fff5f5;
+}
+.ozf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.ozf-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+.ozf-tools .ozf-input {
+  max-width: 280px;
+}
+.ozf-table-wrap {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+th,
+td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--ozf-line);
+  vertical-align: middle;
+}
+th {
+  color: var(--ozf-muted);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.ozf-sort {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 2px;
+  cursor: pointer;
+}
+.ozf-sort:hover {
+  color: var(--ozf-dark);
+}
+td {
+  overflow-wrap: anywhere;
+}
+.ozf-actions-cell {
+  white-space: nowrap;
+}
+.ozf-actions-cell button {
+  margin: 2px;
+}
+@media (max-width: 760px) {
+  .ozf-layout {
+    grid-template-columns: 1fr;
+  }
+  .oz-forms {
+    padding: 24px 14px;
+  }
+  .ozf-panel {
+    padding: 16px;
+  }
+  .ozf-actions-cell {
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ozf-primary,
+  .ozf-secondary,
+  .ozf-danger {
+    transition: background-color 0.15s ease;
+  }
+}

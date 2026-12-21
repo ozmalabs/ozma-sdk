@@ -44,6 +44,25 @@
     "Content-Type": "application/json",
     "X-Ozma-Action": "1",
   };
+  const offline = window.ozmaOffline;
+  const localKey = "ozma-device-workspace";
+  async function activate(plan) {
+    state.plan = plan;
+    state.appId = plan.app.id;
+    state.generation++;
+    state.loadError = null;
+    state.value = "";
+    state.version = 0;
+    state.local = null;
+    if (
+      localStorage.getItem(localKey) ===
+      JSON.stringify([plan.principal, plan.app.id])
+    ) {
+      const local = await offline.restore(plan.principal, plan.app.id);
+      if (local?.plan.revision === plan.revision) state.local = local;
+    }
+    shell();
+  }
   function shell() {
     root.replaceChildren();
     root.className = "oz-suite";
@@ -94,7 +113,7 @@
     );
     top.append(
       title,
-      el("span", "oz-revision", `Revision ${state.plan.revision.slice(0,12)}`),
+      el("span", "oz-revision", `Revision ${state.plan.revision.slice(0, 12)}`),
     );
     main.append(top);
     const content = el("section", "oz-content");
@@ -113,14 +132,15 @@
     url.searchParams.set("offset", offset);
     try {
       const plan = await request(url);
-      state.plan = plan;
-      state.appId = plan.app.id;
-      state.generation++;
-      state.loadError = null;
-      state.value = "";
-      state.version = 0;
-      shell();
+      await activate(plan);
     } catch (e) {
+      if (!navigator.onLine && localStorage.getItem(localKey)) {
+        const local = await offline.restore(
+          ...JSON.parse(localStorage.getItem(localKey)),
+        );
+        if (local && (!id || local.plan.app.id === id))
+          return activate(local.plan);
+      }
       showFatal(e);
     } finally {
       state.loading = false;
@@ -154,6 +174,21 @@
     const a = state.plan.app,
       kind = String(a.kind || "").toLowerCase();
     if (kind === "calculator") return calculator(host);
+    if (kind === "records") {
+      const generation = state.generation;
+      return window.ozmaForms(host, a, {
+        async load() {
+          await loadState();
+          if (state.loadError || state.generation !== generation)
+            throw new Error("State unavailable");
+          return JSON.parse(state.value || "[]");
+        },
+        async save(rows) {
+          if (generation !== state.generation) return false;
+          return save(JSON.stringify(rows), el("span"));
+        },
+      });
+    }
     if (kind === "notes" || kind === "markdown") return editor(host, kind);
     if (kind === "contacts" || kind === "calendar")
       return records(host, a, kind);
@@ -246,6 +281,11 @@
     return result;
   }
   async function loadState() {
+    if (state.local && (!navigator.onLine || state.local.dirty)) {
+      state.value = state.local.value;
+      state.version = state.local.version;
+      return;
+    }
     const gen = state.generation,
       id = state.appId;
     try {
@@ -253,6 +293,8 @@
       if (gen !== state.generation) return;
       state.version = data.version;
       state.value = data.value || "";
+      if (state.local)
+        await offline.remember(state.plan, state.version, state.value);
     } catch (e) {
       if (gen === state.generation) state.loadError = e.message;
     }
@@ -283,6 +325,58 @@
       );
     }
     status.textContent = "Saved";
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+      const plan = state.plan;
+      if (!state.local) {
+        const enable = button("Keep offline", async () => {
+          if (
+            state.pending ||
+            state.saving ||
+            !confirm(
+              "Store this document unencrypted in this browser profile? Anyone using this profile can access it offline.",
+            )
+          )
+            return;
+          const previous = localStorage.getItem(localKey);
+          if (
+            previous &&
+            previous !== JSON.stringify([plan.principal, plan.app.id])
+          ) {
+            notice(c, "Clear the existing offline workspace first.");
+            return;
+          }
+          await navigator.serviceWorker.register("/sw.js");
+          await navigator.serviceWorker.ready;
+          await offline.remember(plan, state.version, area.value);
+          localStorage.setItem(
+            localKey,
+            JSON.stringify([plan.principal, plan.app.id]),
+          );
+          await activate(plan);
+        });
+        c.append(enable);
+      } else {
+        if (state.local.dirty) status.textContent = "Local draft";
+        c.append(
+          button("Sync draft", async () => {
+            if (state.pending && !(await state.pending())) return;
+            if (await offline.sync(plan)) await activate(plan);
+            else
+              status.textContent =
+                "No sync. Check connection, access or version. Draft retained.";
+          }),
+          button("Clear offline copy", async () => {
+            if (!confirm("Discard local drafts and remove the offline copy?"))
+              return;
+            clearTimeout(state.timer);
+            state.pending = null;
+            await offline.clear();
+            localStorage.removeItem(localKey);
+            location.reload();
+          }),
+        );
+      }
+    }
     renderMarkdown(preview, area.value, kind === "notes");
     area.addEventListener("input", () => {
       renderMarkdown(preview, area.value, kind === "notes");
@@ -299,12 +393,24 @@
     root.inert = true;
     status.textContent = "Saving…";
     try {
+      if (state.local) {
+        await offline.draft(state.plan, state.version, value);
+        state.pending = null;
+        state.local = await offline.restore(state.plan.principal, state.appId);
+        status.textContent = "Local draft";
+        return true;
+      }
       const result = await request(
         `/state/${encodeURIComponent(state.appId)}`,
         {
           method: "PUT",
           headers: actionHeaders,
-          body: JSON.stringify({ version: state.version, value }),
+          body: JSON.stringify({
+            version: state.version,
+            value,
+            principal: state.plan.principal,
+            revision: state.plan.revision,
+          }),
         },
       );
       state.version = result.version;

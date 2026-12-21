@@ -85,6 +85,7 @@ def benchmark(count: int, pythonpath: str) -> dict:
     with tempfile.TemporaryDirectory(prefix=f"ozma-delivery-{count}-") as tmp:
         root = Path(tmp) / "catalog"
         env = os.environ.copy()
+        env["MALLOC_ARENA_MAX"] = "1"
         env["PYTHONPATH"] = pythonpath + (
             os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
         )
@@ -228,7 +229,11 @@ def benchmark(count: int, pythonpath: str) -> dict:
 
 
 def main() -> int:
+    global MEMORY_LIMIT
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--memory-mib", type=int, choices=[128, 256, 512, 1024, 2048], default=512
+    )
     parser.add_argument(
         "--counts",
         nargs="+",
@@ -237,6 +242,7 @@ def main() -> int:
         help="catalog sizes (default: 1 10 100 1000)",
     )
     args = parser.parse_args()
+    MEMORY_LIMIT = args.memory_mib * 1024 * 1024
     if sys.platform != "linux" or not Path("/proc/self/stat").exists():
         parser.error("this benchmark requires Linux /proc and sched_setaffinity")
     if any(n < 1 for n in args.counts):
