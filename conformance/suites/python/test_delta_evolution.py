@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
@@ -98,6 +99,7 @@ class Evolution(unittest.TestCase):
         self.assertNotIn('decision', trace(c, 'host', 'evidence')['resources'])
         self.assertIn('decision', trace(c, 'host', 'evidence', at=base)['resources'])
 
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'optional cryptography')
     def test_delegation(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
