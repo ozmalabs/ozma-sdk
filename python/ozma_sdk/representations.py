@@ -186,7 +186,15 @@ WORD = Provider(
 
 @lru_cache(maxsize=1)
 def registry():
-    result = {'.md': MARKDOWN, '.markdown': MARKDOWN, '.docx': WORD}
+    from .sheet_provider import make
+
+    sheet = make()
+    result = {
+        '.md': MARKDOWN,
+        '.markdown': MARKDOWN,
+        '.docx': WORD,
+        '.xlsx': Provider(sheet.name, sheet.limit, sheet.inspect, {}),
+    }
     for entry in metadata.entry_points(group=GROUP):
         suffix = '.' + entry.name.lower()
         if suffix in result or not re.fullmatch(r'\.[a-z0-9_+-]+', suffix):

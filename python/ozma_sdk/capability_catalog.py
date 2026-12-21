@@ -7,6 +7,15 @@ from . import code_languages, representations
 from .ozmads_code_graph import SCHEMA
 
 
+def _origin(entry):
+    dist = getattr(entry, 'dist', None)
+    return {
+        'entry_point': getattr(entry, 'value', None),
+        'package': getattr(dist, 'name', None),
+        'release': getattr(dist, 'version', None),
+    }
+
+
 def _metadata(*, fmt, operations, scope, authority):
     return {
         'format': fmt,
@@ -25,7 +34,7 @@ def describe(path, *, code_suffixes=()):
     """Describe supported resources without opening or reading the workspace."""
     suffix = PurePosixPath(path).suffix.lower()
     if suffix in code_languages.providers() or suffix in {s.lower() for s in code_suffixes}:
-        return _metadata(
+        info = _metadata(
             fmt='code-graph',
             operations={
                 op: {'id': 'node id', 'before': 'string', 'after': 'string'} for op in ('rename', 'integer')
@@ -33,10 +42,17 @@ def describe(path, *, code_suffixes=()):
             scope='exact source bytes represented by the graph',
             authority='source',
         )
+        info['provider'] = _origin(code_languages.providers().get(suffix))
+        info['input_schemas'] = {
+            op: representations.operation_schema(op, {'id': 'string', 'before': 'string', 'after': 'string'})
+            for op in info['operations']
+        }
+        return info
     provider = representations.resolve(path)
     if provider is None:
         return None
     result = provider.capabilities()
+    result['provider'] = _origin(representations.registry().get(suffix))
     result.update(
         {
             'schema': 'org.ozma.representation/1',
@@ -47,6 +63,13 @@ def describe(path, *, code_suffixes=()):
             'constraints': {'requires': ['base_sha256'], 'addressing': 'revision-local'},
         }
     )
+    result['fidelity']['scope'] = {
+        'docx': 'direct editable Word body runs; protected paragraphs excluded',
+        'markdown': 'UTF-8 heading sections and source offsets',
+        'xlsx': 'read-only rectangular single sheet, inline strings, integers, booleans and SUM',
+    }.get(provider.name, result['fidelity']['scope'])
+    if not provider.operations:
+        result['constraints']['requires'] = []
     return result
 
 

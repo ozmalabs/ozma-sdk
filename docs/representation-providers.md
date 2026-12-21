@@ -1,5 +1,28 @@
 # Representation providers
 
+`capability_catalog.describe(path, code_suffixes=...)` combines installed code
+providers, host language extensions and document providers. `envelope` labels
+the graph revision, authority and revision-local addresses. Unbound resources
+have a null ID. The provider package and release are recorded when entry-point
+metadata is available. This metadata does not authenticate the package.
+
+Operation declarations are enforced before rendering. Use `string`, `integer`,
+`number`, `boolean`, `array`, `object`, `zero-based integer`, or `string or heading path`;
+prefix optional fields with `optional `. Unknown and absent required fields are
+refused. Inspect `input_schemas` for the generated JSON schemas. Providers still
+validate semantic conditions and output fidelity. The read-only `.xlsx` provider
+requires defusedxml and supports the SDK's bounded rectangular single-sheet
+profile. It does not evaluate formulas.
+
+For local execution, `delta_edits.EditLog` uses `Changes` and `Ledger` to
+record desired effects separately from observations. Callers authenticate
+actors, enforce preview pins and serialize prepare/execute/recovery. The SDK
+does not execute filesystem changes. `history`, `graph_at` and `graph_view`
+are trusted-host read APIs. Authorize those reads before exposing data.
+`record_provider.RecordProvider` demonstrates conditional non-file changes
+within a single SQLite transaction. It assumes a private, trusted database;
+supply host authorization and admission callbacks before serving other users.
+
 `ozma_sdk.representations.resolve('report.docx').capabilities()` lists the format, byte limit, actions and operation fields without opening the document. `Resource(path, data)` pins the exact bytes with SHA-256. `inspect()` and `observe()` return the revision, format and graph. `validate()` checks that the provider can interpret the graph. `preview(ops, expected=revision)` (also `propose`) renders candidate bytes and a detached review report. Only the host can apply, persist history, admit or execute changes. Parsing a graph does not prove semantic correctness.
 
 The built-ins support Markdown heading sections, frontmatter and spans, plus direct plain Word paragraph runs (`lxml` required). Existing Word revisions, fields and signed packages retain the restrictions of `delta_word_patch`. Code syntax providers continue to use `ozma.code_graph.v1`.
