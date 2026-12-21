@@ -1,0 +1,181 @@
+//! Heap-free OZMARO01 device reader. Callers own page and block buffers.
+use super::{number, Device, Error};
+use sha2::{Digest, Sha256};
+type Hash = [u8; 32];
+fn key(tag: u8, digest: Hash, n: u64) -> [u8; 41] {
+    let mut k = [tag; 41];
+    k[1..33].copy_from_slice(&digest);
+    k[33..].copy_from_slice(&n.to_be_bytes());
+    k
+}
+fn u32le(b: &[u8]) -> u32 {
+    u32::from_le_bytes(b.try_into().unwrap())
+}
+pub struct Image<'a, D> {
+    device: &'a D,
+    root: u64,
+    digest: Hash,
+    depth: u32,
+    seq: u64,
+    head: Hash,
+    block: usize,
+}
+pub struct Resource {
+    revision: Hash,
+    size: u64,
+}
+impl Resource {
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+    pub fn revision(&self) -> Hash {
+        self.revision
+    }
+}
+impl<'a, D: Device> Image<'a, D> {
+    pub fn open(device: &'a D, pin: Hash, page: &mut [u8; 4096]) -> Result<Self, Error> {
+        device.read_exact(0, page)?;
+        let block = u32le(&page[8..12]) as usize;
+        let depth = u32le(&page[12..16]);
+        let root = number(&page[64..72]);
+        if &page[..8] != b"OZMARO01"
+            || Sha256::digest(&page[..])[..] != pin
+            || depth > 15
+            || root % 4096 != 0
+            || root < 4096
+            || root.checked_add(4096) != Some(number(&page[16..24]))
+            || !block.is_power_of_two()
+            || !(4096..=65536).contains(&block)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            device,
+            root,
+            digest: page[72..104].try_into().unwrap(),
+            depth,
+            seq: number(&page[24..32]),
+            head: page[32..64].try_into().unwrap(),
+            block,
+        })
+    }
+    pub fn head(&self) -> Hash {
+        self.head
+    }
+    pub fn block_size(&self) -> usize {
+        self.block
+    }
+    fn lookup(&self, k: [u8; 41], page: &mut [u8; 4096]) -> Result<[u8; 48], Error> {
+        let (mut pos, mut digest) = (self.root, self.digest);
+        for level in (0..=self.depth).rev() {
+            self.device.read_exact(pos, page)?;
+            if Sha256::digest(&page[..])[..] != digest
+                || u32::from(page[0]) != level
+                || !(1..=45).contains(&page[1])
+            {
+                return Err(Error::Invalid);
+            }
+            let rows = page[2..2 + 89 * usize::from(page[1])].chunks_exact(89);
+            let row = rows
+                .rev()
+                .find(|r| r[..41] <= k[..])
+                .ok_or(Error::Missing)?;
+            if level == 0 {
+                let n = if k[0] == b'B' { 33 } else { 41 };
+                if row[..n] != k[..n] {
+                    return Err(Error::Missing);
+                }
+                return Ok(row[41..].try_into().unwrap());
+            }
+            let child = number(&row[41..49]);
+            if child < 4096 || child % 4096 != 0 || child >= pos {
+                return Err(Error::Invalid);
+            }
+            pos = child;
+            digest.copy_from_slice(&row[57..]);
+        }
+        Err(Error::Invalid)
+    }
+    pub fn resolve(
+        &self,
+        name: &str,
+        rep: &str,
+        at: Option<Hash>,
+        page: &mut [u8; 4096],
+    ) -> Result<Resource, Error> {
+        if name.contains('\0') || rep.contains('\0') {
+            return Err(Error::Invalid);
+        }
+        let seq = match at {
+            None => self.seq,
+            Some(h) => number(&self.lookup(key(b'G', h, 0), page)?[..8]),
+        };
+        let mut hash = Sha256::new();
+        hash.update(name);
+        hash.update([0]);
+        hash.update(rep);
+        let row = self.lookup(key(b'B', hash.finalize().into(), seq), page)?;
+        if row[16..] == [0; 32] {
+            return Err(Error::Missing);
+        }
+        Ok(Resource {
+            size: number(&row[..8]),
+            revision: row[16..].try_into().unwrap(),
+        })
+    }
+    /// Read a verified decoded block. Discard output on error.
+    pub fn read_block(
+        &self,
+        r: &Resource,
+        index: u64,
+        page: &mut [u8; 4096],
+        scratch: &mut [u8],
+        out: &mut [u8],
+    ) -> Result<usize, Error> {
+        let start = index.checked_mul(self.block as u64).ok_or(Error::Invalid)?;
+        if start >= r.size {
+            return Err(Error::Invalid);
+        }
+        let row = self.lookup(key(b'D', r.revision, index), page)?;
+        let pos = number(&row[..8]);
+        let n = u32le(&row[8..12]) as usize;
+        let size = u32le(&row[12..16]) as usize;
+        if size != (r.size - start).min(self.block as u64) as usize
+            || n == 0
+            || n > size
+            || out.len() < size
+            || scratch.len() < n
+            || pos < 4096
+            || pos > self.root
+            || n as u64 > self.root - pos
+        {
+            return Err(Error::Invalid);
+        }
+        self.device.read_exact(pos, &mut scratch[..n])?;
+        if Sha256::digest(&scratch[..n])[..] != row[16..] {
+            return Err(Error::Invalid);
+        }
+        if n == size {
+            out[..n].copy_from_slice(&scratch[..n]);
+            return Ok(n);
+        }
+        #[cfg(feature = "deflate")]
+        {
+            use miniz_oxide::inflate::{
+                core::{decompress, inflate_flags::*, DecompressorOxide},
+                TINFLStatus,
+            };
+            let result = decompress(
+                &mut DecompressorOxide::new(),
+                &scratch[..n],
+                &mut out[..size],
+                0,
+                TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF | TINFL_FLAG_PARSE_ZLIB_HEADER,
+            );
+            if result == (TINFLStatus::Done, n, size) {
+                return Ok(size);
+            }
+        }
+        Err(Error::Invalid)
+    }
+}

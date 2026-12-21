@@ -2,6 +2,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 use sha2::{Digest, Sha256};
+pub mod readonly;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {

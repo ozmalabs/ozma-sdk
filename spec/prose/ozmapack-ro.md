@@ -1,0 +1,67 @@
+# OZMARO01: native immutable OzmaPack projection (experimental)
+
+## Design review
+
+* [EROFS](https://docs.kernel.org/filesystems/erofs.html) is the closest
+  embedded filesystem analogue. Its compact metadata, chunk indexes, shared
+  extents and tail packing inform our dense payload arena. We chose fixed
+  logical blocks and variable stored lengths for simple range arithmetic.
+  This sacrifices direct aligned mapping of raw extents.
+* [Composefs](https://github.com/containers/composefs) separates metadata,
+  shared content and trust. This projection uses immutable shared offsets in
+  one file. External links remain data; no implicit resolver runs on device.
+* [PMTiles v3](https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md)
+  bounds its initial directory fetch. We use a 4 KiB header and independently
+  addressable pages. The root is at the end, costing a second cold request.
+* [fs-verity](https://docs.kernel.org/filesystems/fsverity.html) demonstrates
+  demand verification from an external commitment. Parent records here commit
+  child pages, and leaves commit stored bytes before decompression.
+* Compared with the existing SquashFS adapter, this retains native resource,
+  representation, change and graph identities. Compared with OZBOOT01's full
+  directory scan, point queries descend a bounded tree. Keep OZBOOT01 for
+  simple aligned boot payloads and SquashFS for Linux mounts.
+
+## Wire contract
+
+Start at byte zero. Integers little endian except sortable key suffixes. SHA-256
+throughout. The host distributes a trusted digest of the entire first 4096
+bytes separately. That page starts with `<8sIIQQ32sQ32s>`: magic OZMARO01,
+logical block bytes (4096..65536 power of two), root level (0..15), image
+length, head sequence, head generation digest, absolute root offset, root
+digest. Zero-fill unused bytes. Dense stored values follow, then alignment
+padding and 4096-byte index pages in bottom-up order. Root is the final page.
+
+Each page has u8 level, u8 count (1..45), sorted 89-byte records and zero
+padding. A record is a 41-byte key and `<QII32s>` value. Internal keys are
+child minima; descend via greatest key <= requested. Internal values are
+absolute child offset, 4096, 4096 and page digest. Level zero is a leaf.
+Extent values give offset, stored length, plain length and digest of stored
+bytes. Equal lengths mean raw; smaller stored length means one zlib stream.
+Identical plain values share an extent. Metadata documents are compact UTF-8
+JSON with sorted object keys, maximum 4 MiB decoded; payload blocks use the
+header limit. A key is ASCII tag, 32-byte identifier and big-endian u64 suffix.
+Unspecified fields are zero. Digests in JSON are lowercase hex.
+
+| Tag | Identifier / suffix | Value |
+|---|---|---|
+| P | zero / 0 | package ID document |
+| G | generation / 0 | sequence in offset field |
+| H | zero / sequence | generation in digest field |
+| B | SHA256(UTF-8 resource, NUL, UTF-8 representation) / sequence | size in offset, revision in digest, zero digest for retirement; floor lookup within identifier |
+| M | revision / 0 | document `[resource,rep,kind,metadata,size,originalRoot,height]` |
+| D | revision / block number | stored resource extent |
+| C | change digest / 0 | document `[sequence,position,resource,rep,prior,revision,previous,evidenceText]` |
+| L | zero / sequence × 4096 + position | change in digest field |
+| I,O | SHA256(UTF-8 object or subject) / same as L | edge revision in digest field; filter by live B binding |
+
+The host writer verifies its source and uses a disk-backed SQLite sort index.
+The image has no SQLite catalog. Python `Image` accepts a path or `PinnedFile`;
+its LRU holds eight decoded pages by default. Rust `ozmapack-boot::readonly`
+uses a host Device, one page and two caller block buffers, plus decoder state
+with feature `deflate`. Disable compression for builds without that feature.
+Rust covers generation-based binding and block lookup; graph and change queries
+are Python APIs. Encoded resources expose stored frames, without key discovery.
+Verification checks reachable pages and extents, excluding unreferenced padding;
+it assumes a trusted projection builder and does not re-prove source lineage.
+Keep devices immutable and authenticate pins independently. No filesystem mount,
+bootloader, update transaction or automatic execution is defined.
