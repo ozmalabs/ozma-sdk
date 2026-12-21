@@ -128,6 +128,7 @@ def assess(engine, graph):
         raise ValueError('unknown request schema')
     graph = request(graph['nodes'], graph['edges'], graph['focus'], depth=graph['depth'])
     pins = {n['id']: n['revision'] for n in graph['nodes']}
+    facts = {n['id']: digest(n) for n in graph['nodes']}
     result = engine.evaluate(graph)
     findings = []
     for finding in result['findings']:
@@ -138,7 +139,7 @@ def assess(engine, graph):
         ):
             raise ValueError('unknown reasoning premise')
         ref = {**finding, 'pins': {x: pins[x] for x in finding['premises']}, 'profile': engine.pin}
-        findings.append({**ref, 'id': digest(ref)})
+        findings.append({**ref, 'id': digest([ref, [facts[x] for x in finding['premises']]])})
     return {**result, 'schema': RESULT, 'profile': engine.pin, 'request': digest(graph), 'findings': findings}
 
 
@@ -161,6 +162,15 @@ class History:
             return None
         return {**json.loads(row[1]), 'point': row[0]}
 
+    def invalidate(self, status, *, expected):
+        """Keep the last projection for rediscovery, retiring all active findings."""
+        prior = self.latest()
+        if not prior or prior['point'] != expected or not status:
+            raise ValueError('stale investigation or empty status')
+        if prior.get('status') == status:
+            return prior
+        return self._record(prior, None, prior['graph'], {'findings': []}, status)
+
     def run(self, engine, graph, *, expected=None):
         prior = self.latest()
         head = prior and prior['point']
@@ -173,6 +183,10 @@ class History:
         if prior and prior['key'] == key:
             return prior
         result = assess(engine, graph)
+        return self._record(prior, key, graph, result, 'assessed')
+
+    def _record(self, prior, key, graph, result, status):
+        head = prior and prior['point']
         previous = prior['points'] if prior else {}
         with closing(sqlite3.connect(self.ledger.path, timeout=30)) as db, db:
             db.execute('BEGIN IMMEDIATE')
@@ -182,7 +196,8 @@ class History:
             def append(kind, ref, parents):
                 return Ledger._insert(db, self.scope, kind, ref, list(dict.fromkeys(parents)))
 
-            inputs = append(SCHEMA, graph, [head] if head else [])
+            inputs = (append(SCHEMA, graph, [head] if head else []) if key else
+                      append('ocelot-unavailable/1', {'status': status}, [head]))
             points = {}
             for f in result['findings']:
                 points[f['id']] = previous.get(f['id']) or append('ocelot-finding/1', f, [inputs])
@@ -190,6 +205,6 @@ class History:
                 k: append('ocelot-superseded/1', {'id': k}, [previous[k], inputs])
                 for k in sorted(previous.keys() - points.keys())
             }
-            record = {'key': key, 'graph': graph, 'result': result, 'points': points, 'superseded': stale}
+            record = {'key': key, 'graph': graph, 'result': result, 'points': points, 'superseded': stale, 'status': status}
             point = append(RESULT, record, [inputs, *points.values(), *stale.values()])
             return {**record, 'point': point}

@@ -31,6 +31,9 @@ def test_reopen_invalidation_and_stale_head(tmp_path):
     assert set(last['superseded']) == set(first['points'])
     assert open_log().latest(first['point']) == first
     assert open_log().latest() == last
+    missing = open_log().invalidate('missing', expected=last['point'])
+    assert not missing['points'] and missing['superseded']
+    assert open_log().run(Fake(), graph())['points'] != last['points']
 
 
 def test_invalid_premises():
