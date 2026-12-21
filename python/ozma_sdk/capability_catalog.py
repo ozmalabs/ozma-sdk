@@ -68,6 +68,8 @@ def describe(path, *, code_suffixes=()):
     result['fidelity']['scope'] = {
         'docx': 'direct editable Word body runs; protected paragraphs excluded',
         'markdown': 'UTF-8 heading sections and source offsets',
+        'ocelot-graph': 'native graph JSON, node and edge identities; edited JSON is reformatted',
+        'ocelot-seed': 'seed manifest structure and opaque rule bodies; no rule execution or semantic validation',
         'xlsx': 'read-only rectangular single sheet, inline strings, integers, booleans and SUM',
     }.get(provider.name, result['fidelity']['scope'])
     if not provider.operations:

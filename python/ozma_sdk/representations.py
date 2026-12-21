@@ -197,10 +197,13 @@ WORD = Provider(
 
 @lru_cache(maxsize=1)
 def registry():
+    from .ocelot_data import Graph, Seed, make as ocelot
     from .sheet_provider import make
 
     sheet = make()
     result = {
+        '.ocseed': ocelot(Seed),
+        '.ocgraph': ocelot(Graph),
         '.md': MARKDOWN,
         '.markdown': MARKDOWN,
         '.docx': WORD,
@@ -253,13 +256,22 @@ def provider(suffix):
     return spec
 
 
-def resolve(path):
-    return provider(PurePosixPath(path).suffix.lower())
+def representation_path(path, fmt=None):
+    """Allow explicitly typed native JSON without claiming every JSON document."""
+    if fmt is None:
+        return path
+    if PurePosixPath(path).suffix.lower() != '.json' or fmt not in ('ocelot-graph', 'ocelot-seed'):
+        raise ValueError('unsupported explicit representation')
+    return str(path) + ('.ocgraph' if fmt == 'ocelot-graph' else '.ocseed')
+
+
+def resolve(path, *, fmt=None):
+    return provider(PurePosixPath(representation_path(path, fmt)).suffix.lower())
 
 
 class Resource:
-    def __init__(self, path, data):
-        self.provider = resolve(path)
+    def __init__(self, path, data, *, fmt=None):
+        self.provider = resolve(path, fmt=fmt)
         if not self.provider or type(data) is not bytes or len(data) > self.provider.limit:
             raise ValueError('unknown or oversized representation')
         self.data = data
