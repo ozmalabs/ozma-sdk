@@ -74,12 +74,42 @@ class EtcdJournal:
     def history(self, count, *, after=0):
         if type(count) is not int or type(after) is not int or not 0 <= after <= count:
             raise ValueError('invalid audit interval')
-        for seq in range(after + 1, count + 1):
-            key = self.leases._b64(self.entries + str(seq))
-            rows = self.leases._post('/v3/kv/range', {'key': key}).get('kvs', [])
+        if after == count:
+            return
+        snapshot = self.leases._post('/v3/kv/range', {'key': self.key})
+        revision = snapshot['header']['revision']
+        rows = snapshot.get('kvs', [])
+        if len(rows) != 1:
+            raise ValueError('missing journal')
+        state = json.loads(self.leases._unb64(rows[0]['value']))
+        packed = state.get('packed', 0)
+        if type(packed) is not int or not 0 <= packed <= state['count'] or count > state['count']:
+            raise ValueError('invalid audit checkpoint')
+        seq = 1 if after < packed else after + 1
+        while seq <= count:
+            key = self.leases._b64(self.entries + ('pack/' if seq <= packed else '') + str(seq))
+            rows = self.leases._post('/v3/kv/range', {'key': key, 'revision': revision}).get('kvs', [])
             if len(rows) != 1:
                 raise ValueError('missing audit record')
-            yield json.loads(self.leases._unb64(rows[0]['value']))
+            value = json.loads(self.leases._unb64(rows[0]['value']))
+            if seq > packed:
+                yield value
+                seq += 1
+                continue
+            events = value.get('events') if isinstance(value, dict) else None
+            if (
+                not isinstance(events, list)
+                or not 1 <= len(events) <= 48
+                or value.get('start') != seq
+                or value.get('end') != seq + len(events) - 1
+                or value['end'] > packed
+                or any(type(e) is not dict for e in events)
+            ):
+                raise ValueError('invalid checkpoint')
+            for event in events:
+                if after < seq <= count:
+                    yield event
+                seq += 1
 
     def commit(self, expected, state, lease, *, target=None, event=None):
         if type(expected) is not int or expected < 0:

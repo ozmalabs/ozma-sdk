@@ -9,6 +9,7 @@ from copy import deepcopy
 from . import delta_structure as structure
 from .coauthor import Conflict
 from .delta_blocks import ids, rearrange
+from .delta_merge import rebase_blocks
 
 
 class Structured:
@@ -68,11 +69,21 @@ class Structured:
         return last
 
     @staticmethod
-    def _structure(data, base, operations):
+    def _structure(data, base, operations, original=None):
         state = data['state']
-        if type(base) is not int or base != state['revision']:
+        if type(base) is not int or (base != state['revision'] and original is None):
             raise Conflict('structural revision changed')
-        candidate = rearrange(state, operations)
+        if base == state['revision']:
+            candidate = rearrange(state, operations)
+        else:
+            candidate = rebase_blocks(original, state, operations)
+            for op in operations:
+                if op['op'] in ('move', 'delete'):
+                    block = next((b for b in original['blocks'] if b['id'] == op['id']), None)
+                    if block and any(
+                        data['changed'].get(i, 0) > base for i in ids({**original, 'blocks': [block]})
+                    ):
+                        raise Conflict('target modified since proposal')
         retired = set(data.get('retired', []))
         for op in operations:
             if op['op'] == 'insert' and retired.intersection(ids({**state, 'blocks': [op['block']]})):
@@ -87,6 +98,7 @@ class Structured:
             self._structure(data, base, operations)
             ident = len(data['reviews']) + 1
             item = {'id': ident, 'author': actor, 'base': base, 'operations': operations, 'status': 'pending'}
+            data.setdefault('baselines', {})[str(ident)] = data['state']
             data['reviews'].append(item)
             self._record(data, item)
             self._save(db, data)
@@ -99,6 +111,17 @@ class Structured:
     def reviews(self, actor):
         with closing(sqlite3.connect(self.path)) as db:
             return self._load(db, actor, 'review')['reviews']
+
+    def review_view(self, actor):
+        """Read both the accepted state and pending proposals at one SQLite snapshot."""
+        with closing(sqlite3.connect(self.path)) as db:
+            if self.authorize(self.resource, actor, 'read') is not True:
+                raise PermissionError('operation denied')
+            data = self._load(db, actor, 'review')
+            return {
+                'state': data['state'],
+                'reviews': [item for item in data['reviews'] if item['status'] == 'pending'],
+            }
 
     @staticmethod
     def _check(data, base, edits):
@@ -135,7 +158,9 @@ class Structured:
                 raise Conflict('proposal already reviewed')
             if accept:
                 if 'operations' in item:
-                    candidate = self._structure(data, item['base'], item['operations'])
+                    candidate = self._structure(
+                        data, item['base'], item['operations'], data.get('baselines', {}).get(str(ident))
+                    )
                     old, new = ids(data['state']), ids(candidate)
                     data.setdefault('retired', []).extend(sorted(old - new))
                     for target in new - old:
@@ -149,6 +174,7 @@ class Structured:
                 for edit in item.get('edits', []):
                     data['changed'][edit['target']] = candidate['revision']
             item.update(status='accepted' if accept else 'rejected', reviewer=actor)
+            data.get('baselines', {}).pop(str(ident), None)
             self._record(data, item)
             self._save(db, data)
             return item

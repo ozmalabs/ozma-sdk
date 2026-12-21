@@ -11,8 +11,11 @@ from . import (
 )
 from .coauthor import Conflict, Document
 from .delta_anchors import Anchor, Resource
+from .delta_calc import evaluate, read_xlsx
+from .delta_checkpoints import checkpoint
 from .delta_controller import Observer
 from .delta_delivery import Delivery
+from .delta_devices import Devices
 from .delta_dispatch import Dispatch
 from .delta_docx import export_docx
 from .delta_docx_read import read_docx
@@ -23,9 +26,12 @@ from .delta_graph_sync import GraphChanges
 from .delta_kube import Kubernetes
 from .delta_lease import Leases
 from .delta_ledger import Ledger
+from .delta_media import media, media_resource, replace_media
 from .delta_operations import Operations, deployment_status
 from .delta_projection import Projection
+from .delta_provider import FencedBlob, approved_apply, deployment_scale
 from .delta_replica import Replica
+from .delta_reports import report
 from .delta_rollout import ReplicaFloor
 from .delta_scheduler import Schedule
 from .delta_sharepoint import GraphDrive
@@ -35,6 +41,7 @@ from .delta_subscription import Subscription, pull, serve
 from .delta_sync import Endpoint, Sync
 from .delta_takeover import Takeover
 from .delta_tools import Ansible, OpenTofu
+from .delta_webhook import GraphWebhook
 from .delta_word import propose_word
 from .delta_word_patch import patch_docx
 from .delta_workflow import Workflow
@@ -51,13 +58,16 @@ __all__ = [
     'Conflict',
     'Delivery',
     'DeploymentPolicy',
+    'Devices',
     'Dispatch',
     'Document',
     'Endpoint',
     'EtcdLeases',
+    'FencedBlob',
     'FencedConfig',
     'GraphChanges',
     'GraphDrive',
+    'GraphWebhook',
     'Infrastructure',
     'Kubernetes',
     'Leases',
@@ -79,21 +89,30 @@ __all__ = [
     'Takeover',
     'View',
     'Workflow',
+    'approved_apply',
     'change_ir',
     'change_ir_git',
     'change_ir_storage',
     'change_ir_wal',
     'change_ir_zfs',
+    'checkpoint',
     'delta_fidelity',
+    'deployment_scale',
     'deployment_status',
     'envelope',
+    'evaluate',
     'export_docx',
     'export_xlsx',
+    'media',
+    'media_resource',
     'object_delta',
     'patch_docx',
     'propose_word',
     'pull',
     'read_docx',
+    'read_xlsx',
+    'replace_media',
+    'report',
     'serve',
     'verify_event',
 ]

@@ -1,5 +1,7 @@
 # OzmaDelta coauthoring and Track Changes
 
+For the separate device-authenticated paragraph and spreadsheet editor, see [structured review](structured.md#device-authenticated-grid). Each tab uses a host-enrolled key. The original plain-text demo below still uses display names.
+
 See [offline edits and Word review](offline.md) for detached JSON working copies and DOCX projection, and [structured review](structured.md) for cells, Word proposals and the Graph adapter.
 
 Open **Offline tracked draft** while connected, enter a unique passphrase of at least 12 characters, unlock the vault and start from accepted text. Wait for **Draft saved locally** before closing. Once the service worker has cached the app shell, reload offline at the same address, enter your display name, choose **Open saved draft offline** and unlock. Reconnect and join to submit one contiguous replacement against the original revision. On conflict, copy the draft before discarding it and starting again.

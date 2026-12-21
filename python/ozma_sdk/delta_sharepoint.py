@@ -60,7 +60,9 @@ class GraphDrive:
                 raise ValueError('token provider returned an invalid token')
             headers['Authorization'] = 'Bearer ' + token
         if data is not None:
-            headers['Content-Type'] = 'application/octet-stream'
+            headers['Content-Type'] = (
+                'application/json' if method in ('POST', 'PATCH') else 'application/octet-stream'
+            )
         if etag is not None:
             headers['If-Match'] = etag
         request = urllib.request.Request(url, data=data, headers=headers, method=method)

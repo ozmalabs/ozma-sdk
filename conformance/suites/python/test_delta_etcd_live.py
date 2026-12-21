@@ -4,7 +4,9 @@
 import http.client
 import json
 import os
+import runpy
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -17,11 +19,13 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
+from ozma_sdk.delta_checkpoints import checkpoint
 from ozma_sdk.delta_dispatch import Dispatch
 from ozma_sdk.delta_etcd import EtcdLeases
 from ozma_sdk.delta_fenced import FencedConfig
 from ozma_sdk.delta_history import counts, project_run
 from ozma_sdk.delta_kube import Kubernetes, KubernetesError
+from ozma_sdk.delta_provider import FencedBlob, deployment_scale
 from ozma_sdk.delta_rollout import ReplicaFloor
 from ozma_sdk.delta_scheduler import Schedule
 from ozma_sdk.delta_takeover import Takeover
@@ -124,6 +128,35 @@ class ControlPlane(unittest.TestCase):
             self.ready(proc, log, ports[i])
         return nodes, processes
 
+    @unittest.skipUnless(hasattr(signal, 'SIGSTOP'), 'requires process suspension')
+    def test_minority_cannot_confirm_write(self):
+        nodes, processes = self.cluster(3)
+        leases = EtcdLeases(nodes[0])
+        grant = leases.acquire('partition', 'before', 30 * 10**9)
+        target = FencedConfig(leases, 'partition')
+        version = target.apply(0, {'phase': 'initial'}, grant)
+        minority = FencedConfig(EtcdLeases(nodes[0], timeout=0.6), 'partition')
+        try:
+            for proc, _ in processes[1:]:
+                proc.send_signal(signal.SIGSTOP)
+            with self.assertRaises((OSError, RuntimeError)):
+                minority.apply(version, {'phase': 'uncertain'}, grant)
+        finally:
+            for proc, _ in processes[1:]:
+                proc.send_signal(signal.SIGCONT)
+        # A timed-out request may commit after healing. Retire its grant first.
+        leases.release(grant)
+        successor = EtcdLeases(nodes[2])
+        fresh = successor.acquire('partition', 'after', 10 * 10**9)
+        recovered = FencedConfig(successor, 'partition')
+        observed, body = recovered.observe()
+        self.assertIn(body['phase'], ('initial', 'uncertain'))
+        with self.assertRaises(ValueError):
+            target.apply(observed, {'phase': 'late'}, grant)
+        final = recovered.apply(observed, {'phase': 'verified'}, fresh)
+        self.assertEqual(target.observe(), (final, {'phase': 'verified'}))
+        successor.release(fresh)
+
     def test_quorum(self):
         nodes, processes = self.cluster(3)
         clients = [EtcdLeases(url) for url in nodes]
@@ -206,6 +239,7 @@ class ControlPlane(unittest.TestCase):
         worker(2).compensate({'remove': invoke, 'stop': invoke})
         self.assertEqual(seen, ['storage', 'database', 'database', 'storage'])
         first = Takeover(recipe, clients[1], owner='one', ttl_ns=10**10)
+        self.assertEqual(checkpoint(first), 0)
         second = Takeover(recipe, clients[2], owner='two', ttl_ns=10**10)
 
         def interrupt(scope, lease):
@@ -220,6 +254,17 @@ class ControlPlane(unittest.TestCase):
             second.run(handlers)
         second.reconcile('a', True, evidence='fixture:observed-resource-a')
         self.assertEqual(second.run({'create': self.fail, 'start': invoke})['nodes']['b'], 'succeeded')
+        audit = second.status()['audit']
+        self.assertEqual(checkpoint(second, limit=3), 3)
+        self.assertEqual(first.status()['audit'], audit)
+        self.assertEqual(list(first.journal.history(4, after=2)), audit[2:])
+        blob = FencedBlob(self.root / 'blob', clients[1])
+        grant = clients[2].acquire('blob', 'writer', 10**10)
+        self.assertEqual(blob.put('blob', 0, b'bytes', grant)[0], 1)
+        with self.assertRaises(ValueError):
+            blob.put('blob', 1, b'replay', grant)
+        self.assertEqual(blob.read('blob'), (1, b'bytes'))
+        clients[2].release(grant)
         old_owner = clients[1].acquire(first.scope, 'old', 10**10)
         rev, state = first.journal.read()
         stale_target = clients[1].acquire('storage', 'old', 10**10)
@@ -295,6 +340,12 @@ Takeover(json.loads(sys.argv[2]),leases,owner='child',ttl_ns=10**9).run({'put':p
         point = project_run(successor, ledger)
         self.assertEqual(counts(ledger, point)[(successor.scope, 'workflow-transition/1', 'succeeded')], 1)
         self.assertEqual(target.observe(), (observed, config))
+        if shutil.which('terraform'):
+            demo = Path(__file__).resolve().parents[3] / 'examples/infrastructure/run.py'
+            outcome = runpy.run_path(str(demo))['demo'](leases=clients[2])
+            self.assertTrue(outcome['apply']['verified'])
+            self.assertFalse(outcome['later']['converged'])
+            self.assertTrue(outcome['compensation']['verified'])
 
     def identity(self):
         def openssl(*args):
@@ -481,3 +532,20 @@ Takeover(json.loads(sys.argv[2]),leases,owner='child',ttl_ns=10**9).run({'put':p
         self.assertIn(final, ops.ledger.impact(ops.project()))
         self.assertEqual(ops.status()['status'], 'healthy')
         leases.release(lease)
+        recipe = {
+            'schema': 'org.ozma.delta-workflow/1',
+            'run': 'api-scale',
+            'nodes': {'scale': {'scope': uid, 'parents': [], 'forward': 'up', 'compensate': 'down'}},
+        }
+        coordinator = Takeover(recipe, leases, owner='trusted-fixture', ttl_ns=10**10)
+
+        def handler(n):
+            metadata = client.read('default', 'api')['metadata']
+            return deployment_scale(
+                leases, client, 'default', 'api', uid=uid, version=metadata['resourceVersion'], replicas=n
+            )
+
+        coordinator.run({'up': handler(3)})
+        self.assertEqual(client.read('default', 'api')['spec']['replicas'], 3)
+        coordinator.run({'down': handler(2)}, compensate=True)
+        self.assertEqual(client.read('default', 'api')['spec']['replicas'], 2)

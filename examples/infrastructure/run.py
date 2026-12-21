@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from ozma_sdk.delta_provider import approved_apply
+from ozma_sdk.delta_takeover import Takeover
 from ozma_sdk.ozma_delta import DeploymentPolicy, Infrastructure
 from ozma_sdk.terraform_plan import summarize
 
@@ -22,7 +24,7 @@ CONFIG = """resource "terraform_data" "workspace" {
 """
 
 
-def demo():
+def demo(*, leases=None):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / 'main.tf').write_text(CONFIG)
@@ -63,6 +65,20 @@ def demo():
             lambda plan, actual: actual == plan['desired'],
         )
         journal = Infrastructure(root / 'history.db', 'terraform:local:demo', policy=policy)
+        if leases is not None:
+            recipe = {
+                'schema': 'org.ozma.delta-workflow/1',
+                'run': 'fixture:' + directory,
+                'nodes': {
+                    'workspace': {
+                        'scope': journal.scope,
+                        'parents': [],
+                        'forward': 'create',
+                        'compensate': 'delete',
+                    }
+                },
+            }
+            worker = Takeover(recipe, leases, owner='operator', ttl_ns=30 * 10**9)
 
         def deploy(action, prior=None):
             flags = ['-destroy'] if action == 'delete' else []
@@ -81,6 +97,20 @@ def demo():
                 compensates=prior,
             )
             approved = journal.approve(point, reviewer='reviewer')
+            if leases is not None:
+                receipts = []
+                handler = approved_apply(
+                    leases,
+                    journal,
+                    approved,
+                    artifact,
+                    actor='operator',
+                    execute=execute,
+                    observe=observe,
+                    on_receipt=receipts.append,
+                )
+                worker.run({action: handler}, compensate=prior is not None)
+                return receipts[0]
             return journal.apply(approved, artifact, actor='operator', execute=execute, observe=observe)
 
         receipt = deploy('create')

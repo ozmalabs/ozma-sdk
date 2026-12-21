@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OzmaDelta · Structured review</title>
+<style>
+body{font:16px/1.6 system-ui;margin:4vw auto;padding:1rem;max-width:52rem;background:#faf9f6;color:#182a39}
+button,input{padding:.6rem;border-radius:.35rem;border:1px solid #688;font:inherit;max-width:95%}
+button{background:#154e54;color:white;cursor:pointer;margin:.3rem} button:disabled{opacity:.5}
+code{overflow-wrap:anywhere}section,article{padding:1rem;background:white;border:1px solid #ddd;margin:.7rem 0}
+table{margin:1rem 0} input{width:100%;box-sizing:border-box}del{color:#9d3131}ins{color:#166946}
+</style>
+<h1>Structured review</h1>
+<details open><summary>Enroll this tab with the local host</summary>
+<p>Verify the device ID and public key before enrollment. Reloading creates a new device.</p>
+Device <code id="device"></code><br>Public key <code id="key"></code></details>
+<button id="refresh">Load latest</button><span role="status" id="status"></span>
+<section hidden id="editor"><div id="blocks"></div><button id="submit">Propose changes</button></section>
+<div id="reviews"></div>
+<script type="module">
+const $=id=>document.getElementById(id), device=crypto.randomUUID();
+const encode=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+const keys=await crypto.subtle.generateKey('Ed25519',false,['sign','verify']);
+$('device').textContent=device;
+$('key').textContent=encode(await crypto.subtle.exportKey('raw',keys.publicKey));
+async function call(body){
+  const payload=JSON.stringify(body);
+  async function post(path,signature){
+    const response=await fetch(path,{method:'POST',body:JSON.stringify({device,payload,signature})});
+    const data=await response.json(); if(!response.ok) throw Error(data.error); return data;
+  }
+  const {message}=await post('/challenge');
+  const bytes=Uint8Array.from(atob(message),c=>c.charCodeAt(0));
+  const binding=JSON.parse(new TextDecoder().decode(bytes));
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload));
+  const hex=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+  if(binding[0]!=='ozma-device-challenge-v1'||binding[1]!==device||binding[2]!==`example:sheet:${body.action}:${hex}`)throw Error('Unexpected challenge');
+  return post('/call',encode(await crypto.subtle.sign('Ed25519',keys.privateKey,bytes)));
+}
+let fields=[],revision,busy=false;
+const edits=()=>fields.filter(x=>x.input.value!==x.before).map(x=>({target:x.target,before:x.before,after:x.input.value}));
+function node(parent,tag,text=''){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
+async function load(action){
+  if(busy)return;
+  if(action?.action!=='edit' && edits().length && !confirm('Discard local edits?'))return;
+  busy=true; document.querySelectorAll('button,input').forEach(e=>e.disabled=true);
+  try{
+    if(action)await call(action);
+    const result=await call({action:'read'});
+    revision=result.state.revision; fields=[];
+    $('blocks').replaceChildren(); $('reviews').replaceChildren();
+    const labels=new Map();
+    function field(parent,item,label){
+      const input=node(parent,'input'); input.value=item.text; input.setAttribute('aria-label',label);
+      labels.set(item.id,label);fields.push({input,target:item.id,before:item.text});
+    }
+    result.state.blocks.forEach((block,i)=>{
+      if(block.kind==='paragraph')return field($('blocks'),block,`Paragraph ${i+1}`);
+      const table=node($('blocks'),'table');
+      block.rows.forEach((row,r)=>{const tr=node(table,'tr');row.forEach((cell,c)=>field(node(tr,'td'),cell,`Row ${r+1} column ${c+1}`));});
+    });
+    for(const proposal of result.reviews.filter(p=>p.status==='pending')){
+      const card=node($('reviews'),'article');node(card,'strong',`${proposal.author} · #${proposal.id}`);
+      for(const edit of proposal.edits){const line=node(card,'p',labels.get(edit.target)+' ');node(line,'del',edit.before);node(line,'span',' → ');node(line,'ins',edit.after);}
+      for(const accept of [true,false])node(card,'button',accept?'Accept':'Reject').onclick=()=>load({action:'review',id:proposal.id,accept});
+    }
+    $('editor').hidden=false; $('status').textContent=`Revision ${revision}`;
+  }catch(e){$('status').textContent=e.message;}
+  finally{busy=false;document.querySelectorAll('button,input').forEach(e=>e.disabled=false);}
+}
+$('refresh').onclick=()=>load();
+$('submit').onclick=()=>{if(edits().length)load({action:'edit',revision,edits:edits()});};
+</script></html>
