@@ -65,6 +65,9 @@ class _Handler(BaseHTTPRequestHandler):
         bucket, _, key = path[1:].partition('/')
         key = unquote(key, errors='strict')
         pairs = parse_qsl(query, keep_blank_values=True, errors='strict')
+        # Recent rclone/AWS clients annotate GetObject with its operation name.
+        if key and self.command == 'GET' and pairs == [('x-id', 'GetObject')]:
+            pairs = []
         params = dict(pairs)
         allowed = {
             'list-type',

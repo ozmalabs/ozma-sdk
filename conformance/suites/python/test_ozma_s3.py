@@ -64,6 +64,9 @@ class Visibility(unittest.TestCase):
                     ('PUT', '/sample/a', {'x-amz-copy-source': 'sample/b'}, 501),
                     ('PUT', '/sample/a', {'Content-MD5': 'wrong'}, 400),
                     ('GET', '/sample/a', {'Range': 'bytes=10-'}, 416),
+                    ('GET', '/sample/a?x-id=GetObject', {}, 200),
+                    ('GET', '/sample/a?x-id=GetObject&versionId=old', {}, 501),
+                    ('DELETE', '/sample/a?x-id=GetObject', {}, 501),
                     ('DELETE', '/sample/a?versionId=old', {}, 501),
                 ]:
                     conn = HTTPConnection('127.0.0.1', http.server_port, timeout=5)
