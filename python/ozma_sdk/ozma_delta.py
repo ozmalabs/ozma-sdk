@@ -44,6 +44,7 @@ from .delta_queue import WorkQueue
 from .delta_replica import Replica
 from .delta_reports import report
 from .delta_restore import restore
+from .delta_review import IncidentReviews
 from .delta_rollout import ReplicaFloor
 from .delta_scheduler import Schedule
 from .delta_sharepoint import GraphDrive
@@ -87,6 +88,7 @@ __all__ = [
     'GraphChanges',
     'GraphDrive',
     'GraphWebhook',
+    'IncidentReviews',
     'Index',
     'Infrastructure',
     'Kubernetes',
