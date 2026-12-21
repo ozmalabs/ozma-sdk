@@ -135,6 +135,10 @@ class ControlPlane(unittest.TestCase):
         old = winners[0]
         processes[0][0].terminate()
         processes[0][0].wait(10)
+        fallback = EtcdLeases(nodes)
+        old = fallback.renew(old, 5_000_000_000)
+        self.assertEqual(old.fence, winners[0].fence)
+        self.assertGreater(old.expires_ns, winners[0].expires_ns)
         clients[1].check(old)
         clients[2].release(old)
         new = clients[1].acquire('demo', 'next', 30_000_000_000)
@@ -315,6 +319,13 @@ class ControlPlane(unittest.TestCase):
             return fixture('PUT', path + '/api/status', deployment)
 
         prior = available(obj, 1)
+        with closing(
+            client.watch('default', 'api', version=obj['metadata']['resourceVersion'], timeout_seconds=5)
+        ) as stream:
+            changed = next(event for event in stream if event['type'] == 'MODIFIED')
+            self.assertEqual(
+                changed['object']['metadata']['resourceVersion'], prior['metadata']['resourceVersion']
+            )
         schedule = Schedule(self.root / 'jobs')
         schedule.register('sample', 10**9)
         self.assertTrue(schedule.run_due({'sample': target.sample}, lease_ns=10**10)['sample'])

@@ -23,30 +23,44 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class EtcdLeases:
     """Leases implemented using etcd's v3 JSON gateway.
 
-    ``endpoint`` is an HTTPS gateway URL (or explicit HTTP loopback). ``context``
-    is an optional SSLContext; its normal hostname and CA checks are preserved.
-    Lease renewal is intentionally unsupported because etcd keepalive is a
-    streaming protocol, not an atomic operation in the JSON gateway.
+    ``endpoint`` may be one HTTPS gateway URL (or explicit HTTP loopback) or
+    an ordered sequence. ``context`` is an optional SSLContext; its normal
+    hostname and CA checks are preserved.
     """
 
     def __init__(self, endpoint, *, context=None, prefix='/ozma/leases/', timeout=5):
-        parsed = urlsplit(endpoint)
-        if (
-            parsed.scheme not in ('https', 'http')
-            or not parsed.hostname
-            or parsed.username
-            or parsed.password
-        ):
-            raise ValueError('endpoint must be an HTTP(S) URL without credentials')
-        if parsed.scheme == 'http' and parsed.hostname not in ('localhost', '127.0.0.1', '::1'):
-            raise ValueError('HTTP is permitted only for loopback endpoints')
-        if parsed.query or parsed.fragment:
-            raise ValueError('endpoint must not contain query or fragment')
+        if isinstance(endpoint, str):
+            endpoints = (endpoint,)
+        else:
+            endpoints = tuple(endpoint)
+        if not endpoints:
+            raise ValueError('at least one endpoint is required')
+        for endpoint_item in endpoints:
+            parsed_item = urlsplit(endpoint_item)
+            if (
+                parsed_item.scheme not in ('https', 'http')
+                or not parsed_item.hostname
+                or parsed_item.username
+                or parsed_item.password
+                or (
+                    parsed_item.scheme == 'http'
+                    and parsed_item.hostname not in ('localhost', '127.0.0.1', '::1')
+                )
+                or parsed_item.query
+                or parsed_item.fragment
+            ):
+                raise ValueError(
+                    'endpoint must be a secure HTTP(S) URL without credentials, query or fragment'
+                )
+        parsed = urlsplit(endpoints[0])
+        if any(urlsplit(item).scheme != parsed.scheme for item in endpoints):
+            raise ValueError('endpoint schemes must agree')
         if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
             raise ValueError('timeout must be positive')
         if type(prefix) is not str or not prefix.startswith('/'):
             raise ValueError('prefix must be an absolute path')
-        self.endpoint = endpoint.rstrip('/')
+        self.endpoints = tuple(item.rstrip('/') for item in endpoints)
+        self.endpoint = self.endpoints[0]
         self.context = context or ssl.create_default_context()
         if parsed.scheme == 'https' and (
             not self.context.check_hostname or self.context.verify_mode != ssl.CERT_REQUIRED
@@ -68,20 +82,38 @@ class EtcdLeases:
 
     def _post(self, path, payload):
         data = json.dumps(payload, separators=(',', ':')).encode()
-        request = urllib.request.Request(
-            self.endpoint + path, data=data, headers={'Content-Type': 'application/json'}, method='POST'
-        )
-        try:
-            with self._opener.open(request, timeout=self.timeout) as response:
-                body = response.read(1_048_577)
-                if len(body) > 1_048_576:
-                    raise ValueError('etcd response too large')
-        except urllib.error.HTTPError as exc:
-            raise RuntimeError(f'etcd HTTP error {exc.code}') from exc
-        result = json.loads(body)
-        if not isinstance(result, dict) or 'error' in result:
-            raise RuntimeError('etcd request failed')
-        return result
+        safe = path in ('/v3/kv/range', '/v3/lease/keepalive')
+        last_error = None
+        for endpoint in self.endpoints if safe else self.endpoints[:1]:
+            request = urllib.request.Request(
+                endpoint + path, data=data, headers={'Content-Type': 'application/json'}, method='POST'
+            )
+            try:
+                with self._opener.open(request, timeout=self.timeout) as response:
+                    if path == '/v3/lease/keepalive':
+                        body = response.readline(1_048_577)
+                    else:
+                        body = response.read(1_048_577)
+                    if len(body) > 1_048_576:
+                        raise ValueError('etcd response too large')
+                result = json.loads(body)
+                if not isinstance(result, dict) or 'error' in result:
+                    raise RuntimeError('etcd request failed')
+                return result
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                raise RuntimeError(f'etcd HTTP error {exc.code}') from exc
+            except OSError as exc:
+                last_error = exc
+                # Do not retry an ambiguous keepalive after a timeout or protocol error.
+                reason = getattr(exc, 'reason', exc)
+                if (
+                    not safe
+                    or isinstance(reason, ssl.SSLError)
+                    or (path == '/v3/lease/keepalive' and not isinstance(reason, ConnectionRefusedError))
+                ):
+                    raise
+        raise last_error
 
     def _key(self, scope):
         if type(scope) is not str or not scope.strip():
@@ -167,4 +199,27 @@ class EtcdLeases:
             raise ValueError('lease is stale or expired')
 
     def renew(self, lease, ttl_ns):
-        raise NotImplementedError('etcd JSON gateway lease renewal is unsupported')
+        if type(ttl_ns) is not int or ttl_ns <= 0:
+            raise ValueError('expected positive ttl_ns')
+        self.check(lease)
+        lease_id = lease.token.partition(':')[0]
+        try:
+            lease_id_int = int(lease_id)
+        except ValueError as exc:
+            raise ValueError('invalid lease token') from exc
+        if lease_id_int <= 0:
+            raise ValueError('invalid lease token')
+        started = time.time_ns()
+        frame = self._post('/v3/lease/keepalive', {'ID': str(lease_id_int)})
+        result = frame.get('result', frame)
+        if str(result.get('ID')) != lease_id:
+            raise ValueError('keepalive grant mismatch')
+        granted_ttl = int(result.get('TTL', 0))
+        if granted_ttl <= 0:
+            raise ValueError('lease is stale or expired')
+        expires = started + granted_ttl * 1_000_000_000
+        renewed = Lease(lease.scope, lease.owner, lease.fence, expires, lease.token)
+        self.check(renewed)
+        if renewed.expires_ns - time.time_ns() < ttl_ns:
+            raise ValueError('etcd lease TTL cannot satisfy requested ttl_ns')
+        return renewed

@@ -3,6 +3,7 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.delta-event/1","owner":"core","status":"draft","document":"schemas/core/delta-event-draft-1.schema.json","description":"Signed OzmaDelta ledger record with ordered prerequisites."},
     {"id":"org.ozma.delta-fidelity/1","owner":"core","status":"draft","document":"schemas/core/delta-fidelity-draft-1.schema.json","description":"Optional scoped OzmaDelta fidelity windows and reconstruction prerequisites."},
     {"id":"org.ozma.change-ir/1","owner":"core","status":"draft","document":"schemas/core/change-ir-draft-1.schema.json","description":"OzmaDelta scoped histories, storage transitions and physical deltas shared by OzmaFS and OzmaDS."},
     {"id":"org.ozma.data.code-graph/1","owner":"core","status":"draft","document":"schemas/core/code-graph-draft-1.schema.json","description":"OzmaDS ordered syntax and code revision history."},

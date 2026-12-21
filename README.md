@@ -78,6 +78,7 @@ host work and [WebMCP](spec/prose/profiles/webmcp.md) for the browser bridge.
 | Serve and project one object bucket | [OzmaDS object service](examples/ozmafs/s3.md) | Write through S3 or the native API, compare visible revisions with OzmaDelta and mount pinned files, SQLite and Git. |
 | Observe infrastructure changes | [Terraform apply and drift](examples/infrastructure/README.md) | Record the approved plan, real execution attempt, observed effects and subsequent divergence. |
 | Trace an incident to a verified repair | [OzmaDelta operations](examples/infrastructure/README.md#external-observations-and-repair) | Link decisions to external observations, enforce deadlines and leases, and verify signed evidence. |
+| Run a multi-provider change workflow | [OzmaDelta services](examples/infrastructure/services.md) | Watch Deployments, renew leases, replicate signed events and compensate a local OpenTofu/Ansible workflow. |
 | Coordinate a Deployment scale-up | [Kubernetes and etcd](examples/infrastructure/providers.md) | Schedule checks, approve a replica floor repair, and check the changed Deployment separately from pod availability. |
 | Coauthor a document | [OzmaDelta Track Changes](examples/coauthor/README.md) | See other participants and selections, propose text edits and review changes. |
 | Compose SQL reports across snapshots | [Local analytical warehouse](examples/warehouse/README.md) | Join pinned sources, branch inputs, reuse report outputs and publish CSV, JSON and SQLite through OzmaDS. |

@@ -45,6 +45,7 @@
     }
   ],
   "aliases": [
+    {"id":"https://ozma.dev/schemas/core/delta-event-draft-1.schema.json","path":"spec/schemas/core/delta-event-draft-1.schema.json"},
     {"id":"https://ozma.dev/schemas/core/delta-fidelity-draft-1.schema.json","path":"spec/schemas/core/delta-fidelity-draft-1.schema.json"},
     {"id":"https://ozma.dev/schemas/core/change-ir-draft-1.schema.json","path":"spec/schemas/core/change-ir-draft-1.schema.json"},
     {"id":"https://ozma.dev/schemas/core/code-graph-draft-1.schema.json","path":"spec/schemas/core/code-graph-draft-1.schema.json"},

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/delta-event-draft-1.schema.json",
+  "title": "Ozma Delta Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "record", "signer", "signature"],
+  "properties": {
+    "schema": {"const": "org.ozma.delta-event/1"},
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["point", "scope", "kind", "ref", "parents"],
+      "properties": {
+        "point": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "scope": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "minLength": 1},
+        "ref": {},
+        "parents": {"type": "array", "items": {"type": "string", "pattern":"^[0-9a-f]{64}$"}, "uniqueItems": true}
+      }
+    },
+    "signer": {"type": "string", "minLength": 1},
+    "signature": {"type": "string", "contentEncoding": "base64"}
+  }
+}

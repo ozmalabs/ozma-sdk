@@ -81,14 +81,14 @@ class EtcdLeaseTests(unittest.TestCase):
         self.assertEqual(calls[-1][1]['compare'][0]['target'], 'CREATE')
         self.assertEqual(calls[-1][1]['compare'][1]['target'], 'VALUE')
 
-    def test_http_non_loopback_rejected_and_renew_unsupported(self):
+    def test_http_non_loopback_rejected_and_renew_ttl_validation(self):
         with self.assertRaises(ValueError):
             EtcdLeases('https://example.org', timeout=float('nan'))
         with self.assertRaises(ValueError):
             EtcdLeases('http://example.com:2379')
         client = EtcdLeases('http://localhost:2379')
-        with self.assertRaises(NotImplementedError):
-            client.renew(None, 10)
+        with self.assertRaises(ValueError):
+            client.renew(None, 0)
 
     def test_ambiguous_claim_revokes_grant(self):
         client = EtcdLeases('http://127.0.0.1:2379')
@@ -98,6 +98,18 @@ class EtcdLeaseTests(unittest.TestCase):
         ):
             client.acquire('scope', 'owner', 1000)
         post.assert_called_with('/v3/lease/revoke', {'ID': '12'})
+
+    def test_no_ambiguous_retry(self):
+        with self.assertRaises(ValueError):
+            EtcdLeases(['https://example.org', 'http://localhost'])
+        client = EtcdLeases(['http://localhost:1', 'http://localhost:2'])
+        for path in ('/v3/lease/keepalive', '/v3/kv/txn'):
+            with (
+                patch.object(client._opener, 'open', side_effect=TimeoutError) as request,
+                self.assertRaises(TimeoutError),
+            ):
+                client._post(path, {})
+            self.assertEqual(request.call_count, 1)
 
 
 if __name__ == '__main__':

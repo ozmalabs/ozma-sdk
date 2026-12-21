@@ -10,6 +10,12 @@ Keep source-local history points and cross-authority dependency points distinct.
 
 The [operations example](../../../examples/infrastructure/README.md#external-observations-and-repair) links a runbook requirement to an external observation, protected execution and signed recovery observation. Observation, verification and authentication of evidence are separate claims. Missing or stale evidence cannot authorize repair. Keep unresolved deadlines visible even while evidence is unavailable. A lease permits one current holder; every external target must enforce fencing to exclude delayed actions from a previous holder.
 
+### Signed events and filtered subscriptions
+
+The draft [`org.ozma.delta-event/1`](../../schemas/core/delta-event-draft-1.schema.json) carries a ledger record, signer key identifier and Base64 Ed25519 signature. The reference point is lowercase SHA-256 hex of UTF-8 compact sorted-key JSON `[scope,kind,ref,parents]` with non-ASCII characters emitted literally. The existing record attestation signs `org.ozma.delta.attestation/1` followed by a zero byte and compact sorted-key JSON of the record using ASCII escapes. Both encodings follow Python `json.dumps` with separators `(',', ':')` and non-finite numbers prohibited. Use interoperable strings and integers in references; cross-language numeric canonicalization remains draft. The signer identifier selects an independently trusted verification key. Validate both the point and signature; schema validation alone establishes neither.
+
+For [replication](../../../examples/infrastructure/services.md#signed-pull-replication), grant a fixed set of scopes including the necessary prerequisites. Do not expose hidden point IDs through cursors or parent references. A transport must bind the page to the stream and expected cursor. Commit verified records and progress atomically. A replica preserves claims and their ordering; it inherits no permission to execute the changes.
+
 ## Infrastructure execution and drift
 
 An infrastructure declaration, a resolved plan, an authorized attempt, provider-reported completion and independently observed effects are distinct changes. One source revision can drive different plans and repeated attempts across targets. Preserve the environment, resource identities, plan identity, prior observations, executor outcome and observed effects. Report partial fulfillment and uncertainty explicitly. An observation can change without a deployment, including manual changes, controller reconciliation and failures.

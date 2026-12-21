@@ -13,6 +13,10 @@ class KubernetesError(Exception):
     """Kubernetes request failed or returned an invalid response."""
 
 
+class WatchExpired(KubernetesError):
+    """The requested watch resource version has expired."""
+
+
 class Kubernetes:
     def __init__(self, endpoint, *, context=None, timeout=5):
         if type(endpoint) is not str:
@@ -65,6 +69,77 @@ class Kubernetes:
                 return json.loads(raw)
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise KubernetesError('invalid Kubernetes JSON') from exc
+        finally:
+            conn.close()
+
+    def watch(self, namespace, name, *, version, timeout_seconds=15):
+        if not self._ident(namespace) or not self._ident(name):
+            raise ValueError('invalid namespace or deployment name')
+        if type(version) is not str or not version:
+            raise ValueError('version must be a nonempty string')
+        if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 300:
+            raise ValueError('timeout_seconds must be an integer from 1 to 300')
+        path = (
+            f'/apis/apps/v1/namespaces/{quote(namespace, safe="")}/deployments'
+            f'?fieldSelector=metadata.name%3D{quote(name, safe="")}'
+            f'&resourceVersion={quote(version, safe="")}&timeoutSeconds={timeout_seconds}&watch=true&allowWatchBookmarks=true'
+        )
+        conn = http.client.HTTPSConnection(
+            self.host, self.port, timeout=self.timeout + timeout_seconds, context=self.context
+        )
+        try:
+            conn.request('GET', path, headers={'Accept': 'application/json'})
+            response = conn.getresponse()
+            if response.status == 410:
+                raise WatchExpired('Kubernetes watch resource version expired')
+            if response.status < 200 or response.status >= 300:
+                raise KubernetesError(f'Kubernetes returned HTTP {response.status}')
+            while True:
+                line = response.readline(1_048_577)
+                if not line:
+                    return
+                if len(line) > 1_048_576:
+                    raise KubernetesError('Kubernetes watch line exceeds limit')
+                try:
+                    event = json.loads(line)
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise KubernetesError('invalid Kubernetes watch JSON') from exc
+                if (
+                    isinstance(event, dict)
+                    and isinstance(event.get('object'), dict)
+                    and event['object'].get('code') == 410
+                ):
+                    raise WatchExpired('Kubernetes watch resource version expired')
+                if (
+                    not isinstance(event, dict)
+                    or event.get('type') not in ('ADDED', 'MODIFIED', 'DELETED', 'BOOKMARK')
+                    or not isinstance(event.get('object'), dict)
+                ):
+                    raise KubernetesError('invalid Kubernetes watch event')
+                obj = event['object']
+                metadata = obj.get('metadata')
+                if event['type'] == 'BOOKMARK':
+                    if (
+                        not isinstance(metadata, dict)
+                        or not isinstance(metadata.get('resourceVersion'), str)
+                        or not metadata['resourceVersion']
+                        or metadata.get('name', name) != name
+                        or metadata.get('namespace', namespace) != namespace
+                    ):
+                        raise KubernetesError('invalid bookmark')
+                    yield event
+                    continue
+                if (
+                    not isinstance(metadata, dict)
+                    or metadata.get('name') != name
+                    or metadata.get('namespace') != namespace
+                    or (
+                        event['type'] != 'BOOKMARK'
+                        and (obj.get('apiVersion') != 'apps/v1' or obj.get('kind') != 'Deployment')
+                    )
+                ):
+                    raise KubernetesError('watch object identity mismatch')
+                yield event
         finally:
             conn.close()
 
