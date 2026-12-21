@@ -60,6 +60,43 @@ The caller must authenticate the source and recheck current authority before
 running work requires `reconcile` with actual effect evidence. Never perform
 an irreversible action directly inside a transport claim. No default executor.
 
+## Managed, resumable work
+
+For a download, use a dedicated local channel and checkpoint only after the
+corresponding bytes are durable. `progress` renews the lease and persists
+monotone completed units, optional total and a JSON restart checkpoint. The
+checkpoint is limited to 64 KiB of encoded JSON; use a stable target identity
+and source validator. Verify the partial file and remote version on resume.
+Never put credentials in checkpoints. `inspect` omits bodies, tokens and
+checkpoint data. Pausing dispatch and stopping a running worker are separate.
+
+```python
+item = q.claim('downloads')
+if item:
+    # Continue from item.completed and item.checkpoint using a fenced writer.
+    keep_going = q.progress(item, 4096, total=8192, checkpoint={'etag':'v1'})
+    # On False stop immediately; the queue already released the lease.
+```
+
+`pause(channel)` blocks new claims; `pause(channel, id)` holds one item.
+Resume each independently. An active worker acknowledges a pause by calling
+`progress` at a safe boundary. Waiting-only `reorder` takes a permutation of
+the complete observed ready list. `interrupt=True` instead takes all active
+and waiting IDs, preserving the number of occupied slots and requesting yield
+from workers displaced by eligible items. A subsequent interrupting reorder
+can withdraw a pending request. Example with A running and B waiting:
+
+```python
+q.reorder('downloads', ['B','A'], expected=['A','B'], interrupt=True)
+```
+
+Manual order persists; delayed and held items are skipped. A yield preserves
+progress and retry budget. The old token is fenced; a resumed worker gets a
+new one. This is cooperative; there is no process kill or remote broker recall.
+An in-flight operation may finish first. Expired leases permit replay on these
+channels. Reserve this model for resumable/idempotent work. Keep irreversible
+effects in the separate fenced WorkQueue and reconcile ambiguous completion.
+
 ## Promotion gates
 
 Before general unattended effects, require a versioned operation registry,

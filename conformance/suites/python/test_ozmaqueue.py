@@ -5,6 +5,76 @@ from ozma_sdk.ozmaqueue import OzmaQueue
 from ozma_sdk.ozmaqueue_brokers import RabbitMQAdapter, KafkaAdapter, SQSAdapter
 
 
+def test_download_preemption(tmp_path):
+    path = tmp_path / "downloads"
+    q = OzmaQueue(path, max_attempts=1)
+    for name in "abc":
+        q.enqueue("files", name.encode(), message_id=name)
+    active = q.claim("files")
+    assert q.progress(active, 12, total=100, checkpoint={"etag": "stable"})
+    assert q.reorder("files", ["c", "b"], expected=["b", "c"]) == []
+    assert q.progress(active, 25)
+    with pytest.raises(ValueError):
+        q.reorder("files", ["b", "a", "c"], expected=["a", "b", "c"], interrupt=True)
+    assert q.reorder(
+        "files", ["b", "a", "c"], expected=["a", "c", "b"], interrupt=True
+    ) == ["a"]
+    q = OzmaQueue(path, max_attempts=1)
+    assert q.inspect("files")["items"][1]["interrupt_requested"]
+    assert not q.progress(active, 30)
+    with pytest.raises(ValueError):
+        q.progress(active, 31)
+    priority = q.claim("files")
+    assert priority.message_id == "b"
+    q.settle(priority, success=True)
+    resumed = q.claim("files")
+    assert (
+        resumed.message_id == "a"
+        and resumed.completed == 30
+        and resumed.total == 100
+        and resumed.checkpoint == {"etag": "stable"}
+    )
+    assert resumed.token != active.token and resumed.attempts == 1
+    with pytest.raises(ValueError):
+        q.settle(resumed, success=True)
+    assert q.progress(resumed, 100)
+    q.settle(resumed, success=True)
+    assert q.claim("files").message_id == "c"
+
+
+def test_pauses_and_preemption_withdrawal(tmp_path):
+    q = OzmaQueue(tmp_path / "q")
+    channel = "tasks"
+    for mid in "xy":
+        q.enqueue(channel, b"body", message_id=mid)
+    x = q.claim(channel)
+    q.progress(x, 0)
+    assert q.reorder(channel, "yx", expected="xy", interrupt=True) == ["x"]
+    assert q.reorder(channel, "xy", expected="yx", interrupt=True) == []
+    assert q.progress(x, 1)
+    q.pause(channel)
+    q.pause(channel, "x")
+    assert not q.claim(channel)
+    assert q.inspect(channel)["items"][0]["pause_requested"]
+    assert not q.progress(x, 2)
+    q.resume(channel)
+    assert q.claim(channel).message_id == "y"
+    q.resume(channel, "x")
+    assert q.claim(channel).completed == 2
+
+
+def test_interrupt_only_displaced_worker(tmp_path):
+    q = OzmaQueue(tmp_path / "q")
+    for mid in "abcd":
+        q.enqueue("q", b"data", message_id=mid)
+    a, b = q.claim("q"), q.claim("q")
+    q.progress(a, 1)
+    q.progress(b, 2)
+    assert q.reorder("q", "cabd", expected="abcd", interrupt=True) == ["b"]
+    assert q.progress(a, 2) and not q.progress(b, 3)
+    assert q.claim("q").message_id == "c"
+
+
 def test_lease(tmp_path):
     now = [1]
     q = OzmaQueue(tmp_path / "q", clock=lambda: now[0], max_attempts=2)
@@ -63,19 +133,35 @@ def roundtrip(tmp_path, broker):
 
 
 def test_lost_confirmation_and_ack(tmp_path):
-    now=[1];q=OzmaQueue(tmp_path/'queue',clock=lambda:now[0]);events=[]
+    now = [1]
+    q = OzmaQueue(tmp_path / "queue", clock=lambda: now[0])
+    events = []
+
     class Bridge:
-        def publish(self,body,identity):
-            events.append((body,identity))
-            if len(events)==1:raise TimeoutError()
-        def receive(self):return (*events[0],self.ack,lambda:None)
+        def publish(self, body, identity):
+            events.append((body, identity))
+            if len(events) == 1:
+                raise TimeoutError()
+
+        def receive(self):
+            return (*events[0], self.ack, lambda: None)
+
         def ack(self):
-            if len(events)==2:events.pop();raise TimeoutError()
-    b=Bridge();q.enqueue('out',b'bytes',message_id='one')
-    with pytest.raises(TimeoutError):q.forward('out',b)
-    now[0]+=10**10;q.forward('out',b);assert events[0]==events[1]
-    with pytest.raises(TimeoutError):q.ingest('in',b)
-    assert q.ingest('in',b)=='one' and q.counts('in')=={'ready':1}
+            if len(events) == 2:
+                events.pop()
+                raise TimeoutError()
+
+    b = Bridge()
+    q.enqueue("out", b"bytes", message_id="one")
+    with pytest.raises(TimeoutError):
+        q.forward("out", b)
+    now[0] += 10**10
+    q.forward("out", b)
+    assert events[0] == events[1]
+    with pytest.raises(TimeoutError):
+        q.ingest("in", b)
+    assert q.ingest("in", b) == "one" and q.counts("in") == {"ready": 1}
+
 
 def test_sqs(tmp_path):
     moto = pytest.importorskip("moto")
