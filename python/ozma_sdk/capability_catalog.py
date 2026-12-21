@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: MIT
+"""Declarative, side-effect-free capability descriptions for graph resources."""
+
+from pathlib import PurePosixPath
+
+from . import code_languages, representations
+from .ozmads_code_graph import SCHEMA
+
+
+def _metadata(*, fmt, operations, scope, authority):
+    return {
+        'format': fmt,
+        'actions': ['inspect', 'graph', 'validate', 'observe', 'preview'],
+        'operations': operations,
+        'schema': SCHEMA,
+        'fidelity': {'scope': scope, 'lossless': fmt == 'code-graph'},
+        'authority': authority,
+        'version': 1,
+        'effects': {'workspace_io': False, 'writes': False, 'publishes': False},
+        'constraints': {'requires': ['graph_head'], 'addressing': 'revision-local'},
+    }
+
+
+def describe(path, *, code_suffixes=()):
+    """Describe supported resources without opening or reading the workspace."""
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix in code_languages.providers() or suffix in {s.lower() for s in code_suffixes}:
+        return _metadata(
+            fmt='code-graph',
+            operations={
+                op: {'id': 'node id', 'before': 'string', 'after': 'string'} for op in ('rename', 'integer')
+            },
+            scope='exact source bytes represented by the graph',
+            authority='source',
+        )
+    provider = representations.resolve(path)
+    if provider is None:
+        return None
+    result = provider.capabilities()
+    result.update(
+        {
+            'schema': 'org.ozma.representation/1',
+            'fidelity': {'scope': 'provider-defined document representation', 'lossless': False},
+            'authority': 'source',
+            'version': 1,
+            'effects': {'workspace_io': False, 'writes': False, 'publishes': False},
+            'constraints': {'requires': ['base_sha256'], 'addressing': 'revision-local'},
+        }
+    )
+    return result
+
+
+def envelope(path, revision, graph, *, resource_id=None, authority='source', code_suffixes=()):
+    """Wrap a graph with explicit revision-local identity and provenance."""
+    capabilities = describe(path, code_suffixes=code_suffixes)
+    if capabilities is None:
+        raise ValueError('unsupported resource path')
+    if not isinstance(revision, str) or not revision:
+        raise ValueError('revision must be a non-empty string')
+    if not isinstance(authority, str) or not authority:
+        raise ValueError('authority must be a non-empty string')
+    return {
+        'schema': capabilities['schema'],
+        'version': capabilities['version'],
+        'resource': {'id': resource_id, 'path': path},
+        'revision': revision,
+        'graph': graph,
+        'provenance': {'authority': authority, 'addressing': 'revision-local'},
+    }

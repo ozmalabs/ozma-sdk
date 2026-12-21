@@ -15,6 +15,13 @@ class Representations(unittest.TestCase):
         output, receipt = doc.preview(ops, expected=doc.revision)
         self.assertEqual(output, raw.replace(b'Old', b'New'))
         self.assertEqual(doc.data, raw)
+        for change in (
+            {'section': 'Main'},
+            {'section': 'Main', 'text': None},
+            {'section': 'Main', 'text': '', 'typo': True},
+        ):
+            with self.assertRaises(ValueError):
+                doc.preview([{'op': 'replace_section_body', **change}], expected=doc.revision)
         with self.assertRaises(ValueError):
             doc.preview(ops, expected=receipt['new_sha256'])
         with self.assertRaises(ValueError):

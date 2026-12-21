@@ -22,6 +22,59 @@ def _json(value):
     return json.loads(json.dumps(value, allow_nan=False))
 
 
+def operation_schema(name, fields):
+    properties = {'op': {'const': name}}
+    required = ['op']
+    for key, label in fields.items():
+        if not isinstance(label, str) or key == 'op':
+            raise ValueError('invalid field declaration')
+        if not label.startswith('optional '):
+            required.append(key)
+        kind = label.removeprefix('optional ')
+        if kind == 'string or heading path':
+            nonempty = {'type': 'string', 'minLength': 1}
+            rule = {'oneOf': [nonempty, {'type': 'array', 'items': nonempty, 'minItems': 1}]}
+        elif kind == 'zero-based integer':
+            rule = {'type': 'integer', 'minimum': 0}
+        elif kind in ('string', 'integer', 'boolean', 'number', 'object', 'array'):
+            rule = {'type': kind}
+        else:
+            raise ValueError(f'unsupported field declaration {label}')
+        properties[key] = rule
+    return {'type': 'object', 'properties': properties, 'required': required, 'additionalProperties': False}
+
+
+def _validate(provider, ops):
+    types = {
+        'string': (str,),
+        'integer': (int,),
+        'boolean': (bool,),
+        'number': (int, float),
+        'object': (dict,),
+        'array': (list,),
+    }
+    for op in ops:
+        if provider is MARKDOWN and 'path' in op and 'section' in provider.operations[op['op']]:
+            if 'section' in op or type(op['path']) is not list:
+                raise ValueError('ambiguous heading path')
+            op['section'] = op.pop('path')
+        schema = operation_schema(op['op'], provider.operations[op['op']])
+        if set(schema['required']) - op.keys() or op.keys() - schema['properties'].keys():
+            raise ValueError('missing or unknown operation field')
+        for key, value in op.items():
+            if key == 'op':
+                continue
+            rule = schema['properties'][key]
+            if 'oneOf' in rule:
+                parts = value if isinstance(value, list) else [value]
+                if not parts or any(type(v) is not str or not v.strip() for v in parts):
+                    raise ValueError('invalid heading path')
+            elif type(value) not in types[rule['type']] or ('minimum' in rule and value < rule['minimum']):
+                raise ValueError(f'invalid field {key}')
+            if provider is MARKDOWN and key == 'level' and not 1 <= value <= 6:
+                raise ValueError('invalid heading level')
+
+
 @dataclass(frozen=True)
 class Provider:
     name: str
@@ -39,6 +92,7 @@ class Provider:
             'limit': self.limit,
             'actions': actions,
             'operations': _json(self.operations),
+            'input_schemas': {k: operation_schema(k, v) for k, v in self.operations.items()},
         }
 
 
@@ -206,7 +260,9 @@ class Resource:
             ):
                 raise ValueError('unsupported representation operation')
         before = self.graph()
-        output, changes, diff = self.provider.render(self.data, _json(ops))
+        detached = _json(ops)
+        _validate(self.provider, detached)
+        output, changes, diff = self.provider.render(self.data, detached)
         if (
             type(output) is not bytes
             or len(output) > self.provider.limit
