@@ -24,7 +24,7 @@ from .delta_dispatch import Dispatch
 from .delta_docx import export_docx
 from .delta_docx_read import read_docx
 from .delta_etcd import EtcdLeases
-from .delta_events import envelope, verify_event
+from .delta_events import envelope, failure_notification, record_failure, verify_event
 from .delta_fenced import FencedConfig
 from .delta_governed import Governed
 from .delta_graph_sync import GraphChanges
@@ -135,6 +135,7 @@ __all__ = [
     'evaluate',
     'export_docx',
     'export_xlsx',
+    'failure_notification',
     'media',
     'media_resource',
     'object_delta',
@@ -143,6 +144,7 @@ __all__ = [
     'pull',
     'read_docx',
     'read_xlsx',
+    'record_failure',
     'replace_media',
     'report',
     'restore',
