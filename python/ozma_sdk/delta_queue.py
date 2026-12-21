@@ -83,10 +83,13 @@ class WorkQueue:
     def hold(self, attempt, token):
         """Quarantine invalid work before any effect; operator can release it after correction."""
         with self._connect() as db:
+            # A competing writer may outlast this claim. Sample time under the write lock.
+            db.execute('BEGIN IMMEDIATE')
             db.execute(
                 "UPDATE work SET status='held',token=NULL WHERE attempt=? AND token=? AND status='claimed' AND expires>?",
                 (attempt, token, self.clock()),
             )
+            db.commit()
 
     def release(self, attempt):
         with self._connect() as db:

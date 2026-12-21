@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: MIT
+import sqlite3
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from ozma_sdk.delta_queue import WorkQueue
@@ -44,6 +47,47 @@ class DeltaQueueTests(unittest.TestCase):
         self.assertIsNone(self.queue.claim('w', 5))
         self.queue.reconcile('a', {'ok': True})
         self.assertEqual(self.queue.get('a'), {'attempt': 'a', 'status': 'finished', 'result': {'ok': True}})
+
+    def test_hold_checks_expiry_after_writer_contention(self):
+        waiting = threading.Event()
+
+        class ObservedQueue(WorkQueue):
+            @contextmanager
+            def _connect(self):
+                with super()._connect() as db:
+                    db.set_trace_callback(lambda sql: waiting.set() if sql.startswith(('BEGIN', 'UPDATE')) else None)
+                    yield db
+
+        self.queue.enqueue('a', 'w', 'c', {})
+        first = self.queue.claim('w', 5)
+        worker = ObservedQueue(self.queue.path, lambda: self.now)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with closing(sqlite3.connect(self.queue.path)) as writer:
+                writer.execute('BEGIN IMMEDIATE')
+                pending = pool.submit(worker.hold, 'a', first['token'])
+                self.assertTrue(waiting.wait(5))
+                self.now = 105
+            pending.result(timeout=5)
+        reopened = WorkQueue(self.queue.path, lambda: self.now)
+        self.assertEqual(reopened.get('a')['status'], 'claimed')
+        second = reopened.claim('w', 5)
+        self.assertNotEqual(first['token'], second['token'])
+        self.queue.hold('a', first['token'])
+        reopened.start('a', second['token'])
+        reopened.finish('a', second['token'], {'ok': True})
+        self.assertIsNone(self.queue.claim('w', 5))
+
+    def test_hold_release_invalidates_previous_claim(self):
+        self.queue.enqueue('a', 'w', 'c', {})
+        first = self.queue.claim('w', 5)
+        self.queue.hold('a', first['token'])
+        self.assertEqual(self.queue.get('a')['status'], 'held')
+        self.assertIsNone(self.queue.claim('w', 5))
+        self.queue.release('a')
+        second = self.queue.claim('w', 5)
+        with self.assertRaises(ValueError):
+            self.queue.start('a', first['token'])
+        self.queue.start('a', second['token'])
 
     def test_concurrent_claims_are_unique(self):
         for i in range(8):
