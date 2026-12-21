@@ -80,6 +80,7 @@ host work and [WebMCP](spec/prose/profiles/webmcp.md) for the browser bridge.
 | Trace an incident to a verified repair | [OzmaDelta operations](examples/infrastructure/README.md#external-observations-and-repair) | Link decisions to external observations, enforce deadlines and leases, and verify signed evidence. |
 | Run a multi-provider change workflow | [OzmaDelta services](examples/infrastructure/services.md) | Watch Deployments, renew leases, replicate signed events and compensate a local OpenTofu/Ansible workflow. |
 | Coordinate a Deployment scale-up | [Kubernetes and etcd](examples/infrastructure/providers.md) | Schedule checks, approve a replica floor repair, and check the changed Deployment separately from pod availability. |
+| Reconnect an offline editor | [Collaboration and delivery](examples/coauthor/offline.md) | Rebase tracked edits, project DOCX review markup and disclose selected change facts. |
 | Coauthor a document | [OzmaDelta Track Changes](examples/coauthor/README.md) | See other participants and selections, propose text edits and review changes. |
 | Compose SQL reports across snapshots | [Local analytical warehouse](examples/warehouse/README.md) | Join pinned sources, branch inputs, reuse report outputs and publish CSV, JSON and SQLite through OzmaDS. |
 | Publish reviewed object changes | [Working copies and write contracts](examples/warehouse/README.md#review-and-publish-object-edits) | Reconcile Git, files and SQLite with live S3 and native writes. Apply optional provider-defined admission checks. |

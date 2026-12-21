@@ -9,6 +9,7 @@ import threading
 import unittest
 from pathlib import Path
 
+from ozma_sdk.delta_delivery import Delivery
 from ozma_sdk.delta_ledger import Ledger
 from ozma_sdk.delta_replica import Replica
 from ozma_sdk.delta_subscription import Subscription, pull, serve
@@ -84,9 +85,29 @@ class SubscriptionTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             pull(reopen(), endpoint('0' * 64), **settings)
         address = endpoint(fingerprint)
-        self.assertEqual(pull(reopen(), address, **settings), 1)
+        now = [1]
+
+        def deliver():
+            worker = Delivery(root / 'worker', 'public', clock=lambda: now[0])
+            return worker.tick(
+                reopen(),
+                lambda replica, limit: pull(replica, address, **{**settings, 'limit': limit}),
+                limit=1,
+            )
+
+        self.assertEqual(deliver(), 1)
         self.assertEqual(reopen().cursor(), first)
-        self.assertEqual(pull(reopen(), address, **settings), 1)
+        from unittest.mock import patch
+
+        with (
+            patch('ozma_sdk.delta_subscription.HTTPSConnection.request', side_effect=ConnectionResetError),
+            self.assertRaises(ConnectionResetError),
+        ):
+            deliver()
+        self.assertEqual(deliver(), 0)
+        self.assertEqual(reopen().cursor(), first)
+        now[0] += 10**9
+        self.assertEqual(deliver(), 1)
         self.assertEqual(pull(reopen(), address, **settings), 0)
         self.assertEqual(reopen().cursor(), second)
         self.assertEqual(len(reopen().ledger.feed()), 2)

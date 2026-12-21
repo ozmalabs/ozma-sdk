@@ -16,6 +16,7 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
+from ozma_sdk.delta_dispatch import Dispatch
 from ozma_sdk.delta_etcd import EtcdLeases
 from ozma_sdk.delta_kube import Kubernetes, KubernetesError
 from ozma_sdk.delta_rollout import ReplicaFloor
@@ -167,6 +168,32 @@ class ControlPlane(unittest.TestCase):
         with self.assertRaises(ValueError):
             clients[1].release(short)
         clients[2].release(fresh)
+        recipe = {
+            'schema': 'org.ozma.delta-workflow/1',
+            'run': 'quorum',
+            'nodes': {
+                'a': {'scope': 'storage', 'parents': [], 'forward': 'create', 'compensate': 'remove'},
+                'b': {'scope': 'database', 'parents': ['a'], 'forward': 'start', 'compensate': 'stop'},
+            },
+        }
+
+        def worker(i):
+            return Dispatch(
+                self.root / 'dispatch', recipe, clients[i], owner=f'worker-{i}', ttl_ns=30_000_000_000
+            )
+
+        seen = []
+
+        def invoke(scope, lease):
+            self.assertTrue(clients[2].check(lease))
+            seen.append(scope)
+            return True
+
+        handlers = {'create': invoke, 'start': invoke}
+        worker(1).run(handlers)
+        worker(2).run(handlers)
+        worker(2).compensate({'remove': invoke, 'stop': invoke})
+        self.assertEqual(seen, ['storage', 'database', 'database', 'storage'])
 
     def identity(self):
         def openssl(*args):

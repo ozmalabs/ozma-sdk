@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """OzmaDelta single-coordinator text collaboration. Offsets count Unicode code points."""
 
+import hashlib
 import json
 import secrets
 import sqlite3
@@ -9,6 +10,7 @@ from contextlib import closing
 from threading import RLock
 
 from . import discussion, text_edits
+from .delta_anchors import Resource
 
 
 class Conflict(ValueError):
@@ -21,7 +23,9 @@ _shift = text_edits.shift
 class Document:
     """One shared instance per database. The host authenticates actors before join."""
 
-    def __init__(self, path, text='', *, tracking=False, validate=None, clock=time.monotonic, ttl=30):
+    def __init__(
+        self, path, text='', *, tracking=False, validate=None, clock=time.monotonic, ttl=30, resource=None
+    ):
         self.path, self.clock, self.ttl = path, clock, ttl
         self.lock, self.people = RLock(), {}
         self.validate = validate
@@ -29,6 +33,13 @@ class Document:
             raise ValueError('invalid document configuration')
         with closing(sqlite3.connect(path)) as db, db:
             db.execute('CREATE TABLE IF NOT EXISTS coauthor(id INTEGER PRIMARY KEY, state TEXT NOT NULL)')
+            db.execute(
+                'CREATE TABLE IF NOT EXISTS offline_receipts(branch TEXT PRIMARY KEY, actor TEXT, digest TEXT)'
+            )
+            db.execute(
+                'CREATE TABLE IF NOT EXISTS collaboration_events(sequence INTEGER PRIMARY KEY, event TEXT NOT NULL)'
+            )
+            db.execute('BEGIN IMMEDIATE')
             initial = {
                 'text': text,
                 'revision': 0,
@@ -38,6 +49,16 @@ class Document:
             }
             db.execute('INSERT OR IGNORE INTO coauthor VALUES (1,?)', (json.dumps(initial),))
             state = self._load(db)
+            if 'identity' not in state:
+                identity = resource or Resource('local', 'document', secrets.token_hex(16))
+                state['identity'] = [identity.authority, identity.domain, identity.key]
+                state['resource_id'] = identity.id
+                db.execute('UPDATE coauthor SET state=? WHERE id=1', (json.dumps(state),))
+            self.resource = Resource(*state['identity'])
+            if (resource is not None and resource != self.resource) or self.resource.id != state[
+                'resource_id'
+            ]:
+                raise ValueError('document identity mismatch')
             if state['tracking'] != tracking or state['gated'] != (validate is not None):
                 raise ValueError('document policy mismatch')
 
@@ -75,6 +96,24 @@ class Document:
 
     def state(self, token):
         return self._request(token, 'state')
+
+    def submit(self, token, branch):
+        """Submit offline replacements as one idempotent group of tracked suggestions."""
+        return self._request(token, 'offline', branch=branch)
+
+    def project(self, ledger, *, parents=()):
+        """Trusted host: replay the durable metadata outbox, excluding text and presence."""
+        with closing(sqlite3.connect(self.path)) as db:
+            events = db.execute('SELECT event FROM collaboration_events ORDER BY sequence').fetchall()
+        last = None
+        for (event,) in events:
+            last = ledger.append(
+                self.resource.id,
+                'document-operation/1',
+                json.loads(event),
+                parents=[last] if last else parents,
+            )
+        return last
 
     def presence(self, token, revision, start, end):
         return self._request(token, 'presence', revision, start, end)
@@ -118,6 +157,7 @@ class Document:
         body=None,
         thread_id=None,
         resolved=None,
+        branch=None,
     ):
         with self.lock, closing(sqlite3.connect(self.path)) as db, db:
             self._expire()
@@ -133,6 +173,45 @@ class Document:
             state.setdefault('sequence', 0)
             applied = []
             text, changes = state['text'], state['changes']
+            first_new = len(changes)
+            if action == 'offline':
+                from .delta_offline import prepare
+
+                if not actor['edit']:
+                    raise PermissionError('edit permission required')
+                payload = json.dumps(branch, sort_keys=True, allow_nan=False)
+                digest = hashlib.sha256(payload.encode()).hexdigest()
+                branch = json.loads(payload)
+                if not isinstance(branch, dict) or type(branch.get('id')) is not str:
+                    raise ValueError('invalid branch')
+                prior = db.execute(
+                    'SELECT actor,digest FROM offline_receipts WHERE branch=?', (branch['id'],)
+                ).fetchone()
+                if prior and prior != (actor['name'], digest):
+                    raise Conflict('branch identity reused')
+                if prior:
+                    writing = False
+                else:
+                    try:
+                        prepared = prepare(branch, state)
+                    except ValueError as error:
+                        raise Conflict(str(error)) from error
+                    for edit in prepared:
+                        changes.append(
+                            {
+                                **edit,
+                                'id': len(changes) + 1,
+                                'branch': branch['id'],
+                                'author': actor['name'],
+                                'status': 'pending',
+                                'reviewer': None,
+                                'created_ns': time.time_ns(),
+                            }
+                        )
+                    db.execute(
+                        'INSERT INTO offline_receipts VALUES (?,?,?)', (branch['id'], actor['name'], digest)
+                    )
+                revision = state['revision']
             base, original = revision, [start, end]
             if before is not None:
                 try:
@@ -205,6 +284,20 @@ class Document:
                 if applied and self.validate is not None and self.validate(state['text']) is not True:
                     raise ValueError('document contract rejected the change')
                 state['sequence'] += 1
+                event = {
+                    'sequence': state['sequence'],
+                    'revision': state['revision'],
+                    'action': action,
+                    'actor': actor['name'],
+                    'changes': ids or [c['id'] for c in changes[first_new:]],
+                    'decision': decision,
+                    'thread': len(state['threads']) if action == 'comment' else thread_id,
+                    'resolved': resolved,
+                    'time_ns': time.time_ns(),
+                }
+                db.execute(
+                    'INSERT INTO collaboration_events VALUES (?,?)', (state['sequence'], json.dumps(event))
+                )
                 db.execute('UPDATE coauthor SET state=? WHERE id=1', (json.dumps(state),))
                 db.commit()
                 for change in applied:

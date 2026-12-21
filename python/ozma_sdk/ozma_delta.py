@@ -10,13 +10,19 @@ from . import (
     delta_fidelity,
 )
 from .coauthor import Conflict, Document
+from .delta_anchors import Anchor, Resource
 from .delta_controller import Observer
+from .delta_delivery import Delivery
+from .delta_dispatch import Dispatch
+from .delta_docx import export_docx
+from .delta_docx_read import read_docx
 from .delta_etcd import EtcdLeases
 from .delta_events import envelope, verify_event
 from .delta_kube import Kubernetes
 from .delta_lease import Leases
 from .delta_ledger import Ledger
 from .delta_operations import Operations, deployment_status
+from .delta_projection import Projection
 from .delta_replica import Replica
 from .delta_rollout import ReplicaFloor
 from .delta_scheduler import Schedule
@@ -30,10 +36,13 @@ from .ozmafs_sessions import Authority, Sessions, View
 from .ozmafs_store import SnapshotStore
 
 __all__ = [
+    'Anchor',
     'Ansible',
     'Authority',
     'Conflict',
+    'Delivery',
     'DeploymentPolicy',
+    'Dispatch',
     'Document',
     'Endpoint',
     'EtcdLeases',
@@ -44,8 +53,10 @@ __all__ = [
     'Observer',
     'OpenTofu',
     'Operations',
+    'Projection',
     'Replica',
     'ReplicaFloor',
+    'Resource',
     'Schedule',
     'Sessions',
     'SnapshotStore',
@@ -61,8 +72,10 @@ __all__ = [
     'delta_fidelity',
     'deployment_status',
     'envelope',
+    'export_docx',
     'object_delta',
     'pull',
+    'read_docx',
     'serve',
     'verify_event',
 ]

@@ -16,6 +16,12 @@ The draft [`org.ozma.delta-event/1`](../../schemas/core/delta-event-draft-1.sche
 
 For [replication](../../../examples/infrastructure/services.md#signed-pull-replication), grant a fixed set of scopes including the necessary prerequisites. Do not expose hidden point IDs through cursors or parent references. A transport must bind the page to the stream and expected cursor. Commit verified records and progress atomically. A replica preserves claims and their ordering; it inherits no permission to execute the changes.
 
+### Portable workflow bindings
+
+[`org.ozma.delta-workflow/1`](../../schemas/core/delta-workflow-draft-1.schema.json) binds a run name to a dependency graph. Each node names its target scope and host-registered forward and compensation operations. Resolve every prerequisite within the recipe; reject cycles and duplicate parents. In the Python reference, `delta_recipe.validate` returns the SHA-256 hex digest of sorted-key compact UTF-8 JSON with literal Unicode. Preserve parent list order. Rebinding a run to another digest is refused.
+
+`Dispatch(path, recipe, leases, owner=..., ttl_ns=...)` uses the durable local workflow coordinator. Pass `run` or `compensate` a map from operation ID to `handler(scope, lease)`. The handler must enforce the target's fencing token, authorization, artifact identity and preconditions at mutation time. Pre/post lease checks alone cannot exclude a delayed effect. Return `True` for verified success or `False` for a known failure without remaining effects. A lost lease or exception leaves an uncertain node. Independently verify external outcomes, establish that the previous worker stopped, then use `reconcile` before continuing. A workflow digest does not authenticate a handler or grant permission to execute it. Workers share local run storage; a consensus lease authority does not replicate this database.
+
 ## Infrastructure execution and drift
 
 An infrastructure declaration, a resolved plan, an authorized attempt, provider-reported completion and independently observed effects are distinct changes. One source revision can drive different plans and repeated attempts across targets. Preserve the environment, resource identities, plan identity, prior observations, executor outcome and observed effects. Report partial fulfillment and uncertainty explicitly. An observation can change without a deployment, including manual changes, controller reconciliation and failures.

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/core/delta-workflow-draft-1.schema.json",
+  "title": "Ozma Delta Workflow Recipe",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "run", "nodes"],
+  "properties": {
+    "schema": {"const": "org.ozma.delta-workflow/1"},
+    "run": {"type": "string", "minLength": 1},
+    "nodes": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"minLength": 1},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope", "parents", "forward", "compensate"],
+        "properties": {
+          "scope": {"type": "string", "minLength": 1},
+          "parents": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+          "forward": {"type": "string", "minLength": 1},
+          "compensate": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

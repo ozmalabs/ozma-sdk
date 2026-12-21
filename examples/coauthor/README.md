@@ -1,5 +1,7 @@
 # OzmaDelta coauthoring and Track Changes
 
+See [offline edits and Word review](offline.md) for the SDK's detached JSON working copies and DOCX projection. The browser demo remains an online plain-text client.
+
 From the SDK root, run `PYTHONPATH=python python3 examples/coauthor/run.py shared.db`. Open `http://127.0.0.1:8787/` in two tabs with different names. Select Monday in one tab and watch the other tab highlight it. Enter Friday and apply with Track Changes checked. The accepted text stays Monday until someone accepts. Reject a second suggestion to keep Friday. Leaving removes presence; restarting with the same database restores content and review history.
 
 Use `--require-tracking` with a new database to enforce review. Use the same flag on restart. Otherwise the checkbox permits direct edits, which still appear as applied in history. An empty replacement deletes a selection; a collapsed selection inserts. After a revision change, reselect the target before submitting a draft. Conflicted proposals can be rejected and resubmitted against a fresh selection.
