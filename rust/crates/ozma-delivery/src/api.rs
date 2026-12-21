@@ -1,0 +1,221 @@
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{json, Value};
+use std::path::Path;
+
+pub type Reply = (u16, &'static str, Vec<u8>, Vec<(String, String)>);
+
+fn response(
+    status: u16,
+    mime: &'static str,
+    body: Vec<u8>,
+    headers: Vec<(String, String)>,
+) -> Reply {
+    (status, mime, body, headers)
+}
+fn json_reply(status: u16, v: Value) -> Reply {
+    response(
+        status,
+        "application/json",
+        serde_json::to_vec(&v).unwrap_or_default(),
+        vec![],
+    )
+}
+fn ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 96
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+fn fail(code: u16) -> Reply {
+    json_reply(code, json!({"error":"request denied"}))
+}
+
+pub fn dispatch(
+    db: &mut Connection,
+    root: &Path,
+    user: &str,
+    method: &str,
+    target: &str,
+    range: Option<&str>,
+    body: &[u8],
+) -> Result<Reply, u16> {
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let param = |key: &str| -> Option<&str> {
+        query
+            .split('&')
+            .filter_map(|p| p.split_once('='))
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+    };
+    let get = method == "GET";
+    if get && (path == "/" || path == "/plan" || path == "/login") {
+        let appid = match param("app") {
+            Some(v) if !v.is_empty() => v.to_owned(),
+            _ => db
+                .query_row("SELECT home FROM users WHERE name=?", [user], |r| {
+                    r.get::<_, String>(0)
+                })
+                .map_err(|_| 404u16)?,
+        };
+        let appid = appid.as_str();
+        let offset = match param("offset").unwrap_or("0").parse::<i64>() {
+            Ok(n) if n >= 0 => n,
+            _ => return Ok(fail(400)),
+        };
+        if !ident(appid) {
+            return Ok(fail(400));
+        }
+        let (kind,pin,key) = match db.query_row("SELECT a.kind,a.pin,a.resource FROM apps a JOIN grants g ON g.app=a.id WHERE g.name=? AND a.id=?", (user,appid), |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))) { Ok(x)=>x, Err(_)=>return Ok(fail(403)) };
+        let (app, revision, generation) = crate::pack::manifest(root, &pin, &key)?;
+        if app.get("id").and_then(Value::as_str) != Some(appid)
+            || app.get("kind").and_then(Value::as_str) != Some(kind.as_str())
+        {
+            return Ok(fail(502));
+        }
+        let mut stmt=db.prepare("SELECT a.id,a.title FROM grants g JOIN apps a ON a.id=g.app WHERE g.name=? ORDER BY a.id LIMIT 101 OFFSET ?").map_err(|_|503u16)?;
+        let rows = stmt
+            .query_map((user, offset), |r| {
+                Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?}))
+            })
+            .map_err(|_| 503u16)?;
+        let apps: Vec<Value> = rows.collect::<Result<_, _>>().map_err(|_| 503u16)?;
+        return Ok(json_reply(
+            200,
+            json!({"schema":"org.ozma.delivery/1","app":app,"apps":apps.iter().take(100).cloned().collect::<Vec<_>>(),"more":apps.len()>100,"offset":offset,"principal":user,"revision":revision,"generation":generation,"pin":pin}),
+        ));
+    }
+    let pieces: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    if pieces.len() < 2
+        || !matches!(pieces[0], "resource" | "state" | "invoke" | "changes")
+        || !ident(pieces[1])
+    {
+        return Ok(fail(404));
+    }
+    let op = pieces[0];
+    let appid = pieces[1];
+    let (kind,pin,key,cap): (String,String,String,Option<String>)=match db.query_row("SELECT a.kind,a.pin,a.resource,g.capability FROM apps a JOIN grants g ON g.app=a.id WHERE g.name=? AND a.id=?",(user,appid),|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))) {Ok(x)=>x,Err(_)=>return Ok(fail(403))};
+    if op == "resource" && get {
+        if pieces.len() < 3 || pieces[2..].iter().any(|p| !ident(p)) {
+            return Ok(fail(404));
+        }
+        let rel = pieces[2..].join("/");
+        let (app, _, _) = crate::pack::manifest(root, &pin, &key)?;
+        if !app
+            .get("files")
+            .and_then(Value::as_array)
+            .is_some_and(|fs| {
+                fs.iter()
+                    .any(|f| f.get("path").and_then(Value::as_str) == Some(&rel))
+            })
+        {
+            return Ok(fail(404));
+        }
+        let (data, cr) = crate::pack::resource(root, &pin, &format!("file:{appid}:{rel}"), range)?;
+        let mut h = vec![("Accept-Ranges".into(), "bytes".into())];
+        if let Some(v) = cr {
+            h.push(("Content-Range".into(), v));
+        }
+        return Ok(response(
+            if range.is_some() { 206 } else { 200 },
+            if rel.ends_with(".png") {
+                "image/png"
+            } else {
+                "text/plain; charset=utf-8"
+            },
+            data,
+            h,
+        ));
+    }
+    if pieces.len() != 2 || user == "guest" || cap.as_deref() != Some(kind.as_str()) {
+        return Ok(fail(403));
+    }
+    if op == "changes" && get {
+        let after = param("after")
+            .unwrap_or("0")
+            .parse::<i64>()
+            .map_err(|_| 400u16)?;
+        if after < 0 {
+            return Err(400);
+        }
+        return Ok(json_reply(
+            200,
+            crate::state::changes(db, user, appid, after)?,
+        ));
+    }
+    let allowed_state = [
+        "notes", "markdown", "draw", "writer", "sheets", "slides", "canvas", "contacts", "calendar",
+    ];
+    if op == "state" && allowed_state.contains(&kind.as_str()) {
+        if method == "GET" {
+            let value = db
+                .query_row(
+                    "SELECT version,value FROM state WHERE name=? AND app=?",
+                    (user, appid),
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                )
+                .optional()
+                .map_err(|_| 503u16)?;
+            let (version, value) = value.unwrap_or((0, String::new()));
+            return Ok(json_reply(200, json!({"version":version,"value":value})));
+        }
+        if method == "PUT" {
+            let (_, revision, _) = crate::pack::manifest(root, &pin, &key)?;
+            let value = crate::state::put(db, user, appid, &kind, &pin, &revision, body)?;
+            return Ok(json_reply(200, value));
+        }
+        return Ok(fail(403));
+    }
+    if method != "POST" {
+        return Ok(fail(403));
+    }
+    if op != "invoke" || kind != "draw" || appid != "draw" {
+        return Ok(fail(403));
+    }
+    if body.len() > 131_072 {
+        return Ok(fail(413));
+    }
+    let val: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(_) => return Ok(fail(400)),
+    };
+    let obj = match val.as_object() {
+        Some(o)
+            if o.len() == 4
+                && o.contains_key("principal")
+                && o.contains_key("revision")
+                && o.contains_key("operation")
+                && o.contains_key("args") =>
+        {
+            o
+        }
+        _ => return Ok(fail(400)),
+    };
+    if obj["principal"].as_str() != Some(user)
+        || !obj["args"].is_object()
+        || obj["operation"].as_str().is_none()
+    {
+        return Ok(fail(403));
+    }
+    let (_, revision, _) = crate::pack::manifest(root, &pin, &key)?;
+    if obj["revision"].as_str() != Some(&revision) {
+        return Ok(fail(409));
+    }
+    let operation = obj["operation"].as_str().unwrap();
+    if !["live", "edit", "control"].contains(&operation) {
+        return Ok(fail(404));
+    }
+    match ozma_projections::handle(
+        db,
+        json!({"user":user,"pin":pin,"operation":operation,"args":obj["args"]}),
+    ) {
+        Ok(mut v) => {
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("principal".into(), json!(user));
+                obj.insert("revision".into(), json!(revision));
+            }
+            Ok(json_reply(200, v))
+        }
+        Err(e) => Ok(fail(e)),
+    }
+}

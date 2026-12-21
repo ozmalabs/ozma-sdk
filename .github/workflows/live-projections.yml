@@ -7,6 +7,9 @@ on:
       - 'rust/crates/ozma-authority/**'
       - 'rust/crates/ozma-delta/**'
       - 'rust/crates/ozma-queue/**'
+      - 'rust/crates/ozma-delivery/**'
+      - 'rust/crates/ozmapack-boot/**'
+      - 'conformance/suites/python/test_native_delivery.py'
       - 'rust/Cargo.*'
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
@@ -19,6 +22,9 @@ on:
       - 'rust/crates/ozma-authority/**'
       - 'rust/crates/ozma-delta/**'
       - 'rust/crates/ozma-queue/**'
+      - 'rust/crates/ozma-delivery/**'
+      - 'rust/crates/ozmapack-boot/**'
+      - 'conformance/suites/python/test_native_delivery.py'
       - 'rust/Cargo.*'
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
@@ -41,11 +47,12 @@ jobs:
       - name: Install pytest
         run: python -m pip install pytest
       - name: Test Rust crates
-        run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue -p ozma-delivery
       - name: Build projections provider
-        run: cargo build --release --locked --manifest-path rust/Cargo.toml -p ozma-projections
+        run: cargo build --release --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-delivery
       - name: Run delivery tests
         env:
           PYTHONPATH: python
           OZMA_PROJECTION_PROVIDER: ${{ github.workspace }}/rust/target/release/ozma-projections
-        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py
+          OZMA_NATIVE_DELIVERY: ${{ github.workspace }}/rust/target/release/ozma-delivery
+        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py conformance/suites/python/test_native_delivery.py

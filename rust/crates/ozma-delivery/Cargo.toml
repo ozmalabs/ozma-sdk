@@ -1,0 +1,22 @@
+[package]
+name = "ozma-delivery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
+bytes = "1"
+base64 = "0.22"
+subtle = "2.6"
+sha2.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+ozmapack-boot = { path = "../ozmapack-boot", features = ["deflate"] }
+ozma-projections = { path = "../ozma-projections" }
+ozma-authority = { path = "../ozma-authority" }
+ozma-queue = { path = "../ozma-queue" }
+ozma-delta = { path = "../ozma-delta" }

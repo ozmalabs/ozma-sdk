@@ -13,6 +13,7 @@ members = [
     "crates/ozma-authority",
     "crates/ozma-delta",
     "crates/ozma-queue",
+    "crates/ozma-delivery",
 ]
 
 [workspace.package]
