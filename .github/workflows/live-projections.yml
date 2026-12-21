@@ -4,7 +4,11 @@ on:
   push:
     paths:
       - 'rust/crates/ozma-projections/**'
+      - 'rust/crates/ozma-authority/**'
+      - 'rust/crates/ozma-delta/**'
+      - 'rust/crates/ozma-queue/**'
       - 'rust/Cargo.*'
+      - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
       - 'python/ozma_sdk/delivery_assets/**'
       - 'conformance/suites/python/test_delivery_live.py'
@@ -12,7 +16,11 @@ on:
   pull_request:
     paths:
       - 'rust/crates/ozma-projections/**'
+      - 'rust/crates/ozma-authority/**'
+      - 'rust/crates/ozma-delta/**'
+      - 'rust/crates/ozma-queue/**'
       - 'rust/Cargo.*'
+      - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
       - 'python/ozma_sdk/delivery_assets/**'
       - 'conformance/suites/python/test_delivery_live.py'
@@ -32,8 +40,8 @@ jobs:
           python-version: '3.12'
       - name: Install pytest
         run: python -m pip install pytest
-      - name: Test projections crate
-        run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections
+      - name: Test Rust crates
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue
       - name: Build projections provider
         run: cargo build --release --locked --manifest-path rust/Cargo.toml -p ozma-projections
       - name: Run delivery tests

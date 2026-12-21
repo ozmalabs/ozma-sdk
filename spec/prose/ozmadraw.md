@@ -53,9 +53,11 @@ cargo build --locked --release --manifest-path rust/Cargo.toml -p ozma-projectio
 
 The server invokes the provider with JSON on stdin and a SQLite path as an argument. Treat both the executable and its database access as trusted operator-controlled inputs; this is not a browser-supplied command or a general-purpose plugin interface. The provider is invoked on demand, not by the five-second diagram poll.
 
-The Live resources panel exposes at most 50 recent, ready `delivery.state` events belonging to the current user's own Notes. The owner may request pause or resume using an expected boolean state. This expected-state check is not a lease or broker control, and an ABA transition is possible (the state may change away and back between observation and request). It does not grant access to other users' events or provide general queue administration.
+The Live resources panel exposes at most 50 recent, ready `delivery.state` events belonging to the current user's own Notes. The owner may request pause or resume using a strict control epoch. Stale epochs are rejected; refresh the live item to obtain the current epoch before retrying. This does not grant access to other users' events or provide general queue administration.
 
 Writes use version/generation checks and a receipt recorded transactionally with the change. A replay is accepted only while the caller remains authorized, and returns the recorded result rather than applying the operation again. The notes value is limited to 60,000 bytes and the wire request to 128 KiB. The ledger and outbox update roll back together on failure. If the configured destination queue policy cannot accept the operation, the service fails closed with HTTP 503; it does not silently fall back to a local or untracked write. Receipts are retained without garbage collection so replay protection is not weakened by expiry.
+
+The Rust workspace includes `ozma-authority` for scoped grants, `ozma-delta` for linear append, and `ozma-queue` for transactional enqueue only.
 
 JSON transfer supports importing and exporting JSON documents. **OzmaDS** personal-key publishing and loading uses conditional ETag writes. **Ocelot Graph/Seed** JSON handling is local-reference-only and limited to 500 total nodes plus edges; it does not invoke an Ocelot engine.
 

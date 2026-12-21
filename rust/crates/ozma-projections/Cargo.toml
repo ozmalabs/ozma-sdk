@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ozma-authority = { path = "../ozma-authority" }
+ozma-delta = { path = "../ozma-delta" }
+ozma-queue = { path = "../ozma-queue" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json.workspace = true
 sha2.workspace = true

@@ -77,7 +77,8 @@ def test_live_projection_delivery(live_host):
     assert live["edit"] is True and live["control"] is True
     assert "value" in live["notes"] and "version" in live["notes"]
     assert all(
-        {"id", "status", "paused", "version"} <= item.keys() for item in live["items"]
+        {"id", "status", "paused", "version", "epoch"} <= item.keys()
+        for item in live["items"]
     )
 
     edit_id = uuid.uuid4().hex
@@ -115,6 +116,7 @@ def test_live_projection_delivery(live_host):
             "generation": current["generation"],
             "request_id": uuid.uuid4().hex,
             "id": point,
+            "epoch": 0,
             "expected": False,
             "paused": True,
         },
@@ -124,16 +126,37 @@ def test_live_projection_delivery(live_host):
         next(item for item in refreshed["items"] if item["id"] == point)["paused"]
         is True
     )
+    assert (
+        next(item for item in refreshed["items"] if item["id"] == point)["epoch"] == 1
+    )
     invoke(
         "control",
         {
             "generation": refreshed["generation"],
             "request_id": uuid.uuid4().hex,
             "id": point,
+            "epoch": 1,
             "expected": True,
             "paused": False,
         },
     )
+
+    invoke(
+        "control",
+        {
+            "generation": refreshed["generation"],
+            "request_id": uuid.uuid4().hex,
+            "id": point,
+            "epoch": 0,
+            "expected": False,
+            "paused": True,
+        },
+        expected=409,
+    )
+    host.queue.pause("delivery.state", point)
+    host.queue.resume("delivery.state", point)
+    item = next(item for item in invoke("live", {})["items"] if item["id"] == point)
+    assert item["epoch"] == 4
 
     bob = invoke("live", {}, user="bob")
     invoke(
@@ -215,3 +238,79 @@ def test_live_projection_delivery(live_host):
         },
         expected=403,
     )
+
+
+def test_native_quota(live_host):
+    host = live_host
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ozma_sdk.delivery",
+            "projection-policy",
+            str(host.root),
+            "--user",
+            "alice",
+            "--edit",
+            "--control",
+        ],
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    plan = call(host, "/plan?app=draw", "alice")
+    revision = plan["revision"]
+    generation = call(
+        host,
+        "/invoke/draw",
+        "alice",
+        "POST",
+        {
+            "operation": "live",
+            "args": {},
+            "principal": "alice",
+            "revision": revision,
+        },
+    )["generation"]
+    host.queue.configure("delivery.state", max_items=1)
+
+    def invoke(args, expected=200):
+        return call(
+            host,
+            "/invoke/draw",
+            "alice",
+            "POST",
+            {
+                "operation": "edit",
+                "args": args,
+                "principal": "alice",
+                "revision": revision,
+            },
+            expected=expected,
+        )
+
+    live = invoke(
+        {
+            "generation": generation,
+            "request_id": uuid.uuid4().hex,
+            "expected": 0,
+            "value": "first",
+        }
+    )
+    first_point = live["point"]
+    second_args = {
+        "generation": generation,
+        "request_id": uuid.uuid4().hex,
+        "expected": 1,
+        "value": "second",
+    }
+    host.queue.configure("delivery.state", max_items=1)
+    invoke(second_args, expected=503)
+    assert call(host, "/state/notes", "alice")["version"] == 1
+    host.queue.configure("delivery.state", max_items=2)
+    retry = invoke(second_args)
+    assert retry["point"]
+
+    from ozma_sdk.delta_ledger import Ledger
+
+    Ledger(host.root / "host.sqlite").impact(first_point)

@@ -56,12 +56,21 @@ class OzmaQueue:
                 ("checkpoint", "TEXT"),
                 ("yield_requested", "INTEGER NOT NULL DEFAULT 0"),
                 ("expires_ns", "INTEGER"),
+                ("control_epoch", "INTEGER NOT NULL DEFAULT 0"),
             ]:
                 if column not in columns:
                     db.execute(f"ALTER TABLE ozmaqueue ADD COLUMN {column} {kind}")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS ozmaqueue_expiry ON ozmaqueue(channel,expires_ns) WHERE expires_ns IS NOT NULL"
             )
+            db.execute("""CREATE TRIGGER IF NOT EXISTS ozmaqueue_epoch
+                AFTER UPDATE OF paused,status ON ozmaqueue
+                WHEN OLD.paused<>NEW.paused OR OLD.status<>NEW.status
+                BEGIN
+                    SELECT CASE WHEN OLD.control_epoch>=9007199254740991
+                        THEN RAISE(ABORT, 'control epoch overflow') END;
+                    UPDATE ozmaqueue SET control_epoch=OLD.control_epoch+1 WHERE seq=NEW.seq;
+                END;""")
             db.commit()
 
     @contextmanager

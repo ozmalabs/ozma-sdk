@@ -10,6 +10,9 @@ members = [
     "crates/ozma-crypto-suite",
     "ozma-interaction",
     "crates/ozma-projections",
+    "crates/ozma-authority",
+    "crates/ozma-delta",
+    "crates/ozma-queue",
 ]
 
 [workspace.package]

@@ -18,7 +18,7 @@ fn fixture() -> Connection {
              token TEXT, attempts INTEGER NOT NULL, position INTEGER,
              paused INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0,
              total INTEGER, checkpoint TEXT, yield_requested INTEGER NOT NULL DEFAULT 0,
-             expires_ns INTEGER, UNIQUE(channel,id));
+             expires_ns INTEGER, control_epoch INTEGER NOT NULL DEFAULT 0, UNIQUE(channel,id));
          CREATE INDEX ozmaqueue_ready ON ozmaqueue(channel,status,ready,seq);
          CREATE TABLE ozmaqueue_audit(seq INTEGER PRIMARY KEY, channel TEXT NOT NULL,
              message_id TEXT NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, outcome TEXT NOT NULL);
@@ -196,13 +196,13 @@ fn control_uses_edited_point_and_enforces_principal_scope() {
     assert!(call(
         &mut db,
         "control",
-        json!({"generation":7,"request_id":"control-1","id":point,"expected":false,"paused":true})
+        json!({"generation":7,"request_id":"control-1","id":point,"epoch":0,"expected":false,"paused":true})
     )
     .is_ok());
     db.execute("INSERT INTO grants(name,app,capability) VALUES ('bob','draw','draw'), ('bob','notes','notes')",[]).unwrap();
-    let bob=handle(&mut db,request("bob","p","control",json!({"generation":7,"request_id":"bob-control","id":point,"expected":true,"paused":false}))).unwrap_err();
+    let bob=handle(&mut db,request("bob","p","control",json!({"generation":7,"request_id":"bob-control","id":point,"epoch":0,"expected":true,"paused":false}))).unwrap_err();
     assert_eq!(bob, 409);
-    let missing=handle(&mut db,request("bob","p","control",json!({"generation":7,"request_id":"bob-missing","id":"missing-item","expected":true,"paused":false}))).unwrap_err();
+    let missing=handle(&mut db,request("bob","p","control",json!({"generation":7,"request_id":"bob-missing","id":"missing-item","epoch":0,"expected":true,"paused":false}))).unwrap_err();
     assert_eq!(missing, 409);
     let paused: i64 = db
         .query_row(

@@ -188,6 +188,7 @@
         "control",
         {
           generation: snapshot.generation,
+          epoch: item.epoch,
           id: item.id,
           paused: !item.paused,
           expected: item.paused,
@@ -217,7 +218,7 @@
         await success(r);
       } catch (e) {
         say(
-          `${op} unconfirmed: ${String(e?.message || e)}${e?.status === 409 ? " (conflict; draft retained)" : ""}`,
+          `${op} unconfirmed: ${String(e?.message || e)}${e?.status === 409 ? (op === "control" ? " (conflict; refresh live before retrying)" : " (conflict; draft retained)") : ""}`,
         );
         if (op === "edit" && [403, 409].includes(e?.status)) stale = true;
       } finally {
