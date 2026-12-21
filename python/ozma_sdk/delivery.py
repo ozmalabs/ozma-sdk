@@ -27,6 +27,7 @@ from . import ozmapack_widget
 from . import delivery_records
 from .delta_ledger import Ledger
 from .ozmaqueue import OzmaQueue
+from .delivery_ozagia import invoke as ozagia_invoke
 
 KINDS = (
     "calculator",
@@ -44,6 +45,8 @@ KINDS = (
     "sheets",
     "slides",
     "canvas",
+    "draw",
+    "ozagia",
 )
 SCHEMA = "org.ozma.delivery/1"
 MAX = 65536
@@ -455,6 +458,42 @@ class Handler(BaseHTTPRequestHandler):
                 )
         if self.user == "guest" or rel or capability != kind:
             raise Denied(403)
+        if op == "invoke" and name == kind == "ozagia" and self.command == "POST":
+            length = int(self.headers.get("Content-Length", "-1"))
+            if not 0 <= length <= MAX:
+                raise Denied(413)
+            try:
+                body = json.loads(self.rfile.read(length))
+            except (ValueError, UnicodeDecodeError):
+                raise Denied(400) from None
+            if (
+                not isinstance(body, dict)
+                or set(body) != {"operation", "args", "principal", "revision"}
+                or body["principal"] != self.user
+            ):
+                raise Denied(403)
+            with Image(self.server.root / (self.pin + ".ozro"), pin=self.pin) as image:
+                revision = image.resolve(key).revision
+            if body["revision"] != revision:
+                raise Denied(409)
+            if not self.server.ozagia or self.user not in self.server.ozagia:
+                raise Denied(503)
+            if not self.db.execute(
+                "SELECT 1 FROM grants JOIN apps ON app=id WHERE name=? AND app=? AND capability=? AND pin=?",
+                (self.user, name, kind, self.pin),
+            ).fetchone():
+                raise Denied(403)
+            try:
+                result = ozagia_invoke(
+                    self.server.ozagia[self.user], body["operation"], body["args"]
+                )
+            except PermissionError:
+                raise Denied(403)
+            except ValueError:
+                raise Denied(400)
+            except Exception:
+                raise Denied(502) from None
+            return self.reply(result["status"], result["body"])
         if op == "changes" and get:
             after = int(parse_qs(url.query).get("after", ["0"])[0])
             scope = encode([self.user, name]).decode()
@@ -525,13 +564,14 @@ class Handler(BaseHTTPRequestHandler):
                 "sheets",
                 "slides",
                 "canvas",
+                "draw",
             )
             or self.command not in ("GET", "PUT")
         ):
             raise Denied(403)
         if not get:
             length = int(self.headers.get("Content-Length", "-1"))
-            office_state = kind in ("writer", "sheets", "slides", "canvas")
+            office_state = kind in ("writer", "sheets", "slides", "canvas", "draw")
             state_limit = 1048576 if office_state else MAX
             request_limit = 2 * state_limit + 4096 if office_state else MAX
             if not 0 <= length <= request_limit:
@@ -541,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(value, str) or type(body["version"]) != int:
                 raise Denied(400)
             if (
-                kind in ("writer", "sheets", "slides", "canvas")
+                kind in ("writer", "sheets", "slides", "canvas", "draw")
                 and len(value.encode("utf-8")) > 1048576
             ):
                 raise Denied(413)
@@ -634,7 +674,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Host(ThreadingHTTPServer):
-    def __init__(self, root, port, *, tls=None):
+    def __init__(self, root, port, *, tls=None, ozagia=None):
         Ledger(root / "host.sqlite")
         self.queue = OzmaQueue(root / "host.sqlite")
         with closing(connect(root)) as db:
@@ -644,6 +684,26 @@ class Host(ThreadingHTTPServer):
         self.scheme = "https://" if tls else "http://"
         self.workers = threading.BoundedSemaphore(2)
         self.root = root
+        if ozagia is not None:
+            if not isinstance(ozagia, dict):
+                raise ValueError("invalid Ozagia bindings")
+            ports = []
+            for principal, value in ozagia.items():
+                if (
+                    not isinstance(principal, str)
+                    or not isinstance(value, dict)
+                    or set(value) != {"port", "token", "execute"}
+                    or type(value["port"]) is not int
+                    or not 1 <= value["port"] <= 65535
+                    or not isinstance(value["token"], str)
+                    or not re.fullmatch(r"[A-Za-z0-9._~-]{1,256}", value["token"])
+                    or type(value["execute"]) is not bool
+                ):
+                    raise ValueError("invalid Ozagia binding")
+                ports.append(value["port"])
+            if len(ports) != len(set(ports)):
+                raise ValueError("duplicate Ozagia ports")
+        self.ozagia = ozagia
         self.started = time.monotonic()
         self.slots = threading.BoundedSemaphore(8)
         self.assets = {}
@@ -662,6 +722,8 @@ class Host(ThreadingHTTPServer):
                 "office.css",
                 "sheets.css",
                 "design.css",
+                "draw.css",
+                "ozagia.css",
             )
         )
         scripts = "".join(
@@ -671,7 +733,10 @@ class Host(ThreadingHTTPServer):
                 "forms.js",
                 "sheets.js",
                 "design.js",
+                "drawio.js",
+                "draw.js",
                 "office.js",
+                "ozagia.js",
                 "suite.js",
             )
         )
@@ -712,6 +777,7 @@ def main():
             p.add_argument("--port", type=int, default=8080)
             p.add_argument("--cert")
             p.add_argument("--key")
+            p.add_argument("--ozagia-config", type=Path)
         elif task == "revoke":
             p.add_argument("--user", required=True)
             p.add_argument("--app", required=True)
@@ -749,7 +815,11 @@ def main():
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             tls.minimum_version = ssl.TLSVersion.TLSv1_3
             tls.load_cert_chain(a.cert, a.key)
-        with Host(a.root, a.port, tls=tls) as host:
+        bindings = None
+        if a.ozagia_config:
+            bindings = json.loads(a.ozagia_config.read_text())
+
+        with Host(a.root, a.port, tls=tls, ozagia=bindings) as host:
             print(
                 json.dumps({"url": f"{host.scheme}127.0.0.1:{host.server_port}"}),
                 flush=True,

@@ -64,6 +64,7 @@
         sheets: "Sheets",
         slides: "Slides",
         canvas: "Canvas",
+        draw: "OzmaDraw",
       }[kind] || kind;
     const mark = () => {
       dirty = true;
@@ -137,11 +138,13 @@
       area.append(box);
       const fn =
         window[
-          kind === "sheets"
-            ? "ozmaSheets"
-            : kind === "slides"
-              ? "ozmaSlides"
-              : "ozmaCanvas"
+          kind === "draw"
+            ? "ozmaDraw"
+            : kind === "sheets"
+              ? "ozmaSheets"
+              : kind === "slides"
+                ? "ozmaSlides"
+                : "ozmaCanvas"
         ];
       if (typeof fn === "function" && ready && !failed)
         fn(box, docs[current].data ?? null, (data) => {

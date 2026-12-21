@@ -173,7 +173,7 @@
   function renderApp(host) {
     const a = state.plan.app,
       kind = String(a.kind || "").toLowerCase();
-    if (["writer", "sheets", "slides", "canvas"].includes(kind)) {
+    if (["writer", "sheets", "slides", "canvas", "draw"].includes(kind)) {
       const generation = state.generation;
       return window.ozmaOffice(host, kind, {
         async load() {
@@ -184,7 +184,7 @@
         },
         async dirty() {
           if (generation !== state.generation) return false;
-          state.pending = async () => confirm('Discard unsaved changes?');
+          state.pending = async () => confirm("Discard unsaved changes?");
         },
         async save(value) {
           if (generation !== state.generation || state.saving) return false;
@@ -194,6 +194,17 @@
           );
         },
       });
+    }
+    if (kind === "ozagia") {
+      if (window.ozagiaWorkspace)
+        return window.ozagiaWorkspace(host, {
+          id: state.appId,
+          title: a.title,
+          principal: state.plan.principal,
+          revision: state.plan.revision,
+        });
+      notice(host, "Ozagia workspace unavailable.", "error");
+      return;
     }
     if (kind === "calculator") return calculator(host);
     if (kind === "records") {
