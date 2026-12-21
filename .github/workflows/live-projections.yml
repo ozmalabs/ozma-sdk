@@ -12,6 +12,7 @@ on:
       - 'conformance/suites/python/test_native_delivery.py'
       - 'conformance/suites/python/test_native_queue.py'
       - 'conformance/suites/python/test_native_queue_admin.py'
+      - 'conformance/suites/python/test_native_actions.py'
       - 'rust/Cargo.*'
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
@@ -29,6 +30,7 @@ on:
       - 'conformance/suites/python/test_native_delivery.py'
       - 'conformance/suites/python/test_native_queue.py'
       - 'conformance/suites/python/test_native_queue_admin.py'
+      - 'conformance/suites/python/test_native_actions.py'
       - 'rust/Cargo.*'
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
@@ -54,11 +56,12 @@ jobs:
         run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue -p ozma-delivery
       - name: Build projections provider
         run: cargo build --release --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-delivery -p ozma-queue
-      - name: Run queue tests
+      - name: Run queue and native action tests
         env:
           PYTHONPATH: python
           OZMA_NATIVE_QUEUE: ${{ github.workspace }}/rust/target/release/ozma-queue
-        run: python -m pytest -q conformance/suites/python/test_native_queue.py conformance/suites/python/test_native_queue_admin.py
+          OZMA_NATIVE_ACTIONS: ${{ github.workspace }}/rust/target/release/ozma-actions
+        run: python -m pytest -q conformance/suites/python/test_native_queue.py conformance/suites/python/test_native_queue_admin.py conformance/suites/python/test_native_actions.py
       - name: Run delivery tests
         env:
           PYTHONPATH: python

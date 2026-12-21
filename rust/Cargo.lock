@@ -1169,7 +1169,9 @@ dependencies = [
 name = "ozma-queue"
 version = "0.1.0"
 dependencies = [
+ "ozma-broker-contracts",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
 ]

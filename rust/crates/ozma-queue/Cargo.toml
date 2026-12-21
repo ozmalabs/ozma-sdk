@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+serde.workspace = true
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2.workspace = true
 serde_json.workspace = true
+ozma-broker-contracts.workspace = true

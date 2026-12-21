@@ -1,5 +1,9 @@
+pub mod actions;
 pub mod admin;
+pub mod admission;
 pub mod control;
+pub mod execution;
+pub mod pump;
 pub mod schema;
 pub mod worker;
 
