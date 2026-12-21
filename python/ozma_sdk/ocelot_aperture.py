@@ -165,7 +165,7 @@ class Aperture:
             if rd.peek() == b'}' and not keys:
                 break
             _, _, key = rd.value(key=True)
-            if type(key) != str or key in keys or len(key) > 4096 or len(keys) >= 4096:
+            if type(key) is not str or key in keys or len(key) > 4096 or len(keys) >= 4096:
                 raise ValueError('invalid or duplicate field')
             keys.add(key)
             rd.take(b':')
@@ -225,17 +225,17 @@ class Aperture:
         self.db.execute('INSERT INTO refs VALUES(?,?)', (prefix + 'nodes', key))
 
     def _refs(self, prefix, v):
-        if type(v) == dict:
+        if type(v) is dict:
             if '__nid__' in v:
                 self._ref(prefix, v['__nid__'])
             for x in v.values():
                 self._refs(prefix, x)
-        elif type(v) == list:
+        elif type(v) is list:
             for x in v:
                 self._refs(prefix, x)
 
     def _check(self, prefix, cls, k, row):
-        if type(row) != dict:
+        if type(row) is not dict:
             raise ValueError('expected section object')
         if cls == Graph:
             self._refs(prefix, row)
@@ -249,7 +249,7 @@ class Aperture:
             sample = dict(row)
             for side in ('src', 'tgt'):
                 ref = row.get(side)
-                if cls == Graph or type(ref) == dict and set(ref) == {'local'}:
+                if cls == Graph or type(ref) is dict and set(ref) == {'local'}:
                     self._ref(prefix, ref if cls == Graph else ref['local'])
                     sample[side] = {'local': 0}
             _validate({'id': 'check', 'nodes': [{'local_id': 0, 'type': 'check'}], 'edges': [sample]}, True)
@@ -277,11 +277,11 @@ class Aperture:
 
     def page(self, section='nodes', offset=0, limit=16, budget=65536):
         if (
-            type(offset) != int
-            or offset < 0
-            or type(limit) != int
+            type(offset) is not int
+            or not 0 <= offset < 2**63
+            or type(limit) is not int
             or not 1 <= limit <= 256
-            or type(budget) != int
+            or type(budget) is not int
             or not 1 <= budget <= ROW
         ):
             raise ValueError('invalid aperture')
@@ -313,7 +313,7 @@ class Aperture:
 
     def read(self, section, index, offset, length):
         """Bounded raw range inside even an omitted entry."""
-        if type(offset) != int or offset < 0 or type(length) != int or not 0 <= length <= ROW:
+        if type(offset) is not int or offset < 0 or type(length) is not int or not 0 <= length <= ROW:
             raise ValueError('invalid range')
         _, a, b = self._lookup(section, index)
         self.stream.seek(a + min(offset, b - a))
@@ -322,7 +322,7 @@ class Aperture:
         return data
 
     def _lookup(self, section, key, by_id=False):
-        if type(key) != int or key < 0:
+        if type(key) is not int or not 0 <= key < 2**63:
             raise ValueError('invalid item key')
         row = self.db.execute(
             'SELECT i,start,stop FROM entries WHERE section=? AND ' + ('node' if by_id else 'i') + '=?',
@@ -342,14 +342,14 @@ class Aperture:
 
         if expected != self.revision:
             raise ValueError('stale base')
-        if type(ops) != list or not 1 <= len(ops) <= 1024 or len(_encode(ops)) > ROW:
+        if type(ops) is not list or not 1 <= len(ops) <= 1024 or len(_encode(ops)) > ROW:
             raise ValueError('invalid operations aperture')
         provider = make(self.cls)
         edits = []
         appends = {}
         updates = {}
         for op in ops:
-            if type(op) != dict or type(op.get('op')) != str or op['op'] not in provider.operations:
+            if type(op) is not dict or type(op.get('op')) is not str or op['op'] not in provider.operations:
                 raise ValueError('unknown operation')
             validate(provider, [op])
             verb = op['op']

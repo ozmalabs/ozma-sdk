@@ -47,7 +47,8 @@ def archived_file(database, path, point, *, phase='before'):
     from .ozmafs import PinnedFile
 
     graph = graph_at(database, path, point, phase=phase)
-    import tempfile, os
+    import tempfile
+    import os
 
     if 'archive' not in graph:
         raise ValueError('receipt has no archive')
