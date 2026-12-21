@@ -1,0 +1,589 @@
+/* Ozma Office authoring tools. Deliberately uses DOM APIs only. */
+(function () {
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg";
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  function node(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function button(label, action, cls) {
+    const b = node("button", cls || "ozd-button", label);
+    b.type = "button";
+    b.addEventListener("click", action);
+    return b;
+  }
+  function freshSlide(n) {
+    return {
+      title: "Slide " + n,
+      body: "Add your ideas here.",
+      background: "#f8fafc",
+      accent: "#4f46e5",
+    };
+  }
+  function svgEl(name, attrs) {
+    const e = document.createElementNS(NS, name);
+    Object.keys(attrs || {}).forEach((k) =>
+      e.setAttribute(k, String(attrs[k])),
+    );
+    return e;
+  }
+  function setup(container, cls) {
+    container.replaceChildren();
+    container.classList.add(cls);
+    const root = node("div", "ozd-root");
+    container.append(root);
+    return root;
+  }
+  function emit(data, change) {
+    if (typeof change === "function") change(copy(data));
+  }
+  window.ozmaSlides = function (container, data, change) {
+    let doc =
+      data && Array.isArray(data.slides)
+        ? copy(data)
+        : { version: 1, theme: "indigo", slides: [freshSlide(1)] };
+    if (!doc.slides.length) doc.slides.push(freshSlide(1));
+    let selected = 0,
+      presenting = false,
+      page;
+    const root = setup(container, "ozd-slides");
+    const toolbar = node("div", "ozd-toolbar"),
+      workspace = node("div", "ozd-slide-workspace"),
+      rail = node("aside", "ozd-rail"),
+      stage = node("main", "ozd-stage");
+    stage.tabIndex = -1;
+    root.append(toolbar, workspace);
+    workspace.append(rail, stage);
+    const themes = {
+      indigo: ["#f8fafc", "#4f46e5"],
+      ocean: ["#ecfeff", "#0891b2"],
+      sunset: ["#fff7ed", "#ea580c"],
+      mono: ["#f3f4f6", "#374151"],
+    };
+    const update = () => {
+      emit(doc, change);
+      render();
+    };
+    function render() {
+      toolbar.replaceChildren();
+      toolbar.append(
+        node("strong", "ozd-brand", "Slides"),
+        button("＋ Add slide", () => {
+          doc.slides.splice(selected + 1, 0, freshSlide(doc.slides.length + 1));
+          selected++;
+          update();
+        }),
+        button("←", () => move(-1), "ozd-button"),
+        button("→", () => move(1), "ozd-button"),
+        button(
+          "Present",
+          () => {
+            presenting = !presenting;
+            render();
+            if (presenting) stage.focus();
+          },
+          "ozd-button ozd-primary",
+        ),
+      );
+      const theme = node("label", "ozd-label", "Theme");
+      const sel = node("select", "ozd-select");
+      [
+        ["indigo", "Indigo"],
+        ["ocean", "Ocean"],
+        ["sunset", "Sunset"],
+        ["mono", "Mono"],
+      ].forEach(([v, t]) => {
+        let o = node("option", "", t);
+        o.value = v;
+        sel.append(o);
+      });
+      sel.value = doc.theme || "indigo";
+      sel.addEventListener("change", () => {
+        doc.theme = sel.value;
+        doc.slides.forEach((s) => {
+          s.background = themes[sel.value][0];
+          s.accent = themes[sel.value][1];
+        });
+        update();
+      });
+      theme.append(sel);
+      toolbar.append(theme);
+      rail.replaceChildren();
+      doc.slides.forEach((s, i) => {
+        const item = node(
+          "div",
+          "ozd-thumb" + (i === selected ? " selected" : ""),
+        );
+        const t = node(
+          "div",
+          "ozd-thumb-title",
+          i + 1 + ". " + (s.title || "Untitled"),
+        );
+        item.append(
+          t,
+          button(
+            "Select",
+            () => {
+              selected = i;
+              render();
+            },
+            "ozd-thumb-select",
+          ),
+        );
+        rail.append(item);
+      });
+      stage.replaceChildren();
+      stage.classList.toggle("presenting", presenting);
+      if (presenting) {
+        stage.append(
+          button("‹ Previous", () => move(-1)),
+          button("Exit presentation", () => {
+            presenting = false;
+            render();
+          }),
+          button("Next ›", () => move(1)),
+        );
+      }
+      const s = doc.slides[selected];
+      const card = node("article", "ozd-slide");
+      card.style.setProperty("--slide-bg", s.background || "#f8fafc");
+      card.style.setProperty("--slide-accent", s.accent || "#4f46e5");
+      if (presenting) {
+        card.append(
+          node("h1", "ozd-present-title", s.title || ""),
+          node("p", "ozd-present-body", s.body || ""),
+        );
+        stage.append(card);
+        return;
+      }
+      const top = node("div", "ozd-slide-tools");
+      top.append(
+        node(
+          "span",
+          "ozd-muted",
+          "Slide " + (selected + 1) + " of " + doc.slides.length,
+        ),
+        button(
+          "Delete slide",
+          () => {
+            if (doc.slides.length > 1) {
+              doc.slides.splice(selected, 1);
+              selected = Math.max(0, selected - 1);
+              update();
+            }
+          },
+          "ozd-button ozd-danger",
+        ),
+        button("Move up", () => move(-1)),
+        button("Move down", () => move(1)),
+      );
+      stage.append(top);
+      const title = node("input", "ozd-title-input");
+      title.value = s.title || "";
+      title.setAttribute("aria-label", "Slide title");
+      title.addEventListener("input", () => {
+        s.title = title.value;
+        emit(doc, change);
+      });
+      const body = node("textarea", "ozd-body-input");
+      body.value = s.body || "";
+      body.setAttribute("aria-label", "Slide body");
+      body.addEventListener("input", () => {
+        s.body = body.value;
+        emit(doc, change);
+      });
+      const colors = node("div", "ozd-colors");
+      colors.append(
+        colorField("Background", s.background || "#f8fafc", (v) => {
+          s.background = v;
+          update();
+        }),
+        colorField("Accent", s.accent || "#4f46e5", (v) => {
+          s.accent = v;
+          update();
+        }),
+      );
+      card.append(title, body, colors);
+      stage.append(card);
+    }
+    function colorField(label, value, fn) {
+      const l = node("label", "ozd-color-label", label);
+      const i = node("input", "ozd-color");
+      i.type = "color";
+      i.value = value;
+      i.setAttribute("aria-label", label);
+      i.addEventListener("input", () => fn(i.value));
+      l.append(i);
+      return l;
+    }
+    function move(d) {
+      if (presenting) {
+        selected = (selected + d + doc.slides.length) % doc.slides.length;
+        render();
+        stage.focus();
+        return;
+      }
+      const j = selected + d;
+      if (j < 0 || j >= doc.slides.length) return;
+      [doc.slides[j], doc.slides[selected]] = [
+        doc.slides[selected],
+        doc.slides[j],
+      ];
+      selected = j;
+      update();
+    }
+    function keys(e) {
+      if (presenting && e.key === "ArrowRight") {
+        e.preventDefault();
+        move(1);
+      }
+      if (presenting && e.key === "ArrowLeft") {
+        e.preventDefault();
+        move(-1);
+      }
+      if (e.key === "Escape" && presenting) {
+        presenting = false;
+        render();
+      }
+    }
+    container.addEventListener("keydown", keys);
+    render();
+    return {
+      getData: () => copy(doc),
+      destroy: () => container.removeEventListener("keydown", keys),
+    };
+  };
+  window.ozmaCanvas = function (container, data, change) {
+    let doc =
+      data && Array.isArray(data.items)
+        ? copy(data)
+        : { version: 1, items: [] };
+    let selected = null,
+      tool = "rect",
+      color = "#4f46e5",
+      undo = [];
+    const root = setup(container, "ozd-canvas"),
+      bar = node("div", "ozd-toolbar"),
+      body = node("div", "ozd-canvas-layout"),
+      side = node("aside", "ozd-inspector"),
+      board = node("main", "ozd-board");
+    root.append(bar, body);
+    body.append(board, side);
+    const remember = () => {
+      undo.push(copy(doc));
+      if (undo.length > 40) undo.shift();
+    };
+    const changed = () => {
+      emit(doc, change);
+      render();
+    };
+    function safe(it) {
+      it.x = Number.isFinite(+it.x) ? Math.max(0, Math.min(900, +it.x)) : 0;
+      it.y = Number.isFinite(+it.y) ? Math.max(0, Math.min(600, +it.y)) : 0;
+      it.w = Number.isFinite(+it.w) ? Math.max(1, Math.min(900, +it.w)) : 190;
+      it.h = Number.isFinite(+it.h) ? Math.max(1, Math.min(600, +it.h)) : 105;
+      if (!["rect", "ellipse", "text"].includes(it.type)) it.type = "rect";
+      if (!/^#[0-9a-f]{6}$/i.test(it.fill || "")) it.fill = color;
+      it.text = String(it.text || "");
+    }
+    doc.items.forEach(safe);
+    function item(type, x, y) {
+      return {
+        id:
+          "shape-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+        type,
+        x,
+        y,
+        w: 190,
+        h: 105,
+        text: type === "text" ? "Double-click to edit" : "",
+        fill: color,
+        visible: true,
+      };
+    }
+    function add(type) {
+      remember();
+      const it = item(
+        type,
+        90 + (doc.items.length % 5) * 24,
+        80 + (doc.items.length % 5) * 24,
+      );
+      doc.items.push(it);
+      selected = it.id;
+      tool = "select";
+      changed();
+    }
+    function render() {
+      bar.replaceChildren(node("strong", "ozd-brand", "Canvas"));
+      [
+        ["Select", "select"],
+        ["Rectangle", "rect"],
+        ["Ellipse", "ellipse"],
+        ["Text", "text"],
+      ].forEach(([n, t]) =>
+        bar.append(
+          button(
+            n,
+            () => {
+              tool = t;
+              if (t !== "select") add(t);
+              else render();
+            },
+            tool === t ? "ozd-button ozd-active" : "ozd-button",
+          ),
+        ),
+      );
+      bar.append(
+        button(
+          "Undo",
+          () => {
+            if (undo.length) {
+              doc = undo.pop();
+              selected = null;
+              changed();
+            }
+          },
+          "ozd-button",
+        ),
+        button("Export SVG", exportSvg, "ozd-button ozd-primary"),
+      );
+      board.replaceChildren();
+      const svg = svgEl("svg", {
+        viewBox: "0 0 900 600",
+        role: "img",
+        "aria-label": "Drawing canvas",
+      });
+      svg.classList.add("ozd-svg");
+      const bg = svgEl("rect", {
+        x: 0,
+        y: 0,
+        width: 900,
+        height: 600,
+        fill: "#ffffff",
+      });
+      svg.append(bg);
+      doc.items.forEach((it) => {
+        if (it.visible === false) return;
+        let g = svgEl("g", {
+          transform: "translate(" + it.x + " " + it.y + ")",
+          tabindex: 0,
+          role: "button",
+          "aria-label": it.type + " layer",
+        });
+        g.classList.add("ozd-shape");
+        if (it.id === selected) g.classList.add("ozd-selected");
+        let shape;
+        if (it.type === "ellipse")
+          shape = svgEl("ellipse", {
+            cx: it.w / 2,
+            cy: it.h / 2,
+            rx: it.w / 2,
+            ry: it.h / 2,
+            fill: it.fill || color,
+          });
+        else if (it.type === "text") {
+          shape = svgEl("rect", {
+            x: 0,
+            y: 0,
+            width: it.w,
+            height: it.h,
+            fill: "transparent",
+            stroke: it.id === selected ? "#4f46e5" : "transparent",
+          });
+          let tx = svgEl("text", {
+            x: 8,
+            y: 28,
+            fill: it.fill || "#111827",
+            "font-size": 22,
+          });
+          tx.textContent = it.text || "Text";
+          g.append(shape, tx);
+        } else
+          shape = svgEl("rect", {
+            x: 0,
+            y: 0,
+            width: it.w,
+            height: it.h,
+            rx: 8,
+            fill: it.fill || color,
+          });
+        if (it.type !== "text") g.append(shape);
+        g.addEventListener("pointerdown", (e) => {
+          if (tool !== "select") return;
+          selected = it.id;
+          remember();
+          side.replaceChildren();
+          const p = svg.createSVGPoint();
+          p.x = e.clientX;
+          p.y = e.clientY;
+          const start = p.matrixTransform(svg.getScreenCTM().inverse()),
+            ox = it.x,
+            oy = it.y;
+          g.setPointerCapture(e.pointerId);
+          g.onpointermove = (ev) => {
+            const q = svg.createSVGPoint();
+            q.x = ev.clientX;
+            q.y = ev.clientY;
+            const z = q.matrixTransform(svg.getScreenCTM().inverse());
+            it.x = Math.max(0, ox + z.x - start.x);
+            it.y = Math.max(0, oy + z.y - start.y);
+            g.setAttribute("transform", "translate(" + it.x + " " + it.y + ")");
+          };
+          g.onpointerup = () => {
+            g.onpointermove = null;
+            emit(doc, change);
+            render();
+          };
+        });
+        g.addEventListener("pointercancel", () => {
+          g.onpointermove = null;
+          emit(doc, change);
+          render();
+        });
+        g.addEventListener("dblclick", () => {
+          if (it.type === "text") {
+            const v = window.prompt("Text", it.text || "");
+            if (v !== null) {
+              remember();
+              it.text = v;
+              changed();
+            }
+          }
+        });
+        svg.append(g);
+      });
+      board.append(svg);
+      side.replaceChildren(node("h2", "ozd-inspector-title", "Layers"));
+      const picked = doc.items.find((x) => x.id === selected);
+      if (picked) {
+        side.append(node("p", "ozd-muted", picked.type + " selected"));
+        if (picked.type === "text") {
+          const text = node("textarea", "ozd-body-input");
+          text.value = picked.text || "";
+          text.setAttribute("aria-label", "Text");
+          text.addEventListener("input", () => {
+            picked.text = text.value;
+            emit(doc, change);
+          });
+          side.append(text);
+        }
+        side.append(
+          colorField("Fill", picked.fill || color, (v) => {
+            remember();
+            picked.fill = v;
+            changed();
+          }),
+          button(
+            "Delete layer",
+            () => {
+              remember();
+              doc.items = doc.items.filter((x) => x.id !== selected);
+              selected = null;
+              changed();
+            },
+            "ozd-button ozd-danger",
+          ),
+        );
+      }
+      const list = node("div", "ozd-layer-list");
+      doc.items.forEach((it, i) => {
+        const row = node("div", "ozd-layer-row");
+        row.append(
+          button(
+            it.type + " " + (i + 1),
+            () => {
+              selected = it.id;
+              render();
+            },
+            "ozd-layer-name",
+          ),
+          button(
+            it.visible === false ? "Show" : "Hide",
+            () => {
+              remember();
+              it.visible = it.visible === false;
+              changed();
+            },
+            "ozd-button",
+          ),
+          button("↑", () => reorder(i, -1), "ozd-button"),
+          button("↓", () => reorder(i, 1), "ozd-button"),
+        );
+        list.append(row);
+      });
+      side.append(list);
+    }
+    function reorder(i, d) {
+      const j = i + d;
+      if (j < 0 || j >= doc.items.length) return;
+      remember();
+      [doc.items[i], doc.items[j]] = [doc.items[j], doc.items[i]];
+      changed();
+    }
+    function colorField(label, value, fn) {
+      const l = node("label", "ozd-color-label", label),
+        i = node("input", "ozd-color");
+      i.type = "color";
+      i.value = value;
+      i.setAttribute("aria-label", label);
+      i.addEventListener("input", () => fn(i.value));
+      l.append(i);
+      return l;
+    }
+    function exportSvg() {
+      const out = svgEl("svg", { viewBox: "0 0 900 600" });
+      out.append(svgEl("rect", { width: 900, height: 600, fill: "#fff" }));
+      doc.items
+        .filter((x) => x.visible !== false)
+        .forEach((it) => {
+          safe(it);
+          const g = svgEl("g", {
+            transform: "translate(" + it.x + " " + it.y + ")",
+          });
+          if (it.type === "ellipse")
+            g.append(
+              svgEl("ellipse", {
+                cx: it.w / 2,
+                cy: it.h / 2,
+                rx: it.w / 2,
+                ry: it.h / 2,
+                fill: it.fill,
+              }),
+            );
+          else if (it.type === "text") {
+            let t = svgEl("text", {
+              x: 8,
+              y: 28,
+              fill: it.fill,
+              "font-size": 22,
+            });
+            t.textContent = it.text || "Text";
+            g.append(t);
+          } else
+            g.append(
+              svgEl("rect", {
+                width: it.w,
+                height: it.h,
+                rx: 8,
+                fill: it.fill,
+              }),
+            );
+          out.append(g);
+        });
+      const a = node("a");
+      a.href = URL.createObjectURL(
+        new Blob([new XMLSerializer().serializeToString(out)], {
+          type: "image/svg+xml",
+        }),
+      );
+      a.download = "ozma-canvas.svg";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    render();
+    return { getData: () => copy(doc) };
+  };
+})();

@@ -173,6 +173,28 @@
   function renderApp(host) {
     const a = state.plan.app,
       kind = String(a.kind || "").toLowerCase();
+    if (["writer", "sheets", "slides", "canvas"].includes(kind)) {
+      const generation = state.generation;
+      return window.ozmaOffice(host, kind, {
+        async load() {
+          await loadState();
+          if (generation !== state.generation || state.loadError)
+            throw new Error(state.loadError || "State unavailable");
+          return state.value || "";
+        },
+        async dirty() {
+          if (generation !== state.generation) return false;
+          state.pending = async () => confirm('Discard unsaved changes?');
+        },
+        async save(value) {
+          if (generation !== state.generation || state.saving) return false;
+          return save(
+            value,
+            host.querySelector(".oz-office-status") || el("span"),
+          );
+        },
+      });
+    }
     if (kind === "calculator") return calculator(host);
     if (kind === "records") {
       const generation = state.generation;

@@ -40,6 +40,10 @@ KINDS = (
     "monitor",
     "report",
     "records",
+    "writer",
+    "sheets",
+    "slides",
+    "canvas",
 )
 SCHEMA = "org.ozma.delivery/1"
 MAX = 65536
@@ -148,7 +152,7 @@ def init(root, count):
     if not 1 <= count <= 1000:
         raise ValueError("count must be 1..1000")
     root.mkdir(mode=0o700)
-    fixture = KINDS[:-1]
+    fixture = KINDS[: KINDS.index("records")]
     ids = [fixture[i] if i < len(fixture) else f"catalog-{i}" for i in range(count)]
     credentials = {}
     with closing(connect(root)) as db:
@@ -510,18 +514,54 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, report)
         if (
             op != "state"
-            or kind not in ("notes", "contacts", "calendar", "markdown", "records")
+            or kind
+            not in (
+                "notes",
+                "contacts",
+                "calendar",
+                "markdown",
+                "records",
+                "writer",
+                "sheets",
+                "slides",
+                "canvas",
+            )
             or self.command not in ("GET", "PUT")
         ):
             raise Denied(403)
         if not get:
             length = int(self.headers.get("Content-Length", "-1"))
-            if not 0 <= length <= MAX:
+            office_state = kind in ("writer", "sheets", "slides", "canvas")
+            state_limit = 1048576 if office_state else MAX
+            request_limit = 2 * state_limit + 4096 if office_state else MAX
+            if not 0 <= length <= request_limit:
                 raise Denied(413)
             body = json.loads(self.rfile.read(length))
             value = body["value"]
             if not isinstance(value, str) or type(body["version"]) != int:
                 raise Denied(400)
+            if (
+                kind in ("writer", "sheets", "slides", "canvas")
+                and len(value.encode("utf-8")) > 1048576
+            ):
+                raise Denied(413)
+            if office_state:
+                try:
+                    office = json.loads(value)
+                except (ValueError, TypeError):
+                    raise Denied(400) from None
+                if (
+                    not isinstance(office, dict)
+                    or not isinstance(office.get("files"), list)
+                    or not all(
+                        isinstance(item, dict)
+                        and isinstance(item.get("name"), str)
+                        and item["name"]
+                        and "data" in item
+                        for item in office["files"]
+                    )
+                ):
+                    raise Denied(400)
             if kind in ("contacts", "calendar"):
                 items = json.loads(value)
                 if not isinstance(items, list) or not all(
@@ -616,11 +656,24 @@ class Host(ThreadingHTTPServer):
 
         styles = "".join(
             f'<link rel="stylesheet" href="{asset(name)}">'
-            for name in ("suite.css", "forms.css")
+            for name in (
+                "suite.css",
+                "forms.css",
+                "office.css",
+                "sheets.css",
+                "design.css",
+            )
         )
         scripts = "".join(
             f'<script defer src="{asset(name)}"></script>'
-            for name in ("offline.js", "forms.js", "suite.js")
+            for name in (
+                "offline.js",
+                "forms.js",
+                "sheets.js",
+                "design.js",
+                "office.js",
+                "suite.js",
+            )
         )
         self.shell = f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ozma</title>{styles}<div id="app"></div>{scripts}</html>'.encode()
         self.worker = (

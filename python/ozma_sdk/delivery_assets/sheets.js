@@ -1,0 +1,374 @@
+(() => {
+  "use strict";
+  const MAX_ROWS = 500,
+    MAX_COLS = 100,
+    MAX_STEPS = 100000,
+    MAX_DEPTH = 100,
+    MAX_FORMULA = 4096;
+  const colName = (n) => {
+    let s = "";
+    for (n++; n; n = Math.floor((n - 1) / 26))
+      s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+    return s;
+  };
+  function ozmaSheets(container, data, change) {
+    if (!container || typeof change !== "function")
+      throw new TypeError("container and change callback required");
+    const source = Array.isArray(data?.cells)
+      ? data.cells
+          .slice(0, MAX_ROWS)
+          .map((r) =>
+            Array.isArray(r)
+              ? r.slice(0, MAX_COLS).map((v) => String(v ?? ""))
+              : [],
+          )
+      : [];
+    let rows = Math.min(
+        MAX_ROWS,
+        Math.max(20, Number(data?.rows) || source.length || 20),
+      ),
+      cols = Math.min(
+        MAX_COLS,
+        Math.max(
+          12,
+          Number(data?.cols) || Math.max(12, ...source.map((r) => r.length)),
+        ),
+      );
+    let cells = Array.from({ length: rows }, (_, r) =>
+        Array.from({ length: cols }, (_, c) => source[r]?.[c] ?? ""),
+      ),
+      selected = [0, 0],
+      memo = new Map(),
+      steps = 0;
+    const root = document.createElement("section");
+    root.className = "ozma-sheet";
+    root.setAttribute("aria-label", "Spreadsheet");
+    container.replaceChildren(root);
+    const toolbar = document.createElement("div");
+    toolbar.className = "ozs-toolbar";
+    const btn = (text, fn) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = text;
+      b.addEventListener("click", fn);
+      toolbar.append(b);
+    };
+    const address = document.createElement("span");
+    address.className = "ozs-address";
+    const formula = document.createElement("input");
+    formula.className = "ozs-formula";
+    formula.setAttribute("aria-label", "Formula bar");
+    const bar = document.createElement("div");
+    bar.className = "ozs-formulabar";
+    bar.append(address, formula);
+    const viewport = document.createElement("div");
+    viewport.className = "ozs-viewport";
+    const table = document.createElement("table");
+    table.className = "ozs-grid";
+    table.setAttribute("role", "grid");
+    viewport.append(table);
+    const ref = (r, c) => colName(c) + (r + 1),
+      raw = (r, c) => cells[r]?.[c] || "";
+    function parseRef(s) {
+      const m = /^([A-Z]+)(\d+)$/i.exec(s);
+      if (!m) throw Error();
+      let x = 0;
+      for (const ch of m[1].toUpperCase()) x = x * 26 + ch.charCodeAt(0) - 64;
+      const y = +m[2] - 1;
+      if (y < 0 || y >= rows || x < 1 || x > cols) throw Error();
+      return [y, x - 1];
+    }
+    function evaluate(r, c, stack = new Set(), depth = 0) {
+      const key = r + "," + c;
+      if (memo.has(key)) return memo.get(key);
+      if (++steps > MAX_STEPS || depth > MAX_DEPTH) return "#ERROR!";
+      const text = raw(r, c);
+      if (!text.startsWith("=")) return text;
+      if (text.length > MAX_FORMULA) return "#ERROR!";
+      if (stack.has(key)) return "#CYCLE!";
+      stack.add(key);
+      try {
+        let expr = text
+          .slice(1)
+          .replace(
+            /\b(SUM|AVERAGE)\(\s*([A-Z]+\d+)\s*:\s*([A-Z]+\d+)\s*\)/gi,
+            (_, fn, a, b) => {
+              const p = parseRef(a),
+                q = parseRef(b),
+                values = [];
+              for (let y = Math.min(p[0], q[0]); y <= Math.max(p[0], q[0]); y++)
+                for (
+                  let x = Math.min(p[1], q[1]);
+                  x <= Math.max(p[1], q[1]);
+                  x++
+                ) {
+                  if (++steps > MAX_STEPS) throw Error();
+                  const v = evaluate(y, x, stack, depth + 1);
+                  if (v === "#CYCLE!")
+                    throw Object.assign(Error(), { cycle: true });
+                  if (v !== "" && Number.isFinite(Number(v)))
+                    values.push(Number(v));
+                }
+              return String(
+                fn.toUpperCase() === "SUM"
+                  ? values.reduce((a, b) => a + b, 0)
+                  : values.length
+                    ? values.reduce((a, b) => a + b, 0) / values.length
+                    : 0,
+              );
+            },
+          );
+        expr = expr.replace(/\b([A-Z]+[1-9]\d*)\b/gi, (m) => {
+          const [y, x] = parseRef(m),
+            v = evaluate(y, x, stack, depth + 1);
+          if (v === "#CYCLE!") throw Object.assign(Error(), { cycle: true });
+          return v === "" ? "0" : String(Number(v));
+        });
+        if (!/^[\d\s()+*/.%-]+$/.test(expr)) return "#ERROR!";
+        const t = expr.match(/\d+(?:\.\d+)?|[()+*/%-]|\s+/g);
+        if (!t || t.join("") !== expr) return "#ERROR!";
+        let i = 0;
+        function atom() {
+          while (/^\s+$/.test(t[i] || "")) i++;
+          if (t[i] === "+" || t[i] === "-") {
+            const op = t[i++];
+            return op === "-" ? -atom() : atom();
+          }
+          if (t[i] === "(") {
+            i++;
+            let n = sum();
+            while (/^\s+$/.test(t[i] || "")) i++;
+            if (t[i++] !== ")") throw Error();
+            return n;
+          }
+          let n = Number(t[i++]);
+          if (!Number.isFinite(n)) throw Error();
+          return n;
+        }
+        function product() {
+          let n = atom();
+          for (;;) {
+            while (/^\s+$/.test(t[i] || "")) i++;
+            const op = t[i];
+            if (!["*", "/", "%"].includes(op)) return n;
+            i++;
+            const b = atom();
+            if ((op === "/" || op === "%") && b === 0) throw Error();
+            n = op === "*" ? n * b : op === "/" ? n / b : n % b;
+          }
+        }
+        function sum() {
+          let n = product();
+          for (;;) {
+            while (/^\s+$/.test(t[i] || "")) i++;
+            const op = t[i];
+            if (op !== "+" && op !== "-") return n;
+            i++;
+            const b = product();
+            n = op === "+" ? n + b : n - b;
+          }
+        }
+        let n = sum();
+        while (/^\s+$/.test(t[i] || "")) i++;
+        const out =
+          i === t.length && Number.isFinite(n) ? String(n) : "#ERROR!";
+        memo.set(key, out);
+        return out;
+      } catch (e) {
+        const out = e.cycle ? "#CYCLE!" : "#ERROR!";
+        memo.set(key, out);
+        return out;
+      } finally {
+        stack.delete(key);
+      }
+    }
+    function refresh() {
+      memo.clear();
+      steps = 0;
+      table.querySelectorAll("td input").forEach((input, i) => {
+        input.dirty = false;
+        input.value = evaluate(Math.floor(i / cols), i % cols);
+      });
+      address.textContent = ref(...selected);
+      formula.value = raw(...selected);
+    }
+    function commit(r, c, value) {
+      if (raw(r, c) === value) return;
+      cells[r][c] = value;
+      change({
+        version: 1,
+        rows,
+        cols,
+        cells: cells.map((row) => row.slice()),
+      });
+      refresh();
+    }
+    function render() {
+      memo.clear();
+      steps = 0;
+      table.replaceChildren();
+      const head = document.createElement("tr"),
+        corner = document.createElement("th");
+      corner.scope = "col";
+      head.append(corner);
+      for (let c = 0; c < cols; c++) {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = colName(c);
+        head.append(th);
+      }
+      table.append(head);
+      for (let r = 0; r < rows; r++) {
+        const tr = document.createElement("tr"),
+          th = document.createElement("th");
+        th.scope = "row";
+        th.textContent = String(r + 1);
+        tr.append(th);
+        for (let c = 0; c < cols; c++) {
+          const td = document.createElement("td"),
+            input = document.createElement("input");
+          input.value = evaluate(r, c);
+          input.setAttribute("aria-label", "Cell " + ref(r, c));
+          input.title = ref(r, c);
+          if (selected[0] === r && selected[1] === c)
+            input.classList.add("selected");
+          input.addEventListener("focus", () => {
+            selected = [r, c];
+            address.textContent = ref(r, c);
+            formula.value = raw(r, c);
+            table
+              .querySelectorAll(".selected")
+              .forEach((x) => x.classList.remove("selected"));
+            input.classList.add("selected");
+          });
+          input.dirty = false;
+          input.addEventListener("input", () => { input.dirty = true; });
+          input.addEventListener("change", () => {
+            if (input.dirty) {
+              input.dirty = false;
+              commit(r, c, input.value);
+            }
+          });
+          input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (input.dirty) {
+                input.dirty = false;
+                commit(r, c, input.value);
+              }
+              table
+                .querySelectorAll("td input")
+                [Math.min(rows - 1, r + 1) * cols + c]?.focus();
+            }
+          });
+          td.append(input);
+          tr.append(td);
+        }
+        table.append(tr);
+      }
+      address.textContent = ref(...selected);
+      formula.value = raw(...selected);
+    }
+    formula.addEventListener("change", () =>
+      commit(...selected, formula.value),
+    );
+    btn("+ Row", () => {
+      if (rows >= MAX_ROWS) return;
+      cells.push(Array(cols).fill(""));
+      rows++;
+      change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
+      render();
+    });
+    btn("+ Column", () => {
+      if (cols >= MAX_COLS) return;
+      cells.forEach((r) => r.push(""));
+      cols++;
+      change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
+      render();
+    });
+    const upload = document.createElement("input");
+    upload.type = "file";
+    upload.accept = ".csv,text/csv";
+    upload.setAttribute("aria-label", "Import CSV");
+    upload.addEventListener("change", async () => {
+      const f = upload.files?.[0];
+      if (!f) return;
+      try {
+        const parsed = parseCSV(await f.text());
+        if (
+          parsed.length > MAX_ROWS ||
+          parsed.some((r) => r.length > MAX_COLS)
+        ) {
+          upload.setCustomValidity(
+            "CSV exceeds spreadsheet limits (500 rows, 100 columns)",
+          );
+          upload.reportValidity();
+          return;
+        }
+        rows = Math.max(1, parsed.length);
+        cols = Math.max(1, ...parsed.map((r) => r.length));
+        selected = [0, 0];
+        cells = Array.from({ length: rows }, (_, r) =>
+          Array.from({ length: cols }, (_, c) => parsed[r]?.[c] || ""),
+        );
+        change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
+        render();
+      } catch (_) {
+        upload.setCustomValidity("Unable to read CSV");
+        upload.reportValidity();
+      }
+    });
+    toolbar.append(upload);
+    btn("Export CSV", () => {
+      const csv = cells
+          .map((r) =>
+            r
+              .slice(0, cols)
+              .map((v) => '"' + v.replace(/"/g, '""') + '"')
+              .join(","),
+          )
+          .join("\r\n"),
+        a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = "spreadsheet.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 0);
+    });
+    function parseCSV(s) {
+      const out = [];
+      let row = [],
+        v = "",
+        q = false;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (q) {
+          if (ch === '"' && s[i + 1] === '"') {
+            v += '"';
+            i++;
+          } else if (ch === '"') q = false;
+          else v += ch;
+        } else if (ch === '"') q = true;
+        else if (ch === ",") {
+          row.push(v);
+          v = "";
+        } else if (ch === "\n" || ch === "\r") {
+          if (ch === "\r" && s[i + 1] === "\n") i++;
+          row.push(v);
+          out.push(row);
+          row = [];
+          v = "";
+        } else v += ch;
+      }
+      if (q) throw Error();
+      if (v || row.length) {
+        row.push(v);
+        out.push(row);
+      }
+      return out;
+    }
+    root.append(toolbar, bar, viewport);
+    render();
+    return { element: root };
+  }
+  window.ozmaSheets = ozmaSheets;
+})();

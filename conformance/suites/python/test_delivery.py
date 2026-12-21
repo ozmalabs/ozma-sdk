@@ -165,3 +165,41 @@ def test_hot_admission(host, tmp_path):
     admit(host.root, file, info["pin"], [name], ["alice"])
     assert call(host, path, "alice") == b"OK"
     call(host, path, "bob", expected=403)
+
+
+def test_office_state_conformance(host, tmp_path):
+    from pathlib import Path
+
+    apps = json.loads((Path(__file__).parents[3] / "examples/delivery/office.json").read_text())
+    image = tmp_path / "office"
+    info = bundle(image, apps)
+    names = [app["id"] for app in apps]
+    admit(host.root, image, info["pin"], names, ["alice"], capabilities=["writer", "sheets", "slides", "canvas"])
+
+    def put(app, value, version=0, user="alice", expected=200):
+        return call(host, f"/state/{app}", user, "PUT", {"version": version, "value": value}, expected=expected)
+
+    # Each distinct office capability is required; Bob has no grant even if the
+    # underlying app exists. A stale version must not overwrite Alice's state.
+    for app in names:
+        value = json.dumps({"files": [{"name": "document", "data": "x"}]})
+        put(app, value)
+        put(app, value, user="bob", expected=403)
+        put(app, value, expected=409)
+        assert call(host, f"/state/{app}", "alice")["value"] == value
+        call(host, f"/changes/{app}", "alice")
+    assert host.queue.counts("delivery.state")["ready"] >= 4
+
+    # Values larger than the legacy limit but below the office 1 MiB limit.
+    large = json.dumps({"files": [{"name": "large", "data": "x" * 70000}]})
+    put("writer", large, version=1)
+    oversized = json.dumps({"files": [{"name": "huge", "data": "x" * 1048577}]})
+    put("writer", oversized, version=2, expected=413)
+    put("writer", "not json", version=2, expected=400)
+    put("notes", "x" * 65537, expected=413)
+
+    # A capability grant for one office app must not authorize another app.
+    put("slides", json.dumps({"files": []}), user="bob", expected=403)
+    with connect(host.root) as db:
+        assert db.execute("SELECT count(*) FROM events WHERE outcome=409").fetchone()[0] >= 4
+        assert db.execute("SELECT count(*) FROM delta_ledger WHERE scope LIKE '%writer%'").fetchone()[0] == 2
