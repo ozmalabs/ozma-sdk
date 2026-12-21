@@ -17,7 +17,21 @@ FIXTURES = ROOT / 'conformance/roundtrip/fixtures'
 class ServiceDispatch(unittest.TestCase):
     def setUp(self):
         self.doc = json.loads((FIXTURES / 'service-dispatch.json').read_text())
-        verify(self.doc)
+
+    def test_reference_dispatch(self):
+        self.assert_dispatch_valid(self.doc)
+
+    def assert_dispatch_valid(self, doc):
+        try:
+            verify(doc)
+        except ValueError as error:
+            self.fail(f'valid dispatch rejected: {error}')
+
+    def observe_supported_unit(self, data):
+        try:
+            return unit_observation(data)
+        except Unsupported as error:
+            self.fail(f'supported unit rejected: {error}')
 
     def rejects(self, change, error=ValueError, reason=None):
         doc = copy.deepcopy(self.doc)
@@ -97,7 +111,7 @@ class ServiceDispatch(unittest.TestCase):
         # Warm leases with no holders stay valid once nothing binds them.
         doc = copy.deepcopy(self.doc)
         self.retire_infer(doc)
-        verify(doc)
+        self.assert_dispatch_valid(doc)
 
     def test_session_and_principal_sharing_uses_full_reference(self):
         for domain in ('session', 'principal'):
@@ -107,7 +121,7 @@ class ServiceDispatch(unittest.TestCase):
                 resource['shareWithin'] = domain
                 doc['leases'][2]['scope'] = copy.deepcopy(doc['instances'][1]['admitted'][0][domain])
                 self.add_infer(doc, 2, 'session-b')
-                verify(doc)
+                self.assert_dispatch_valid(doc)
                 doc['instances'][-1]['admitted'][0][domain]['mesh'] = 'elsewhere'
                 with self.assertRaisesRegex(ValueError, f'outside its {domain} scope'):
                     verify(doc)
@@ -140,7 +154,7 @@ class ServiceDispatch(unittest.TestCase):
                 warm = copy.deepcopy(doc['leases'][2])
                 warm.update(id='weights-away', scope=distinct_mesh, holders=[])
                 doc['leases'].append(warm)
-                verify(doc)
+                self.assert_dispatch_valid(doc)
                 warm['scope'] = identity.copy()
                 with self.assertRaisesRegex(ValueError, 'duplicate shared claim'):
                     verify(doc)
@@ -165,7 +179,7 @@ class ServiceDispatch(unittest.TestCase):
     def test_instance_limits(self):
         doc = copy.deepcopy(self.doc)
         self.add_infer(doc, 2, 'session-b')
-        verify(doc)
+        self.assert_dispatch_valid(doc)
         self.rejects(lambda doc: self.add_infer(doc, 2, 'session-a'), reason='share a key')
         def over_limit(doc):
             for n in (2, 3):
@@ -206,18 +220,18 @@ class ServiceDispatch(unittest.TestCase):
         with self.assertRaisesRegex(Unsupported, 'repeated scalar ExecStart'):
             unit_observation(b'[Service]\nExecStart=/bin/first\nExecStart=/bin/second\n')
         unit = (FIXTURES / 'sshd.socket').read_bytes()
-        self.assertEqual(unit_observation(unit)['Socket'], {'ListenStream': ['22'], 'Accept': 'yes'})
+        self.assertEqual(self.observe_supported_unit(unit)['Socket'], {'ListenStream': ['22'], 'Accept': 'yes'})
 
         for extra in (b'ExecStart=/bin/x %i\n', b'[X-Vendor]\n', b'Future=1\n', b'After=a \\\n'):
             with self.subTest(extra=extra), self.assertRaises(Unsupported):
                 unit_observation(unit + extra)
-        self.assertEqual(unit_observation(b'[Unit]\nAfter=a b\nAfter=\nAfter=c\n')['Unit']['After'], ['c'])
+        self.assertEqual(self.observe_supported_unit(b'[Unit]\nAfter=a b\nAfter=\nAfter=c\n')['Unit']['After'], ['c'])
 
     def test_systemd_line_delimiters_and_whitespace(self):
         for delimiter in (b'\r', b'\0'):
             with self.subTest(delimiter=delimiter), self.assertRaisesRegex(Unsupported, 'line 2: CR or NUL'):
                 unit_observation(b'[Service]\nExecStart=/bin/true' + delimiter + b'User=root\n')
-        self.assertEqual(unit_observation(b'[Service]\nUser=example\v\n'),
+        self.assertEqual(self.observe_supported_unit(b'[Service]\nUser=example\v\n'),
                          {'Service': {'User': 'example\v'}})
 
     def test_host_native_shared_lease_requires_its_mesh(self):
