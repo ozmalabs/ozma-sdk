@@ -156,11 +156,7 @@ int main(int argc,char **argv) {
 """
 
 
-def executable(pack, point, path):
-    pack.verify()
-    _require(platform.system() == "Linux", "requires Linux")
-    target = platform.machine() + "-linux"
-    path = Path(path)
+def verified_binaries(pack, point, target):
     binaries = {}
     resources = {}
     with ExitStack() as stack:
@@ -182,7 +178,11 @@ def executable(pack, point, path):
                     _require(
                         header[:6] == b"\x7fELF\x02\x01"
                         and int.from_bytes(header[18:20], "little")
-                        == {"x86_64": 62, "aarch64": 183}.get(platform.machine()),
+                        == {
+                            "x86_64-linux": 62,
+                            "aarch64-linux": 183,
+                            "riscv64-linux": 243,
+                        }.get(target),
                         "incompatible ELF",
                     )
                     binaries[key] = name
@@ -206,6 +206,15 @@ def executable(pack, point, path):
             ),
             "release mismatch",
         )
+    return binaries, index
+
+
+def executable(pack, point, path):
+    pack.verify()
+    _require(platform.system() == "Linux", "requires Linux")
+    target = platform.machine() + "-linux"
+    path = Path(path)
+    binaries, index = verified_binaries(pack, point, target)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         root = Path(tmp)
         image = root / "boot"
