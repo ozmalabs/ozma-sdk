@@ -6,6 +6,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from changes import Changes
 from ozma_sdk.ozma_delta import Conflict, Document
 
 SEED = 'Project brief\n\nOur team will review the first draft on Monday.\n\nPlease add your suggestions before the meeting.'
@@ -23,10 +24,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            return
 
     def do_GET(self):
-        if self.path in ('/discussion.js', '/review.js', '/typing.js'):
+        if self.path in ('/discussion.js', '/review.js', '/typing.js', '/offline.js'):
             return self.reply(200, Path(__file__).with_name(self.path[1:]).read_bytes(), 'text/javascript')
         if self.path != '/':
             return self.send_error(404)
@@ -36,29 +40,12 @@ class Handler(BaseHTTPRequestHandler):
         host = f'127.0.0.1:{self.server.server_port}'
         if self.headers.get('Host') != host or self.headers.get('Origin') != 'http://' + host:
             return self.send_error(403)
-        doc = self.server.document
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= 65536:
                 raise ValueError('expected up to 64 KiB')
             data = json.loads(self.rfile.read(size))
-            if self.path == '/join':
-                result = {'token': doc.join(data['name'], review=True)}
-            elif self.path in (
-                '/state',
-                '/presence',
-                '/edit',
-                '/review',
-                '/leave',
-                '/splice',
-                '/comment',
-                '/reply',
-                '/resolve',
-                '/review_many',
-            ):
-                result = getattr(doc, self.path[1:])(**data)
-            else:
-                return self.send_error(404)
+            result = self.server.changes.call(self.path, data)
         except Conflict as error:
             return self.reply(409, {'error': str(error)})
         except (PermissionError, ValueError) as error:
@@ -76,5 +63,6 @@ if __name__ == '__main__':
     args = parser.parse_args()
     with ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as http:
         http.document = Document(args.database, SEED, tracking=args.require_tracking)
+        http.changes = Changes(http.document)
         print(f'Open http://127.0.0.1:{http.server_port}/ in two tabs', flush=True)
         http.serve_forever()

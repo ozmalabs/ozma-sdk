@@ -483,6 +483,10 @@
               ><button id="editButton">Apply edit</button>
             </div>
             <p id="editNotice" class="notice hidden" role="alert"></p>
+            <details id="draftPanel"><summary>Offline tracked draft</summary>
+              <p>Anyone using your name in this browser can read this draft, even after you leave. Use one tab on a private device. Discard when finished.</p>
+              <div id="offline"></div>
+            </details>
             <details id="direct">
               <summary>Live typing · applies directly without review</summary>
               <p>
@@ -523,6 +527,7 @@
     <script src="/discussion.js"></script>
     <script src="/review.js"></script>
     <script src="/typing.js"></script>
+    <script src="/offline.js"></script>
     <script>
       (() => {
         "use strict";
@@ -713,6 +718,7 @@
           if (!people.length) host.textContent = "No one connected";
         }
         const live = liveTyping(request, renderState);
+        const local = offlineEditor($('offline'),request,renderState);
         let sequence = -1,
           lastThreads = null;
         function selectRange(start, end) {
@@ -742,6 +748,7 @@
           if (s.sequence < sequence || leaving) return;
           sequence = s.sequence;
           live.update(s);
+          local.update(s);
           if (revision === null) selectionRevision = s.revision;
           revision = s.revision;
           tracking = !!s.tracking;
@@ -771,6 +778,23 @@
               "The document changed. Re-select your range before applying this draft.";
             $("editNotice").classList.remove("hidden");
           } else if (!dirty) $("editNotice").classList.add("hidden");
+        }
+        let listener = 0;
+        async function listen() {
+          const generation = ++listener;
+          let cursor=0;
+          while(token && !leaving && generation === listener){
+            try {
+              const update=await request('/changes',{after:cursor});
+              if (generation !== listener) return;
+              cursor=update.cursor;
+              renderState(update.state);
+              $('saveStatus').textContent='Connected';
+            } catch(e){
+              $('saveStatus').textContent=e.message;
+              await new Promise(resolve=>setTimeout(resolve,1500));
+            }
+          }
         }
         async function poll() {
           if (!token || leaving || polling) return;
@@ -823,6 +847,7 @@
             joinView.classList.add("hidden");
             app.classList.remove("hidden");
             await poll();
+            listen();
           } catch (err) {
             $("joinError").textContent = err.message;
           }
@@ -867,22 +892,24 @@
         });
         $("leaveButton").addEventListener("click", async () => {
           if (!token) return;
+          if (!local.canLeave() && !confirm('Your draft may be unsaved or submitting. Leave anyway?')) return;
           leaving = true;
           try {
             await request("/leave");
           } catch (e) {
             $("saveStatus").textContent = e.message;
             leaving = false;
+            listen();
             return;
           }
           token = null;
+          local.leave();
           location.reload();
           app.classList.add("hidden");
           joinView.classList.remove("hidden");
           $("joinError").textContent = "You left the document.";
         });
         let lastChanges = null;
-        setInterval(() => (dirty || live.active() ? poll() : presence()), 900);
         window.addEventListener("resize", renderOverlays);
       })();
     </script>

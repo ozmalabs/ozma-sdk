@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from run import SEED, Document, Handler
+from run import SEED, Changes, Document, Handler
 
 
 def select(page, word):
@@ -23,6 +23,7 @@ def select(page, word):
 
 with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
     server.document = Document(Path(tmp) / 'demo.db', SEED)
+    server.changes = Changes(server.document, heartbeat=1)
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
     try:
@@ -72,6 +73,27 @@ with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0),
             bob.once('dialog', lambda dialog: dialog.accept())
             bob.get_by_text('Accept all', exact=True).click(timeout=5000)
             expect(alice.locator('#document')).to_contain_text('Tuesday')
+            bob.click('#draftPanel summary')
+            bob.click('#offlineStart')
+            bob.context.set_offline(True)
+            bob.fill('#offlineText', bob.input_value('#offlineText').replace('Tuesday', 'Sunday'))
+            bob.click('#offlineSend')
+            expect(bob.locator('#offlineStatus')).to_contain_text('failed')
+            bob.context.set_offline(False)
+            bob.click('#leaveButton')
+            expect(alice.locator('#people')).not_to_contain_text('Bob')
+            bob.fill('#nameInput', 'Bob')
+            bob.press('#nameInput', 'Enter')
+            bob.click('#draftPanel summary')
+            expect(bob.locator('#offlineStatus')).to_contain_text('restored')
+            self_draft = bob.input_value('#offlineText')
+            if 'Sunday' not in self_draft:
+                raise AssertionError('missing draft after rejoin')
+            bob.click('#offlineSend')
+            expect(bob.locator('#offlineStatus')).to_contain_text('submitted')
+            expect(alice.locator('#changes ins').last).to_have_text('Sun')
+            alice.get_by_text('Accept', exact=True).click()
+            expect(bob.locator('#document')).to_contain_text('Sunday')
             bob.click('#leaveButton')
             expect(alice.locator('#people')).not_to_contain_text('Bob')
             browser.close()

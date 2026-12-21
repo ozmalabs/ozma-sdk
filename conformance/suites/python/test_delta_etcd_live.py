@@ -21,6 +21,7 @@ from ozma_sdk.delta_etcd import EtcdLeases
 from ozma_sdk.delta_kube import Kubernetes, KubernetesError
 from ozma_sdk.delta_rollout import ReplicaFloor
 from ozma_sdk.delta_scheduler import Schedule
+from ozma_sdk.delta_takeover import Takeover
 from ozma_sdk.ozma_delta import DeploymentPolicy, Infrastructure, Ledger, Operations
 
 
@@ -194,6 +195,37 @@ class ControlPlane(unittest.TestCase):
         worker(2).run(handlers)
         worker(2).compensate({'remove': invoke, 'stop': invoke})
         self.assertEqual(seen, ['storage', 'database', 'database', 'storage'])
+        first = Takeover(recipe, clients[1], owner='one', ttl_ns=10**10)
+        second = Takeover(recipe, clients[2], owner='two', ttl_ns=10**10)
+
+        def interrupt(scope, lease):
+            with self.assertRaises(ValueError):
+                second.run(handlers)
+            raise TimeoutError('lost response')
+
+        with self.assertRaises(TimeoutError):
+            first.run({'create': interrupt, 'start': self.fail})
+        self.assertEqual(second.status()['nodes']['a'], 'running')
+        with self.assertRaisesRegex(ValueError, 'reconciliation'):
+            second.run(handlers)
+        second.reconcile('a', True, evidence='fixture:observed-resource-a')
+        self.assertEqual(second.run({'create': self.fail, 'start': invoke})['nodes']['b'], 'succeeded')
+        old_owner = clients[1].acquire(first.scope, 'old', 10**10)
+        rev, state = first.journal.read()
+        stale_target = clients[1].acquire('storage', 'old', 10**10)
+        clients[1].release(stale_target)
+        replacement = clients[2].acquire('storage', 'replacement', 10**10)
+        with self.assertRaises(ValueError):
+            first.journal.commit(rev, state, old_owner, target=stale_target)
+        self.assertEqual(second.journal.read(), (rev, state))
+        clients[2].release(replacement)
+        clients[1].release(old_owner)
+        with self.assertRaises(ValueError):
+            first.journal.commit(rev, state, old_owner)
+        failed = second.run({'remove': self.fail, 'stop': lambda *_: False}, compensate=True)
+        self.assertEqual(failed['nodes'], {'a': 'succeeded', 'b': 'compensation_failed'})
+        second.run({'remove': invoke, 'stop': invoke}, compensate=True)
+        self.assertEqual(first.status()['nodes'], {'a': 'compensated', 'b': 'compensated'})
 
     def identity(self):
         def openssl(*args):

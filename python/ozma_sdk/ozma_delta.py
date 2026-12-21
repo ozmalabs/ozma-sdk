@@ -26,9 +26,14 @@ from .delta_projection import Projection
 from .delta_replica import Replica
 from .delta_rollout import ReplicaFloor
 from .delta_scheduler import Schedule
+from .delta_sharepoint import GraphDrive
+from .delta_sheet import Sheet
+from .delta_structured import Structured
 from .delta_subscription import Subscription, pull, serve
 from .delta_sync import Endpoint, Sync
+from .delta_takeover import Takeover
 from .delta_tools import Ansible, OpenTofu
+from .delta_word import propose_word
 from .delta_workflow import Workflow
 from .infrastructure import DeploymentPolicy, Infrastructure
 from .ozmafs_objects import object_delta
@@ -46,6 +51,7 @@ __all__ = [
     'Document',
     'Endpoint',
     'EtcdLeases',
+    'GraphDrive',
     'Infrastructure',
     'Kubernetes',
     'Leases',
@@ -59,9 +65,12 @@ __all__ = [
     'Resource',
     'Schedule',
     'Sessions',
+    'Sheet',
     'SnapshotStore',
+    'Structured',
     'Subscription',
     'Sync',
+    'Takeover',
     'View',
     'Workflow',
     'change_ir',
@@ -74,6 +83,7 @@ __all__ = [
     'envelope',
     'export_docx',
     'object_delta',
+    'propose_word',
     'pull',
     'read_docx',
     'serve',
