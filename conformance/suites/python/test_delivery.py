@@ -54,7 +54,7 @@ def test_declarative(host, tmp_path):
 
     apps = json.loads(
         (
-            Path(__file__).parents[3] / "examples/authoring/delivery-records.json"
+            Path(__file__).parents[3] / "examples/delivery/delivery-records.json"
         ).read_text()
     )
     p = tmp_path / "suite"

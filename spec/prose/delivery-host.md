@@ -121,7 +121,7 @@ event writes before increasing concurrency or targeting flash storage.
 ## Declarative applications and offline workspaces
 
 ```sh
-python3 -m ozma_sdk.delivery bundle records.ozro examples/authoring/delivery-records.json
+python3 -m ozma_sdk.delivery bundle records.ozro examples/delivery/delivery-records.json
 python3 -m ozma_sdk.delivery admit ./demo records.ozro --pin "$PIN" --app inventory --app repairs --user alice --capability records
 python3 -m ozma_sdk.delivery revoke ./demo --user alice --app repairs
 ```

@@ -128,7 +128,7 @@ if __name__ == "__main__":
         apps = json.loads(
             (
                 Path(__file__).resolve().parents[1]
-                / "examples/authoring/delivery-records.json"
+                / "examples/delivery/delivery-records.json"
             ).read_text()
         )
         info = bundle(image, apps)
