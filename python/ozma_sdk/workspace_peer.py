@@ -330,6 +330,24 @@ class WorkspacePeer:
                         raise ValueError("invalid cursor")
                     (reading,) = data["readings"]
                     value = reading["value"]
+                    measure = self.offer["measure"]
+                    if (
+                        isinstance(measure, dict)
+                        and measure.get("statistic") == "outside-count"
+                        and value is not None
+                    ):
+                        limit = (
+                            reading.get("sampleCount")
+                            if "window" in measure
+                            else measure["retention"]
+                        )
+                        if (
+                            type(limit) is not int
+                            or not isinstance(value, str)
+                            or not re.fullmatch("0|[1-9][0-9]{0,2}", value)
+                            or int(value) > limit
+                        ):
+                            raise ValueError("invalid exception count")
                     if (
                         reading["id"] != self._remote_binding
                         or reading["source"] != self._remote_offer["source"]
@@ -343,6 +361,7 @@ class WorkspacePeer:
                                 )
                                 or (
                                     value is not None
+                                    and measure.get("statistic") != "outside-count"
                                     and not valid_amount(value, self.offer["measure"])
                                 )
                             )

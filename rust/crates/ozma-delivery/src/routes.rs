@@ -340,6 +340,14 @@ impl Route {
             || (!value.is_null()
                 && if self.offer["type"] == "integer" {
                     !value.is_u64()
+                } else if self.offer["measure"]["statistic"] == "outside-count" {
+                    let count = value.as_str()?.parse::<u64>().ok()?;
+                    let limit = if self.offer["measure"].get("window").is_some() {
+                        reading["sampleCount"].as_u64()?
+                    } else {
+                        self.offer["measure"]["retention"].as_u64()?
+                    };
+                    count > limit || count.to_string() != value.as_str()?
                 } else if matches!(self.offer["type"].as_str(), Some("money" | "quantity")) {
                     !crate::api::valid_amount(value.as_str()?, &self.offer["measure"])
                 } else {

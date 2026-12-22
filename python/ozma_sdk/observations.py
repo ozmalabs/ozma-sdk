@@ -112,6 +112,11 @@ def aggregate(values, measure):
     """Exact scaled integers; ties round to the nearest even last digit."""
     numbers = [int(v.replace(".", "")) for v in values]
     op = measure["statistic"]
+    if op == "outside-count":
+        lower, upper = (
+            int(measure["range"][k].replace(".", "")) for k in ("lower", "upper")
+        )
+        return str(sum(not lower <= n <= upper for n in numbers))
     if op == "mean":
         total = sum(numbers)
         q, r = divmod(total, len(numbers))
@@ -159,6 +164,10 @@ def read(db, user, app, pin, binding):
                 if not lost or lost[0] > cutoff:
                     rows = []
             rows = [r for r in rows if r[1] > cutoff]
+            if rows and "maxGapMs" in w:
+                stamps = [r[1] for r in rows] + [cutoff]
+                if any(a - b > w["maxGapMs"] for a, b in zip(stamps, stamps[1:])):
+                    rows = []
             if rows:
                 first = rows[-1][1]
                 metadata.update(

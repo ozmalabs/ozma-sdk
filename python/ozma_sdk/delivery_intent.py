@@ -304,7 +304,7 @@ def compose_workspace(source):
             if "input" not in b:
                 continue
             raw = by_id.get(b["input"]) if isinstance(b["input"], str) else None
-            expected = {k: v for k, v in b["measure"].items() if k not in ("statistic", "window")}
+            expected = {k: v for k, v in b["measure"].items() if k not in ("statistic", "window", "range")}
             if (
                 not raw
                 or raw["type"] != "quantity"

@@ -1,0 +1,23 @@
+[
+  {
+    "schema":"org.ozma.workspace/1", "id":"temperature-conditions", "title":"Freezer Checks",
+    "dataContract":"org.ozma.data.workspace/1", "refreshMs":5000, "watchReadings":"prefer-owner",
+    "surfaces":[
+      {"id":"overview","title":"Overview","role":"rich-text"},
+      {"id":"log","title":"Log","role":"spreadsheet"}
+    ],
+    "bindings":[
+      {"id":"air","label":"Current","source":"log","targets":["overview"],"access":"read","type":"quantity",
+       "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1","unit":"Cel","scope":"warehouse-7.freezer-3",
+        "precision":5,"scale":2,"signed":true,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"freezer-3-probe","retention":64}},
+      {"id":"average","label":"Mean · 1 min","input":"air","source":"log","targets":["overview"],"access":"read","type":"quantity",
+       "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1","unit":"Cel","scope":"warehouse-7.freezer-3",
+        "precision":5,"scale":2,"signed":true,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"freezer-3-probe","retention":64,
+        "statistic":"mean","window":{"durationMs":60000,"minSamples":3,"maxGapMs":25000}}},
+      {"id":"exceptions","label":"Outside −20 to −16 Cel · 1 min","input":"air","source":"log","targets":["overview"],"access":"read","type":"quantity",
+       "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1","unit":"Cel","scope":"warehouse-7.freezer-3",
+        "precision":5,"scale":2,"signed":true,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"freezer-3-probe","retention":64,
+        "statistic":"outside-count","range":{"lower":"-20.00","upper":"-16.00"},"window":{"durationMs":60000,"minSamples":3,"maxGapMs":25000}}}
+    ]
+  }
+]

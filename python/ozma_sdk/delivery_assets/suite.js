@@ -335,6 +335,8 @@
   }
   function displayReading({ value, type, measure }) {
     if (value == null) return "Unavailable";
+    if (measure?.statistic === "outside-count")
+      return `${value} ${value === "1" ? "sample" : "samples"}`;
     if (type === "quantity") return `${value} ${measure.unit}`;
     if (type === "money") return `${measure.currency} ${value} · ${measure.period}`;
     return value;

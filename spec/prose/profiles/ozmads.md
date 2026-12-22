@@ -106,7 +106,7 @@ Replacement, insertion and eviction MUST be atomic. Rejected publications
 and credential rotation do not advance the window. A derived binding names
 its raw publisher binding in `input` and MUST match its source, target and
 measure except for the extra `statistic` field. That field is part of the
-offer and MUST be `minimum`, `maximum` or `mean`. Derived bindings are read-only.
+offer and MUST be `minimum`, `maximum`, `mean` or `outside-count`. Derived bindings are read-only.
 By default they return null until N samples exist and whenever the newest sample is
 unavailable. Their version, observation time, quality and expiry follow the
 newest sample. The arithmetic mean weights samples equally and rounds once
@@ -133,6 +133,26 @@ MUST check the declared count bounds, timestamp ordering and deadline. Cursor
 identity covers window membership as well as publication version. A deadline
 can change the result without a write; a native watch can also wake when a
 discarded sample leaves the interval. No discarded values need to be stored.
+
+### Sampling gaps and exception counts
+
+An elapsed window MAY additionally require integer `maxGapMs` G from 1 through
+D. The first timestamp MUST be within G of the left boundary. Successive
+timestamps MUST differ by at most G. The newest observation expires at its
+timestamp plus G, even if its ordinary freshness deadline is later. The
+earliest applicable deadline wins. Missing coverage yields null. The owner
+checks every interval; the consumer checks the visible endpoints and deadline.
+This requirement concerns accepted observations, not sensor availability
+between them.
+
+`outside-count` requires a `range` with exactly `lower` and `upper`, canonical
+decimals in the input representation with lower ≤ upper. The raw binding
+omits `range`. Only samples strictly below or above those bounds count.
+The result MUST be a canonical unsigned integer string no greater than the
+number of contributing samples. A valid zero is distinct from null. The
+measure describes the inputs; the result unit is samples. Both range and
+gap policy participate in exact offer matching. No alarm or write action is
+implied by a nonzero result.
 
 ## 3. Contract surface
 

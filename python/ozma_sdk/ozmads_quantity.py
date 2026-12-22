@@ -10,13 +10,33 @@ def valid_window(m):
     w = m.get("window")
     return (
         isinstance(w, dict)
-        and set(w) == {"durationMs", "minSamples"}
+        and set(w) - {"maxGapMs"} == {"durationMs", "minSamples"}
         and "statistic" in m
         and type(w["durationMs"]) is int
         and 1000 <= w["durationMs"] <= 86400000
+        and (
+            "maxGapMs" not in w
+            or (type(w["maxGapMs"]) is int and 1 <= w["maxGapMs"] <= w["durationMs"])
+        )
         and type(w["minSamples"]) is int
         and type(m.get("retention")) is int
         and 1 <= w["minSamples"] <= m["retention"]
+    )
+
+
+def valid_range(m):
+    bounds = m["range"]
+    return (
+        isinstance(bounds, dict)
+        and set(bounds) == {"lower", "upper"}
+        and all(
+            valid_decimal(
+                v, precision=m["precision"], scale=m["scale"], signed=m["signed"]
+            )
+            for v in bounds.values()
+        )
+        and int(bounds["lower"].replace(".", ""))
+        <= int(bounds["upper"].replace(".", ""))
     )
 
 
@@ -39,6 +59,7 @@ def valid_quantity(m):
             | (
                 {"publisher", "retention"}
                 | ({"statistic"} if "statistic" in m else set())
+                | ({"range"} if m.get("statistic") == "outside-count" else set())
                 | ({"window"} if "window" in m and valid_window(m) else set())
                 if m.get("provenance") == "publisher"
                 else set()
@@ -56,7 +77,8 @@ def valid_quantity(m):
                     or (
                         type(m["retention"]) is int
                         and 2 <= m["retention"] <= 256
-                        and m.get("statistic", "mean") in ("minimum", "maximum", "mean")
+                        and m.get("statistic", "mean")
+                        in ("minimum", "maximum", "mean", "outside-count")
                     )
                 )
                 and isinstance(m["publisher"], str)
@@ -68,6 +90,7 @@ def valid_quantity(m):
         and 1 <= m["precision"] <= 38
         and type(m["scale"]) is int
         and 0 <= m["scale"] < m["precision"]
+        and ("range" not in m or valid_range(m))
         and all(
             isinstance(m[k], str) and re.fullmatch(pattern, m[k])
             for k, pattern in (
@@ -99,6 +122,8 @@ def observation(measure, timestamp, quality):
     if type(timestamp) is not int or quality != policy["quality"]:
         return None
     expires = timestamp + policy["maxAgeMs"]
+    if "maxGapMs" in measure.get("window", {}):
+        expires = min(expires, timestamp + measure["window"]["maxGapMs"])
     if not timestamp <= time.time_ns() // 1_000_000 < expires:
         return None
     return dict(observedAtMs=timestamp, quality=quality, expiresAtMs=expires)
@@ -120,6 +145,12 @@ def checked_observation(measure, reading):
             or (first == meta["observedAtMs"]) != (count == 1)
         ):
             return None
+        if "maxGapMs" in w:
+            gap = w["maxGapMs"]
+            if first + w["durationMs"] - time.time_ns() // 1000000 > gap or meta[
+                "observedAtMs"
+            ] - first > gap * (count - 1):
+                return None
         meta.update(
             firstObservedAtMs=first,
             sampleCount=count,

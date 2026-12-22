@@ -519,6 +519,37 @@ with the result. The native owner can wake waiting readers at the next window
 change. Routed and Python plans use periodic refresh, so the displayed value
 can clear at its deadline before its replacement arrives.
 
+### Count exceptions and enforce sampling gaps
+
+[Freezer Checks](../examples/delivery/temperature-conditions.json) uses the
+same publisher workflow with workspace `temperature-conditions`, target
+`overview` and input `air`. It requests a mean and an exception count. Both
+require at least three samples in the last minute and a maximum gap of 25
+seconds. The example adds these fields to the exception binding's measure:
+
+```json
+{
+  "statistic": "outside-count",
+  "range": {"lower": "-20.00", "upper": "-16.00"},
+  "window": {"durationMs": 60000, "minSamples": 3, "maxGapMs": 25000}
+}
+```
+
+The endpoints are allowed. For example, at ages 45, 25 and 5 seconds,
+`-20.00`, `-16.00` and `-18.00` produce **0 samples** outside the range.
+A subsequent `-14.00` adds one exception. The count is per observation;
+consecutive exceptions each count. It does not measure time spent outside
+the range. Keep the source unit and precision in the descriptor so a peer
+can check the exact thresholds. The count itself is an unsigned integer
+string. Use `exceptions` when issuing a read credential for just the count.
+
+`maxGapMs` is optional on elapsed statistics. It applies from the start of
+the window to the first sample, between samples, and from the newest sample
+to now. If any gap is too large, the statistic is **Unavailable**, even if
+the minimum count is satisfied. The current reading has its own freshness
+deadline and can remain available. Consumers trust the owner to check gaps
+between samples, since individual timestamps stay on the owner.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer

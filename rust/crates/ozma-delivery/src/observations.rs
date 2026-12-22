@@ -42,6 +42,26 @@ fn aggregate(values: &[i128], m: &Value) -> Option<String> {
         return None;
     }
     let result = match m["statistic"].as_str()? {
+        "outside-count" => {
+            let bound = |key: &str| {
+                let s = m["range"][key].as_str()?;
+                if !valid_amount(s, m) {
+                    return None;
+                }
+                s.replace('.', "").parse::<i128>().ok()
+            };
+            let (lower, upper) = (bound("lower")?, bound("upper")?);
+            if lower > upper {
+                return None;
+            }
+            return Some(
+                values
+                    .iter()
+                    .filter(|&&v| v < lower || v > upper)
+                    .count()
+                    .to_string(),
+            );
+        }
         "minimum" => *values.iter().min()?,
         "maximum" => *values.iter().max()?,
         "mean" => {
@@ -96,6 +116,14 @@ pub fn checked_expiry(m: &Value, reading: &Value) -> Option<u64> {
             return None;
         }
         end = end.min(first.checked_add(w["durationMs"].as_u64()?)?);
+        if let Some(gap) = w.get("maxGapMs") {
+            let gap = gap.as_u64()?;
+            let start = now()?.saturating_sub(w["durationMs"].as_u64()?);
+            if first.saturating_sub(start) > gap || stamp - first > gap.checked_mul(count - 1)? {
+                return None;
+            }
+            end = end.min(stamp.checked_add(gap)?);
+        }
     }
     (end > now()? && reading["expiresAtMs"] == end).then_some(end)
 }
@@ -137,10 +165,19 @@ pub fn read(db: &Connection, user: &str, app: &str, pin: &str, b: &Value) -> Res
                         .map_err(|_| 503u16)?;
                     let mut values = Vec::with_capacity(limit as usize);
                     let mut first = stamp;
+                    let gap = b["measure"]["window"]["maxGapMs"].as_u64();
+                    let mut retry = None;
                     for row in rows {
                         let (text, time) = row.map_err(|_| 503u16)?;
                         if time <= cutoff {
                             break;
+                        }
+                        if let Some(g) = gap {
+                            if first.saturating_sub(time) > g && retry.is_none() {
+                                // Once the left edge is close enough to the newer sample,
+                                // the older half of this gap is outside the window.
+                                retry = Some(first.saturating_add(duration).saturating_sub(g));
+                            }
                         }
                         first = time;
                         if !valid_amount(&text, &b["measure"]) {
@@ -152,6 +189,23 @@ pub fn read(db: &Connection, user: &str, app: &str, pin: &str, b: &Value) -> Res
                         return Ok(result);
                     }
                     if duration > 0 {
+                        if let Some(g) = gap {
+                            end = end.min(stamp.saturating_add(g));
+                            if end <= now().ok_or(503u16)? {
+                                return Ok(result);
+                            }
+                            if first.saturating_sub(cutoff) > g {
+                                retry.get_or_insert(
+                                    first.saturating_add(duration).saturating_sub(g),
+                                );
+                            }
+                            if let Some(at) = retry {
+                                if at < end {
+                                    result["retryAtMs"] = json!(at);
+                                }
+                                return Ok(result);
+                            }
+                        }
                         end = end.min(first.saturating_add(duration));
                         result["firstObservedAtMs"] = json!(first);
                         result["sampleCount"] = json!(values.len());

@@ -184,7 +184,10 @@ def linked_values(plan):
         if reading.get("type") == "money" and reading["value"] is not None:
             text = f"{reading['measure']['currency']} {text} · {reading['measure']['period']}"
         elif reading.get("type") == "quantity" and reading["value"] is not None:
-            text = f"{text} {reading['measure']['unit']}"
+            if reading['measure'].get('statistic') == 'outside-count':
+                text = f"{text} {'sample' if text == '1' else 'samples'}"
+            else:
+                text = f"{text} {reading['measure']['unit']}"
         prefix = f"{reading['label']}: "
         suffix = f" · {'Remote' if reading.get('provider') == 'remote' else 'At open'} · v{reading['version']}"
         label = Gtk.Label(label=prefix + str(text) + suffix, wrap=True)

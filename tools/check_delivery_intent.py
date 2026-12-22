@@ -674,6 +674,28 @@ def check_routing(owner, origin, budget, budget_url, out):
         return image, pin
 
     _, operations_pin = install(consumer, "operations")
+    conditions = owner.parent / "conditions.ozro"
+    condition_pin = bundle(
+        conditions,
+        json.loads((SDK / "examples/delivery/temperature-conditions.json").read_text()),
+    )["pin"]
+    admit(
+        consumer,
+        conditions,
+        condition_pin,
+        ["temperature-conditions"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    _, condition_token = issue(
+        consumer,
+        "alice",
+        "temperature-conditions",
+        "overview",
+        "air",
+        180,
+        publish=True,
+    )
     monitor = owner.parent / "monitor.ozro"
     definition = json.loads(
         (SDK / "examples/delivery/temperature-window.json").read_text()
@@ -961,6 +983,51 @@ def check_routing(owner, origin, budget, budget_url, out):
                     timeout=8500,
                 )
                 page.screenshot(path=out / "window-web.png")
+                page.locator("aside.oz-sidebar").get_by_text("Freezer Checks").click()
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["Unavailable"] * 3
+                )
+                now = time.time_ns() // 1000000
+
+                def publish_sample(age, value):
+                    owner_request(
+                        "POST",
+                        "/observations",
+                        dict(
+                            publisher="freezer-3-probe",
+                            observedAtMs=now - age,
+                            quality="good",
+                            value=value,
+                        ),
+                        endpoint=url,
+                        auth=dict(headers, Authorization="Bearer " + condition_token),
+                    )
+
+                for age, value in [
+                    (45000, "-20.00"),
+                    (25000, "-16.00"),
+                    (5000, "-18.00"),
+                ]:
+                    publish_sample(age, value)
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-18.00 Cel", "-18.00 Cel", "0 samples"]
+                )
+                publish_sample(1000, "-14.00")
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-14.00 Cel", "-17.00 Cel", "1 sample"]
+                )
+                publish_sample(100, "-21.00")
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-21.00 Cel", "-17.80 Cel", "2 samples"]
+                )
+                condition_plan = page.evaluate(
+                    "async () => (await fetch('/plan?app=temperature-conditions')).json()"
+                )
+                assert (
+                    "2 samples"
+                    in linked_values(condition_plan).get_last_child().get_text()
+                )
+                page.screenshot(path=out / "conditions-web.png")
                 publish(0, "-18.50")
                 page.locator("aside.oz-sidebar").get_by_text(
                     "Operations", exact=True
@@ -986,6 +1053,12 @@ def check_routing(owner, origin, budget, budget_url, out):
                             "remote",
                             "Project Workspace",
                             "document.querySelector('.oz-readings dd')?.textContent==='AUD 7300.50 · 2026-Q4' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
+                            [],
+                        ),
+                        (
+                            "conditions",
+                            "Freezer Checks",
+                            "document.querySelectorAll('.oz-readings dd')[2]?.textContent==='2 samples'",
                             [],
                         ),
                         (

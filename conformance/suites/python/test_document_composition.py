@@ -1076,6 +1076,12 @@ def test_decimal_schemas():
         (s["$id"], Resource.from_contents(s)) for s in schemas
     )
     validator = Draft202012Validator(schemas[0], registry=registry)
+    conditions = json.loads(
+        (sdk / "examples/delivery/temperature-conditions.json").read_text()
+    )[0]
+    validator.validate(conditions)
+    del conditions["bindings"][-1]["measure"]["range"]
+    assert not validator.is_valid(conditions)
     window = json.loads(
         (sdk / "examples/delivery/temperature-window.json").read_text()
     )[0]
@@ -1436,6 +1442,307 @@ def test_window_retention_boundary(tmp_path, native):
             assert db.execute(
                 "SELECT count(*) FROM observation_history"
             ).fetchone() == (3,)
+
+
+def test_sampling_gap_boundaries(tmp_path, monkeypatch):
+    from ozma_sdk.delivery import connect
+    from ozma_sdk.observations import publish, read
+    from ozma_sdk.workspace_access import issue
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-conditions.json"
+        ).read_text()
+    )[0]
+    root, image = tmp_path / "host", tmp_path / "conditions.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root, image, pin, [app["id"]], ["alice"], capabilities=["workspace", "document"]
+    )
+    _, token = issue(root, "alice", app["id"], "overview", "air", 60, publish=True)
+    start = time.time_ns() // 1_000_000
+    monkeypatch.setattr(time, "time_ns", lambda: (start + offset) * 1_000_000)
+    db = connect(root)
+    try:
+        for offset, value in [(0, "-20.00"), (25000, "-16.00"), (30000, "-16.01")]:
+            publish(
+                db,
+                token,
+                dict(
+                    value=value,
+                    publisher="freezer-3-probe",
+                    quality="good",
+                    observedAtMs=start + offset,
+                ),
+            )
+        for offset, expected in [
+            (34999, None),
+            (35000, "0"),
+            (54999, "0"),
+            (55000, None),
+        ]:
+            result = read(db, "alice", app["id"], pin, app["bindings"][-1])
+            assert result["value"] == expected
+    finally:
+        db.close()
+
+
+def test_outside_count_contract():
+    from ozma_sdk.delivery_intent import compose_workspace
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-window.json"
+        ).read_text()
+    )[0]
+    low = app["bindings"][1]
+    measure = dict(
+        low["measure"],
+        statistic="outside-count",
+        range={"lower": "-20.00", "upper": "-16.00"},
+    )
+    compose_workspace(
+        dict(
+            app, bindings=[app["bindings"][0], dict(low, id="outside", measure=measure)]
+        )
+    )
+    for invalid_range in (
+        {"lower": "-16.00", "upper": "-20.00"},
+        {"lower": -20, "upper": "-16.00"},
+        {"lower": "-20", "upper": "-16.00"},
+        {"lower": "-20.00", "upper": "-16.00", "extra": 1},
+    ):
+        with pytest.raises(ValueError):
+            compose_workspace(
+                dict(
+                    app,
+                    bindings=[
+                        app["bindings"][0],
+                        dict(low, measure=dict(measure, range=invalid_range)),
+                    ],
+                )
+            )
+    for invalid in (
+        dict(window=dict(measure["window"], maxGapMs=0)),
+        dict(window=dict(measure["window"], maxGapMs=True)),
+        dict(window=dict(measure["window"], maxGapMs=60001)),
+    ):
+        with pytest.raises(ValueError):
+            compose_workspace(
+                dict(
+                    app,
+                    bindings=[
+                        app["bindings"][0],
+                        dict(low, measure=dict(measure, **invalid)),
+                    ],
+                )
+            )
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_publisher_outside_count(tmp_path, native):
+    from ozma_sdk.workspace_access import issue
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-window.json"
+        ).read_text()
+    )[0]
+    source = app["bindings"][0]
+    outside = dict(app["bindings"][1], id="outside-count", label="Outside")
+    outside["measure"] = dict(
+        outside["measure"],
+        statistic="outside-count",
+        range={"lower": "-20.00", "upper": "-16.00"},
+        window={"durationMs": 10000, "minSamples": 1, "maxGapMs": 5000},
+    )
+    app["bindings"] = [source, outside]
+    root = tmp_path / "host"
+    image = tmp_path / "outside.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root, image, pin, [app["id"]], ["alice"], capabilities=["workspace", "document"]
+    )
+    _, token = issue(root, "alice", app["id"], "overview", "air", 120, publish=True)
+    path = "/plan?app=temperature-window&surface=overview&view=readings&since="
+    with serve(root, native) as host:
+        now = time.time_ns() // 1000000
+
+        def send(age, value):
+            call(
+                host,
+                "/observations",
+                method="POST",
+                body=dict(
+                    publisher="freezer-3-probe",
+                    observedAtMs=now - age,
+                    quality="good",
+                    value=value,
+                ),
+                Authorization="Bearer " + token,
+            )
+
+        send(8000, "-20.00")
+        assert call(host, path + "initial", "alice")["readings"][1]["value"] is None
+        send(4000, "-16.00")
+        send(2000, "-19.00")
+        assert call(host, path + "initial", "alice")["readings"][1]["value"] == "0"
+        send(1000, "-20.01")
+        send(100, "-15.99")
+        result = call(host, path + "initial", "alice")
+        reading = result["readings"][1]
+        assert reading["value"] == "2"
+        assert reading["type"] == "quantity"
+        assert (
+            reading["measure"]["unit"] == "Cel" and reading["measure"]["precision"] == 5
+        )
+        assert reading["sampleCount"] == 5
+        assert reading["expiresAtMs"] == now + 2000
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_remote_condition_count(tmp_path, native):
+    from ozma_sdk.workspace_access import issue
+    from ozma_sdk.delivery import stage_provider
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-conditions.json"
+        ).read_text()
+    )[0]
+    for b in app["bindings"][1:]:
+        b["measure"]["window"] = dict(durationMs=12000, minSamples=3, maxGapMs=5000)
+
+    def install(name):
+        root = tmp_path / name
+        init(root, 10)
+        image = tmp_path / (name + ".ozro")
+        pin = bundle(image, [dict(app, id=name)])["pin"]
+        admit(
+            root, image, pin, [name], ["alice"], capabilities=["workspace", "document"]
+        )
+        return root, pin
+
+    owner, other = install("probe")
+    consumer, pin = install("site")
+    stage_provider(consumer, owner / (other + ".ozro"), other, "probe")
+    _, reader = issue(owner, "alice", "probe", "overview", "exceptions", 120)
+    _, writer = issue(owner, "alice", "probe", "overview", "air", 120, publish=True)
+    secret = tmp_path / "count.token"
+    secret.touch(mode=0o600)
+    secret.write_text(reader)
+    with serve(owner, not native) as remote:
+        route = dict(
+            principal="alice",
+            workspace="site",
+            surface="overview",
+            binding="exceptions",
+            pin=pin,
+            origin=f"http://127.0.0.1:{remote.server_port}",
+            tokenFile=secret.name,
+            maxBytes=8192,
+            provider=dict(
+                workspace="probe", surface="overview", binding="exceptions", pin=other
+            ),
+        )
+        config = tmp_path / "routes.json"
+        config.write_text(
+            json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=[route]))
+        )
+        with serve(consumer, native, workspace_routes=config) as local:
+            now = time.time_ns() // 1000000
+
+            def send(age, value):
+                call(
+                    remote,
+                    "/observations",
+                    method="POST",
+                    body=dict(
+                        publisher="freezer-3-probe",
+                        value=value,
+                        quality="good",
+                        observedAtMs=now - age,
+                    ),
+                    Authorization="Bearer " + writer,
+                )
+
+            for age, value in [
+                (10000, "-20.01"),
+                (6000, "-16.00"),
+                (2000, "-20.00"),
+                (100, "-18.00"),
+            ]:
+                send(age, value)
+            path = "/plan?app=site&surface=overview&view=readings&binding=exceptions&since="
+            result = call(local, path + "initial", "alice")
+            (only,) = result["readings"]
+            assert (
+                only["value"] == "1"
+                and only["provider"] == "remote"
+                and only["expiresAtMs"] == now + 2000
+            )
+            assert call(local, path + result["cursor"], "alice", expected=204) == b""
+            time.sleep(max(0, (now + 2050 - time.time_ns() // 1000000) / 1000))
+            changed = call(local, path + result["cursor"], "alice")["readings"][0]
+            assert changed["value"] == "0" and changed["expiresAtMs"] == now + 4900
+            assert changed["version"] == only["version"]
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_gap_recovery_without_publication(tmp_path, native):
+    from ozma_sdk.workspace_access import issue
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-conditions.json"
+        ).read_text()
+    )[0]
+    for b in app["bindings"][1:]:
+        b["measure"]["window"] = dict(durationMs=10000, minSamples=3, maxGapMs=5000)
+    root = tmp_path / "host"
+    image = tmp_path / "conditions.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root, image, pin, [app["id"]], ["alice"], capabilities=["workspace", "document"]
+    )
+    _, token = issue(root, "alice", app["id"], "overview", "air", 120, publish=True)
+    path = (
+        "/plan?app=temperature-conditions&surface=overview&view=readings&watch=1&since="
+    )
+    with serve(root, native) as host:
+        now = time.time_ns() // 1000000
+        for age in [9500, 3200, 1600, 100]:
+            call(
+                host,
+                "/observations",
+                method="POST",
+                body=dict(
+                    publisher="freezer-3-probe",
+                    value="-18.00",
+                    quality="good",
+                    observedAtMs=now - age,
+                ),
+                Authorization="Bearer " + token,
+            )
+        first = call(host, path + "initial", "alice")
+        assert [r["value"] for r in first["readings"]] == ["-18.00", None, None]
+        if not native:
+            time.sleep(max(0, (now + 1830 - time.time_ns() // 1000000) / 1000))
+        full = call(host, path + first["cursor"], "alice")
+        assert [r["value"] for r in full["readings"]] == ["-18.00", "-18.00", "0"]
+        assert full["readings"][-1]["expiresAtMs"] == now + 4900
+        if not native:
+            time.sleep(max(0, (now + 4930 - time.time_ns() // 1000000) / 1000))
+        stale = call(host, path + full["cursor"], "alice")
+        assert [r["value"] for r in stale["readings"]] == ["-18.00", None, None]
 
 
 def test_publisher_watch_and_expiry(tmp_path):
