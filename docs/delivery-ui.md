@@ -101,6 +101,19 @@ reconnecting requests fresh values. Revocation takes effect on the next check;
 this is polling, not an immediate invalidation channel. The separate GTK label
 helper renders a snapshot supplied by its caller and has no refresh scheduler.
 
+For conditional refresh, append `&since=initial` to the readings URL. The
+response includes an opaque `cursor`. Send that value as `since` on the next
+check while the displayed readings are still available. Both hosts recheck
+grants and compare the latest scoped OzmaDelta points in the same read
+transaction. The cursor covers the principal, package pin, target resource
+and ordered authorized sources. An unchanged cursor returns HTTP 204 before
+loading any spreadsheet payload. An unrelated surface write does not invalidate
+it. Any source save, even to another cell, can trigger a full reading response.
+An empty `readings` array replaces previous values after source revocation.
+Discard the cursor when clearing the display, including on network failure.
+The cursor is a cache validator and confers no authority. Writers must commit
+state and its ledger point together through the delivery API.
+
 The `org.ozma.workspace-cell/1` intent requires transient display. The target
 document and its device copy omit the reading.
 

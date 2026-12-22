@@ -1,5 +1,6 @@
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub type Reply = (u16, &'static str, Vec<u8>, Vec<(String, String)>);
@@ -137,9 +138,36 @@ pub fn dispatch(
                 return Err(502);
             }
             let mut scope = json!({"id":appid,"title":app["title"],"revision":revision,"application":app["application"],"intent":app["intent"],"selected":id,"surfaces":surfaces});
+            let mut cursor = None;
             if let Some(bindings) = app["composition"]["bindings"].as_array() {
                 if bindings.len() > 16 {
                     return Err(502);
+                }
+                if let (Some("readings"), Some(since)) = (param("view"), param("since")) {
+                    // Preserve binding order for identical cursors on both hosts.
+                    let mut heads: Vec<(&str, Option<String>)> = Vec::new();
+                    for b in bindings {
+                        let source = b["source"].as_str().ok_or(502u16)?;
+                        let Some(source_id) = authorized.get(source) else {
+                            continue;
+                        };
+                        if heads.iter().any(|(s, _)| *s == source)
+                            || !b["targets"]
+                                .as_array()
+                                .is_some_and(|ts| ts.iter().any(|t| t == id))
+                        {
+                            continue;
+                        }
+                        let scope = json!([user, source_id]).to_string();
+                        let head=db.query_row("SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",[scope],|r|r.get(0)).optional().map_err(|_|503u16)?;
+                        heads.push((source, head));
+                    }
+                    let identity = json!([user, pin, resource, heads]).to_string();
+                    let current = format!("{:x}", Sha256::digest(identity.as_bytes()));
+                    if since == current {
+                        return Ok(response(204, "application/octet-stream", vec![], vec![]));
+                    }
+                    cursor = Some(current);
                 }
                 let mut snapshots = std::collections::HashMap::new();
                 for b in bindings {
@@ -182,10 +210,11 @@ pub fn dispatch(
                 }
             }
             if param("view") == Some("readings") {
-                return Ok(json_reply(
-                    200,
-                    json!({"principal":user,"pin":pin,"revision":rev,"app":target,"readings":readings}),
-                ));
+                let mut result = json!({"principal":user,"pin":pin,"revision":rev,"app":target,"readings":readings});
+                if let Some(cursor) = cursor {
+                    result["cursor"] = json!(cursor);
+                }
+                return Ok(json_reply(200, result));
             }
             workspace = Some(scope);
             app = child;

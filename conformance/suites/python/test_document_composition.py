@@ -58,6 +58,39 @@ def test_workspace_bindings():
             compose_workspace({**PROJECT, "surfaces": parts})
 
 
+def test_reading_cursor_survives_host_switch(tmp_path):
+    root = tmp_path / "host"
+    init(root, 10)
+    image = tmp_path / "work.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    admit(
+        root, image, pin, ["project"], ["alice"], capabilities=["workspace", "document"]
+    )
+    path = "/plan?app=project&surface=overview&view=readings&since="
+
+    def save(host, surface, version):
+        plan = call(host, "/plan?app=project&surface=" + surface, "alice")
+        payload = dict(
+            principal="alice",
+            revision=plan["revision"],
+            version=version,
+            value='{"files":[]}',
+        )
+        call(host, "/state/" + plan["app"]["id"], "alice", "PUT", payload)
+
+    with serve(root, False) as host:
+        save(host, "budget", 0)
+        cursor = call(host, path + "initial", "alice")["cursor"]
+    with serve(root, True) as host:
+        save(host, "design", 0)
+        assert call(host, path + cursor, "alice", expected=204) == b""
+        save(host, "budget", 1)
+        changed = call(host, path + cursor, "alice")
+        assert changed["readings"][0]["version"] == 2
+    with serve(root, False) as host:
+        assert call(host, path + changed["cursor"], "alice", expected=204) == b""
+
+
 @pytest.mark.parametrize("native", [False, True])
 def test_workspace_grants(tmp_path, native):
     root = tmp_path / "host"
@@ -86,6 +119,18 @@ def test_workspace_grants(tmp_path, native):
             readings=overview["readings"],
         )
         budget = call(host, path + "&surface=budget", "alice")
+        changes = path + "&surface=overview&view=readings&since="
+        initial = call(host, changes + "initial", "alice")
+        cursor = initial.pop("cursor")
+        assert initial == compact and len(cursor) == 64
+        assert call(host, changes + cursor, "alice", expected=204) == b""
+        assert call(host, changes + cursor, "bob")["cursor"] != cursor
+        assert (
+            call(host, changes.replace("overview", "briefing") + cursor, "alice")[
+                "cursor"
+            ]
+            != cursor
+        )
         assert overview["workspace"]["selected"] == "overview"
         assert budget["app"]["surface"] == "spreadsheet"
         assert not any(a["id"].startswith("surface-") for a in overview["apps"])
@@ -101,6 +146,8 @@ def test_workspace_grants(tmp_path, native):
         call(host, state, "alice", "PUT", payload, 409)
         payload["revision"] = budget["revision"]
         assert call(host, state, "alice", "PUT", payload)["version"] == 1
+        changed = call(host, changes + cursor, "alice")
+        assert changed["cursor"] != cursor and changed["readings"][0]["version"] == 1
         assert overview["readings"][0]["value"] is None
         assert budget["workspace"]["documentSlot"] == "primary"
         assert "readings" not in call(host, path + "&surface=design", "alice")
@@ -153,7 +200,11 @@ def test_workspace_grants(tmp_path, native):
             "--app",
             "project",
         ]
+        current = call(host, changes + cursor, "alice")
+        assert current["readings"][0]["value"] == "0"
+        assert call(host, changes + current["cursor"], "alice", expected=204) == b""
         subprocess.run(revoke + ["--surface", "budget"], check=True)
+        assert call(host, changes + current["cursor"], "alice")["readings"] == []
         assert (
             call(host, path + "&surface=overview&view=readings", "alice")["readings"]
             == []

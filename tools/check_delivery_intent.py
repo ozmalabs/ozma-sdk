@@ -436,7 +436,7 @@ def check(root, url, out):
         paper = page.locator(".oz-paper")
         original = paper.element_handle()
         # Keep an unsaved edit through the refresh by delaying the owner receipt.
-        page.evaluate('''() => {
+        page.evaluate("""() => {
             const original = window.fetch;
             const gate = new Promise(resolve => window.releaseWrite = resolve);
             window.fetch = async (...args) => {
@@ -447,14 +447,24 @@ def check(root, url, out):
                 }
                 return original(...args);
             };
-        }''')
+        }""")
         paper.fill("Still editing")
-        expect(page.locator('body')).to_have_attribute('data-holding-write','true')
+        expect(page.locator("body")).to_have_attribute("data-holding-write", "true")
         expect(page.locator(".oz-readings dd")).to_have_text("73", timeout=16000)
         assert original.evaluate("node => node.isConnected")
         expect(paper).to_have_text("Still editing")
-        page.evaluate('window.releaseWrite()')
+        page.evaluate("window.releaseWrite()")
         expect(page.locator(".oz-office-status")).to_have_text("Saved")
+        reading = page.locator(".oz-readings dd").element_handle()
+        with page.expect_response(
+            lambda r: "view=readings&since=" in r.url and r.status == 204, timeout=16000
+        ):
+            pass
+        assert reading.evaluate('node => node.isConnected && node.textContent === "73"')
+        page.context.set_offline(True)
+        expect(page.locator(".oz-readings dd")).to_have_count(0)
+        page.context.set_offline(False)
+        expect(page.locator(".oz-readings dd")).to_have_text("73")
         with sqlite3.connect(root / "host.sqlite") as db:
             db.execute(
                 "DELETE FROM grants WHERE name=? AND app=?",

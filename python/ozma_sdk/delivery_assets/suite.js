@@ -76,7 +76,11 @@
       surface: workspace.selected,
       view: "readings",
     });
-    let timer, active;
+    let timer, active, cursor;
+    function clearReadings() {
+      cursor = null;
+      draw([]);
+    }
     function pause() {
       clearTimeout(timer);
       active?.abort();
@@ -85,7 +89,7 @@
     async function refresh() {
       pause();
       if (document.hidden || !navigator.onLine) {
-        draw([]);
+        clearReadings();
         return;
       }
       const controller = (active = new AbortController());
@@ -94,11 +98,13 @@
         Math.min(interval, 10000),
       );
       try {
+        url.searchParams.set("since", cursor || "initial");
         const next = await request(url, {
           signal: controller.signal,
           cache: "no-store",
         });
         if (active !== controller) return;
+        if (next === null && cursor) return;
         if (
           next.principal !== plan.principal ||
           next.pin !== plan.pin ||
@@ -111,9 +117,10 @@
           return;
         }
         draw(next.readings);
+        cursor = /^[a-f0-9]{64}$/.test(next.cursor) ? next.cursor : null;
       } catch (e) {
         if (active !== controller) return;
-        draw([]);
+        clearReadings();
         if ([401, 403, 404].includes(e.status)) stop();
       } finally {
         clearTimeout(deadline);

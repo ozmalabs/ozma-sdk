@@ -395,7 +395,8 @@ class Handler(BaseHTTPRequestHandler):
             self.db.execute("DELETE FROM events WHERE id<=?", (event - 10000,))
         self.send_response(status)
         self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
+        if status != 204:
+            self.send_header("Content-Length", str(len(body)))
         self.send_header(
             "Cache-Control",
             "public, max-age=31536000, immutable" if public else "private, no-store",
@@ -577,6 +578,35 @@ class Handler(BaseHTTPRequestHandler):
                             m["id"]: m["target"] for m in app["composition"]["members"]
                         }
                         visible = {s["id"] for s in allowed}
+                        query = parse_qs(url.query)
+                        cursor = None
+                        if query.get("view") == ["readings"] and "since" in query:
+                            # The same read transaction covers grants, ledger heads and values.
+                            heads = {}
+                            for binding in bindings:
+                                src = binding["source"]
+                                if (
+                                    selected["id"] not in binding["targets"]
+                                    or src not in visible
+                                    or src in heads
+                                ):
+                                    continue
+                                scope = encode([self.user, sources[src]]).decode()
+                                head = self.db.execute(
+                                    "SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",
+                                    (scope,),
+                                ).fetchone()
+                                heads[src] = head[0] if head else None
+                            identity = [
+                                self.user,
+                                self.pin,
+                                selected["resource"],
+                                list(heads.items()),
+                            ]
+                            cursor = hashlib.sha256(encode(identity)).hexdigest()
+                            if query["since"] == [cursor]:
+                                self.db.commit()
+                                return self.reply(204, b"", "application/octet-stream")
                         if any(b["source"] == selected["id"] for b in bindings):
                             workspace["workspace"]["documentSlot"] = "primary"
                         snapshots = {}
@@ -609,7 +639,8 @@ class Handler(BaseHTTPRequestHandler):
                                     ),
                                 )
                             )
-                        if readings:workspace['readings']=readings
+                        if readings:
+                            workspace["readings"] = readings
                         r = image.resolve(selected["resource"])
                         app = json.loads(r.read(0, r.size))
                     elif key.startswith("surface:") or "surface" in parse_qs(url.query):
@@ -626,6 +657,7 @@ class Handler(BaseHTTPRequestHandler):
                                 revision=r.revision,
                                 app=app["id"],
                                 readings=workspace.get("readings", []),
+                                **({"cursor": cursor} if cursor else {}),
                             ),
                         )
                     return self.reply(
