@@ -190,6 +190,9 @@ pub fn dispatch(
     {
         return Err(403);
     }
+    if method == "POST" && target == "/maintenance/control" {
+        return crate::incidents::control(db, user, body);
+    }
     if method == "POST" && target == "/incidents/ack" {
         return crate::incidents::acknowledge(db, user, body);
     }

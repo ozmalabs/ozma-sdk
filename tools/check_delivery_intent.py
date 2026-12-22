@@ -695,6 +695,29 @@ def check_routing(owner, origin, budget, budget_url, out):
     queue_scope = (consumer, "alice", "freezer-queue", "excursion")
     set_ack(*queue_scope, True)
     set_response(*queue_scope, True)
+    from ozma_sdk import maintenance_dispatch as dispatch
+    from ozma_sdk.maintenance_provider import LocalLedger
+
+    dispatch_image = owner.parent / "dispatch.ozro"
+    dispatch_pin = bundle(
+        dispatch_image,
+        json.loads((SDK / "examples/delivery/temperature-dispatch.json").read_text()),
+    )["pin"]
+    admit(
+        consumer,
+        dispatch_image,
+        dispatch_pin,
+        ["freezer-dispatch"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    dispatch_scope = (consumer, "alice", "freezer-dispatch", "excursion")
+    set_response(*dispatch_scope, True)
+    for role in ("control", "execute"):
+        dispatch.grant(*dispatch_scope, role, True)
+    _, dispatch_token = issue(
+        consumer, "alice", "freezer-dispatch", "overview", "air", 180, publish=True
+    )
     conditions = owner.parent / "conditions.ozro"
     condition_pin = bundle(
         conditions,
@@ -1053,6 +1076,49 @@ def check_routing(owner, origin, budget, budget_url, out):
                 )
                 page.screenshot(path=out / "conditions-web.png")
                 page.locator("aside.oz-sidebar").get_by_text(
+                    "Freezer Dispatch", exact=True
+                ).click()
+                for age in (45000, 25000, 5000):
+                    publish_sample(age, "-15.00", dispatch_token)
+                page.get_by_role("button", name="Suspend job", exact=True).click()
+                expect(page.locator(".oz-job")).to_have_text(
+                    "Job 3 · suspended · Attempt 0", timeout=16000
+                )
+                page.screenshot(path=out / "suspended-web.png")
+                suspended = page.evaluate(
+                    "async () => (await fetch('/plan?app=freezer-dispatch')).json()"
+                )
+
+                def job_control(body, complete):
+                    complete(
+                        owner_request(
+                            "POST", "/maintenance/control", body, endpoint=url
+                        )
+                    )
+
+                controls = linked_values(suspended, control=job_control)
+                resume = next(
+                    c
+                    for c in controls
+                    if getattr(c, "get_label", lambda: None)() == "Resume job"
+                )
+                resume.emit("clicked")
+                expect(page.locator(".oz-job")).to_have_text(
+                    "Job 3 · pending · Attempt 0", timeout=16000
+                )
+                assert (
+                    dispatch.run(
+                        *dispatch_scope,
+                        LocalLedger(owner.parent / "requests.sqlite", 64),
+                    )[0]["state"]
+                    == "completed"
+                )
+                expect(page.locator(".oz-receipt")).to_have_text(
+                    "Accepted by local-ledger", timeout=16000
+                )
+                page.screenshot(path=out / "dispatch-web.png")
+                now = time.time_ns() // 1000000
+                page.locator("aside.oz-sidebar").get_by_text(
                     "Freezer Queue", exact=True
                 ).click()
                 expect(page.locator(".oz-readings dd")).to_have_text(
@@ -1192,6 +1258,12 @@ def check_routing(owner, origin, budget, budget_url, out):
                             "sustained",
                             "Freezer Queue",
                             "document.querySelector('.oz-job')?.textContent==='Job 3 · completed · Attempt 1' && document.querySelector('.oz-incident')?.textContent==='Incident 3 · recovered · Acknowledged'",
+                            [],
+                        ),
+                        (
+                            "dispatch",
+                            "Freezer Dispatch",
+                            "document.querySelector('.oz-receipt')?.textContent==='Accepted by local-ledger'",
                             [],
                         ),
                         (

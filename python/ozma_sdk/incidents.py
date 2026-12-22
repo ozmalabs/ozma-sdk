@@ -49,6 +49,13 @@ def configure(db, app, pin):
         _configure_register(db)
     if any("queue" in b["incident"].get("response", {}) for b in policies):
         _configure_queue(db)
+    if any(
+        "dispatch" in b["incident"].get("response", {}).get("queue", {})
+        for b in policies
+    ):
+        from .maintenance_dispatch import configure as configure_dispatch
+
+        configure_dispatch(db)
     for b in policies:
         db.execute(
             "INSERT OR REPLACE INTO incident_policy VALUES(?,?,?,?,?,?,?,?)",
@@ -119,10 +126,14 @@ def _configure_queue(db):
     scope = "name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding"
     count = f"(SELECT count(*) FROM maintenance_jobs WHERE {scope})"
     capacity = "(SELECT capacity FROM maintenance_limits WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)"
-    db.execute(f"""CREATE TRIGGER IF NOT EXISTS enqueue_maintenance AFTER INSERT ON maintenance_register
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='enqueue_maintenance_v2'"
+    ).fetchone():
+        db.execute("DROP TRIGGER IF EXISTS enqueue_maintenance")
+    db.execute(f"""CREATE TRIGGER IF NOT EXISTS enqueue_maintenance_v2 AFTER INSERT ON maintenance_register
       WHEN NEW.requested IS NOT NULL AND {capacity} IS NOT NULL BEGIN
       DELETE FROM maintenance_jobs WHERE {scope} AND {count}>={capacity} AND id=(
-        SELECT min(id) FROM maintenance_jobs WHERE {scope} AND state IN ('completed','failed'));
+        SELECT min(id) FROM maintenance_jobs WHERE {scope} AND state IN ('completed','failed','cancelled'));
       INSERT INTO maintenance_jobs(name,workspace,pin,binding,id,created,state,attempt,available)
         SELECT NEW.name,NEW.workspace,NEW.pin,NEW.binding,NEW.id,NEW.requested,'pending',0,NEW.requested
         WHERE {count}<{capacity}; END""")
@@ -292,6 +303,12 @@ def latest(db, key):
             result["job"] = dict(
                 state=progress[0], attempt=progress[1], finishedAtMs=progress[2]
             )
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='dispatch_grants'"
+            ).fetchone():
+                from .maintenance_dispatch import details
+
+                result["job"].update(details(db, (*key, ident)))
     return result
 
 

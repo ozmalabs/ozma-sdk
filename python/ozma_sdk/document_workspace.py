@@ -147,7 +147,7 @@ class DocumentHeader:
         self.changed(snapshot)
 
 
-def linked_values(plan, acknowledge=None):
+def linked_values(plan, acknowledge=None, control=None):
     """Render only transient, owner-filtered readings; never request source state."""
     from .delivery_intent import CELL_VIEW
     from .command_bar import Gtk
@@ -203,6 +203,21 @@ def linked_values(plan, acknowledge=None):
         incident = reading.get("incident")
         if incident:
             if job := incident.get('job'):
+                if job.get('receipt'):
+                    root.append(Gtk.Label(label='Accepted by '+job['receipt']['provider']))
+                if control and job.get('canControl') and job['state'] in ('pending','suspended'):
+                    feedback=Gtk.Label()
+                    for action in ('suspend' if job['state']=='pending' else 'resume','cancel'):
+                        payload=dict(principal=plan['principal'],workspace=plan['workspace']['id'],pin=plan['pin'],binding=reading['id'],id=incident['id'],revision=job['revision'],action=action)
+                        button=Gtk.Button(label=action.title()+' job')
+                        def change(button,body=payload,output=feedback):
+                            button.set_sensitive(False)
+                            def complete(result):
+                                output.set_text(f"Job {result['id']} · {result['state']}" if result else 'Change unconfirmed · Refresh before retrying')
+                            control(body,complete)
+                        button.connect('clicked',change)
+                        root.append(button)
+                    root.append(feedback)
                 message = ('Queue full · Not queued' if job['state']=='full' else
                            f"Job {incident['id']} · {job['state']} · Attempt {job['attempt']}")
                 root.append(Gtk.Label(label=message, wrap=True))

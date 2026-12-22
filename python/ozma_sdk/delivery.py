@@ -678,7 +678,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             return self.reply(200, dict(version=version))
         self.user = self.identity()
-        if self.command == "POST" and self.path == "/incidents/ack":
+        if self.command == "POST" and self.path in ("/incidents/ack",'/maintenance/control'):
             from .incidents import acknowledge
 
             if (
@@ -694,6 +694,10 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers["Content-Length"])
             if not 1 <= length <= 1024:
                 raise Denied(413)
+            if self.path=='/maintenance/control':
+                from .maintenance_dispatch import control
+                self.op='maintenance.control'
+                return self.reply(200,control(self.db,self.user,json.loads(self.rfile.read(length))))
             self.op = "incident.ack"
             return self.reply(
                 200,

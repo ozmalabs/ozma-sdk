@@ -67,7 +67,11 @@ ownership across delivery hosts. `test_remote_maintenance.py` exercises the
 native client against both hosts, including private state, dropped replies,
 replay and uncertain-claim blocking. `test_worker_recovery.py` verifies
 sequenced lease recovery and all three outcome receipts across both owners.
-Legacy claims without a saved request identity require manual reconciliation. Timer-driven
+Legacy claims without a saved request identity require manual reconciliation.
+Freezer Dispatch and `test_maintenance_dispatch.py` exercise versioned provider
+selection, local receipts, scheduled reconciliation and revision-checked controls.
+The Ozagia adapter is fixture-qualified; live provider validation, direct-session
+receipt lookup and safe interruption of active work remain open. Timer-driven
 incidents, external dispatch, raw history queries and trends remain open.
 Timed quantities enforce declared age and quality
 at lookup, expire in open views and recover on refresh. Verified sensor provenance,

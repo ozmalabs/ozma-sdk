@@ -1076,6 +1076,10 @@ def test_decimal_schemas():
         (s["$id"], Resource.from_contents(s)) for s in schemas
     )
     validator = Draft202012Validator(schemas[0], registry=registry)
+    dispatch=json.loads((sdk/'examples/delivery/temperature-dispatch.json').read_text())[0]
+    validator.validate(dispatch)
+    dispatch['bindings'][-1]['incident']['response']['queue']['dispatch']['maxPerRun']=17
+    assert not validator.is_valid(dispatch)
     queued=json.loads((sdk/'examples/delivery/temperature-queue.json').read_text())[0]
     validator.validate(queued)
     queued['bindings'][-1]['incident']['response']['queue']['maxAttempts']=11

@@ -221,7 +221,7 @@ decisions and requests.
 ### Local maintenance queue
 
 `response.queue` opts into durable work in the current owner installation.
-Require exactly `schema: org.ozma.maintenance-queue/1` and four integers:
+Require `schema: org.ozma.maintenance-queue/1`, optional `dispatch` and four integers:
 `capacity` (1..256), `leaseMs` (1000..300000), `maxAttempts` (1..10) and
 `retryMs` (1000..86400000). A granted registration creates one pending job
 in the publication transaction. Its identity is the principal, workspace,
@@ -273,6 +273,27 @@ MUST replay the saved receipt without changing work, including a retry since
 claimed by another worker. Conflicting outcomes MUST fail. Retain at most one
 recovery record per credential and remove it on credential deletion. This
 protocol does not establish whether an external operation actually occurred.
+
+### Provider-bound service requests
+
+The optional `org.ozma.maintenance-dispatch/1` policy binds the queue to
+`record-service-request` with `accepted` evidence and provider `local-ledger`
+or `ozagia-console`. Require the ordered controls `suspend`, `resume`, `cancel`,
+`maxConcurrent` 1..8, `maxPerRun` 1..16 and `receiptCapacity` 1..1024. The
+capacity applies to the local provider. A provider must advertise an exact
+`org.ozma.maintenance-provider/1` match on provider, operation and evidence.
+Reject generic worker claims for these queues. Recheck separate execute and
+control grants against the current principal, workspace, pin and binding.
+
+Creation assigns a persistent random 64-hex operation ID. An
+`org.ozma.maintenance-operation/1` descriptor includes that `id`, `pin`,
+positive `job`, `provider`, `operation` and `evidence`. A provider must use
+the ID for deduplication. `org.ozma.maintenance-receipt/1` contains matching
+`id` and `provider`, `status: accepted`, a 1..128 character `reference` and
+positive `acceptedAtMs`. Reconcile ambiguous effects by lookup only. The
+owner checks the lease revision before committing a receipt. Suspension and
+cancellation cannot interrupt an in-flight effect. A suspended job may resume
+or be cancelled. A cancelled job is terminal and eligible for slot reuse.
 
 ## 3. Contract surface
 

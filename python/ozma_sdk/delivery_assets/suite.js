@@ -314,6 +314,23 @@
                 pair.append(el("span", "oz-job", job.state === "full"
                   ? "Queue full · Not queued"
                   : `Job ${incident.id} · ${job.state} · Attempt ${job.attempt}`));
+                if (job.receipt) pair.append(el('span','oz-receipt',`Accepted by ${job.receipt.provider}`));
+                if (job.canControl && ['pending','suspended'].includes(job.state)) {
+                  const feedback=el('span','oz-control-result');
+                  feedback.setAttribute('role','status');
+                  for (const action of [job.state==='pending'?'suspend':'resume','cancel']) {
+                    const body=JSON.stringify({principal:state.plan.principal,workspace:workspace.id,pin:state.plan.pin,binding:reading.id,id:incident.id,revision:job.revision,action});
+                    const control=button(`${action[0].toUpperCase()+action.slice(1)} job`,async()=>{
+                      control.disabled=true;
+                      try {
+                        const receipt=await request('/maintenance/control',{method:'POST',headers:actionHeaders,body});
+                        feedback.textContent=`Job ${receipt.id} · ${receipt.state}`;
+                      } catch {feedback.textContent='Change unconfirmed · Refresh before retrying';}
+                    });
+                    pair.append(control);
+                  }
+                  pair.append(feedback);
+                }
               }
               if (incident.maintenance) {
                 const receipt = incident.maintenance;

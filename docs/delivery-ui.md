@@ -714,6 +714,69 @@ it manually: freeing a slot will not dispatch it later. A future opening can
 reuse the oldest completed or failed slot. There is no automatic background
 worker, remote execution or notification in this profile.
 
+### Dispatch service requests through a provider
+
+[Freezer Dispatch](../examples/delivery/temperature-dispatch.json) opts into a
+provider-bound queue. Deploy the updated SDK and admit `freezer-dispatch`.
+Set up publication on `overview` / `air`. Before publishing, grant registration
+and separately choose whether Alice can administer jobs or run dispatch:
+
+```sh
+python -m ozma_sdk.incidents grant-response "$ROOT" --principal alice --workspace freezer-dispatch --binding excursion
+dispatch() {
+  python -m ozma_sdk.maintenance_dispatch "$1" "$ROOT" \
+    --principal alice --workspace freezer-dispatch --binding excursion "${@:2}"
+}
+dispatch grant --role control
+dispatch grant --role execute
+dispatch jobs
+```
+
+The helper uses Bash. Granting control shows **Suspend job**, **Resume job**
+and **Cancel job** for eligible work in the latest incident. Older retained
+jobs can be managed using `dispatch suspend --pin "$PIN" --id 3 --revision 0`
+and the analogous `resume` and `cancel` commands. Use the actual pin, job ID
+and revision from `jobs`. A stale revision returns 409 on the authenticated
+`POST /maintenance/control` endpoint. Its JSON fields are `principal`,
+`workspace`, `binding`, `pin`, `id`, `revision` and `action`. Cancellation is
+terminal and only applies to pending or suspended jobs. Work already running
+or awaiting reconciliation cannot be cancelled by this control.
+
+Run one pass or invoke `due` periodically from a trusted user timer:
+
+```sh
+dispatch run --ledger "$ROOT/service-requests.sqlite"
+dispatch due --ledger "$ROOT/service-requests.sqlite" --cpu-seconds 10 --memory-mib 256 --file-mib 64
+dispatch jobs
+dispatch revoke --role execute
+```
+
+Use one dedicated private ledger path for the queue's lifetime. `due` uses the
+SDK scheduler with `retryMs` as its interval; no timer is installed for you.
+The Unix CLI bounds process CPU time, virtual address space and individual file
+size, not total disk use. The queue limits concurrent leases and jobs per pass.
+Its local ledger refuses new operations at `receiptCapacity` and preserves
+existing evidence. A full ledger produces a failed job. Back it up and review
+capacity before deployment. Generic maintenance workers cannot claim these
+jobs. Removing the response grant withdraws both provider roles.
+
+Each accepted job stores a stable operation ID. The dispatcher first checks
+the provider for an existing receipt. If submission is interrupted, the next
+eligible pass looks up that ID without resubmitting. Unknown results stay
+unknown until evidence is available. A completed job here means the provider
+accepted the service request. It does not certify a repair.
+
+**Optional Ozagia integration:** declare `provider: "ozagia-console"` in
+`dispatch` and admit that revision separately. Supply `--ozagia FILE` instead
+of `--ledger`. The private operator JSON file contains the loopback console
+`port`, its `token` and `execute: true`. Use a dedicated project and account.
+This can launch a real agent session or create an approval request. It sends
+a fixed review request keyed by the operation ID. The adapter can reconcile
+visible approval requests; a direct session whose submission reply was lost
+may require manual inspection. Truncated request listings fail closed. The
+console controls its own storage, authorization and resource limits. Only
+fixture testing has been performed for this adapter.
+
 ### Run a worker without Python
 
 After package admission and grant provisioning, the same release binary that

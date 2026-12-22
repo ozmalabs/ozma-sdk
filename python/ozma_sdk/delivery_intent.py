@@ -143,6 +143,15 @@ DATA_CONTRACT = json.loads(DATA_BYTES)
 DATA_REVISION = hashlib.sha256(DATA_BYTES).hexdigest()
 
 
+def _valid_dispatch(policy):
+    limits={'maxConcurrent':8,'maxPerRun':16,'receiptCapacity':1024}
+    return (isinstance(policy,dict) and set(policy)=={'schema','operation','provider','evidence','controls',*limits}
+        and policy['schema']=='org.ozma.maintenance-dispatch/1'
+        and policy['operation']=='record-service-request' and policy['provider'] in ('local-ledger','ozagia-console')
+        and policy['evidence']=='accepted' and policy['controls']==['suspend','resume','cancel']
+        and all(type(policy[k]) is int and 1<=policy[k]<=limit for k,limit in limits.items()))
+
+
 def compose_workspace(source):
     """Bind an ordered set of selectable document surfaces to one package."""
 
@@ -268,8 +277,9 @@ def compose_workspace(source):
                                 "queue" in incident["response"]
                                 and (
                                     not isinstance(incident["response"]["queue"], dict)
-                                    or set(incident["response"]["queue"])
+                                    or set(incident["response"]["queue"]) - {'dispatch'}
                                     != {"schema", "capacity", "leaseMs", "maxAttempts", "retryMs"}
+                                    or ('dispatch' in incident['response']['queue'] and not _valid_dispatch(incident['response']['queue']['dispatch']))
                                     or incident["response"]["queue"].get("schema")
                                     != "org.ozma.maintenance-queue/1"
                                     or any(
