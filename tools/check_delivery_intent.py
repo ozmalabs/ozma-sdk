@@ -1104,16 +1104,36 @@ def check_routing(owner, origin, budget, budget_url, out):
                     == "Incident 3 · open · Acknowledged"
                 )
                 page.screenshot(path=out / "acknowledged-web.png")
-                from ozma_sdk.maintenance import claim, finish
-
-                lease = claim(*queue_scope)
+                worker = [
+                    os.environ["OZMA_NATIVE_DELIVERY"],
+                    "maintenance",
+                    "--root",
+                    consumer,
+                    "--principal",
+                    queue_scope[1],
+                    "--workspace",
+                    queue_scope[2],
+                    "--binding",
+                    queue_scope[3],
+                ]
+                lease = json.loads(subprocess.check_output([*worker, "claim"]))
                 expect(page.locator(".oz-job")).to_have_text(
                     "Job 3 · running · Attempt 1", timeout=16000
                 )
                 page.screenshot(path=out / "running-web.png")
-                finish(
-                    *queue_scope, lease["pin"], lease["id"], lease["token"], "completed"
+                receipt = json.loads(
+                    subprocess.check_output(
+                        [
+                            *worker,
+                            "finish",
+                            lease["pin"],
+                            str(lease["id"]),
+                            "completed",
+                        ],
+                        input=lease["token"].encode(),
+                    )
                 )
+                assert receipt["state"] == "completed" and receipt["id"] == lease["id"]
                 expect(page.locator(".oz-job")).to_have_text(
                     "Job 3 · completed · Attempt 1", timeout=16000
                 )

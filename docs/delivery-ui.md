@@ -714,6 +714,39 @@ it manually: freeing a slot will not dispatch it later. A future opening can
 reuse the oldest completed or failed slot. There is no automatic background
 worker, remote execution or notification in this profile.
 
+### Run a worker without Python
+
+After package admission and grant provisioning, the same release binary that
+serves the application can manage work locally. These one-shot commands open
+the existing `host.sqlite` directly. They start no HTTP listener and require
+no running delivery service. Use the installation owner's account; the
+`--principal` option selects a grant scope and does not authenticate the caller.
+
+```sh
+worker() {
+  ozma-delivery maintenance --root "$ROOT" --principal alice \
+    --workspace freezer-queue --binding excursion "$@"
+}
+worker jobs
+```
+
+| Command | Standard input | JSON result |
+|---|---|---|
+| `worker jobs` | None | Current jobs ordered by ID, with no lease secrets |
+| `worker claim` | None | Private lease, or `null` when no work is eligible |
+| `worker finish PIN ID OUTCOME` | Lease token on one line | Updated job receipt |
+| `worker resolve PIN ID OUTCOME` | None | Reconciled job receipt for an unknown attempt |
+
+Capture `claim` output privately and use its exact `pin` and `id`. Never log
+the lease or put its token on the command line. Supply the token on standard
+input (maximum 128 bytes including the newline). Outcomes are `completed`,
+`failed` or `retry`. Command errors return a nonzero exit status. If the
+receipt is lost, inspect `jobs` before repeating any work. Replaying a
+successful `finish` with the original token and `completed` returns the same
+retained receipt. A worker can claim in Rust and report through Python, or
+vice versa, against the **same installation**. A matching package on a
+different owner has its own leases.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer

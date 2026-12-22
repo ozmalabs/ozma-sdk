@@ -7,6 +7,8 @@ mod observations;
 mod pack;
 mod routes;
 mod state;
+mod worker;
+mod worker_cli;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use bytes::Bytes;
@@ -331,9 +333,22 @@ async fn process(
         return response(s, m, b, h);
     }
 }
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() {
+fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "maintenance")
+        && args.get(2).is_none_or(|a| a.starts_with("--"))
+    {
+        if let Err(message) = worker_cli::run(&args[2..]) {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    serve(args);
+}
+
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn serve(args: Vec<String>) {
     if args.len() != 3 && !(args.len() == 5 && args[3] == "--workspace-routes") {
         eprintln!("usage: ozma-delivery ROOT PORT [--workspace-routes FILE]");
         std::process::exit(2)
