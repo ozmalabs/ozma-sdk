@@ -1,5 +1,45 @@
 # Delivery UI design review
 
+## One application UI across hosts
+
+Define an interaction once. A host may supply reusable controls, input, window
+management and platform integration. Keep application names, task wiring, menus,
+validation and layout out of host adapters. A new host should need no changes
+when a new application uses supported capabilities. Review both surfaces with
+the same package and fixtures before declaring a feature portable.
+
+`delivery.bundle` now includes Application IR and InterfaceIntent companions for
+the ten roles in `delivery_intent.py`. The application revision identifies the
+base manifest, while the package pin and manifest revision cover the complete
+records. Admission checks the exact supported profile. The shared renderer maps
+semantic content roles to editors and checks the service read/save bindings.
+The service controls authorization. Administration declares overview only.
+The other nine declare state read and save. Older packages remain supported.
+
+This is partial intent coverage. Formatting, geometry, formulas, application
+commands, offline sync, live projections and administrative mutations still
+use the shared JS implementation. The GTK shell embeds WebKit and deliberately
+has no app code. This verifies reuse across engines, not independent native
+Widget IR rendering or full I3 qualification. Extend the shared intent and
+widget contracts before implementing another renderer. Never fork the editors.
+
+On Linux with PyGObject, GTK 4 and WebKitGTK 6.0:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.delivery_desktop https://ozma-test.hrdwrbob.net/login
+```
+
+For paired screenshots use an isolated Xvfb display, Playwright Chromium,
+Pillow with XCB, jsonschema, and a release build of ozma-delivery. Use `CHROMIUM`
+to override the Playwright executable. The test creates a disposable database,
+checks both schemas, compares web responses with owner data and checks a
+Chromium → desktop → Chromium Notes round trip with exactly two writes.
+
+```sh
+PYTHONPATH=python OZMA_NATIVE_DELIVERY="$PWD/rust/target/release/ozma-delivery" \
+  xvfb-run -a dbus-run-session -- python3 tools/check_delivery_intent.py /tmp/ozma-pairs
+```
+
 ## Findings and direction
 
 The [Nextcloud navigation guide](https://docs.nextcloud.com/server/latest/user_manual/en/webinterface.html#navigating-the-interface) separates persistent app shortcuts and identity from app-specific actions. The [ownCloud web interface](https://doc.owncloud.com/webui/next/classic_ui/webinterface.html) also uses a shared app switcher. Adopt that separation. Take the document title and page canvas from Google Docs and the compact command grouping of the Microsoft 365 simplified ribbon. Keep Ozma's admitted plan as the sole source of destinations. A shortcut must never imply access to search, sharing, or sync services the host doesn't provide.

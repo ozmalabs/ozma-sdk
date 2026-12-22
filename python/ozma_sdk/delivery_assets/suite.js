@@ -176,9 +176,44 @@
     parent.append(c);
     return c;
   }
+  // Task IDs resolve only to local, fixed adapters. The owner rechecks every request.
+  function stateEndpoint(plan, write) {
+    const a = plan.app;
+    if (a.intent || a.application) {
+      const id = write ? "save" : "inspect";
+      const task = a.application?.tasks?.[id];
+      if (task?.contract !== "org.ozma.delivery" || task.revision !== "1" ||
+          task.confirmation !== false || task.operation !== (write ? "state.put" : "state.read") ||
+          task.permissions?.length !== 1 || task.permissions[0] !== a.kind ||
+          !a.intent?.controls?.some(c => c.target === id && c.activation === "discrete") ||
+          !a.intent.tasks?.some(t => t.id === id && t.application_task === id))
+        throw new Error("Unsupported document task");
+    }
+    return `/state/${encodeURIComponent(a.id)}`;
+  }
   function renderApp(host) {
-    const a = state.plan.app,
-      kind = String(a.kind || "").toLowerCase();
+    const a = state.plan.app;
+    let kind = String(a.kind || "").toLowerCase();
+    if ("intent" in a || "application" in a) {
+      const i = a.intent, app = a.application, role = i?.content?.[0]?.role;
+      const task = app?.tasks?.inspect;
+      const adapter = new Map([
+        ['rich-text','writer'], ['spreadsheet','sheets'], ['presentation','slides'],
+        ['vector-canvas','canvas'], ['semantic-diagram','draw'], ['plain-text','notes'],
+        ['markdown-text','markdown'], ['address-book','contacts'], ['dated-events','calendar'],
+        ['operations-overview','admin'],
+      ]).get(role);
+      if (i?.schema !== "org.ozma.interface-intent/1" || i.profile_revision !== "draft-1" ||
+          app?.schema !== "org.ozma.application/1" || app.app_id !== a.id ||
+          i.application?.id !== a.id || !app.revision || i.application.revision !== app.revision ||
+          i.revision !== app.revision || i.rules?.length !== 0 || i.groups?.length !== 0 ||
+          i.controls?.[0]?.target !== "inspect" || i.tasks?.[0]?.application_task !== "inspect" ||
+          task?.contract !== "org.ozma.delivery" || task.revision !== "1" || task.confirmation !== false ||
+          task.operation !== (adapter === "admin" ? "overview" : "state.read") || adapter !== kind)
+        return notice(host, "Unsupported inspection intent.", "error");
+      kind = adapter;
+      host.dataset.intent = i.document_id;
+    }
     if (kind === "admin") {
       const c = host;
       return window.ozmaAdmin(c, state.plan, request);
@@ -406,10 +441,9 @@
       state.version = state.local.version;
       return;
     }
-    const gen = state.generation,
-      id = state.appId;
+    const gen = state.generation;
     try {
-      const data = await request(`/state/${encodeURIComponent(id)}`);
+      const data = await request(stateEndpoint(state.plan, false));
       if (gen !== state.generation) return;
       state.version = data.version;
       state.value = data.value || "";
@@ -521,7 +555,7 @@
         return true;
       }
       const result = await request(
-        `/state/${encodeURIComponent(state.appId)}`,
+        stateEndpoint(state.plan, true),
         {
           method: "PUT",
           headers: actionHeaders,

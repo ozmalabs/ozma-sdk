@@ -1,0 +1,314 @@
+"""Inspect pinned plans in two real clients. Run under Xvfb on a headless host."""
+
+import argparse
+import base64
+import http.client
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+from jsonschema import Draft202012Validator
+from playwright.sync_api import sync_playwright, expect
+from ozma_sdk.delivery import init, Host, admit, bundle
+from ozma_sdk.delivery_intent import ROLES, verify
+from ozma_sdk.delivery_desktop import window, Gtk, WebKit
+from gi.repository import GLib
+
+
+def desktop(url, creds, checks, out):
+    from PIL import ImageGrab
+
+    gtk = Gtk.Application()
+    gtk.register(None)
+    view = window(gtk, url)
+
+    def auth(_, req):
+        if req.get_host() != "127.0.0.1" or req.is_retry():
+            return False
+        req.authenticate(
+            WebKit.Credential.new(
+                "alice", creds["alice"], WebKit.CredentialPersistence.FOR_SESSION
+            )
+        )
+        return True
+
+    view.connect("authenticate", auth)
+    view.get_settings().set_enable_write_console_messages_to_stdout(True)
+    initial = GLib.MainLoop()
+    view.connect(
+        "load-changed",
+        lambda _, event: initial.quit() if event == WebKit.LoadEvent.FINISHED else None,
+    )
+    view.load_uri(url)
+    GLib.timeout_add_seconds(15, initial.quit)
+    initial.run()
+
+    def until(script):
+        loop = GLib.MainLoop()
+        result = []
+
+        def done(view, task, *_):
+            try:
+                ok = view.evaluate_javascript_finish(task).to_boolean()
+            except GLib.Error:
+                ok = False
+            if ok:
+                result.append(True)
+                loop.quit()
+            elif not result:
+                GLib.timeout_add(100, attempt)
+
+        def attempt():
+            view.evaluate_javascript(script, -1, None, None, None, done, None)
+            return False
+
+        timer = GLib.timeout_add_seconds(10, loop.quit)
+        attempt()
+        loop.run()
+        if not result:
+            ImageGrab.grab(bbox=(0, 0, 1100, 720), xdisplay="").save(
+                out / "failure.png"
+            )
+            raise RuntimeError(script)
+        GLib.source_remove(timer)
+
+    for name, title, probe in checks:
+        until(
+            f"""(()=>{{const b=[...document.querySelectorAll('.oz-sidebar button')].find(b=>b.textContent==={json.dumps(title)});if(!b||b.closest('[inert]'))return false;b.click();return true}})()"""
+        )
+        if name == "admin":
+            until(
+                "(()=>{let b=document.querySelector('.oa-tabs button:nth-child(4)');if(!b)return false;b.click();return true})()"
+            )
+        until(probe)
+        loop = GLib.MainLoop()
+        GLib.timeout_add(160, loop.quit)
+        loop.run()
+        ImageGrab.grab(bbox=(0, 0, 1100, 720), xdisplay="").save(
+            out / f"{name}-desktop.png"
+        )
+        if name == "notes":
+            until(
+                """(()=>{const area=document.querySelector('.oz-editor'); if(area.value!=='Inspect notes from Chromium')return false;area.value='Saved from desktop';area.dispatchEvent(new Event('input'));return true})()"""
+            )
+            until(
+                """document.querySelector('.oz-save-status').textContent==='Saved' """
+            )
+    view.get_root().close()
+
+
+SDK = Path(__file__).resolve().parents[1]
+SCHEMAS = {
+    key: Draft202012Validator(
+        json.loads(
+            (SDK / "spec/schemas/display" / f"{file}-draft-1.schema.json").read_text()
+        )
+    )
+    for key, file in [("application", "application"), ("intent", "interface-intent")]
+}
+
+
+def fixture(root):
+    init(root, 10)
+    with Host(root, 0):
+        pass
+    for name in ("office", "draw", "admin"):
+        apps = json.loads((SDK / f"examples/delivery/{name}.json").read_text())
+        image = root.parent / name
+        pin = bundle(image, apps)["pin"]
+        admit(root, image, pin, [a["id"] for a in apps], ["alice"], capabilities=ROLES)
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ozma_sdk.delivery",
+            "admin-policy",
+            root,
+            "--user",
+            "alice",
+        ],
+        check=True,
+    )
+    with sqlite3.connect(root / "host.sqlite") as db:
+        for name in ROLES.keys() - {"admin"}:
+            marker = "Inspect " + name
+            data = {
+                "writer": {"runs": [{"text": marker}]},
+                "sheets": {"cells": [[marker]]},
+                "slides": {
+                    "slides": [
+                        {
+                            "title": marker,
+                            "body": "Shared content",
+                            "background": "#ffffff",
+                            "accent": "#006655",
+                        }
+                    ]
+                },
+                "canvas": {
+                    "items": [
+                        {
+                            "id": "a",
+                            "type": "text",
+                            "x": 60,
+                            "y": 60,
+                            "w": 200,
+                            "h": 50,
+                            "text": marker,
+                            "fill": "#006655",
+                            "visible": True,
+                        }
+                    ]
+                },
+                "draw": {
+                    "nodes": [
+                        {
+                            "id": "a",
+                            "label": marker,
+                            "x": 80,
+                            "y": 80,
+                            "w": 160,
+                            "h": 70,
+                        }
+                    ],
+                    "edges": [],
+                },
+            }
+            value = (
+                json.dumps({"files": [{"name": marker, "data": data[name]}]})
+                if name in data
+                else json.dumps([{"label": marker, "value": "2026-12-22"}])
+                if name in ("contacts", "calendar")
+                else marker
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO state VALUES(?,?,1,?)", ("alice", name, value)
+            )
+
+
+def check(root, url, out):
+    creds = json.loads((root / "accounts.json").read_text())
+    port = urlsplit(url).port
+
+    def api(path, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request(
+                "POST" if body else "GET",
+                path,
+                json.dumps(body) if body else None,
+                {
+                    "Authorization": "Basic "
+                    + base64.b64encode(("alice:" + creds["alice"]).encode()).decode(),
+                    "Content-Type": "application/json",
+                    "X-Ozma-Action": "1",
+                },
+            )
+            response = conn.getresponse()
+            if response.status != 200:
+                raise ValueError((path, response.status))
+            return json.loads(response.read())
+        finally:
+            conn.close()
+
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    checks = []
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        page = b.new_page(
+            http_credentials={"username": "alice", "password": creds["alice"]},
+            viewport={"width": 1100, "height": 720},
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(f"http://127.0.0.1:{port}/login")
+        for name in sorted(ROLES):
+            plan = api("/plan?app=" + name)
+            app = plan["app"]
+            for key, schema in SCHEMAS.items():
+                schema.validate(app[key])
+            role, operation = verify(app)
+            assert name == app["id"] and role == ROLES[name]
+            path = "/invoke/admin" if operation == "overview" else "/state/" + name
+            args = (
+                dict(
+                    operation=operation,
+                    args={},
+                    principal="alice",
+                    revision=plan["revision"],
+                )
+                if operation == "overview"
+                else None
+            )
+            value = api(path, args)
+            with (
+                page.expect_response(lambda r: r.url.endswith(path)) as read,
+                page.expect_response(
+                    lambda r: "/plan?" in r.url and "app=" + name in r.url
+                ) as load,
+            ):
+                page.locator(".oz-sidebar").get_by_text(
+                    app["title"], exact=True
+                ).click()
+            web = load.value.json()
+            assert (plan["pin"], plan["revision"], app) == (
+                web["pin"],
+                web["revision"],
+                web["app"],
+            )
+            assert read.value.ok
+            observed = read.value.json()
+            if args:
+                assert observed["apps"] == value["apps"]
+                page.locator(".oa-tabs").get_by_text("Applications").click()
+                expect(page.locator(".oa-body")).to_contain_text("Writer")
+            else:
+                assert observed == value
+                expect(
+                    page.locator(".oz-editor,.oz-records,.oz-office-status").first
+                ).to_be_visible()
+            expect(page.locator('[data-intent="delivery-inspect"]')).to_be_visible()
+            marker = "Writer" if args else "Inspect " + name
+            probe = f"""(()=>{{const el=document.querySelector('[data-intent="delivery-inspect"]'),marker={json.dumps(marker)};return !!el && (el.innerText.includes(marker)||[...el.querySelectorAll('input,textarea,select')].some(e=>e.value===marker||e.selectedOptions?.[0]?.text===marker))}})()"""
+            page.wait_for_function(probe, timeout=5000)
+            page.screenshot(path=out / f"{name}-web.png")
+            checks.append((name, app["title"], probe))
+            if name == "notes":
+                with page.expect_response(
+                    lambda r: (
+                        r.url.endswith("/state/notes") and r.request.method == "PUT"
+                    )
+                ) as write:
+                    page.locator(".oz-editor").fill("Inspect notes from Chromium")
+                assert write.value.ok
+                expect(page.locator(".oz-save-status")).to_have_text("Saved")
+            print(name, operation, plan["pin"][:12], flush=True)
+        desktop(f"http://127.0.0.1:{port}/login", creds, checks, out)
+        page.locator(".oz-sidebar").get_by_text("Notes", exact=True).click()
+        expect(page.locator(".oz-editor")).to_have_value("Saved from desktop")
+        assert api("/state/notes")["version"] == 3
+        assert not errors, errors
+        b.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp) / "host"
+        fixture(root)
+        with subprocess.Popen(
+            [os.environ["OZMA_NATIVE_DELIVERY"], root, "0"],
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as proc:
+            try:
+                check(root, json.loads(proc.stdout.readline())["url"], args.output)
+            finally:
+                proc.terminate()

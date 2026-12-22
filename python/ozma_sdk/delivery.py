@@ -29,6 +29,7 @@ from .delta_ledger import Ledger
 from .ozmaqueue import OzmaQueue
 from .delivery_ozagia import invoke as ozagia_invoke
 from . import delivery_boards, delivery_projections, delivery_live
+from . import delivery_intent
 
 KINDS = (
     "calculator",
@@ -85,6 +86,8 @@ def identifier(value):
 
 def validate(app):
     identifier(app["id"])
+    if 'application' in app or 'intent' in app:
+        delivery_intent.verify(app)
     if app["kind"] == "records":
         delivery_records.schema(app)
     if (
@@ -147,6 +150,9 @@ def bundle(path, apps, files=()):
         with pack.workspace(expected=pack.head) as w:
             for app in apps:
                 validate(app)
+                if app['kind'] in delivery_intent.ROLES:
+                    app = {**app, **delivery_intent.records(app)}
+                    validate(app)
                 w.put("app:" + app["id"], encode(app), kind=SCHEMA)
             for name, rel, data in files:
                 w.put("file:" + name + ":" + rel, data)
