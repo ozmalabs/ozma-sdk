@@ -15,6 +15,7 @@ members = [
     "crates/ozma-delta",
     "crates/ozma-queue",
     "crates/ozma-delivery",
+    "crates/ozma-widget-intent",
 ]
 
 [workspace.package]

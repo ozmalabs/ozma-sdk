@@ -1,0 +1,12 @@
+[package]
+name = "ozma-widget-intent"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json.workspace = true
+sha2.workspace = true

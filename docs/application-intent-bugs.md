@@ -115,11 +115,13 @@ Remote ledger cancellation prevents a future registration when it wins the race.
 copy failure and exact-base OzmaPack evidence deltas. Provider Capacity uses
 shared read-only quantity bindings. Trusted build-time recipes extend native
 admission beyond the two compiled workspace profiles. Native verification covers
-the workspace and four document records. Arbitrary data-binding admission still
+the workspace and four document records plus count and literal-text workspaces.
+Arbitrary data-binding admission still
 requires a trusted build. GTK authors and reviews private plans and issues
 credentials. Rust and Python quorum providers support manual promotion with an
-available etcd majority. Cross-site hardware qualification and automatic failover
-remain open. See the [GTK and Qt import plan](interface-intent-plan.md) for
+available etcd majority. A lease supervisor can promote a preconfigured successor.
+Cross-site hardware qualification and automatic client rerouting remain open.
+See the [GTK and Qt import plan](interface-intent-plan.md) for
 snapshot translation, live synchronization and remaining toolkit gaps.
 `test_native_provider.py` covers independent native hosting, binding continuity,
 abrupt process restart and offline evidence replication. Direct-session lookup

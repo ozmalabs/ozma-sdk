@@ -9,7 +9,7 @@ consumer evidence before marking an integration qualified.
 ## GTK and Qt libraries: widgets to intent
 
 The SDK now includes `ozma_sdk.gtk_intent` and `ozma_sdk.qt_intent` for
-one-way snapshots of live widget trees. Both use `ozma_sdk.widget_intent` to
+capture and reconstruction of supported widget trees. Both use `ozma_sdk.widget_intent` to
 emit revision-bound Application IR and InterfaceIntent. Call on the toolkit UI
 thread after constructing and showing the form. Use stable, unique GTK widget
 names or Qt object names. Unnamed controls receive positional IDs; avoid binding
@@ -35,17 +35,63 @@ data before distribution. A task declaration grants no execution authority.
 
 **Evidence:** `test_widget_intent.py` compares equivalent GTK4 and PyQt5 forms,
 checks both JSON schemas and excludes password and editable values. PyQt6 and
-PySide6 support is unqualified. The libraries are Python SDK modules; direct
-C/C++ bindings remain open.
+PySide6 support is unqualified. See the [native build and API](../native/widget-intent/README.md)
+for GTK4 C and Qt5 C++ snapshots that use the shared Rust compiler.
 
-**Planned gates:**
+### Live bridge checkpoint
+
+`gtk_intent.render(records)` and `qt_intent.render(records)` construct new
+toolkit controls. Use the destination toolkit's UI thread and initialize its
+application first. GTK4 and PyQt5 support a common subset of simple forms.
+Groups use a generic layout. Lists, trees, tables, ranges, progress, choices
+and multiline editors preserve structure only; data, ranges and behavior need
+separate bindings. Unsupported controls fail rendering. Menus are Qt-only.
+The libraries do not reproduce original geometry, styling or application code.
+
+```python
+from ozma_sdk.widget_stream import apply, authorized_dispatch
+
+view = None
+def receive(frame):
+    global view
+    view = apply(view, frame)
+
+stop = gtk_intent.watch(gtk_root, 'editor', receive, bindings=bindings)
+# Supply trusted owner callbacks. The owner checks authority and revision again
+# in the same transaction as any effect.
+dispatch = authorized_dispatch(view, current_revision, authorize, confirm, invoke)
+qt_root = qt_intent.render(view, dispatch=dispatch)
+# Call stop() before destroying the GTK root.
+```
+
+Observation samples metadata every 250 ms by default (50–60,000 ms). The
+initial frame starts from an empty base. Later frames use OzmaDelta JSON edits
+indexed by widget ID, including order and revision. Gaps require a fresh
+snapshot. This is sampled state: transient events between samples may be lost.
+The example shows the two APIs; across processes transport frames through an
+authenticated channel, and explicitly reconcile or remount the destination.
+Keep task policies local and approved. A matching revision checks consistency,
+not publisher identity. Only pass a trusted dispatch function. The helper calls
+`authorize(app_id, task_id, permissions)`, then `confirm(widget_id, value)` if
+required and `invoke(revision, task_id, value)` on success. Buttons send null,
+toggles send a boolean and single-line inputs submit on Enter. The owner handles
+durable idempotency and lost replies. A missing callback leaves actions unbound.
+
+For same-process handoff, `widget_session.Drafts(records, ['name'])` has
+`capture(records, {'name': entry})` and `restore(records, {'name': new_entry})`.
+It transfers local text, selection and focus requests for explicitly named entries
+at the same revision. It refuses password entries and conflicting destination
+drafts. Never serialize this object, accept arbitrary source widgets or use it
+across principals. This facility does not persist drafts across process loss.
+
+**Remaining gates:**
 
 1. Extend T0 with toolkit versions, widget provenance, typed ranges, tables,
    text editors and explicit losses for custom drawing and opaque subtrees.
 2. Extend T2 with opt-in signal observers, revisioned patches, focus and
    selection, permission withdrawal, reconnection and feedback-loop prevention.
-3. Extend T3 with GTK → intent → Qt and Qt → intent → GTK replay using explicit
-   authorized handlers. Compare effect counts and recovery against the pilot.
+3. Expand the tested GTK → Qt → GTK form round trip to the full pilot and
+   compare durable effect counts and recovery under disconnects.
 4. Qualify GTK and Qt accessibility through T4 and run native C/C++ consumers
    alongside the Python bindings. Keep Qt Designer file import as a separate T1 gate.
 

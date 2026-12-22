@@ -5,6 +5,16 @@ import json
 import re
 
 PROFILE = "org.ozma.widget-import/1"
+DISPLAY_ROLES = (
+    "text-area",
+    "range",
+    "progress",
+    "list",
+    "tree",
+    "table",
+    "menu",
+    "choice",
+)
 ACTIVATION = {"button": "discrete", "text-input": "absolute", "toggle": "latching"}
 
 
@@ -40,6 +50,7 @@ def compile_tree(app_id, nodes, bindings=None):
     ancestors = {}
     active = {}
     states = {}
+    containers = set()
     for i, node in enumerate(nodes):
         if set(node) != {"id", "parent", "role", "label", "visible", "enabled"}:
             raise ValueError("unexpected widget fields")
@@ -49,12 +60,16 @@ def compile_tree(app_id, nodes, bindings=None):
         if (
             key in ancestors
             or (i == 0 and parent is not None)
-            or (i and parent not in ancestors)
+            or (i and parent not in containers)
+            or (i and role == "window")
         ):
             raise ValueError("duplicate or unparented widget")
         ancestors[key] = 1 if parent is None else ancestors[parent] + 1
+        if role in ("window", "group"):
+            containers.add(key)
         if ancestors[key] > 32 or role not in (
             *ACTIVATION,
+            *DISPLAY_ROLES,
             "window",
             "group",
             "label",
@@ -88,6 +103,8 @@ def compile_tree(app_id, nodes, bindings=None):
         )
         if role == "unsupported":
             issues.append(dict(id=key, reason="unsupported"))
+        if role in DISPLAY_ROLES:
+            issues.append(dict(id=key, reason="structure-only"))
         if key not in bindings:
             if role in ACTIVATION:
                 issues.append(dict(id=key, reason="unbound"))
@@ -161,3 +178,19 @@ def compile_tree(app_id, nodes, bindings=None):
     application["revision"] = intent["revision"] = revision
     intent["application"] = dict(id=app_id, revision=revision)
     return json.loads(json.dumps(dict(application=application, intent=intent)))
+
+
+def validate_records(records):
+    """Rebuild every record; integrity alone does not authorize execution."""
+    try:
+        application = records["application"]
+        bindings = {
+            k[7:]: v for k, v in application["tasks"].items() if k.startswith("invoke.")
+        }
+        nodes = records["intent"]["extensions"][PROFILE]["nodes"]
+        expected = compile_tree(application["app_id"], nodes, bindings)
+        if json.dumps(records, sort_keys=True) != json.dumps(expected, sort_keys=True):
+            raise ValueError("widget record mismatch")
+    except (TypeError, KeyError, AttributeError) as exc:
+        raise ValueError("invalid widget records") from exc
+    return expected

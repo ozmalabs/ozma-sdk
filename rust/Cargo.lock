@@ -1568,6 +1568,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-widget-intent"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ozmapack"
 version = "0.1.0"
 dependencies = [

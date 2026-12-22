@@ -1065,6 +1065,13 @@ Supported surfaces are rich text, spreadsheets, presentations and vector
 canvases. Regenerate the compiled vocabulary with `python3 tools/build_intent_templates.py`
 when updating shared commands. The same checks apply to recipes and bundled profiles.
 
+For a workspace like `examples/delivery/project.json`, replace `--documents-only`
+with `--data-only`. The Rust host checks the compiled data contract, approved
+integer count measures and read-only primary spreadsheet literals. It requires
+a count policy and at least one count. It derives summary sources and installs
+the selected worker/summary tables and revocation triggers. Incident, quantity,
+money and write bindings are outside this profile.
+
 ### Install another workspace without rebuilding the native host
 
 On a trusted SDK build machine, validate the package and generate the recipe:
@@ -1230,7 +1237,35 @@ To promote another site, keep the same cluster, installation, pin and capacity,
 use a fresh owner ID and credential file, and increment the epoch by exactly one.
 Run `activate`, then `serve` at that site. Concurrent promotions compare the same
 state revision; only one can commit. Changing owner fences older writers. During
-elections or loss of quorum, operations may return 503. Promotion is manual.
+elections or loss of quorum, operations may return 503. Promotion is manual by
+default.
+
+### Opt-in automatic takeover
+
+First activate one owner as above. Instead of starting `serve` directly, add
+`"failover":{"ttl":15,"expectedOwner":"CURRENT_OWNER_ID"}` to its private
+configuration and the planned successor's configuration. Substitute the actual
+64-character lowercase hex owner ID. Use the same TTL (5–60 seconds), cluster,
+installation, pin and capacity. Set the successor's owner to a fresh ID, its
+epoch to the next integer and its ledger to a separately credentialed file.
+Run on each respective site:
+
+```sh
+python3 -m ozma_sdk.provider_failover site.json --binary /usr/bin/ozma-delivery --port 18771
+```
+
+The Python supervisor launches the native provider. Wait for the candidate's
+`{"standby":"armed"}` before relying on takeover. It must observe a live
+lease for the configured predecessor. Subsequent absence permits a transaction
+comparing the ownership revision and absence of the lease key. A concurrent
+decision, new lease or other winner prevents that transaction. A majority is
+required. The epoch fences stale decisions even if a former child process
+survives. Stopping the active supervisor can trigger takeover. Disable standby
+first for planned downtime. Use a service manager that stops the entire process
+group. On errors inspect authoritative state before restart. After promotion,
+set the new active configuration's expectedOwner to itself before restarting
+it and provision a fresh standby. Routing, client credentials, automatic failback,
+and geographically separated qualification are separate operator concerns.
 
 ### Linux device qualification
 

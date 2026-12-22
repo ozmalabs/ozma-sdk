@@ -65,9 +65,33 @@ def translate(root, app_id, *, bindings=None):
                 QtWidgets.QComboBox,
                 QtWidgets.QSpinBox,
                 QtWidgets.QDoubleSpinBox,
+                QtWidgets.QSlider,
+                QtWidgets.QDial,
+                QtWidgets.QProgressBar,
+                QtWidgets.QListWidget,
+                QtWidgets.QTreeWidget,
+                QtWidgets.QTableWidget,
+                QtWidgets.QMenu,
             ),
         ):
-            role = "unsupported"
+            if isinstance(widget, (QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
+                role = "text-area"
+            elif isinstance(widget, QtWidgets.QMenu):
+                role = "menu"
+            elif isinstance(widget, QtWidgets.QComboBox):
+                role = "choice"
+            elif isinstance(widget, (QtWidgets.QSlider, QtWidgets.QDial)):
+                role = "range"
+            elif isinstance(widget, QtWidgets.QProgressBar):
+                role = "progress"
+            elif isinstance(widget, QtWidgets.QListWidget):
+                role = "list"
+            elif isinstance(widget, QtWidgets.QTreeWidget):
+                role = "tree"
+            elif isinstance(widget, QtWidgets.QTableWidget):
+                role = "table"
+            else:
+                role = "unsupported"
         elif type(widget) is QtWidgets.QWidget or isinstance(
             widget, QtWidgets.QGroupBox
         ):
@@ -85,7 +109,7 @@ def translate(root, app_id, *, bindings=None):
                 "visible": bool(widget.isVisible()),
             }
         )
-        if role in {"label", "button", "toggle", "text-input", "unsupported"}:
+        if role not in {"window", "group"}:
             continue
         children = [
             child for child in widget.children() if isinstance(child, QtWidgets.QWidget)
@@ -96,3 +120,109 @@ def translate(root, app_id, *, bindings=None):
             stack.append((child, name, depth + 1))
 
     return compile_tree(app_id, nodes, bindings)
+
+
+def render(records, *, dispatch=None):
+    """Render validated widget-import records into an inert PyQt5 tree."""
+    from .widget_intent import validate_records
+
+    records = validate_records(records)
+    from PyQt5 import QtWidgets, QtCore
+
+    nodes = records["intent"]["extensions"]["org.ozma.widget-import/1"]["nodes"]
+    widgets = {}
+    root = None
+    for node in nodes:
+        role, key, label = node["role"], node["id"], node["label"]
+        if role == "window":
+            widget = QtWidgets.QDialog()
+            widget.setWindowTitle(label)
+        elif role == "group":
+            widget = QtWidgets.QWidget()
+            widget.setLayout(QtWidgets.QVBoxLayout())
+        elif role == "label":
+            widget = QtWidgets.QLabel()
+            widget.setTextFormat(QtCore.Qt.PlainText)
+            widget.setText(label)
+        elif role == "button":
+            widget = QtWidgets.QPushButton(label)
+        elif role == "toggle":
+            widget = QtWidgets.QCheckBox(label)
+        elif role == "text-input":
+            widget = QtWidgets.QLineEdit()
+            widget.setPlaceholderText(label)
+        elif role == "text-area":
+            widget = QtWidgets.QTextEdit()
+        elif role == "choice":
+            widget = QtWidgets.QComboBox()
+        elif role == "range":
+            widget = QtWidgets.QSlider()
+        elif role == "progress":
+            widget = QtWidgets.QProgressBar()
+        elif role == "list":
+            widget = QtWidgets.QListWidget()
+        elif role == "tree":
+            widget = QtWidgets.QTreeWidget()
+        elif role == "table":
+            widget = QtWidgets.QTableWidget()
+        elif role == "menu":
+            widget = QtWidgets.QMenu()
+        else:
+            raise ValueError("unsupported Qt role: " + role)
+        widget.setObjectName(key)
+        widget.setEnabled(node["enabled"])
+        widgets[key] = widget
+        parent_id = node["parent"]
+        if parent_id is None:
+            root = widget
+        else:
+            parent = widgets[parent_id]
+            layout = parent.layout()
+            if layout is None:
+                layout = QtWidgets.QVBoxLayout(parent)
+            layout.addWidget(widget)
+        widget.setVisible(node["visible"])
+    if dispatch is not None:
+        roles = {n["id"]: n["role"] for n in nodes}
+        for control in records["intent"].get("controls", []):
+            key, w = control["id"], widgets[control["id"]]
+            role = roles[key]
+            if role == "button":
+                w.clicked.connect(lambda _checked=False, k=key: dispatch(k, None))
+            elif role == "toggle":
+                w.toggled.connect(lambda value, k=key: dispatch(k, value))
+            elif role == "text-input":
+                w.returnPressed.connect(lambda obj=w, k=key: dispatch(k, obj.text()))
+    return root
+
+
+def watch(root, app_id, emit, *, bindings=None, interval_ms=250):
+    from PyQt5 import QtCore
+    from .widget_stream import Observer
+
+    if type(interval_ms) is not int or not 50 <= interval_ms <= 60000:
+        raise ValueError("invalid interval")
+    observer = Observer(lambda: translate(root, app_id, bindings=bindings), emit)
+    observer.tick()
+    timer = QtCore.QTimer(root)
+    timer.setInterval(interval_ms)
+
+    def tick():
+        try:
+            observer.tick()
+        except Exception:
+            import logging
+
+            timer.stop()
+            logging.getLogger(__name__).error(
+                "Qt observation stopped; resnapshot required"
+            )
+
+    timer.timeout.connect(tick)
+    timer.start()
+
+    def stop():
+        timer.stop()
+        timer.deleteLater()
+
+    return stop

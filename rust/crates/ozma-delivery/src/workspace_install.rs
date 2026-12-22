@@ -1,4 +1,6 @@
 //! Constrained native workspace admission entry point.
+#[path = "workspace_data.rs"]
+mod workspace_data;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 use std::path::Path;
@@ -24,14 +26,20 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let profiles: Value = serde_json::from_str(PROFILES).map_err(|_| "invalid bundled profiles")?;
     let recipe;
+    let data_only = tail == ["--data-only"];
     let canonical = match tail {
         [] => Some(profiles.get(app).ok_or("unsupported workspace profile")?),
         [flag] if flag == "--documents-only" => None,
+        [flag] if flag == "--data-only" => None,
         [flag, path, digest, expected] if flag == "--recipe" && digest == "--digest" => {
             recipe = validated_recipe(path, expected, pin, app)?;
             Some(&recipe)
         }
-        _ => return Err("expected --recipe FILE --digest SHA256".into()),
+        _ => {
+            return Err(
+                "expected --recipe FILE --digest SHA256, --documents-only, or --data-only".into(),
+            )
+        }
     };
     use std::{
         fs::{File, OpenOptions},
@@ -68,7 +76,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let canonical = if let Some(profile) = canonical {
             profile
         } else {
-            independent = document_profile(&stage, pin, app)?;
+            independent = if data_only {
+                self::workspace_data::profile(&stage, pin, app)?
+            } else {
+                document_profile(&stage, pin, app)?
+            };
             &independent
         };
         let resources = canonical["resources"]
