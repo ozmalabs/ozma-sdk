@@ -1,5 +1,43 @@
 # Application intent SDK bugs
 
+## GRAPH-001 — Shared graph workload contract has no qualified presentation consumer — open
+
+**Outcome:** users of graph observations should be able to distinguish running,
+queued and total attempts for each currently visible graph identity; doing
+nothing must remain read-only, interruption must not make stale counts appear
+current, and malformed or unsupported observations must be withheld with zero
+effects.
+
+The new experimental `ozma.graph-workload/v1` envelope and reference validator
+define count semantics and bind source, aperture, scope, generation and revision
+to independently provided context. The candidate contract is in
+`spec/schemas/display/graph-workload-v1.schema.json`; positive and negative
+interop vectors are in `conformance/golden/graph-workload-v1-{positive,negative}.json`.
+Neither a Studio TypeScript consumer nor an Ozagia producer is qualified by
+these SDK files.
+
+The schema is not in `spec/registry.json` because the current graph indexer
+requires a schema's `properties.schema.const` to equal its registry ID. That
+rule cannot represent this explicitly requested wire literal alongside the
+registry's current `org.ozma.*` naming convention without conflating the two
+identities. SDK registry/index support for a schema ID distinct from its wire
+discriminator is also required before this contract can be indexed normally.
+
+**Remaining reproduction:** provide an envelope with valid counts, then change
+the graph generation or remove an ID from the independently visible set. A
+consumer that continues to show the old count has no generation-bound refresh
+or visibility behavior. The SDK currently has no shared presentation binding
+for loading, stale/unknown, failure, update cadence, partial graph visibility,
+accessible count labels, or interruption/reconnect transitions. No app-specific
+view may fill this gap.
+
+**Expected state/effect count:** exact identity match admits the observation;
+stale, hidden, duplicate or unsupported data is withheld; all paths perform
+zero external effects. Close only with two distinct consumers exercising the
+same vectors, generation/visibility invalidation and an observable accessible
+presentation contract. Renderer/host qualification and update lifecycle remain
+separate evidence.
+
 ## Inference model setup and selection — Python binding
 
 Graph-only inference v1 forbids calls. Hosts previously repeated profile

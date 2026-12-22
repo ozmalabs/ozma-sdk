@@ -1,0 +1,13 @@
+{
+  "schema": "ozma.graph-workload/v1",
+  "source": "ozagia",
+  "apertureId": "mesh-a/studio",
+  "scope": "mesh-a",
+  "generation": 7,
+  "revision": 12,
+  "required": ["workload-counts/v1"],
+  "records": [
+    {"id": "node-a", "running": 2, "queued": 1, "attempts": 5},
+    {"id": "node-b", "running": 0, "queued": 0, "attempts": 0}
+  ]
+}
