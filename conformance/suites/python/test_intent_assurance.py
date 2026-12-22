@@ -16,7 +16,7 @@ class IntentAssurance(unittest.TestCase):
         self.review = dict(reviewer='critic', subject=key, evidence='report', verdict='pass',
                            fresh=True, adversarial=True, reproduced=True, distinct_model=False,
                            isolated=False, independent_tests=False, operational=False,
-                           external=False, expires_ms=20)
+                           external=False, issued_ms=5, expires_ms=20)
 
     def assess(self, **kwargs):
         params = dict(now_ms=10, capabilities=['verify','review','repair'], repair_count=0,

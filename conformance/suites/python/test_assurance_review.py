@@ -9,7 +9,7 @@ def review(reviewer='r1', evidence='e1', **changes):
         'fresh': True, 'adversarial': True, 'reproduced': True,
         'distinct_model': True, 'isolated': True, 'independent_tests': True,
         'operational': True, 'external': True, 'evidence': evidence,
-        'expires_ms': 100,
+        'issued_ms': 1, 'expires_ms': 100,
     }
     item.update(changes)
     return item
@@ -42,6 +42,13 @@ class AssuranceReviewTests(unittest.TestCase):
         self.assertEqual(result['status'], 'repair_required')
 
     def test_same_evidence_is_not_independent(self):
+        for pair in ([review('Alice','one'),review('alice','two')],
+                     [review('a','LOG'),review('b','log')]):
+            self.assertEqual(self.assess(pair,4)['status'],'review_required')
+        self.assertEqual(self.assess([review('IMPL')],2)['status'],'review_required')
+        with self.assertRaises(ValueError):
+            self.assess([review(issued_ms=11)])
+        self.assertEqual(self.assess([review(expires_ms=10)])['status'],'review_required')
         result = self.assess([review('a', 'same'), review('b', 'same')], 4)
         self.assertEqual(result['status'], 'review_required')
         self.assertIn('duplicate_evidence', result['reasons'])

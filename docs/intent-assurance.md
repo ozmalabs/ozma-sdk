@@ -17,7 +17,9 @@ also requires adversarial inspection and reproduction. I3 adds model diversity,
 environment isolation and independent tests. I4 requires two such reviewers
 with separate evidence and operational checks. I5 additionally requires
 external reviewers. Current objections and uncertainty cannot be outvoted.
-Expiry is exclusive. A current authenticated observation can satisfy an
+Review validity is `issued_ms <= now_ms < expires_ms`. Use canonical ASCII
+principal and artifact IDs. Case variants count once; the host must resolve
+other aliases and enforce its maximum review lifetime. A current authenticated observation can satisfy an
 external requirement; missing external evidence goes to its owner.
 
 Follow-ups retain the reason, capability and stable action ID. Reconcile unknown
