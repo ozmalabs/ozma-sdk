@@ -202,13 +202,14 @@ def linked_values(plan, acknowledge=None, control=None):
         root.append(label)
         incident = reading.get("incident")
         if incident:
-            if job := incident.get('job'):
+            for job in filter(None,[incident.get('job'),*incident.get('retainedJobs',[])]):
+                job_id=job.get('id',incident['id'])
                 if job.get('receipt'):
-                    root.append(Gtk.Label(label='Accepted by '+job['receipt']['provider']))
+                    root.append(Gtk.Label(label=('Cancelled by ' if job['receipt']['status']=='cancelled' else 'Accepted by ')+job['receipt']['provider']))
                 if control and job.get('canControl') and job['state'] in ('pending','suspended'):
                     feedback=Gtk.Label()
                     for action in ('suspend' if job['state']=='pending' else 'resume','cancel'):
-                        payload=dict(principal=plan['principal'],workspace=plan['workspace']['id'],pin=plan['pin'],binding=reading['id'],id=incident['id'],revision=job['revision'],action=action)
+                        payload=dict(principal=plan['principal'],workspace=plan['workspace']['id'],pin=plan['pin'],binding=reading['id'],id=job_id,revision=job['revision'],action=action)
                         button=Gtk.Button(label=action.title()+' job')
                         def change(button,body=payload,output=feedback):
                             button.set_sensitive(False)
@@ -219,7 +220,7 @@ def linked_values(plan, acknowledge=None, control=None):
                         root.append(button)
                     root.append(feedback)
                 message = ('Queue full · Not queued' if job['state']=='full' else
-                           f"Job {incident['id']} · {job['state']} · Attempt {job['attempt']}")
+                           f"Job {job_id} · {job['state']} · Attempt {job['attempt']}")
                 root.append(Gtk.Label(label=message, wrap=True))
             if receipt := incident.get('maintenance'):
                 message = (f"Maintenance request {receipt['id']} recorded locally"

@@ -63,6 +63,7 @@ impl Ledger {
             .map_err(|e| e.to_string())?;
         match existing {
             None => {
+                if tx.query_row("SELECT EXISTS(SELECT 1 FROM maintenance_metadata WHERE key='remote_capacity')",[],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())? {return Err("dedicated local ledger required".into())}
                 tx.execute(
                     "INSERT INTO maintenance_metadata(key,value) VALUES ('capacity',?)",
                     [capacity.to_string()],

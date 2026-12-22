@@ -733,7 +733,8 @@ dispatch jobs
 ```
 
 The helper uses Bash. Granting control shows **Suspend job**, **Resume job**
-and **Cancel job** for eligible work in the latest incident. Older retained
+and **Cancel job** for eligible work, including retained jobs under older
+incident IDs. Expand an older job in the browser to see its controls. Retained
 jobs can be managed using `dispatch suspend --pin "$PIN" --id 3 --revision 0`
 and the analogous `resume` and `cancel` commands. Use the actual pin, job ID
 and revision from `jobs`. A stale revision returns 409 on the authenticated
@@ -808,9 +809,65 @@ again. Both runtimes use the same canonical descriptor and SHA-256 reference.
 This consistency check does not authenticate an untrusted ledger. Keep its
 file and parent directory under the operator's control.
 
-The native dispatcher accepts only `local-ledger`. For `ozagia-console`, use
-the separately authorized Python adapter. Never substitute a new empty ledger
-to work around a full or damaged provider store.
+Both dispatchers also accept `--remote FILE` and `--ozagia FILE`. The native
+console binding requires the admitted `pin` in addition to `port`, `token`
+and `execute: true`. Python accepts the same binding and legacy unpinned files.
+Never substitute a new empty ledger to work around a full or damaged store.
+
+### Run an independent service-request ledger
+
+Change the dispatch provider to `remote-ledger` before bundling Freezer Dispatch.
+Admit the new package and provision the response, control and execute grants for
+its new pin. Run the following on the provider host in a private directory:
+
+```bash
+umask 077
+python -m ozma_sdk.provider_service issue service.sqlite "$PIN" --ttl 3600 --capacity 64 > credential.json
+python -m ozma_sdk.provider_service serve service.sqlite --port 18771
+```
+
+The service listens on IPv4 loopback. For another machine use an HTTPS reverse
+proxy with a trusted certificate, bounded requests, rate limits and no logging
+of Authorization. Forward `/provider/` and preserve the request headers.
+The server handles one request at a time. Keep its SQLite database private,
+dedicated and backed up. One ledger shares capacity across its credentials.
+Each credential permits lookup, submission and cancellation for **all jobs of
+its package pin**. Separate ledgers are appropriate for distinct trust domains.
+
+Securely transfer just the issued secret into a mode 0600 JSON file on the
+dispatch host with exactly `origin`, `pin` and `secret`. The origin is an HTTPS
+origin without a trailing slash, or `http://127.0.0.1:18771` for local tests.
+Keep the handle for revocation. Rotate by issuing a replacement, installing it
+atomically and running `python -m ozma_sdk.provider_service revoke service.sqlite "$HANDLE"`.
+Secrets expire after 1–86400 seconds; up to 16 can be active per ledger.
+
+Before the first dispatch, optionally compare up to eight explicit bindings:
+
+```bash
+python -m ozma_sdk.remote_provider "$PIN" site.json backup.json --capacity 64 --minimum 8 --prefer-loopback
+```
+
+This prints the compatible file with the most remaining slots, preferring
+loopback when requested. It reserves no space. Use the chosen ledger for the
+queue's lifetime. Automatic switching could duplicate a request across stores.
+
+```bash
+ozma-delivery dispatch due "$ROOT" --principal alice --workspace freezer-dispatch \
+  --binding excursion --remote site.json
+dispatch admin
+dispatch stop-remote --remote site.json --pin "$PIN" --id 3 --revision 1
+```
+
+`dispatch` above is the Bash helper defined earlier. `admin` requires control
+and displays retained jobs, eligible actions, exceptions, receipts, the provider
+policy and scoped worker metadata. Generic workers are excluded from provider
+queues. `stop-remote` requires both control and execute; supply the current ID
+and revision of a running or unknown remote job. It attempts to reserve that
+operation ID as cancelled. If acceptance already won, the command reports
+completion. A stale or missing reply requires fresh inspection and reconciliation.
+Neither command can stop an Ozagia session or undo an accepted maintenance request.
+Cancellation records consume capacity. When a provider advertises zero free
+slots the dispatcher still reconciles uncertain work and defers new submissions.
 
 ### Run a worker without Python
 

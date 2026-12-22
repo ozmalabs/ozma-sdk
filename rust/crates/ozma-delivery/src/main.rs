@@ -4,6 +4,7 @@ mod api;
 mod assets;
 mod dispatch;
 mod dispatch_cli;
+mod dispatch_remote;
 mod incidents;
 mod observations;
 mod pack;

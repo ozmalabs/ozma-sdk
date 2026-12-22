@@ -60,6 +60,10 @@ class LocalLedger:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS maintenance_requests (id TEXT PRIMARY KEY, descriptor TEXT NOT NULL, receipt TEXT NOT NULL)"
             )
+            if db.execute(
+                "SELECT 1 FROM maintenance_metadata WHERE key='remote_capacity'"
+            ).fetchone():
+                raise ValueError("dedicated local ledger required")
             row = db.execute(
                 "SELECT value FROM maintenance_metadata WHERE key='capacity'"
             ).fetchone()

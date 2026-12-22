@@ -22,6 +22,7 @@ fn nanos() -> Result<u64, String> {
 
 #[derive(PartialEq)]
 struct Policy {
+    provider: String,
     pin: String,
     lease: u64,
     retry: u64,
@@ -36,7 +37,10 @@ fn authority(db: &Connection, scope: [&str; 3]) -> Result<Policy, String> {
         |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(storage)?.ok_or("dispatch execution denied")?;
     let p: Value = serde_json::from_str(&raw).map_err(|_| "invalid policy")?;
     if p["schema"] != "org.ozma.maintenance-dispatch/1"
-        || p["provider"] != "local-ledger"
+        || !matches!(
+            p["provider"].as_str(),
+            Some("local-ledger" | "remote-ledger" | "ozagia-console")
+        )
         || p["operation"] != "record-service-request"
         || p["evidence"] != "accepted"
         || !(1000..=300000).contains(&lease)
@@ -51,6 +55,7 @@ fn authority(db: &Connection, scope: [&str; 3]) -> Result<Policy, String> {
             .ok_or("invalid dispatch limit")
     };
     Ok(Policy {
+        provider: p["provider"].as_str().unwrap().to_owned(),
         pin,
         lease,
         retry,
@@ -60,10 +65,10 @@ fn authority(db: &Connection, scope: [&str; 3]) -> Result<Policy, String> {
     })
 }
 
-fn valid(receipt: &Value, id: &str) -> bool {
+fn valid(receipt: &Value, id: &str, provider: &str) -> bool {
     receipt.as_object().is_some_and(|v| v.len() == 6)
         && receipt["schema"] == "org.ozma.maintenance-receipt/1"
-        && receipt["provider"] == "local-ledger"
+        && receipt["provider"] == provider
         && receipt["id"] == id
         && receipt["status"] == "accepted"
         && receipt["reference"]
@@ -81,9 +86,24 @@ fn pass(
     let [user, app, binding] = scope;
     let pin = policy.pin.as_str();
     let key = [user, app, pin, binding];
-    let mut ledger = Ledger::open(path, policy.capacity)?;
+    let mut ledger = if policy.provider == "local-ledger" {
+        Some(Ledger::open(path, policy.capacity)?)
+    } else {
+        None
+    };
+    let remote = if ledger.is_none() {
+        Some(crate::dispatch_remote::Remote::open(
+            path,
+            &policy.provider,
+            pin,
+            policy.capacity,
+        )?)
+    } else {
+        None
+    };
     let mut results = Vec::new();
     let mut previous = 0u64;
+    let mut budget = remote.as_ref().and_then(|r| r.remaining);
     for _ in 0..policy.batch {
         let tx = db.transaction_with_behavior(Immediate).map_err(storage)?;
         if &authority(&tx, scope)? != policy {
@@ -103,8 +123,8 @@ fn pass(
             break;
         }
         let next=tx.query_row(&format!("SELECT id,state='unknown',operation_id,revision FROM maintenance_jobs JOIN dispatch_records USING(name,workspace,pin,binding,id)
-            WHERE {KEY} AND id>?5 AND state IN ('unknown','pending') AND available<=?6 ORDER BY id LIMIT 1"),
-            (user,app,pin,binding,previous,now),|r|Ok((r.get::<_,u64>(0)?,r.get::<_,bool>(1)?,r.get::<_,String>(2)?,r.get::<_,u64>(3)?))).optional().map_err(storage)?;
+            WHERE {KEY} AND id>?5 AND (state='unknown' OR (state='pending' AND ?7)) AND available<=?6 ORDER BY id LIMIT 1"),
+            (user,app,pin,binding,previous,now,budget!=Some(0)),|r|Ok((r.get::<_,u64>(0)?,r.get::<_,bool>(1)?,r.get::<_,String>(2)?,r.get::<_,u64>(3)?))).optional().map_err(storage)?;
         let Some((id, unknown, op, revision)) = next else {
             tx.commit().map_err(storage)?;
             break;
@@ -113,18 +133,30 @@ fn pass(
         let deadline = now + policy.lease;
         tx.execute(&format!("UPDATE maintenance_jobs SET state='running',deadline=?6,attempt=attempt+?7 WHERE {KEY} AND id=?5"),(user,app,pin,binding,id,deadline,!unknown)).map_err(storage)?;
         tx.commit().map_err(storage)?;
-        let descriptor = json!({"schema":"org.ozma.maintenance-operation/1","operation":"record-service-request","provider":"local-ledger","evidence":"accepted","pin":pin,"job":id,"id":op});
-        let result = match ledger.lookup(&descriptor) {
+        let descriptor = json!({"schema":"org.ozma.maintenance-operation/1","operation":"record-service-request","provider":policy.provider,"evidence":"accepted","pin":pin,"job":id,"id":op});
+        let lookup = match &remote {
+            Some(r) => r.lookup(&descriptor),
+            None => ledger.as_ref().unwrap().lookup(&descriptor),
+        };
+        let result = match lookup {
             Ok(None) if !unknown => {
                 if &authority(db, scope)? != policy || nanos()? / 1_000_000 >= deadline {
                     return Err("expired dispatch authority or lease".into());
                 }
-                ledger.submit(&descriptor).map(Some)
+                budget = budget.map(|n| n.saturating_sub(1));
+                match &remote {
+                    Some(r) => r.submit(&descriptor),
+                    None => ledger.as_mut().unwrap().submit(&descriptor),
+                }
+                .map(Some)
             }
             other => other,
         };
         let (state, receipt) = match result {
-            Ok(Some(r)) if valid(&r, &op) => ("completed", r),
+            Ok(Some(r)) if policy.provider == "remote-ledger" && r["status"] == "cancelled" => {
+                ("cancelled", r)
+            }
+            Ok(Some(r)) if valid(&r, &op, &policy.provider) => ("completed", r),
             Err(e) if !unknown && e == "full" => ("failed", Value::Null),
             _ => ("unknown", Value::Null),
         };
@@ -139,7 +171,7 @@ fn pass(
         if changed != 1 {
             return Err("stale dispatch attempt".into());
         }
-        if state == "completed" {
+        if state == "completed" || state == "cancelled" {
             tx.execute(
                 &format!("UPDATE dispatch_records SET receipt=?6 WHERE {KEY} AND id=?5"),
                 (user, app, pin, binding, id, receipt.to_string()),
@@ -152,12 +184,21 @@ fn pass(
     Ok(Value::Array(results))
 }
 
-pub fn execute(root: &Path, scope: [&str; 3], ledger: &Path, due: bool) -> Result<Value, String> {
+pub fn execute(
+    root: &Path,
+    scope: [&str; 3],
+    ledger: &Path,
+    kind: &str,
+    due: bool,
+) -> Result<Value, String> {
     let mut db =
         Connection::open_with_flags(root.join("host.sqlite"), OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(storage)?;
     db.busy_timeout(Duration::from_secs(3)).map_err(storage)?;
     let policy = authority(&db, scope)?;
+    if policy.provider != kind {
+        return Err("incompatible provider".into());
+    }
     if !due {
         return pass(&mut db, scope, &policy, ledger);
     }

@@ -277,10 +277,10 @@ protocol does not establish whether an external operation actually occurred.
 ### Provider-bound service requests
 
 The optional `org.ozma.maintenance-dispatch/1` policy binds the queue to
-`record-service-request` with `accepted` evidence and provider `local-ledger`
-or `ozagia-console`. Require the ordered controls `suspend`, `resume`, `cancel`,
+`record-service-request` with `accepted` evidence and provider `local-ledger`,
+`remote-ledger` or `ozagia-console`. Require the ordered controls `suspend`, `resume`, `cancel`,
 `maxConcurrent` 1..8, `maxPerRun` 1..16 and `receiptCapacity` 1..1024. The
-capacity applies to the local provider. A provider must advertise an exact
+capacity applies to both ledger providers. A provider must advertise an exact
 `org.ozma.maintenance-provider/1` match on provider, operation and evidence.
 Reject generic worker claims for these queues. Recheck separate execute and
 control grants against the current principal, workspace, pin and binding.
@@ -303,6 +303,29 @@ stored descriptor MUST match the expected operation, including job and pin.
 A mismatched descriptor or reference leaves the outcome unknown. A lookup
 must never consume a new submission attempt. Ledger capacity counts retained
 operations independently of owner queue eviction.
+
+### Remote ledger protocol, version 1
+
+Use HTTPS, permitting HTTP only on literal 127.0.0.1 with an explicit port.
+Do not follow redirects. POST JSON with `Authorization: Bearer <secret>`,
+`X-Ozma-Action: 1` and a single Content-Length. Limit requests to 1024 bytes
+and successful JSON responses to 4096 bytes. Credentials are provider-issued,
+expiring and revocable, scoped to the package pin. Protocol versions are carried
+in the capability, operation and evidence schemas.
+
+* `/provider/capabilities` takes `{}` and returns the provider advertisement
+  plus `pin`, `capacity` and `remaining`. Require exact scope and capacity;
+  remaining is a snapshot, not a reservation.
+* `/provider/lookup`, `/provider/submit` and `/provider/cancel` take the full
+  operation descriptor. Use the same canonical reference rule as local ledgers.
+  Lookup of an absent record returns 204. A conflicting descriptor returns 409.
+  A full store rejects new registrations with 507. Reject out-of-scope pins.
+* Serialize submission and cancellation in the provider database. Commit the
+  first decision before reporting success. All later matching requests return
+  the original decision (200). Cancellation evidence uses the receipt fields
+  with schema `org.ozma.maintenance-cancellation/1`, status `cancelled` and
+  positive `cancelledAtMs` replacing `acceptedAtMs`. Preserve either decision
+  independently of owner retention. Never infer cancellation from a timeout.
 
 ## 3. Contract surface
 

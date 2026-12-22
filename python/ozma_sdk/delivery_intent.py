@@ -147,7 +147,7 @@ def _valid_dispatch(policy):
     limits={'maxConcurrent':8,'maxPerRun':16,'receiptCapacity':1024}
     return (isinstance(policy,dict) and set(policy)=={'schema','operation','provider','evidence','controls',*limits}
         and policy['schema']=='org.ozma.maintenance-dispatch/1'
-        and policy['operation']=='record-service-request' and policy['provider'] in ('local-ledger','ozagia-console')
+        and policy['operation']=='record-service-request' and policy['provider'] in ('local-ledger','remote-ledger','ozagia-console')
         and policy['evidence']=='accepted' and policy['controls']==['suspend','resume','cancel']
         and all(type(policy[k]) is int and 1<=policy[k]<=limit for k,limit in limits.items()))
 

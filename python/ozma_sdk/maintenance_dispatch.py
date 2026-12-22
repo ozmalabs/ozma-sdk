@@ -88,6 +88,104 @@ def details(db, target):
     )
 
 
+def admin_snapshot(root, principal, workspace, binding):
+    """Return a bounded, secret-free operator view; requires a current control grant."""
+    with closing(connect(root)) as db:
+        db.row_factory = sqlite3.Row
+        scope = (principal, workspace, binding)
+        db.execute("BEGIN")
+        authority, policy = _authority_control(db, scope)
+        key = (principal, workspace, authority["pin"], binding)
+        limit = 257
+        rows = db.execute(
+            """SELECT j.id,j.state,j.attempt,j.available,j.deadline,j.finished,
+                      r.operation_id,r.revision,r.receipt
+               FROM maintenance_jobs j JOIN dispatch_records r
+                 USING(name,workspace,pin,binding,id)
+               WHERE j.name=? AND j.workspace=? AND j.pin=? AND j.binding=?
+               ORDER BY j.id DESC LIMIT ?""",
+            (*key, limit),
+        ).fetchall()
+        actions = {
+            "pending": ["suspend", "cancel"],
+            "suspended": ["resume", "cancel"],
+            "unknown": [],
+            "running": [],
+            "completed": [],
+            "failed": [],
+            "cancelled": [],
+        }
+        workers = []
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='worker_credentials'"
+        ).fetchone():
+            workers = [
+                dict(worker=w, expires=t)
+                for w, t in db.execute(
+                    f"SELECT worker,expires FROM worker_credentials WHERE {KEY} AND expires>unixepoch() ORDER BY worker LIMIT 16",
+                    key,
+                )
+            ]
+        if (
+            policy["provider"] == "remote-ledger"
+            and db.execute(
+                f"SELECT 1 FROM dispatch_allowed WHERE {KEY} AND role='execute'", key
+            ).fetchone()
+        ):
+            actions["running"] = actions["unknown"] = ["stop-remote"]
+        jobs = []
+        for row in rows:
+            state = row["state"]
+            receipt = json.loads(row["receipt"]) if row["receipt"] else None
+            reason = {
+                "unknown": "Outcome is unresolved; reconcile before any resubmission.",
+                "failed": "Provider capacity was exhausted; inspect capacity before retrying.",
+                "running": "A worker lease is active; wait for completion or lease expiry.",
+            }.get(state)
+            jobs.append(
+                {
+                    "id": row["id"],
+                    "state": state,
+                    "attempt": row["attempt"],
+                    "available": row["available"],
+                    "deadline": row["deadline"],
+                    "finished": row["finished"],
+                    "revision": row["revision"],
+                    "receipt": receipt,
+                    "exception": reason,
+                    "eligibleActions": actions.get(state, []),
+                }
+            )
+        return {
+            "principal": principal,
+            "workspace": workspace,
+            "binding": binding,
+            "worker": {
+                "provider": policy["provider"],
+                "operation": policy["operation"],
+                "evidence": policy["evidence"],
+                "maxPerRun": policy["maxPerRun"],
+                "maxConcurrent": policy["maxConcurrent"],
+                "leaseMs": authority["lease_ms"],
+                "retryMs": authority["retry_ms"],
+            },
+            "jobs": jobs[:256],
+            "truncated": len(rows) == limit,
+            "pin": authority["pin"],
+            "workers": workers,
+        }
+
+
+def _authority_control(db, scope):
+    row = db.execute(
+        "SELECT * FROM dispatch_allowed WHERE role='control' AND name=? AND workspace=? AND binding=?",
+        scope,
+    ).fetchone()
+    if not row:
+        raise PermissionError("dispatch control denied")
+    return row, json.loads(row["policy"])
+
+
 def control(db, user, data):
     if (
         not isinstance(data, dict)
@@ -188,17 +286,20 @@ def run(root, principal, workspace, binding, provider):
         )
         if provider.capabilities() != caps:
             raise ValueError("incompatible provider")
+        if policy["provider"] == "remote-ledger" and provider.pin != key[2]:
+            raise ValueError("provider pin mismatch")
         if (
             policy["provider"] == "ozagia-console"
             and provider.binding.get("execute") is not True
         ):
             raise PermissionError("Ozagia execution disabled")
         if (
-            policy["provider"] == "local-ledger"
+            policy["provider"] in ("local-ledger", "remote-ledger")
             and provider.capacity != policy["receiptCapacity"]
         ):
             raise ValueError("provider capacity mismatch")
         previous = 0
+        budget = provider.remaining if policy["provider"] == "remote-ledger" else None
         for _ in range(policy["maxPerRun"]):
             db.execute("BEGIN IMMEDIATE")
             current, _policy = _authority(db, scope)
@@ -218,8 +319,13 @@ def run(root, principal, workspace, binding, provider):
                 break
             job = db.execute(
                 f"""SELECT id,attempt,state,operation_id,revision FROM maintenance_jobs JOIN dispatch_records USING(name,workspace,pin,binding,id)
-                 WHERE {KEY} AND id>? AND state IN ('unknown','pending') AND available<=? ORDER BY id LIMIT 1""",
-                (*key, previous, now),
+                 WHERE {KEY} AND id>? AND (state='unknown' OR (state='pending' AND ?)) AND available<=? ORDER BY id LIMIT 1""",
+                (
+                    *key,
+                    previous,
+                    budget != 0,
+                    now,
+                ),
             ).fetchone()
             if not job:
                 db.commit()
@@ -244,7 +350,7 @@ def run(root, principal, workspace, binding, provider):
             receipt = None
             full = False
             try:
-                if policy["provider"] == "local-ledger":
+                if policy["provider"] in ("local-ledger", "remote-ledger"):
                     receipt = provider.lookup(desc["id"], descriptor=desc)
                 else:
                     receipt = provider.lookup(desc["id"])
@@ -255,17 +361,33 @@ def run(root, principal, workspace, binding, provider):
                         or time.time_ns() // 1000000 >= now + row["lease_ms"]
                     ):
                         raise PermissionError("lease or grant changed")
+                    if budget is not None:
+                        budget -= 1
                     receipt = provider.submit(desc)
             except OverflowError:
-                full = policy["provider"] == "local-ledger" and not unknown
+                full = (
+                    policy["provider"] in ("local-ledger", "remote-ledger")
+                    and not unknown
+                )
             except (OSError, ValueError, sqlite3.Error):
                 receipt = None
             db.execute("BEGIN IMMEDIATE")
             current, _policy = _authority(db, scope)
             if current["pin"] != key[2]:
                 raise PermissionError("pin changed")
-            valid = _valid(receipt, desc)
-            state = "completed" if valid else "failed" if full else "unknown"
+            from .remote_provider import cancelled
+
+            stopped = cancelled(receipt, desc)
+            valid = _valid(receipt, desc) or stopped
+            state = (
+                "cancelled"
+                if stopped
+                else "completed"
+                if valid
+                else "failed"
+                if full
+                else "unknown"
+            )
             finished = time.time_ns() // 1000000
             if not db.execute(
                 f"""UPDATE maintenance_jobs SET state=?,deadline=NULL,finished=?,available=? WHERE {JOB} AND state='running' AND deadline>?
@@ -291,6 +413,63 @@ def run(root, principal, workspace, binding, provider):
                 dict(id=job["id"], state=state, receipt=receipt if valid else None)
             )
     return results
+
+
+def stop_remote(root, principal, workspace, binding, config, pin, job, revision):
+    """Race provider acceptance against a durable cancellation; never infer success."""
+    from .remote_provider import RemoteLedger, cancelled
+
+    scope = (principal, workspace, binding)
+    target = (principal, workspace, pin, binding, job)
+    with closing(connect(root)) as db:
+        db.row_factory = sqlite3.Row
+
+        def check():
+            a, policy = _authority_control(db, scope)
+            if (
+                a["pin"] != pin
+                or _authority(db, scope)[0]["pin"] != pin
+                or policy["provider"] != "remote-ledger"
+            ):
+                raise PermissionError("remote cancellation denied")
+            row = db.execute(
+                f"SELECT operation_id FROM maintenance_jobs JOIN dispatch_records USING(name,workspace,pin,binding,id) WHERE {JOB} AND revision=? AND state IN ('running','unknown')",
+                (*target, revision),
+            ).fetchone()
+            if not row:
+                raise ValueError("stale cancellation")
+            return policy, row[0]
+
+        db.execute("BEGIN IMMEDIATE")
+        policy, op = check()
+        db.commit()
+        desc = dict(
+            schema="org.ozma.maintenance-operation/1",
+            provider=policy["provider"],
+            operation=policy["operation"],
+            evidence=policy["evidence"],
+            id=op,
+            job=job,
+            pin=pin,
+        )
+        remote = RemoteLedger(config, pin, policy["receiptCapacity"])
+        remote.capabilities()
+        check()
+        receipt = remote.cancel(desc)
+        db.execute("BEGIN IMMEDIATE")
+        if check() != (policy, op):
+            raise ValueError("changed job")
+        state = "cancelled" if cancelled(receipt, desc) else "completed"
+        db.execute(
+            f"UPDATE maintenance_jobs SET state=?,deadline=NULL,finished=? WHERE {JOB}",
+            (state, time.time_ns() // 1000000, *target),
+        )
+        db.execute(
+            f"UPDATE dispatch_records SET receipt=? WHERE {JOB}",
+            (json.dumps(receipt), *target),
+        )
+        db.commit()
+        return dict(id=job, state=state, receipt=receipt)
 
 
 def run_due(root, principal, workspace, binding, provider):
@@ -333,6 +512,8 @@ def main():
             "run",
             "due",
             "jobs",
+            "admin",
+            "stop-remote",
             "suspend",
             "resume",
             "cancel",
@@ -343,6 +524,7 @@ def main():
         p.add_argument("--" + arg, required=True)
     p.add_argument("--role", choices=["control", "execute"])
     p.add_argument("--ledger", type=Path)
+    p.add_argument("--remote", type=Path)
     p.add_argument("--ozagia", type=Path)
     p.add_argument("--cpu-seconds", type=int, default=10)
     p.add_argument("--memory-mib", type=int, default=256)
@@ -352,8 +534,22 @@ def main():
     p.add_argument("--pin")
     args = p.parse_args()
     scope = (args.principal, args.workspace, args.binding)
+    if args.command == "stop-remote":
+        if not args.remote or not args.pin or not args.id or args.revision is None:
+            p.error("remote, pin, id and revision required")
+        print(
+            json.dumps(
+                stop_remote(
+                    args.root, *scope, args.remote, args.pin, args.id, args.revision
+                )
+            )
+        )
+        return
     if args.command in ("grant", "revoke"):
         return grant(args.root, *scope, args.role, args.command == "grant")
+    if args.command == "admin":
+        print(json.dumps(admin_snapshot(args.root, *scope)))
+        return
     if args.command in ("run", "due"):
         if not (
             1 <= args.cpu_seconds <= 300
@@ -364,12 +560,26 @@ def main():
         _limit(resource.RLIMIT_CPU, args.cpu_seconds)
         _limit(resource.RLIMIT_AS, args.memory_mib << 20)
         _limit(resource.RLIMIT_FSIZE, args.file_mib << 20)
-        if bool(args.ledger) == bool(args.ozagia):
+        if sum(map(bool, (args.ledger, args.remote, args.ozagia))) != 1:
             p.error("select one provider")
         with closing(connect(args.root)) as db:
             db.row_factory = sqlite3.Row
-            _, policy = _authority(db, scope)
-        if args.ledger:
+            current, policy = _authority(db, scope)
+        if policy["provider"] != (
+            "remote-ledger"
+            if args.remote
+            else "local-ledger"
+            if args.ledger
+            else "ozagia-console"
+        ):
+            p.error("incompatible provider")
+        if args.remote:
+            from .remote_provider import RemoteLedger
+
+            provider = RemoteLedger(
+                args.remote, current["pin"], policy["receiptCapacity"]
+            )
+        elif args.ledger:
             from .maintenance_provider import LocalLedger
 
             provider = LocalLedger(args.ledger, policy["receiptCapacity"])
@@ -386,6 +596,11 @@ def main():
             if not stat.S_ISREG(args.ozagia.stat().st_mode):
                 p.error("regular binding file required")
             binding = json.loads(args.ozagia.read_text())
+            if (
+                isinstance(binding, dict)
+                and binding.pop("pin", current["pin"]) != current["pin"]
+            ):
+                p.error("wrong Ozagia pin")
             if (
                 not isinstance(binding, dict)
                 or set(binding) != {"port", "token", "execute"}

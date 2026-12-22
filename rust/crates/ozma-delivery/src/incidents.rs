@@ -66,6 +66,29 @@ pub fn latest(db: &Connection, key: [&str; 4]) -> Result<Option<Value>, u16> {
                     }
                 }
             }
+            if db
+                .table_exists(None, "dispatch_grants")
+                .map_err(|_| 503u16)?
+            {
+                let mut stmt=db.prepare("SELECT id,state,attempt,revision,receipt FROM maintenance_jobs JOIN dispatch_info USING(name,workspace,pin,binding,id) WHERE name=? AND workspace=? AND pin=? AND binding=? AND can_control AND id<>? ORDER BY id DESC LIMIT 256").map_err(|_|503u16)?;
+                let mut rows = stmt
+                    .query((key[0], key[1], key[2], key[3], id))
+                    .map_err(|_| 503u16)?;
+                let mut history = Vec::new();
+                while let Some(r) = rows.next().map_err(|_| 503u16)? {
+                    let receipt: Value = serde_json::from_str(
+                        r.get::<_, Option<String>>(4)
+                            .map_err(|_| 503u16)?
+                            .as_deref()
+                            .unwrap_or("null"),
+                    )
+                    .map_err(|_| 503u16)?;
+                    history.push(json!({"id":r.get::<_,u64>(0).map_err(|_|503u16)?,"state":r.get::<_,String>(1).map_err(|_|503u16)?,"attempt":r.get::<_,u64>(2).map_err(|_|503u16)?,"revision":r.get::<_,u64>(3).map_err(|_|503u16)?,"receipt":receipt,"canControl":true}));
+                }
+                if !history.is_empty() {
+                    info["retainedJobs"] = Value::Array(history)
+                }
+            }
             let receipt=db.query_row("SELECT requested FROM maintenance_register WHERE name=? AND workspace=? AND pin=? AND binding=? AND id=?",(key[0],key[1],key[2],key[3],id),|r|r.get::<_,Option<u64>>(0)).optional().map_err(|_|503u16)?;
             if let Some(stamp) = receipt {
                 info["maintenance"] = match stamp {

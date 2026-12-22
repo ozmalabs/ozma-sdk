@@ -34,6 +34,10 @@ on:
       - 'conformance/suites/python/test_worker_recovery.py'
       - 'conformance/suites/python/test_maintenance_*.py'
       - 'conformance/suites/python/test_native_dispatch.py'
+      - 'conformance/suites/python/test_remote_dispatch.py'
+      - 'conformance/suites/python/test_dispatch_admin.py'
+      - 'python/ozma_sdk/provider_service.py'
+      - 'python/ozma_sdk/remote_provider.py'
       - 'python/ozma_sdk/maintenance_*.py'
       - 'examples/delivery/temperature-dispatch.json'
       - 'python/ozma_sdk/worker_access.py'
@@ -105,6 +109,10 @@ on:
       - 'conformance/suites/python/test_worker_recovery.py'
       - 'conformance/suites/python/test_maintenance_*.py'
       - 'conformance/suites/python/test_native_dispatch.py'
+      - 'conformance/suites/python/test_remote_dispatch.py'
+      - 'conformance/suites/python/test_dispatch_admin.py'
+      - 'python/ozma_sdk/provider_service.py'
+      - 'python/ozma_sdk/remote_provider.py'
       - 'python/ozma_sdk/maintenance_*.py'
       - 'examples/delivery/temperature-dispatch.json'
       - 'python/ozma_sdk/worker_access.py'
@@ -169,6 +177,11 @@ jobs:
           OZMA_NATIVE_ACTIONS: ${{ github.workspace }}/rust/target/release/ozma-actions
           OZMA_NATIVE_SCHEDULE: ${{ github.workspace }}/rust/target/release/ozma-schedule
         run: python -m pytest -q conformance/suites/python/test_native_queue.py conformance/suites/python/test_native_queue_admin.py conformance/suites/python/test_native_actions.py conformance/suites/python/test_native_schedule.py
+      - name: Check independent provider dispatch and administration
+        env:
+          PYTHONPATH: python
+          OZMA_NATIVE_DELIVERY: ${{ github.workspace }}/rust/target/release/ozma-delivery
+        run: python -m pytest -q conformance/suites/python/test_remote_dispatch.py conformance/suites/python/test_dispatch_admin.py
       - name: Run delivery tests
         env:
           PYTHONPATH: python

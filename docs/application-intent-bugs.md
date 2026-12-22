@@ -72,8 +72,11 @@ Freezer Dispatch and `test_maintenance_dispatch.py` exercise versioned provider
 selection, local receipts, scheduled reconciliation and revision-checked controls.
 `test_native_dispatch.py` covers shared Python/Rust scheduling, ledger capacity,
 provider acceptance followed by owner rollback, and descriptor mismatches.
-The Ozagia adapter is fixture-qualified; live provider validation, direct-session
-receipt lookup and safe interruption of active work remain open. Timer-driven
+`test_remote_dispatch.py` covers independent ledger credentials, interrupted
+acceptance and cancellation, retained controls and console-format native fixtures.
+Remote ledger cancellation prevents a future registration when it wins the race.
+Live Ozagia validation, direct-session receipt lookup, interruption of accepted
+external work and constrained ARM storage endurance remain open. Timer-driven
 incidents, external dispatch, raw history queries and trends remain open.
 Timed quantities enforce declared age and quality
 at lookup, expire in open views and recover on refresh. Verified sensor provenance,

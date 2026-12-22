@@ -309,17 +309,21 @@
             );
             if (reading.incident) {
               const incident = reading.incident;
-              if (incident.job) {
-                const job = incident.job;
-                pair.append(el("span", "oz-job", job.state === "full"
+              for (const job of [incident.job,...(incident.retainedJobs||[])].filter(Boolean)) {
+                const jobId=job.id??incident.id;
+                const row=jobId===incident.id?pair:el('details','oz-history');
+                if(row!==pair)pair.append(row);
+                row.append(el(row===pair?'span':'summary', 'oz-job', job.state === "full"
                   ? "Queue full · Not queued"
-                  : `Job ${incident.id} · ${job.state} · Attempt ${job.attempt}`));
-                if (job.receipt) pair.append(el('span','oz-receipt',`Accepted by ${job.receipt.provider}`));
+                  : `Job ${jobId} · ${job.state} · Attempt ${job.attempt}`));
+                if (job.receipt) row.append(el('span','oz-receipt',`${job.receipt.status==='cancelled'?'Cancelled':'Accepted'} by ${job.receipt.provider}`));
+                if (job.state==='unknown') row.append(el('small','','Awaiting provider evidence'));
+                if (job.state==='failed') row.append(el('small','','Check provider capacity'));
                 if (job.canControl && ['pending','suspended'].includes(job.state)) {
                   const feedback=el('span','oz-control-result');
                   feedback.setAttribute('role','status');
                   for (const action of [job.state==='pending'?'suspend':'resume','cancel']) {
-                    const body=JSON.stringify({principal:state.plan.principal,workspace:workspace.id,pin:state.plan.pin,binding:reading.id,id:incident.id,revision:job.revision,action});
+                    const body=JSON.stringify({principal:state.plan.principal,workspace:workspace.id,pin:state.plan.pin,binding:reading.id,id:jobId,revision:job.revision,action});
                     const control=button(`${action[0].toUpperCase()+action.slice(1)} job`,async()=>{
                       control.disabled=true;
                       try {
@@ -327,9 +331,9 @@
                         feedback.textContent=`Job ${receipt.id} · ${receipt.state}`;
                       } catch {feedback.textContent='Change unconfirmed · Refresh before retrying';}
                     });
-                    pair.append(control);
+                    row.append(control);
                   }
-                  pair.append(feedback);
+                  row.append(feedback);
                 }
               }
               if (incident.maintenance) {

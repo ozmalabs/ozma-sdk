@@ -309,6 +309,25 @@ def latest(db, key):
                 from .maintenance_dispatch import details
 
                 result["job"].update(details(db, (*key, ident)))
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='dispatch_grants'"
+        ).fetchone():
+            history = [
+                dict(
+                    id=i,
+                    state=s,
+                    attempt=a,
+                    revision=r,
+                    receipt=json.loads(e) if e else None,
+                    canControl=True,
+                )
+                for i, s, a, r, e in db.execute(
+                    """SELECT id,state,attempt,revision,receipt FROM maintenance_jobs JOIN dispatch_info USING(name,workspace,pin,binding,id) WHERE name=? AND workspace=? AND pin=? AND binding=? AND can_control AND id<>? ORDER BY id DESC LIMIT 256""",
+                    (*key, ident),
+                )
+            ]
+            if history:
+                result["retainedJobs"] = history
     return result
 
 

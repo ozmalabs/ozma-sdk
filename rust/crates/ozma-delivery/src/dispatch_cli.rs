@@ -19,6 +19,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut workspace = None;
     let mut binding = None;
     let mut ledger = None;
+    let mut kind = "local-ledger";
     let mut cpu: Option<u64> = None;
     let mut memory: Option<u64> = None;
     let mut file: Option<u64> = None;
@@ -45,6 +46,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--workspace" => set_text!(workspace),
             "--binding" => set_text!(binding),
             "--ledger" => set_text!(ledger),
+            "--remote" => {
+                set_text!(ledger);
+                kind = "remote-ledger";
+            }
+            "--ozagia" => {
+                set_text!(ledger);
+                kind = "ozagia-console";
+            }
             "--cpu-seconds" => {
                 if cpu.is_some() {
                     return Err(format!("repeated option: {option}"));
@@ -101,6 +110,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Path::new(root),
         [principal, workspace, binding],
         Path::new(ledger),
+        kind,
         due,
     )?;
     println!(
