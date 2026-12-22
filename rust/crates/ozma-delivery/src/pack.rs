@@ -8,6 +8,22 @@ use std::{fs::File, os::unix::fs::FileExt, path::Path};
 const PAGE: usize = 4096;
 const MAX_MANIFEST: u64 = 65536;
 const MAX_FILE: u64 = 1048576;
+pub fn evidence(path: &Path, pin: &str) -> Result<Value, u16> {
+    let disk = Disk(File::open(path).map_err(|_| 404u16)?);
+    let mut page = [0; PAGE];
+    let img = image(&disk, pin, &mut page)?;
+    let res = img
+        .resolve("provider-evidence", "native", None, &mut page)
+        .map_err(missing)?;
+    if res.size() > 2 * MAX_FILE {
+        return Err(413);
+    }
+    let mut raw = read_file(&img, &res, 0, res.size().min(MAX_FILE))?;
+    if res.size() > MAX_FILE {
+        raw.extend(read_file(&img, &res, MAX_FILE, res.size() - MAX_FILE)?);
+    }
+    serde_json::from_slice(&raw).map_err(|_| 400u16)
+}
 
 struct Disk(File);
 impl Device for Disk {
@@ -98,6 +114,15 @@ pub fn manifest(root: &Path, pin: &str, key: &str) -> Result<(Value, String, Str
     inspect_file(&root.join(format!("{pin}.ozro")), pin, key)
 }
 pub fn inspect_file(path: &Path, pin: &str, key: &str) -> Result<(Value, String, String), u16> {
+    inspect_checked(path, pin, key, None)
+}
+pub fn inspect_checked(
+    path: &Path,
+    pin: &str,
+    key: &str,
+    digest: Option<&str>,
+) -> Result<(Value, String, String), u16> {
+    use sha2::{Digest, Sha256};
     let disk = Disk(File::open(path).map_err(|_| 404u16)?);
     let mut page = [0; PAGE];
     let image = image(&disk, pin, &mut page)?;
@@ -110,6 +135,9 @@ pub fn inspect_file(path: &Path, pin: &str, key: &str) -> Result<(Value, String,
         return Err(503u16);
     }
     let data = read_file(&image, &res, 0, res.size())?;
+    if digest.is_some_and(|s| s != format!("{:x}", Sha256::digest(&data))) {
+        return Err(400);
+    }
     let value = serde_json::from_slice(&data).map_err(|_| 503u16)?;
     let revision = res.revision().iter().map(|b| format!("{b:02x}")).collect();
     Ok((value, revision, generation))

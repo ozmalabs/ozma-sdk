@@ -10,10 +10,17 @@ mod incidents;
 mod install;
 mod observations;
 mod pack;
+mod provider_authority;
+mod provider_delta;
+mod provider_image;
+mod provider_metrics;
+mod provider_move;
+mod provider_plan;
 mod provider_replica;
 mod provider_select;
 mod provider_server;
 mod provider_store;
+mod provider_sync;
 mod provision;
 mod remote_worker;
 mod routes;
@@ -22,6 +29,7 @@ mod state;
 mod worker;
 mod worker_cli;
 mod worker_transport;
+mod workspace_install;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use bytes::Bytes;
@@ -371,6 +379,39 @@ async fn process(
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let command = match args.get(1).map(String::as_str) {
+        Some("provider") if args.get(2).is_some_and(|s| s == "plan") => {
+            Some(provider_plan::run(&args[3..]))
+        }
+        Some("provider")
+            if args
+                .get(2)
+                .is_some_and(|s| matches!(s.as_str(), "guard" | "recover")) =>
+        {
+            Some(provider_authority::run(&args[2..]))
+        }
+        Some("provider") if args.get(2).is_some_and(|s| s == "sync") => {
+            Some(provider_sync::run(&args[3..]))
+        }
+        Some("provision") if args.get(2).is_some_and(|s| s == "workspace") => {
+            Some(workspace_install::run(&args[3..]))
+        }
+        Some("provider") if args.get(2).is_some_and(|s| s == "telemetry") => {
+            Some(provider_metrics::run(&args[3..]))
+        }
+        Some("provider")
+            if args
+                .get(2)
+                .is_some_and(|s| matches!(s.as_str(), "export" | "apply")) =>
+        {
+            Some(provider_image::run(&args[2..]))
+        }
+        Some("provider")
+            if args
+                .get(2)
+                .is_some_and(|s| matches!(s.as_str(), "prepare" | "move")) =>
+        {
+            Some(provider_move::run(&args[2..]))
+        }
         Some("provision")
             if args
                 .get(2)

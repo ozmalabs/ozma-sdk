@@ -61,14 +61,25 @@ pub fn status(path: &Path) -> Result<Value, String> {
         return Err("missing ledger".into());
     }
     let db = open(path)?;
+    let ownership = if db
+        .table_exists(None, "provider_owner")
+        .map_err(|e| e.to_string())?
+    {
+        let epoch: i64 = db
+            .query_row("SELECT epoch FROM provider_owner", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        json!({"epoch":epoch,"current":crate::provider_authority::connect(&db,path).is_ok()})
+    } else {
+        Value::Null
+    };
     db.query_row("SELECT value,(SELECT value FROM maintenance_metadata WHERE key='installation'),(SELECT count(*) FROM maintenance_requests),(SELECT count(*) FROM maintenance_requests WHERE json_extract(receipt,'$.status')='cancelled'),(SELECT count(*) FROM provider_credentials WHERE expires>unixepoch()),(SELECT page_count*page_size FROM pragma_page_count(),pragma_page_size()) FROM maintenance_metadata WHERE key='remote_capacity'",[],|r|{
         let used=r.get::<_,u64>(2)?;
         let capacity=r.get::<_,String>(0)?.parse::<u64>().unwrap_or_default();
-        Ok(json!({"installation":r.get::<_,String>(1)?,"capacity":capacity,"used":used,"remaining":capacity.saturating_sub(used),"cancelled":r.get::<_,u64>(3)?,"activeCredentials":r.get::<_,u64>(4)?,"databaseBytes":r.get::<_,u64>(5)?}))
+        Ok(json!({"installation":r.get::<_,String>(1)?,"capacity":capacity,"used":used,"remaining":capacity.saturating_sub(used),"cancelled":r.get::<_,u64>(3)?,"activeCredentials":r.get::<_,u64>(4)?,"databaseBytes":r.get::<_,u64>(5)?,"ownership":ownership}))
     }).map_err(|_|"invalid remote provider store".into())
 }
 
-fn open(path: &Path) -> Result<Connection, String> {
+pub(crate) fn open(path: &Path) -> Result<Connection, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -101,7 +112,7 @@ fn open(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
-fn installation(tx: &Connection) -> Result<String, String> {
+pub(crate) fn installation(tx: &Connection) -> Result<String, String> {
     tx.execute(
         "INSERT OR IGNORE INTO maintenance_metadata(key,value) VALUES('installation',?)",
         [random_hex32()?],
@@ -122,7 +133,13 @@ fn now() -> Result<u64, String> {
         .as_secs())
 }
 
-pub fn issue(path: &Path, pin: &str, ttl: u64, capacity: u64) -> Result<Value, String> {
+pub fn issue(
+    path: &Path,
+    pin: &str,
+    ttl: u64,
+    capacity: u64,
+    reader: bool,
+) -> Result<Value, String> {
     if !hex64(pin) {
         return Err("pin must be 64 lowercase hexadecimal characters".into());
     }
@@ -133,9 +150,11 @@ pub fn issue(path: &Path, pin: &str, ttl: u64, capacity: u64) -> Result<Value, S
         return Err("capacity must be an integer in 1..1024".into());
     }
     let mut conn = open(path)?;
+    let guarded = crate::provider_authority::connect(&conn, path).map_err(|e| e.to_string())?;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
+    crate::provider_authority::check(&tx, guarded).map_err(|e| e.to_string())?;
     tx.execute(
         "DELETE FROM provider_credentials WHERE expires<=?",
         [now()? as i64],
@@ -174,7 +193,11 @@ pub fn issue(path: &Path, pin: &str, ttl: u64, capacity: u64) -> Result<Value, S
     }
     let handle = random_hex32()?;
     let secret = random_secret()?;
-    let digest = format!("{:x}", Sha256::digest(secret.as_bytes()));
+    let digest = if reader {
+        format!("reader:{:x}", Sha256::digest(secret.as_bytes()))
+    } else {
+        format!("{:x}", Sha256::digest(secret.as_bytes()))
+    };
     tx.execute(
         "INSERT INTO provider_credentials(handle,digest,pin,expires,capacity) VALUES(?,?,?,?,?)",
         params![handle, digest, pin, (now()? + ttl) as i64, capacity],
@@ -213,26 +236,71 @@ pub fn process(
         if body != &json!({}) {
             return Ok((400, None));
         }
-    } else if !["/provider/lookup", "/provider/submit", "/provider/cancel"].contains(&route) {
+    } else if ![
+        "/provider/lookup",
+        "/provider/submit",
+        "/provider/cancel",
+        "/provider/evidence",
+    ]
+    .contains(&route)
+    {
         return Ok((404, None));
     }
     let mut conn = open(path)?;
     let digest = format!("{:x}", Sha256::digest(secret.as_bytes()));
+    let guarded = crate::provider_authority::connect(&conn, path).map_err(|e| e.to_string())?;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
+    crate::provider_authority::check(&tx, guarded).map_err(|e| e.to_string())?;
     let install = installation(&tx)?;
     let row: Option<(String, u64)> = tx
         .query_row(
             "SELECT pin,capacity FROM provider_credentials WHERE digest=? AND expires>?",
-            params![digest, now()? as i64],
+            params![
+                if route == "/provider/evidence" {
+                    format!("reader:{digest}")
+                } else {
+                    digest.clone()
+                },
+                now()? as i64
+            ],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
+    let row = if row.is_none() && route == "/provider/capabilities" {
+        tx.query_row(
+            "SELECT pin,capacity FROM provider_credentials WHERE digest=? AND expires>?",
+            params![format!("reader:{digest}"), now()?],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+    } else {
+        row
+    };
     let Some((pin, capacity)) = row else {
         return Ok((403, None));
     };
+    if route == "/provider/evidence" {
+        let Some(offset) = body["offset"].as_u64().filter(|n| *n <= capacity) else {
+            return Ok((400, None));
+        };
+        if !body.as_object().is_some_and(|v| v.len() == 3)
+            || body["installation"] != install
+            || body["pin"] != pin
+        {
+            return Ok((403, None));
+        }
+        let rows=tx.prepare("SELECT descriptor,receipt FROM maintenance_requests WHERE json_extract(descriptor,'$.pin')=? ORDER BY rowid LIMIT 4 OFFSET ?").map_err(|e|e.to_string())?.query_map(params![pin,offset],|r|Ok([r.get::<_,String>(0)?,r.get::<_,String>(1)?])).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
+        return Ok((
+            200,
+            Some(
+                json!({"schema":"org.ozma.provider-page/1","installation":install,"pin":pin,"offset":offset,"records":rows}),
+            ),
+        ));
+    }
     if route == "/provider/capabilities" {
         let count: u64 = tx
             .query_row("SELECT COUNT(*) FROM maintenance_requests", [], |r| {
@@ -315,11 +383,23 @@ pub fn process(
             .insert("cancelledAtMs".into(), json!(millis));
         receipt.as_object_mut().unwrap().remove("acceptedAtMs");
     }
+    if guarded {
+        tx.execute(
+            "INSERT INTO witness.decisions VALUES(?,?,?)",
+            params![body["id"].as_str().unwrap(), encoded, canonical(&receipt)?],
+        )
+        .map_err(|_| "witness refused decision")?;
+        tx.execute_batch("DROP TRIGGER require_witness")
+            .map_err(|e| e.to_string())?;
+    }
     tx.execute(
         "INSERT INTO maintenance_requests(id,descriptor,receipt) VALUES(?,?,?)",
         params![body["id"].as_str().unwrap(), encoded, canonical(&receipt)?],
     )
     .map_err(|e| e.to_string())?;
+    if guarded {
+        tx.execute_batch("CREATE TRIGGER require_witness BEFORE INSERT ON maintenance_requests BEGIN SELECT RAISE(ABORT,'witness required');END;").map_err(|e|e.to_string())?;
+    }
     tx.commit().map_err(|e| e.to_string())?;
     Ok((200, Some(receipt)))
 }

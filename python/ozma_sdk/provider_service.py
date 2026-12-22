@@ -46,6 +46,7 @@ def _private_path(path):
 def _initialize(path):
     with closing(_db(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='provider_owner'").fetchone():raise ValueError('native witness required')
         db.execute(
             "CREATE TABLE IF NOT EXISTS provider_credentials (handle TEXT PRIMARY KEY, digest TEXT NOT NULL, pin TEXT NOT NULL, expires INTEGER NOT NULL, capacity INTEGER NOT NULL)"
         )

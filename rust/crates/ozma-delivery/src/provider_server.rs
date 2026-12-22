@@ -91,6 +91,7 @@ async fn handle(path: &Path, req: Request<Incoming>) -> Reply {
         "/provider/lookup",
         "/provider/submit",
         "/provider/cancel",
+        "/provider/evidence",
     ]
     .contains(&route.as_str())
     {
@@ -126,10 +127,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("{}", provider_store::status(Path::new(&args[1]))?);
             Ok(())
         }
-        "issue" if args.len() == 7 && args[3] == "--ttl" && args[5] == "--capacity" => {
+        "issue" | "issue-reader"
+            if args.len() == 7 && args[3] == "--ttl" && args[5] == "--capacity" =>
+        {
             let ttl = args[4].parse().map_err(|_| "invalid ttl")?;
             let capacity = args[6].parse().map_err(|_| "invalid capacity")?;
-            let result = provider_store::issue(Path::new(&args[1]), &args[2], ttl, capacity)?;
+            let result = provider_store::issue(
+                Path::new(&args[1]),
+                &args[2],
+                ttl,
+                capacity,
+                command == "issue-reader",
+            )?;
             println!("{}", result);
             Ok(())
         }

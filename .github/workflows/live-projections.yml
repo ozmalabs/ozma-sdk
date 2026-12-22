@@ -43,6 +43,10 @@ on:
       - 'conformance/suites/python/test_provider_*.py'
       - 'conformance/suites/python/test_native_provision.py'
       - 'conformance/suites/python/test_native_selection.py'
+      - 'conformance/suites/python/test_native_continuity.py'
+      - 'conformance/suites/python/test_native_metrics.py'
+      - 'conformance/suites/python/test_workspace_install.py'
+      - 'tools/build_workspace_profiles.py'
       - 'conformance/suites/python/test_native_provider.py'
       - 'conformance/suites/python/test_provider_overview.py'
       - 'python/ozma_sdk/remote_provider.py'
@@ -126,6 +130,10 @@ on:
       - 'conformance/suites/python/test_provider_*.py'
       - 'conformance/suites/python/test_native_provision.py'
       - 'conformance/suites/python/test_native_selection.py'
+      - 'conformance/suites/python/test_native_continuity.py'
+      - 'conformance/suites/python/test_native_metrics.py'
+      - 'conformance/suites/python/test_workspace_install.py'
+      - 'tools/build_workspace_profiles.py'
       - 'conformance/suites/python/test_native_provider.py'
       - 'conformance/suites/python/test_provider_overview.py'
       - 'python/ozma_sdk/remote_provider.py'
@@ -197,7 +205,7 @@ jobs:
         env:
           PYTHONPATH: python
           OZMA_NATIVE_DELIVERY: ${{ github.workspace }}/rust/target/release/ozma-delivery
-        run: python -m pytest -q conformance/suites/python/test_remote_dispatch.py conformance/suites/python/test_dispatch_admin.py conformance/suites/python/test_native_provider.py conformance/suites/python/test_provider_*.py conformance/suites/python/test_native_selection.py conformance/suites/python/test_native_provision.py
+        run: python -m pytest -q conformance/suites/python/test_remote_dispatch.py conformance/suites/python/test_dispatch_admin.py conformance/suites/python/test_native_provider.py conformance/suites/python/test_provider_*.py conformance/suites/python/test_native_selection.py conformance/suites/python/test_native_provision.py conformance/suites/python/test_native_continuity.py conformance/suites/python/test_native_metrics.py conformance/suites/python/test_workspace_install.py
       - name: Run delivery tests
         env:
           PYTHONPATH: python

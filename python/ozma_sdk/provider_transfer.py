@@ -66,6 +66,7 @@ def transfer(source, target, replica, expected, nonce):
             raise ValueError("nonempty target")
         with closing(_open(source)) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='provider_owner'").fetchone():raise ValueError('use witnessed recovery')
             _events(db)
             meta = dict(db.execute("SELECT key,value FROM maintenance_metadata"))
             if meta.get("installation") != expected or not meta.get("remote_capacity"):

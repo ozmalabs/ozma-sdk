@@ -115,7 +115,10 @@ Remote ledger cancellation prevents a future registration when it wins the race.
 copy failure and exact-base OzmaPack evidence deltas. Provider Capacity uses
 shared read-only quantity bindings. Disconnected promotion, graphical credential
 and migration controls, and native admission of privileged workspace packages
-remain open; provisioning currently supports five simple view-only profiles.
+remain open for arbitrary packages. Native provisioning supports five simple
+view-only profiles and two compiled workspace profiles. Native operator plans
+cover scoped lifecycle commands; the authority database requires a trusted
+local mount. Multiple independent sites cannot elect an owner while disconnected.
 `test_native_provider.py` covers independent native hosting, binding continuity,
 abrupt process restart and offline evidence replication. Direct-session lookup
 requires a compatible console and a retained, independently confirmed turn.

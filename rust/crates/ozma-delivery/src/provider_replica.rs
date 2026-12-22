@@ -42,7 +42,7 @@ fn canonical(v: &Value) -> Result<String, String> {
     }
 }
 
-fn private(path: &Path, create: bool) -> Result<(), String> {
+pub(crate) fn private(path: &Path, create: bool) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         if create {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;

@@ -109,6 +109,21 @@ fn request(
 }
 
 impl Remote {
+    pub fn page(&self, offset: u64) -> Result<Value, String> {
+        let (status, response) = request(
+            &self.credential["caPem"],
+            self.origin.as_deref().ok_or("ledger required")?,
+            self.credential["secret"]
+                .as_str()
+                .ok_or("credential required")?,
+            "/provider/evidence",
+            &json!({"pin":self.pin,"installation":self.installation,"offset":offset}),
+        )?;
+        if status != 200 {
+            return Err("provider sync denied".into());
+        }
+        response.ok_or_else(|| "missing evidence page".into())
+    }
     pub fn is_loopback(&self) -> bool {
         self.origin
             .as_ref()

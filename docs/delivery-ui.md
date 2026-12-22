@@ -1023,6 +1023,108 @@ and expire after one minute. The native Administration Queue tab also shows
 bound installation and package prefixes with scope counts. Use the full IDs
 from operator commands when authorizing migration.
 
+### Native workspace admission and telemetry
+
+The native host accepts the exact composed Provider Capacity and Freezer Dispatch
+profiles shipped with this SDK. Generate packages with the SDK `bundle` function
+from `examples/delivery/provider-telemetry.json` or `temperature-dispatch.json`.
+Pass the independently trusted image pin. The following operation explicitly
+grants workspace and child document access to an existing non-guest account:
+
+```bash
+ozma-delivery provision workspace "$ROOT" capacity.ozro "$PIN" provider-telemetry alice
+ozma-delivery provider telemetry service.sqlite "$ROOT" --tokens telemetry.json --pid "$PID"
+```
+
+The runtime checks the workspace, Application IR, InterfaceIntent and both
+document resources against compiled digests. Schema setup comes from the
+compiled profile. Editing the example requires rebuilding the profile with
+`PYTHONPATH=python python3 tools/build_workspace_profiles.py` and recompiling.
+Use Python admission for arbitrary compositions. Measurement, incident response
+and dispatch grants are separate from workspace installation.
+
+The native collector supports the six ledger metrics above plus Linux
+`cpu-ms`, `rss-kib` and `write-bytes` with `--pid`. Use the correct provider
+PID: the command checks the current user and executable, but cannot establish
+which ledger that process serves. Supply one matching token per desired metric.
+Counters are cumulative for this process. Publication commits each sample
+separately; check freshness after an interruption.
+
+### Native evidence exchange and transfer
+
+```bash
+ozma-delivery provider export baseline.sqlite first.ozro
+ozma-delivery provider export later.sqlite increment.ozro --base baseline.sqlite
+ozma-delivery provider apply first.ozro "$FIRST_PIN" receiving.sqlite
+ozma-delivery provider apply increment.ozro "$INCREMENT_PIN" receiving.sqlite
+ozma-delivery provider prepare next.sqlite
+ozma-delivery provider move service.sqlite next.sqlite handoff-copy.sqlite "$INSTALLATION" "$TARGET"
+```
+
+The same planned handoff precautions apply as above. A failed copy after
+retirement requires the original prepared target and nonce. The native writer
+produces a single uncompressed evidence resource up to 2 MiB. Pins identify
+individual images; independently exported images can have different pins.
+
+### Pull scoped evidence from a native provider
+
+```bash
+umask 077
+ozma-delivery provider issue-reader service.sqlite "$PIN" --ttl 3600 --capacity 64 > reader-credential.json
+ozma-delivery provider sync reader.json "$PIN" 64 "$INSTALLATION" archive.sqlite
+```
+
+Use the reader secret in the private HTTPS binding format described above.
+Reader credentials allow capabilities and `/provider/evidence` only. Dispatch
+credentials cannot enumerate evidence. Each sync pulls up to four records for
+one package pin, rechecking the previous boundary record. Repeat until `added`
+is zero. The archive is scoped and cannot be promoted. If migration changes
+the provider's row order, inspect the conflict and start a separate archive.
+
+### Opt-in recovery with a separate ownership database
+
+For a new deployment, choose either planned handoff or witnessed recovery.
+Quiesce all servers before enabling recovery. Place the authority database
+on a separate reliable, directly mounted local volume with POSIX locking and
+durable SQLite rollback journals. Keep its absolute path stable. Do not use
+WAL, network filesystems, independent snapshots or a second copy of the
+authority file. Keep all files in private operator directories.
+
+```bash
+ozma-delivery provider guard service.sqlite /mnt/authority/owner.sqlite "$INSTALLATION" 0
+ozma-delivery provider status service.sqlite
+# After owner loss, use the last recorded epoch and a fresh destination path.
+ozma-delivery provider recover replacement.sqlite /mnt/authority/owner.sqlite "$INSTALLATION" 1
+```
+
+Guard copies existing validated decisions and records epoch 1. Native decisions
+then commit to both SQLite databases. Recovery checks the expected epoch,
+restores the decisions, increments the epoch and binds it to the new file.
+Record the returned epoch and issue new credentials. A failed command can
+leave a newly created file; inspect status before retrying with a fresh path.
+If the authority is unavailable, stop and restore access to the same authority.
+This is a single trusted coordinator, with no automatic promotion or consensus.
+Do not run older binaries, pre-guard backups or Python providers on guarded
+installations. Physical loss during a multi-file commit is not qualified.
+
+### Review operator intent before execution
+
+`ozma-delivery provider plan FILE` validates a private JSON plan and prints its
+contents and approval digest. Inspect the fields, then use
+`ozma-delivery provider plan FILE --approve DIGEST` to execute those exact bytes.
+This detects changes to the intent file; it does not authenticate the approver
+or freeze the files referenced by the plan. Local operator permissions apply.
+Use absolute paths and string values, for example:
+
+```json
+{"schema":"org.ozma.provider-admin/1","operation":"replicate","source":"/srv/ozma/provider.sqlite","replica":"/srv/ozma/copy.sqlite"}
+```
+
+Other operations: `guard`/`recover` (`ledger`, `authority`, `installation`,
+`epoch`), `move` (`source`, `target`, `replica`, `installation`, `nonce`),
+`sync` (`binding`, `pin`, `capacity`, `installation`, `archive`) and `revoke`
+(`ledger`, `handle`). No shell command is accepted.
+
 ### Run a worker without Python
 
 After package admission and grant provisioning, the same release binary that
