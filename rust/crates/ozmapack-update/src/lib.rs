@@ -1,9 +1,9 @@
 //! Offline Core release verification.
 #![forbid(unsafe_code)]
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use futures_util::TryStreamExt;
-use ozmapack_boot::{readonly::Image, Device, Error};
+use ozmapack_boot::{Device, Error, readonly::Image};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -14,8 +14,34 @@ use std::{
 use tough::{Repository, TargetName};
 use url::Url;
 mod repository;
+mod runtime_bundle;
 mod staging;
+pub use runtime_bundle::{RuntimeBundle, fetch_runtime_bundle};
 pub use staging::recover_staging;
+
+/// Fetch a signed Runtime bundle from an offline TUF repository using the updater's trusted state.
+pub fn fetch_runtime_offline(
+    repository_path: &Path,
+    root: &[u8],
+    state: &Path,
+    minimum: &str,
+) -> Result<RuntimeBundle> {
+    ensure!(
+        tokio::runtime::Handle::try_current().is_err(),
+        "requires a dedicated worker"
+    );
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            std::fs::create_dir_all(state)?;
+            let _lock = repository::lock(state)?;
+            let url = Url::from_directory_path(repository_path.canonicalize()?)
+                .map_err(|_| anyhow::anyhow!("bad repository"))?;
+            let repo = repository::load(root, state, url).await?;
+            fetch_runtime_bundle(&repo, &state.join("runtime-cache"), minimum).await
+        })
+}
 
 const BLOCK: usize = 65536;
 const LIMIT: usize = 8 << 20;

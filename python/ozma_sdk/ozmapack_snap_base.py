@@ -41,9 +41,14 @@ def validated_commands(doc):
     return sorted(commands)
 
 
+def _chain_path(item):
+    return _simple_path(item) and (item.startswith('bin/') or item == 'snap/command-chain/snapcraft-runner')
+
 def validated_chains(doc):
     """Return command -> chain for strict, non-privileged app command chains."""
-    if not isinstance(doc, dict) or doc.get('confinement', 'strict') != 'strict' or any(k in doc for k in _FORBIDDEN):
+    if (not isinstance(doc, dict) or doc.get('confinement', 'strict') != 'strict'
+            or any(k in doc for k in _FORBIDDEN - {'assumes'})
+            or doc.get('assumes', []) not in ([], ['command-chain'])):
         return {}
     base = doc.get('base')
     if not isinstance(base, str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', base):
@@ -53,11 +58,16 @@ def validated_chains(doc):
         return {}
     result = {}
     for app in apps.values():
-        if not isinstance(app, dict) or set(app) != {'command-chain', 'command'}:
+        if not isinstance(app, dict) or set(app) - {'command-chain', 'command', 'environment'}:
+            return {}
+        if 'environment' in app:
+            # An alternate entry point with a private environment is never eligible.
+            continue
+        if set(app) != {'command-chain', 'command'}:
             return {}
         chain, command = app['command-chain'], app['command']
         if (not isinstance(chain, list) or not chain or len(chain) > 16
-                or any(not _simple_path(x) or not x.startswith('bin/') for x in chain)
+                or any(not _chain_path(x) for x in chain)
                 or not _simple_path(command) or not command.startswith('bin/')):
             return {}
         if command in result:
@@ -91,7 +101,7 @@ def stage_extended(pack_path, generation, root, command, *, base=None):
             raise ValueError('command is not an admitted guest chain')
         chain = chains[command]
         if (not isinstance(chain, list) or not chain or len(chain) > 16
-                or any(not _simple_path(x) or not x.startswith('bin/') for x in chain)):
+                or any(not _chain_path(x) for x in chain)):
             raise ValueError('invalid admitted command chain')
         pinned_base = metadata.get('guest_base')
         if not isinstance(pinned_base, str):
@@ -139,7 +149,7 @@ def stage_base_snap(pack_path, generation, root, *, expected_name, expected_snap
         image.restore(staged)
         verified = verify_snap_assertions(staged, assertions, expected_name=expected_name,
                                           expected_snap_id=expected_snap_id, helper=helper)
-        if verified['name'] != 'core' and verified['name'] != 'core22' and verified['name'] != 'core24':
+        if verified['name'] not in {'core', 'core18', 'core20', 'core22', 'core24'}:
             raise ValueError('Store-pinned image is not an approved base Snap')
         root.mkdir(mode=0o700, parents=False)
         target = root / 'base.snap'

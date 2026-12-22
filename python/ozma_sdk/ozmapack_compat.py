@@ -13,7 +13,7 @@ from .ozmapack import Package
 from .ozmapack_backup import backup
 
 
-def _snap(raw):
+def _snap(raw, *, allow_base=False):
     import yaml  # Optional PyYAML dependency for the Snap adapter only.
 
     class Loader(yaml.BaseLoader):
@@ -29,11 +29,13 @@ def _snap(raw):
             return result
 
     doc = yaml.load(raw, Loader=Loader)
-    if not isinstance(doc, dict) or doc.get('type', 'app') != 'app':
-        raise ValueError('expected application snap')
+    if not isinstance(doc, dict) or doc.get('type', 'app') != ('base' if allow_base else 'app'):
+        raise ValueError('expected base snap' if allow_base else 'expected application snap')
     name = doc.get('name')
     if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', name) or len(name) > 40 or name.isdigit():
         raise ValueError('invalid snap name')
+    if allow_base and doc.get('type') == 'base':
+        return name, doc
     apps = doc.get('apps')
     if not isinstance(apps, dict) or not apps or not all(isinstance(v, dict) for v in apps.values()):
         raise ValueError('invalid snap apps')

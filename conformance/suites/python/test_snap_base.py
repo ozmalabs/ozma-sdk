@@ -26,6 +26,16 @@ def test_snap_command_chain_is_admitted_with_base():
     assert validated_commands(doc) == []
     assert validated_chains(doc) == {'bin/demo': ['bin/setup', 'bin/wrapper']}
 
+def test_snapcraft_runner_does_not_grant_alternate_or_interfaces():
+    chain = ['snap/command-chain/snapcraft-runner']
+    doc = {'base':'core20', 'assumes':['command-chain'], 'apps':{
+        'hello':{'command':'bin/hello','command-chain':chain},
+        'universe':{'command':'bin/hello -g $SAY','environment':{'SAY':'hi'},'command-chain':chain}}}
+    assert validated_chains(doc) == {'bin/hello':chain}
+    assert validated_chains(dict(doc,assumes=['arbitrary'])) == {}
+    doc['apps']['universe']['plugs'] = ['home']
+    assert validated_chains(doc) == {}
+
 
 @pytest.mark.parametrize('doc', [
     {'base': '../core', 'apps': {'demo': {'command-chain': ['bin/setup'], 'command': 'bin/demo'}}},

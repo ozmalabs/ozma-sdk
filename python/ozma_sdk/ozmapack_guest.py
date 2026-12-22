@@ -50,11 +50,13 @@ def stage(pack_path, generation, root, ecosystem, command, *, extensions=()):
             dest = base / _path(item.resource_id[len('entry:files/'):])
             dest.parent.mkdir(parents=True, exist_ok=True)
             if item.kind == 'directory':
-                dest.mkdir(exist_ok=True)
+                dest.mkdir(exist_ok=False)
             elif item.kind == 'file':
                 mode = item.metadata.get('mode', 0o644)
                 if type(mode) is not int or not 0 <= mode <= 0o777:
                     raise ValueError('unsafe guest mode')
+                if dest.exists() or dest.is_symlink():
+                    raise ValueError('overlapping guest projection')
                 item.restore(dest)
                 dest.chmod(0o755 if mode & 0o111 else 0o644)
             else:
@@ -105,7 +107,10 @@ def stage(pack_path, generation, root, ecosystem, command, *, extensions=()):
                 item.restore(extension)
                 with Package.open(extension) as bundle:
                     bundle.verify(expected=bundle.head)
+                    before = count
                     project(bundle, destination)
+                    if count == before:
+                        raise ValueError('empty Flatpak extension')
             executable = '/app/' + command
             entry = tree / executable[1:]
             if not entry.is_file() or not entry.stat().st_mode & 0o111 or not (tree / 'usr').is_dir():

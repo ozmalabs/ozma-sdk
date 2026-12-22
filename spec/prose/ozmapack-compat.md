@@ -79,6 +79,20 @@ Staging verifies the base against Store assertions and publishes both images
 
 ### Signed graphical runtime
 
+`ozmapack-update runtime REPO ROOT STATE MINIMUM_VERSION` uses the existing
+offline Core repository loader and lock. Publish a terminating `runtime`
+delegation for `runtime/*` alongside `core`. Its `runtime/index.json` has
+schema `org.ozma.runtime-bundles/1` and a `bundles` array of `version`,
+`target`, `length` and lowercase `sha256` values. Use one profile and
+architecture per index and numeric dotted versions. The updater chooses the
+highest eligible version. Both index and payload must be delegated targets.
+Private `STATE/runtime-cache/SHA256` objects are verified against refreshed
+metadata even when the payload is already cached. The JSON result contains
+the selected version, target, digest, length and cache path. Verify identity
+and publisher approval separately before use. `tools/test-core-update.py`
+exercises signed bundle delivery, cache reuse without the source payload,
+corruption refusal and the minimum-version policy.
+
 Call `ozmapack_runtime.capture(pack, trusted_tree, version=..., profile=...,
 arch='x86_64', private_key=...)` on a stable operator-controlled source tree.
 Distribute the resulting OzmaPack and retain its **new** generation separately.

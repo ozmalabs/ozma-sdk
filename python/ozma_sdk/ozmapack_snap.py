@@ -39,7 +39,7 @@ def _verify_signature(image, signature, keyring, fingerprint):
             raise ValueError('OpenPGP signer fingerprint mismatch')
 
 
-def _inspect(image, generation):
+def _inspect(image, generation, *, allow_base=False):
     # Limit output before decompression, including for a signed but malformed image.
     limit = 262144
     with tempfile.TemporaryFile() as output:
@@ -53,7 +53,7 @@ def _inspect(image, generation):
     if not raw or len(raw) > 262144 or b'\0' in raw:
         raise ValueError('invalid snap.yaml')
     try:
-        name, doc = _snap(raw.decode('utf-8'))
+        name, doc = _snap(raw.decode('utf-8'), allow_base=allow_base)
     except (UnicodeError, ValueError) as exc:
         raise ValueError('invalid snap.yaml') from exc
     arch = doc.get('architectures')
@@ -87,8 +87,16 @@ def import_store_snap(source, assertions, destination, *, expected_name, expecte
                                                expected_snap_id=expected_snap_id, helper=helper)}
     return _capture(source, destination, verify)
 
+def import_store_base_snap(source, assertions, destination, *, expected_name, expected_snap_id, helper=None):
+    """Authenticate and preserve a Store base Snap (not an application Snap)."""
+    from .ozmapack_assertions import verify_snap_assertions
+    def verify(image):
+        return {'store': verify_snap_assertions(image, assertions, expected_name=expected_name,
+                                               expected_snap_id=expected_snap_id, helper=helper)}
+    return _capture(source, destination, verify, allow_base=True)
 
-def _capture(source, destination, verify):
+
+def _capture(source, destination, verify, *, allow_base=False):
     dest = Path(destination)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         image = Path(tmp).resolve() / 'snap'
@@ -101,11 +109,13 @@ def _capture(source, destination, verify):
                 out.write(chunk)
         provenance = verify(image)
         _run(['unsquashfs', '-s', str(image)], timeout=30)
-        report = _inspect(image, None)
+        report = _inspect(image, None, allow_base=allow_base)
         doc = report['declarations']
+        if allow_base and not set(doc['architecture']) & {'x86_64','all'}:
+            raise ValueError('unsupported base architecture')
         from .ozmapack_snap_base import validated_commands, validated_chains
-        commands = validated_commands(doc)
-        chains = validated_chains(doc)
+        commands = [] if allow_base else validated_commands(doc)
+        chains = {} if allow_base else validated_chains(doc)
         stage = Path(tmp) / 'snapshot'
         with Package.create(stage) as pack:
             with pack.workspace(expected=pack.head) as w, image.open('rb') as stream:
