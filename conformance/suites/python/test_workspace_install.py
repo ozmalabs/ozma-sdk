@@ -11,6 +11,65 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def test_independent_document_admission(tmp_path):
+    from ozma_sdk.delivery import Package, export, encode, SCHEMA, delivery_intent
+
+    binary = os.getenv("OZMA_NATIVE_DELIVERY") or pytest.skip("native required")
+    root = tmp_path / "host"
+    init(root, 10)
+    source = dict(
+        schema=delivery_intent.COMPOSITION,
+        id="desk",
+        title="Arbeit ⚡ 📝",
+        surfaces=[
+            dict(
+                id=f"part{i}",
+                role=role,
+                title="Édition",
+                save=dict(delivery_intent.DEFAULT_SAVE, recovery=None),
+            )
+            for i, role in enumerate(sorted(delivery_intent.SURFACES))
+        ],
+    )
+    for change in ["permission", "control", "revision", "save", "valid"]:
+        app, children = delivery_intent.compose_workspace(source)
+        if change == "permission":
+            children[0]["application"]["tasks"]["save"]["permissions"] = ["admin"]
+        if change == "control":
+            children[1]["intent"]["controls"][0]["target"] = "save"
+        if change == "revision":
+            app["title"] = "Modified"
+        if change == "save":
+            children[2]["intent"]["extensions"][delivery_intent.SAVE_INTENT][
+                "flushOn"
+            ] = []
+        image = tmp_path / change
+        with Package.create(tmp_path / (change + ".db")) as pack:
+            with pack.workspace(expected=pack.head) as w:
+                w.put("app:desk", encode(app), kind=SCHEMA)
+                for i, child in enumerate(children):
+                    w.put(f"surface:desk:part{i}", encode(child), kind=SCHEMA)
+            pin = export(pack, image, expected=pack.head)["pin"]
+        result = subprocess.run(
+            [
+                binary,
+                "provision",
+                "workspace",
+                root,
+                image,
+                pin,
+                "desk",
+                "alice",
+                "--documents-only",
+            ],
+            capture_output=True,
+        )
+        assert (result.returncode == 0) == (change == "valid"), result.stderr
+    with serve(root, True) as host:
+        plan = call(host, "/plan?app=desk&surface=part0", "alice")
+        assert len(plan["workspace"]["surfaces"]) == 4
+
+
 def test_generated_workspace_profiles_are_current():
     target = ROOT / "rust/crates/ozma-delivery/src/workspace-profiles.json"
     before = json.loads(target.read_text())

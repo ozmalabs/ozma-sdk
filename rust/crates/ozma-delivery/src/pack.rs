@@ -116,6 +116,23 @@ pub fn manifest(root: &Path, pin: &str, key: &str) -> Result<(Value, String, Str
 pub fn inspect_file(path: &Path, pin: &str, key: &str) -> Result<(Value, String, String), u16> {
     inspect_checked(path, pin, key, None)
 }
+pub fn manifest_digest(path: &Path, pin: &str, key: &str) -> Result<(Value, String), String> {
+    use sha2::{Digest, Sha256};
+    let disk = Disk(File::open(path).map_err(|_| "missing image")?);
+    let mut page = [0; PAGE];
+    let img = image(&disk, pin, &mut page).map_err(|_| "invalid image")?;
+    let res = img
+        .resolve(key, "native", None, &mut page)
+        .map_err(|_| "missing manifest")?;
+    if res.size() > MAX_MANIFEST {
+        return Err("oversize manifest".into());
+    }
+    let bytes = read_file(&img, &res, 0, res.size()).map_err(|_| "invalid resource")?;
+    Ok((
+        serde_json::from_slice(&bytes).map_err(|_| "invalid manifest")?,
+        format!("{:x}", Sha256::digest(bytes)),
+    ))
+}
 pub fn inspect_checked(
     path: &Path,
     pin: &str,

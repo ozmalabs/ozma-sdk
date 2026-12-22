@@ -25,10 +25,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let profiles: Value = serde_json::from_str(PROFILES).map_err(|_| "invalid bundled profiles")?;
     let recipe;
     let canonical = match tail {
-        [] => profiles.get(app).ok_or("unsupported workspace profile")?,
+        [] => Some(profiles.get(app).ok_or("unsupported workspace profile")?),
+        [flag] if flag == "--documents-only" => None,
         [flag, path, digest, expected] if flag == "--recipe" && digest == "--digest" => {
             recipe = validated_recipe(path, expected, pin, app)?;
-            &recipe
+            Some(&recipe)
         }
         _ => return Err("expected --recipe FILE --digest SHA256".into()),
     };
@@ -63,6 +64,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         if dest.is_symlink() {
             return Err("unsafe destination".into());
         }
+        let independent;
+        let canonical = if let Some(profile) = canonical {
+            profile
+        } else {
+            independent = document_profile(&stage, pin, app)?;
+            &independent
+        };
         let resources = canonical["resources"]
             .as_object()
             .ok_or("invalid profile")?;
@@ -77,6 +85,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 crate::pack::inspect_checked(&dest, pin, key, digest.as_str())
                     .map_err(|_| "stored resource mismatch")?;
             }
+            crate::workspace_intent::verify(&manifest)?;
             entries.push((key, manifest));
         }
         let parent = &entries
@@ -207,6 +216,49 @@ pub fn run(args: &[String]) -> Result<(), String> {
     })();
     let _ = std::fs::remove_file(stage);
     result
+}
+
+fn document_profile(stage: &Path, pin: &str, app: &str) -> Result<Value, String> {
+    if !app.as_bytes()[0].is_ascii_alphanumeric()
+        || !app
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+    {
+        return Err("invalid workspace id".into());
+    }
+    let key = format!("app:{app}");
+    let (parent, hash) = crate::pack::manifest_digest(stage, pin, &key)?;
+    crate::workspace_intent::verify(&parent)?;
+    let composition = &parent["composition"];
+    if !composition.as_object().is_some_and(|o| o.len() == 3) {
+        return Err("data bindings require a trusted recipe".into());
+    }
+    let members = composition["members"]
+        .as_array()
+        .filter(|v| (2..=12).contains(&v.len()))
+        .ok_or("invalid members")?;
+    let mut resources = serde_json::Map::new();
+    resources.insert(key, Value::String(hash));
+    for member in members {
+        let key = format!(
+            "surface:{app}:{}",
+            member["id"].as_str().ok_or("invalid member")?
+        );
+        let (_, hash) = crate::pack::manifest_digest(stage, pin, &key)?;
+        resources.insert(key, Value::String(hash));
+    }
+    let catalog: Vec<(String, String)> =
+        serde_json::from_str(include_str!("workspace-schema.json"))
+            .map_err(|_| "invalid catalog")?;
+    let ddl: Vec<_> = catalog
+        .into_iter()
+        .filter(|(k, _)| k.starts_with("trigger:revoke_workspace_"))
+        .map(|(_, s)| s)
+        .collect();
+    if ddl.len() != 4 {
+        return Err("missing revocation triggers".into());
+    }
+    Ok(serde_json::json!({"resources":resources,"policy":[],"summaries":[],"ddl":ddl}))
 }
 
 fn validated_recipe(path: &str, digest: &str, pin: &str, app: &str) -> Result<Value, String> {

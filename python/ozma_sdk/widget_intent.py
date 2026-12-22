@@ -1,0 +1,163 @@
+"""Compile a bounded widget inventory into reviewable Ozma records."""
+
+import hashlib
+import json
+import re
+
+PROFILE = "org.ozma.widget-import/1"
+ACTIVATION = {"button": "discrete", "text-input": "absolute", "toggle": "latching"}
+
+
+def identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", value
+    ):
+        raise ValueError("invalid widget or task identifier")
+    return value
+
+
+def compile_tree(app_id, nodes, bindings=None):
+    """Bindings map widget IDs to explicit Application IR task declarations."""
+    identifier(app_id)
+    if not isinstance(nodes, list) or not 1 <= len(nodes) <= 256:
+        raise ValueError("invalid widget count")
+    if bindings is None:
+        bindings = {}
+    if not isinstance(bindings, dict):
+        raise ValueError("invalid bindings")
+    tasks = {
+        "inspect": dict(
+            contract="org.ozma.widget-import",
+            revision="1",
+            operation="inspect",
+            permissions=[],
+            confirmation=False,
+        )
+    }
+    content = []
+    controls = []
+    issues = []
+    ancestors = {}
+    active = {}
+    states = {}
+    for i, node in enumerate(nodes):
+        if set(node) != {"id", "parent", "role", "label", "visible", "enabled"}:
+            raise ValueError("unexpected widget fields")
+        key = identifier(node["id"])
+        parent = node["parent"]
+        role = node["role"]
+        if (
+            key in ancestors
+            or (i == 0 and parent is not None)
+            or (i and parent not in ancestors)
+        ):
+            raise ValueError("duplicate or unparented widget")
+        ancestors[key] = 1 if parent is None else ancestors[parent] + 1
+        if ancestors[key] > 32 or role not in (
+            *ACTIVATION,
+            "window",
+            "group",
+            "label",
+            "unsupported",
+        ):
+            raise ValueError("unsupported tree")
+        if (
+            type(node["visible"]) is not bool
+            or type(node["enabled"]) is not bool
+            or not isinstance(node["label"], str)
+            or len(node["label"]) > 1024
+        ):
+            raise ValueError("invalid widget metadata")
+        visible = node["visible"] and (parent is None or states[parent])
+        states[key] = visible
+        active[key] = (
+            visible
+            and node["enabled"]
+            and role != "unsupported"
+            and (parent is None or active[parent])
+        )
+        content.append(
+            dict(
+                id=key,
+                entity=dict(type="widget", scope=app_id, id=key),
+                role=role,
+                relationships=[parent] if parent else [],
+                visibility=["visible"] if visible else ["silence"],
+                attention=dict(audience="principal", urgency="supporting"),
+            )
+        )
+        if role == "unsupported":
+            issues.append(dict(id=key, reason="unsupported"))
+        if key not in bindings:
+            if role in ACTIVATION:
+                issues.append(dict(id=key, reason="unbound"))
+            continue
+        spec = bindings[key]
+        if (
+            role not in ACTIVATION
+            or not isinstance(spec, dict)
+            or set(spec)
+            != {"contract", "revision", "operation", "permissions", "confirmation"}
+        ):
+            raise ValueError("invalid task declaration")
+        for k in ("contract", "revision", "operation"):
+            identifier(spec[k])
+        perms = spec["permissions"]
+        if (
+            type(spec["confirmation"]) is not bool
+            or not isinstance(perms, list)
+            or len(perms) > 32
+            or len({identifier(p) for p in perms}) != len(perms)
+        ):
+            raise ValueError("invalid task policy")
+        if not active[key]:
+            issues.append(dict(id=key, reason="inactive"))
+            continue
+        target = "invoke." + key
+        tasks[target] = spec
+        arguments = (
+            []
+            if role == "button"
+            else [dict(name="value", type="boolean" if role == "toggle" else "string")]
+        )
+        controls.append(
+            dict(
+                id=key,
+                target=target,
+                activation=ACTIVATION[role],
+                arguments=arguments,
+                cadence="one-shot",
+                feedback=dict(source="service", kind="confirmed"),
+            )
+        )
+    if bindings.keys() - ancestors.keys():
+        raise ValueError("unknown binding")
+    application = dict(
+        schema="org.ozma.application/1", app_id=app_id, state={}, tasks=tasks
+    )
+    intent = dict(
+        schema="org.ozma.interface-intent/1",
+        profile_revision="draft-1",
+        document_id=app_id,
+        predicate_vocabulary="org.ozma.interface-predicate/1",
+        content=content,
+        controls=controls,
+        tasks=[
+            dict(
+                id=k,
+                application_task=k,
+                phase="view" if k == "inspect" else "editing",
+                mode="read" if k == "inspect" else "edit",
+                role="primary",
+            )
+            for k in tasks
+        ],
+        groups=[],
+        rules=[],
+        extensions={PROFILE: dict(nodes=nodes, diagnostics=issues)},
+    )
+    raw = json.dumps([application, intent], sort_keys=True, separators=(",", ":"))
+    revision = hashlib.sha256(raw.encode()).hexdigest()
+    application["revision"] = intent["revision"] = revision
+    intent["application"] = dict(id=app_id, revision=revision)
+    return json.loads(json.dumps(dict(application=application, intent=intent)))

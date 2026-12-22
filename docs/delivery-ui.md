@@ -1050,6 +1050,21 @@ which ledger that process serves. Supply one matching token per desired metric.
 Counters are cumulative for this process. Publication commits each sample
 separately; check freshness after an interruption.
 
+### Native validation of document workspaces
+
+For a pinned workspace of 2–12 documents without data bindings or incident
+policies, the Rust host can now install directly:
+
+```bash
+ozma-delivery provision workspace "$ROOT" "$IMAGE" "$PIN" "$APP" alice --documents-only
+```
+
+The host reconstructs both Application IR and InterfaceIntent, including
+selection, commands, save timing, retry, recovery and revision bindings.
+Supported surfaces are rich text, spreadsheets, presentations and vector
+canvases. Regenerate the compiled vocabulary with `python3 tools/build_intent_templates.py`
+when updating shared commands. The same checks apply to recipes and bundled profiles.
+
 ### Install another workspace without rebuilding the native host
 
 On a trusted SDK build machine, validate the package and generate the recipe:
@@ -1070,8 +1085,8 @@ The build machine runs admission in an isolated host. The recipient checks the
 resource hashes, child revisions, membership, incident definitions and count
 sources. Feature names select compiled schema statements. Unknown features fail
 admission. This supports 2–12 documents within the existing workspace contracts;
-the build machine remains trusted for general Application IR and InterfaceIntent
-validation. A digest supplied by an untrusted package author is insufficient.
+the build machine remains trusted for data-binding admission and schema feature
+selection. A digest supplied by an untrusted package author is insufficient.
 
 ### Native evidence exchange and transfer
 
@@ -1158,9 +1173,13 @@ python3 -m ozma_sdk.provider_desktop --binary "$(command -v ozma-delivery)" /abs
 
 Check the full paths and fields before enabling execution. An interrupted
 operation may have committed; inspect the provider before approving a retry.
-Plan creation and initial credential issuance still use operator tools.
+Use `--new` with a fresh plan path to author any of the six operations, then
+review and approve. Use `--issue` or `--issue-reader` with a fresh output path
+for a dispatch or evidence credential. The window displays only the handle and
+status; protect the output file containing the bearer secret. A timeout may
+leave an issued credential; check the ledger before retrying.
 
-### Optional quorum provider (Python and etcd v3)
+### Optional quorum provider (Rust or Python and etcd v3)
 
 For a new installation, use a trusted etcd cluster with a majority available.
 Protect its client API with mutual TLS and restrict the provider credentials to
@@ -1189,6 +1208,19 @@ python3 -m ozma_sdk.provider_quorum activate site.json
 python3 -m ozma_sdk.provider_quorum serve site.json --port 18771
 ```
 
+Alternatively, use these Rust commands with the same configuration. Choose one
+activation command per epoch. Use absolute paths for all files. Configure the
+gateway at the origin root and use PEM files with a single CA and client leaf.
+
+```bash
+umask 077
+ozma-delivery provider issue /srv/ozma/site.sqlite "$PIN" --ttl 3600 --capacity 64 > credential.json
+ozma-delivery provider quorum activate site.json
+ozma-delivery provider quorum serve site.json --port 18771
+```
+
+Use a separate SQLite credential file and owner ID per site. Never use the
+ordinary provider on this file. Quorum mode does not expose evidence paging.
 Use the normal HTTPS reverse proxy for the loopback service. Plain HTTP etcd
 endpoints are for isolated IPv4 loopback tests only. Reads can try alternate
 gateways; put a healthy gateway first for writes. If a write times out, inspect
@@ -1216,6 +1248,10 @@ The harness creates an isolated subdirectory and never initiates a reboot.
 Verification checks the installation and both original receipts by lookup.
 `same-boot` leaves the evidence available for later verification. Use `run` in
 a separate empty location for workload and process restart measurements alone.
+For repeated runs use `--phase endurance --cycles 5` (maximum 100). Add
+`--require-arm` to refuse a host reporting a non-ARM architecture. Kernel write
+accounting does not measure physical flash wear. Record device and power-cycle
+conditions independently.
 
 ### Run a worker without Python
 

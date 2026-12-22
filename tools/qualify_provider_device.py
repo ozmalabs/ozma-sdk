@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import sys
 import time
+import platform
 
 from check_native_provider import qualify, service
 import subprocess, tempfile, hashlib
@@ -138,12 +139,27 @@ def main():
         help="existing parent directory; data goes only in its dedicated child",
     )
     parser.add_argument("--passes", required=True, type=int)
-    parser.add_argument("--phase", required=True, choices=("run", "prepare", "verify"))
+    parser.add_argument(
+        "--phase", required=True, choices=("run", "prepare", "verify", "endurance")
+    )
+    parser.add_argument("--cycles", type=int, default=3)
+    parser.add_argument("--require-arm", action="store_true")
     args = parser.parse_args()
     if not sys.platform.startswith("linux"):
         parser.error("Linux is required")
     if not 1 <= args.passes <= 1024:
         parser.error("--passes must be 1..1024")
+    if not 1 <= args.cycles <= 100:
+        parser.error("--cycles must be 1..100")
+    architecture = os.uname().machine.lower()
+    if args.require_arm and architecture not in (
+        "arm",
+        "armv6l",
+        "armv7l",
+        "aarch64",
+        "arm64",
+    ):
+        parser.error("--require-arm requested but this is not an ARM device")
     binary = args.binary.resolve(strict=True)
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error("--binary must be an executable regular file")
@@ -152,6 +168,38 @@ def main():
         parser.error("--directory must be an existing directory")
     root = parent / "ozma-provider-device-qualification"
     marker = root / MARKER
+    if args.phase == "endurance":
+        if root.exists():
+            parser.error(f"refusing existing qualification directory: {root}")
+        root.mkdir(mode=0o700)
+        marker.write_text("isolated opt-in qualification\n")
+        os.chmod(marker, 0o600)
+        cycles = []
+        try:
+            for index in range(1, args.cycles + 1):
+                cycle = root / f"cycle-{index:03d}"
+                cycle.mkdir(mode=0o700)
+                observation = qualify(binary, cycle, args.passes)
+                cycles.append(observation)
+                write_json(cycle / "result.json", observation)
+            report = {
+                "phase": "endurance",
+                "status": "passed",
+                **identity(binary, root, args.passes),
+                "cycles": cycles,
+                "cycleCount": len(cycles),
+                "observedWrites": sum(c["writeBytes"] for c in cycles),
+                "peakRssKiB": max(c["peakKiB"] for c in cycles),
+                "recovered": sum(c["recovered"] for c in cycles),
+                "architecture": architecture,
+                "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                "filesystem": filesystem(root),
+            }
+            write_json(root / "result.json", report)
+            print(json.dumps(report, sort_keys=True))
+        except Exception:
+            raise
+        return
     if args.phase in ("run", "prepare"):
         if root.exists():
             parser.error(f"refusing existing qualification directory: {root}")

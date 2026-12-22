@@ -36,7 +36,8 @@ fn token_ok(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
-async fn handle(path: &Path, req: Request<Incoming>) -> Reply {
+use crate::provider_quorum::Quorum;
+async fn handle(path: &Path, quorum: Option<Arc<Quorum>>, req: Request<Incoming>) -> Reply {
     if req.method() != Method::POST {
         return response(405, None);
     }
@@ -112,7 +113,17 @@ async fn handle(path: &Path, req: Request<Incoming>) -> Reply {
     if route == "/provider/capabilities" && value != json!({}) {
         return response(400, None);
     }
-    match provider_store::process(path, &auth, &route, &value) {
+    if let Some(q) = quorum {
+        return match tokio::task::spawn_blocking(move || {
+            provider_store::process(Path::new(&q.ledger), Some(&q), &auth, &route, &value)
+        })
+        .await
+        {
+            Ok(Ok((status, value))) => response(status, value),
+            _ => response(503, None),
+        };
+    }
+    match provider_store::process(path, None, &auth, &route, &value) {
         Ok((status, value)) => response(status, value),
         Err(_) => response(500, None),
     }
@@ -123,6 +134,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err("expected issue, revoke, or serve".into());
     };
     match command {
+        "quorum" if args.len() == 3 && args[1] == "activate" => {
+            let q = Quorum::load(&args[2])?;
+            println!("{}", q.activate()?);
+            Ok(())
+        }
+        "quorum" if args.len() == 5 && args[1] == "serve" && args[3] == "--port" => {
+            let q = Quorum::load(&args[2])?;
+            let port = args[4].parse().map_err(|_| "invalid port")?;
+            q.remaining()?;
+            provider_store::bind_site(&q).map_err(|e| e.to_string())?;
+            serve(q.ledger.clone().into(), port, Some(Arc::new(q)))
+        }
         "status" if args.len() == 2 => {
             println!("{}", provider_store::status(Path::new(&args[1]))?);
             Ok(())
@@ -150,54 +173,59 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "serve" if args.len() == 4 && args[2] == "--port" => {
             let port: u16 = args[3].parse().map_err(|_| "invalid port")?;
             let path = std::path::PathBuf::from(&args[1]);
-            let rt = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(4)
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())?;
-            rt.block_on(async move {
-                let listener = TcpListener::bind(("127.0.0.1", port))
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let actual = listener.local_addr().map_err(|e| e.to_string())?.port();
-                println!(
-                    "{}",
-                    json!({"origin": format!("http://127.0.0.1:{actual}")})
-                );
-                use std::io::Write;
-                std::io::stdout().flush().map_err(|e| e.to_string())?;
-                let slots = Arc::new(Semaphore::new(32));
-                loop {
-                    let (stream, peer) = listener.accept().await.map_err(|e| e.to_string())?;
-                    if !peer.ip().is_loopback() {
-                        continue;
-                    }
-                    let permit = match slots.clone().try_acquire_owned() {
-                        Ok(p) => p,
-                        Err(_) => continue,
-                    };
-                    let p = path.clone();
-                    tokio::spawn(async move {
-                        let _permit = permit;
-                        let io = TokioIo::new(stream);
-                        let svc = service_fn(move |req| {
-                            let p = p.clone();
-                            async move { Ok::<_, std::convert::Infallible>(handle(&p, req).await) }
-                        });
-                        let _ = tokio::time::timeout(
-                            Duration::from_secs(10),
-                            http1::Builder::new()
-                                .max_buf_size(8192)
-                                .serve_connection(io, svc),
-                        )
-                        .await;
-                    });
-                }
-            })
+            provider_store::open(&path)?;
+            serve(path, port, None)
         }
         _ => Err(
-            "usage: issue PATH PIN --ttl N --capacity N | revoke PATH HANDLE | serve PATH --port N"
-                .into(),
+            "expected issue, issue-reader, revoke, status, serve or quorum activate/serve".into(),
         ),
     }
+}
+fn serve(path: std::path::PathBuf, port: u16, quorum: Option<Arc<Quorum>>) -> Result<(), String> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    rt.block_on(async move {
+        let listener = TcpListener::bind(("127.0.0.1", port))
+            .await
+            .map_err(|e| e.to_string())?;
+        let actual = listener.local_addr().map_err(|e| e.to_string())?.port();
+        println!(
+            "{}",
+            json!({"origin": format!("http://127.0.0.1:{actual}")})
+        );
+        use std::io::Write;
+        std::io::stdout().flush().map_err(|e| e.to_string())?;
+        let slots = Arc::new(Semaphore::new(32));
+        loop {
+            let (stream, peer) = listener.accept().await.map_err(|e| e.to_string())?;
+            if !peer.ip().is_loopback() {
+                continue;
+            }
+            let permit = match slots.clone().try_acquire_owned() {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+            let p = path.clone();
+            let q = quorum.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                let io = TokioIo::new(stream);
+                let svc = service_fn(move |req| {
+                    let p = p.clone();
+                    let q = q.clone();
+                    async move { Ok::<_, std::convert::Infallible>(handle(&p, q, req).await) }
+                });
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    http1::Builder::new()
+                        .max_buf_size(8192)
+                        .serve_connection(io, svc),
+                )
+                .await;
+            });
+        }
+    })
 }

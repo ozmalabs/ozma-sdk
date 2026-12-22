@@ -114,12 +114,13 @@ Remote ledger cancellation prevents a future registration when it wins the race.
 `test_provider_transfer.py` covers a planned source retirement, retry after
 copy failure and exact-base OzmaPack evidence deltas. Provider Capacity uses
 shared read-only quantity bindings. Trusted build-time recipes extend native
-admission beyond the two compiled workspace profiles. Independent native
-validation of arbitrary intent remains open. The Queue tab exposes scoped
-controls and GTK reviews private operator plans. Graphical plan authoring and
-credential issuance remain open. The Python quorum provider supports manual
-promotion with an available etcd majority. Native quorum hosting, cross-site
-hardware qualification and automatic failover remain open.
+admission beyond the two compiled workspace profiles. Native verification covers
+the workspace and four document records. Arbitrary data-binding admission still
+requires a trusted build. GTK authors and reviews private plans and issues
+credentials. Rust and Python quorum providers support manual promotion with an
+available etcd majority. Cross-site hardware qualification and automatic failover
+remain open. See the [GTK and Qt import plan](interface-intent-plan.md) for
+snapshot translation, live synchronization and remaining toolkit gaps.
 `test_native_provider.py` covers independent native hosting, binding continuity,
 abrupt process restart and offline evidence replication. Direct-session lookup
 requires a compatible console and a retained, independently confirmed turn.

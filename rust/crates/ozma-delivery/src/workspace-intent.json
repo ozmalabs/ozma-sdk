@@ -1,0 +1,2178 @@
+{
+  "documents": {
+    "rich-text": {
+      "application": {
+        "schema": "org.ozma.application/1",
+        "app_id": "template",
+        "revision": "ff11f870d43d0895342d8b20cbd4ff469ae009db2408d81cf28c582a2a26e83d",
+        "state": {
+          "content": {
+            "owner": "service",
+            "value": {
+              "type": "string"
+            }
+          },
+          "selection": {
+            "owner": "local",
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "tasks": {
+          "inspect": {
+            "contract": "org.ozma.delivery",
+            "revision": "1",
+            "operation": "state.read",
+            "permissions": [
+              "document"
+            ],
+            "confirmation": false
+          },
+          "save": {
+            "contract": "org.ozma.delivery",
+            "revision": "1",
+            "operation": "state.put",
+            "permissions": [
+              "document"
+            ],
+            "confirmation": false,
+            "updates": "content"
+          },
+          "document.new": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "new",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.import": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "import",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.rename": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "rename",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.export-json": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "export-json",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.export-markdown": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "export-markdown",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.print": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "print",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.delete": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "delete",
+            "permissions": [],
+            "confirmation": true
+          },
+          "document.bold": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "bold",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.italic": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "italic",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.heading": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "heading",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.list": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "list",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.undo": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "undo",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.redo": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "redo",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.select": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "select",
+            "permissions": [],
+            "confirmation": false,
+            "updates": "selection"
+          }
+        }
+      },
+      "intent": {
+        "schema": "org.ozma.interface-intent/1",
+        "profile_revision": "draft-1",
+        "document_id": "delivery-inspect",
+        "revision": "ff11f870d43d0895342d8b20cbd4ff469ae009db2408d81cf28c582a2a26e83d",
+        "application": {
+          "id": "template",
+          "revision": "ff11f870d43d0895342d8b20cbd4ff469ae009db2408d81cf28c582a2a26e83d"
+        },
+        "predicate_vocabulary": "org.ozma.interface-predicate/1",
+        "content": [
+          {
+            "id": "content",
+            "entity": {
+              "type": "application",
+              "scope": "delivery",
+              "id": "template"
+            },
+            "role": "rich-text",
+            "visibility": [
+              "visible"
+            ],
+            "attention": {
+              "audience": "principal",
+              "urgency": "primary"
+            }
+          }
+        ],
+        "controls": [
+          {
+            "id": "open",
+            "target": "inspect",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "service",
+              "kind": "confirmed"
+            }
+          },
+          {
+            "id": "commit",
+            "target": "save",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "arguments": [
+              {
+                "name": "version",
+                "type": "integer"
+              },
+              {
+                "name": "value",
+                "type": "string"
+              }
+            ],
+            "feedback": {
+              "source": "service",
+              "kind": "confirmed"
+            }
+          },
+          {
+            "id": "new",
+            "target": "document.new",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "import",
+            "target": "document.import",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "rename",
+            "target": "document.rename",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "export-json",
+            "target": "document.export-json",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "export-markdown",
+            "target": "document.export-markdown",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "print",
+            "target": "document.print",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "delete",
+            "target": "document.delete",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "bold",
+            "target": "document.bold",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "italic",
+            "target": "document.italic",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "heading",
+            "target": "document.heading",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "list",
+            "target": "document.list",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "undo",
+            "target": "document.undo",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "redo",
+            "target": "document.redo",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "switch-document",
+            "target": "document.select",
+            "arguments": [
+              {
+                "name": "id",
+                "type": "string"
+              }
+            ],
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          }
+        ],
+        "tasks": [
+          {
+            "id": "inspect",
+            "application_task": "inspect",
+            "phase": "view",
+            "mode": "read",
+            "role": "primary"
+          },
+          {
+            "id": "save",
+            "application_task": "save",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary",
+            "completion_events": [
+              "owner-committed"
+            ]
+          },
+          {
+            "id": "document.new",
+            "application_task": "document.new",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary"
+          },
+          {
+            "id": "document.import",
+            "application_task": "document.import",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.rename",
+            "application_task": "document.rename",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.export-json",
+            "application_task": "document.export-json",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.export-markdown",
+            "application_task": "document.export-markdown",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.print",
+            "application_task": "document.print",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.delete",
+            "application_task": "document.delete",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.bold",
+            "application_task": "document.bold",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.italic",
+            "application_task": "document.italic",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.heading",
+            "application_task": "document.heading",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.list",
+            "application_task": "document.list",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.undo",
+            "application_task": "document.undo",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.redo",
+            "application_task": "document.redo",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.select",
+            "application_task": "document.select",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary"
+          }
+        ],
+        "groups": [
+          {
+            "id": "primary",
+            "members": [
+              "new",
+              "commit"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          },
+          {
+            "id": "secondary",
+            "members": [
+              "import",
+              "rename",
+              "export-json",
+              "export-markdown",
+              "print",
+              "delete"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          },
+          {
+            "id": "editing",
+            "members": [
+              "bold",
+              "italic",
+              "heading",
+              "list",
+              "undo",
+              "redo"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          }
+        ],
+        "rules": [],
+        "extensions": {
+          "org.ozma.command-bar/1": {
+            "labels": {
+              "primary": "Document",
+              "new": "New",
+              "commit": "Save",
+              "secondary": "More",
+              "import": "Import",
+              "rename": "Rename",
+              "export-json": "Export JSON",
+              "export-markdown": "Export Markdown",
+              "print": "Print (unmanaged)",
+              "delete": "Delete",
+              "editing": "Editing tools",
+              "bold": "Bold",
+              "italic": "Italic",
+              "heading": "Heading",
+              "list": "List",
+              "undo": "Undo",
+              "redo": "Redo"
+            }
+          },
+          "org.ozma.document-workspace/1": {
+            "picker": "switch-document",
+            "label": "Switch document",
+            "save": "commit"
+          },
+          "org.ozma.document-save/1": {
+            "task": "save",
+            "control": "commit",
+            "trigger": {
+              "afterIdleMs": 600,
+              "maxWaitMs": 5000
+            },
+            "flushOn": [
+              "leave",
+              "hidden",
+              "reconnect",
+              "close",
+              "shortcut"
+            ],
+            "retryOn": [
+              "edit",
+              "reconnect",
+              "explicit"
+            ],
+            "conflict": "retain-and-stop",
+            "completion": "owner-committed",
+            "recovery": {
+              "storage": "device-opt-in",
+              "afterIdleMs": 120
+            }
+          }
+        }
+      }
+    },
+    "spreadsheet": {
+      "application": {
+        "schema": "org.ozma.application/1",
+        "app_id": "template",
+        "revision": "ccbc2a9f142914f1acc89af8df2d1cdb6939410f0d138211f86250c4cee8de07",
+        "state": {
+          "content": {
+            "owner": "service",
+            "value": {
+              "type": "string"
+            }
+          },
+          "selection": {
+            "owner": "local",
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "tasks": {
+          "inspect": {
+            "contract": "org.ozma.delivery",
+            "revision": "1",
+            "operation": "state.read",
+            "permissions": [
+              "document"
+            ],
+            "confirmation": false
+          },
+          "save": {
+            "contract": "org.ozma.delivery",
+            "revision": "1",
+            "operation": "state.put",
+            "permissions": [
+              "document"
+            ],
+            "confirmation": false,
+            "updates": "content"
+          },
+          "document.new": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "new",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.import": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "import",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.rename": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "rename",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.export-json": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "export-json",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.delete": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "delete",
+            "permissions": [],
+            "confirmation": true
+          },
+          "document.undo": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "undo",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.redo": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "redo",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.select": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "select",
+            "permissions": [],
+            "confirmation": false,
+            "updates": "selection"
+          }
+        }
+      },
+      "intent": {
+        "schema": "org.ozma.interface-intent/1",
+        "profile_revision": "draft-1",
+        "document_id": "delivery-inspect",
+        "revision": "ccbc2a9f142914f1acc89af8df2d1cdb6939410f0d138211f86250c4cee8de07",
+        "application": {
+          "id": "template",
+          "revision": "ccbc2a9f142914f1acc89af8df2d1cdb6939410f0d138211f86250c4cee8de07"
+        },
+        "predicate_vocabulary": "org.ozma.interface-predicate/1",
+        "content": [
+          {
+            "id": "content",
+            "entity": {
+              "type": "application",
+              "scope": "delivery",
+              "id": "template"
+            },
+            "role": "spreadsheet",
+            "visibility": [
+              "visible"
+            ],
+            "attention": {
+              "audience": "principal",
+              "urgency": "primary"
+            }
+          }
+        ],
+        "controls": [
+          {
+            "id": "open",
+            "target": "inspect",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "service",
+              "kind": "confirmed"
+            }
+          },
+          {
+            "id": "commit",
+            "target": "save",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "arguments": [
+              {
+                "name": "version",
+                "type": "integer"
+              },
+              {
+                "name": "value",
+                "type": "string"
+              }
+            ],
+            "feedback": {
+              "source": "service",
+              "kind": "confirmed"
+            }
+          },
+          {
+            "id": "new",
+            "target": "document.new",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "import",
+            "target": "document.import",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "rename",
+            "target": "document.rename",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "export-json",
+            "target": "document.export-json",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "delete",
+            "target": "document.delete",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "undo",
+            "target": "document.undo",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "redo",
+            "target": "document.redo",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "switch-document",
+            "target": "document.select",
+            "arguments": [
+              {
+                "name": "id",
+                "type": "string"
+              }
+            ],
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          }
+        ],
+        "tasks": [
+          {
+            "id": "inspect",
+            "application_task": "inspect",
+            "phase": "view",
+            "mode": "read",
+            "role": "primary"
+          },
+          {
+            "id": "save",
+            "application_task": "save",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary",
+            "completion_events": [
+              "owner-committed"
+            ]
+          },
+          {
+            "id": "document.new",
+            "application_task": "document.new",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary"
+          },
+          {
+            "id": "document.import",
+            "application_task": "document.import",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.rename",
+            "application_task": "document.rename",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.export-json",
+            "application_task": "document.export-json",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.delete",
+            "application_task": "document.delete",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.undo",
+            "application_task": "document.undo",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.redo",
+            "application_task": "document.redo",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.select",
+            "application_task": "document.select",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary"
+          }
+        ],
+        "groups": [
+          {
+            "id": "primary",
+            "members": [
+              "new",
+              "commit"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          },
+          {
+            "id": "secondary",
+            "members": [
+              "import",
+              "rename",
+              "export-json",
+              "delete"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          },
+          {
+            "id": "editing",
+            "members": [
+              "undo",
+              "redo"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          }
+        ],
+        "rules": [],
+        "extensions": {
+          "org.ozma.command-bar/1": {
+            "labels": {
+              "primary": "Document",
+              "new": "New",
+              "commit": "Save",
+              "secondary": "More",
+              "import": "Import",
+              "rename": "Rename",
+              "export-json": "Export JSON",
+              "delete": "Delete",
+              "editing": "Editing tools",
+              "undo": "Undo",
+              "redo": "Redo"
+            }
+          },
+          "org.ozma.document-workspace/1": {
+            "picker": "switch-document",
+            "label": "Switch document",
+            "save": "commit"
+          },
+          "org.ozma.document-save/1": {
+            "task": "save",
+            "control": "commit",
+            "trigger": {
+              "afterIdleMs": 600,
+              "maxWaitMs": 5000
+            },
+            "flushOn": [
+              "leave",
+              "hidden",
+              "reconnect",
+              "close",
+              "shortcut"
+            ],
+            "retryOn": [
+              "edit",
+              "reconnect",
+              "explicit"
+            ],
+            "conflict": "retain-and-stop",
+            "completion": "owner-committed",
+            "recovery": {
+              "storage": "device-opt-in",
+              "afterIdleMs": 120
+            }
+          }
+        }
+      }
+    },
+    "presentation": {
+      "application": {
+        "schema": "org.ozma.application/1",
+        "app_id": "template",
+        "revision": "895a379f278de61654255151c66b13a46cc14fdaf4e1bb0b768addd68fa2bb8e",
+        "state": {
+          "content": {
+            "owner": "service",
+            "value": {
+              "type": "string"
+            }
+          },
+          "selection": {
+            "owner": "local",
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "tasks": {
+          "inspect": {
+            "contract": "org.ozma.delivery",
+            "revision": "1",
+            "operation": "state.read",
+            "permissions": [
+              "document"
+            ],
+            "confirmation": false
+          },
+          "save": {
+            "contract": "org.ozma.delivery",
+            "revision": "1",
+            "operation": "state.put",
+            "permissions": [
+              "document"
+            ],
+            "confirmation": false,
+            "updates": "content"
+          },
+          "document.new": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "new",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.import": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "import",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.rename": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "rename",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.export-json": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "export-json",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.delete": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "delete",
+            "permissions": [],
+            "confirmation": true
+          },
+          "document.undo": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "undo",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.redo": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "redo",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.select": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "select",
+            "permissions": [],
+            "confirmation": false,
+            "updates": "selection"
+          }
+        }
+      },
+      "intent": {
+        "schema": "org.ozma.interface-intent/1",
+        "profile_revision": "draft-1",
+        "document_id": "delivery-inspect",
+        "revision": "895a379f278de61654255151c66b13a46cc14fdaf4e1bb0b768addd68fa2bb8e",
+        "application": {
+          "id": "template",
+          "revision": "895a379f278de61654255151c66b13a46cc14fdaf4e1bb0b768addd68fa2bb8e"
+        },
+        "predicate_vocabulary": "org.ozma.interface-predicate/1",
+        "content": [
+          {
+            "id": "content",
+            "entity": {
+              "type": "application",
+              "scope": "delivery",
+              "id": "template"
+            },
+            "role": "presentation",
+            "visibility": [
+              "visible"
+            ],
+            "attention": {
+              "audience": "principal",
+              "urgency": "primary"
+            }
+          }
+        ],
+        "controls": [
+          {
+            "id": "open",
+            "target": "inspect",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "service",
+              "kind": "confirmed"
+            }
+          },
+          {
+            "id": "commit",
+            "target": "save",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "arguments": [
+              {
+                "name": "version",
+                "type": "integer"
+              },
+              {
+                "name": "value",
+                "type": "string"
+              }
+            ],
+            "feedback": {
+              "source": "service",
+              "kind": "confirmed"
+            }
+          },
+          {
+            "id": "new",
+            "target": "document.new",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "import",
+            "target": "document.import",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "rename",
+            "target": "document.rename",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "export-json",
+            "target": "document.export-json",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "delete",
+            "target": "document.delete",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "undo",
+            "target": "document.undo",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "redo",
+            "target": "document.redo",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "switch-document",
+            "target": "document.select",
+            "arguments": [
+              {
+                "name": "id",
+                "type": "string"
+              }
+            ],
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          }
+        ],
+        "tasks": [
+          {
+            "id": "inspect",
+            "application_task": "inspect",
+            "phase": "view",
+            "mode": "read",
+            "role": "primary"
+          },
+          {
+            "id": "save",
+            "application_task": "save",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary",
+            "completion_events": [
+              "owner-committed"
+            ]
+          },
+          {
+            "id": "document.new",
+            "application_task": "document.new",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary"
+          },
+          {
+            "id": "document.import",
+            "application_task": "document.import",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.rename",
+            "application_task": "document.rename",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.export-json",
+            "application_task": "document.export-json",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.delete",
+            "application_task": "document.delete",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.undo",
+            "application_task": "document.undo",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.redo",
+            "application_task": "document.redo",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.select",
+            "application_task": "document.select",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary"
+          }
+        ],
+        "groups": [
+          {
+            "id": "primary",
+            "members": [
+              "new",
+              "commit"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          },
+          {
+            "id": "secondary",
+            "members": [
+              "import",
+              "rename",
+              "export-json",
+              "delete"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          },
+          {
+            "id": "editing",
+            "members": [
+              "undo",
+              "redo"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          }
+        ],
+        "rules": [],
+        "extensions": {
+          "org.ozma.command-bar/1": {
+            "labels": {
+              "primary": "Document",
+              "new": "New",
+              "commit": "Save",
+              "secondary": "More",
+              "import": "Import",
+              "rename": "Rename",
+              "export-json": "Export JSON",
+              "delete": "Delete",
+              "editing": "Editing tools",
+              "undo": "Undo",
+              "redo": "Redo"
+            }
+          },
+          "org.ozma.document-workspace/1": {
+            "picker": "switch-document",
+            "label": "Switch document",
+            "save": "commit"
+          },
+          "org.ozma.document-save/1": {
+            "task": "save",
+            "control": "commit",
+            "trigger": {
+              "afterIdleMs": 600,
+              "maxWaitMs": 5000
+            },
+            "flushOn": [
+              "leave",
+              "hidden",
+              "reconnect",
+              "close",
+              "shortcut"
+            ],
+            "retryOn": [
+              "edit",
+              "reconnect",
+              "explicit"
+            ],
+            "conflict": "retain-and-stop",
+            "completion": "owner-committed",
+            "recovery": {
+              "storage": "device-opt-in",
+              "afterIdleMs": 120
+            }
+          }
+        }
+      }
+    },
+    "vector-canvas": {
+      "application": {
+        "schema": "org.ozma.application/1",
+        "app_id": "template",
+        "revision": "9a9738a41a7b486b6c13217f8be5de56301f4c36727953ef22e26162d1cb6ef6",
+        "state": {
+          "content": {
+            "owner": "service",
+            "value": {
+              "type": "string"
+            }
+          },
+          "selection": {
+            "owner": "local",
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "tasks": {
+          "inspect": {
+            "contract": "org.ozma.delivery",
+            "revision": "1",
+            "operation": "state.read",
+            "permissions": [
+              "document"
+            ],
+            "confirmation": false
+          },
+          "save": {
+            "contract": "org.ozma.delivery",
+            "revision": "1",
+            "operation": "state.put",
+            "permissions": [
+              "document"
+            ],
+            "confirmation": false,
+            "updates": "content"
+          },
+          "document.new": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "new",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.import": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "import",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.rename": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "rename",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.export-json": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "export-json",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.delete": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "delete",
+            "permissions": [],
+            "confirmation": true
+          },
+          "document.undo": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "undo",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.redo": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "redo",
+            "permissions": [],
+            "confirmation": false
+          },
+          "document.select": {
+            "contract": "org.ozma.document",
+            "revision": "1",
+            "operation": "select",
+            "permissions": [],
+            "confirmation": false,
+            "updates": "selection"
+          }
+        }
+      },
+      "intent": {
+        "schema": "org.ozma.interface-intent/1",
+        "profile_revision": "draft-1",
+        "document_id": "delivery-inspect",
+        "revision": "9a9738a41a7b486b6c13217f8be5de56301f4c36727953ef22e26162d1cb6ef6",
+        "application": {
+          "id": "template",
+          "revision": "9a9738a41a7b486b6c13217f8be5de56301f4c36727953ef22e26162d1cb6ef6"
+        },
+        "predicate_vocabulary": "org.ozma.interface-predicate/1",
+        "content": [
+          {
+            "id": "content",
+            "entity": {
+              "type": "application",
+              "scope": "delivery",
+              "id": "template"
+            },
+            "role": "vector-canvas",
+            "visibility": [
+              "visible"
+            ],
+            "attention": {
+              "audience": "principal",
+              "urgency": "primary"
+            }
+          }
+        ],
+        "controls": [
+          {
+            "id": "open",
+            "target": "inspect",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "service",
+              "kind": "confirmed"
+            }
+          },
+          {
+            "id": "commit",
+            "target": "save",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "arguments": [
+              {
+                "name": "version",
+                "type": "integer"
+              },
+              {
+                "name": "value",
+                "type": "string"
+              }
+            ],
+            "feedback": {
+              "source": "service",
+              "kind": "confirmed"
+            }
+          },
+          {
+            "id": "new",
+            "target": "document.new",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "import",
+            "target": "document.import",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "rename",
+            "target": "document.rename",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "export-json",
+            "target": "document.export-json",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "delete",
+            "target": "document.delete",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "undo",
+            "target": "document.undo",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "redo",
+            "target": "document.redo",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "switch-document",
+            "target": "document.select",
+            "arguments": [
+              {
+                "name": "id",
+                "type": "string"
+              }
+            ],
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          }
+        ],
+        "tasks": [
+          {
+            "id": "inspect",
+            "application_task": "inspect",
+            "phase": "view",
+            "mode": "read",
+            "role": "primary"
+          },
+          {
+            "id": "save",
+            "application_task": "save",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary",
+            "completion_events": [
+              "owner-committed"
+            ]
+          },
+          {
+            "id": "document.new",
+            "application_task": "document.new",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary"
+          },
+          {
+            "id": "document.import",
+            "application_task": "document.import",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.rename",
+            "application_task": "document.rename",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.export-json",
+            "application_task": "document.export-json",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.delete",
+            "application_task": "document.delete",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.undo",
+            "application_task": "document.undo",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.redo",
+            "application_task": "document.redo",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "document.select",
+            "application_task": "document.select",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "primary"
+          }
+        ],
+        "groups": [
+          {
+            "id": "primary",
+            "members": [
+              "new",
+              "commit"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          },
+          {
+            "id": "secondary",
+            "members": [
+              "import",
+              "rename",
+              "export-json",
+              "delete"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          },
+          {
+            "id": "editing",
+            "members": [
+              "undo",
+              "redo"
+            ],
+            "relations": [
+              "affinity"
+            ]
+          }
+        ],
+        "rules": [],
+        "extensions": {
+          "org.ozma.command-bar/1": {
+            "labels": {
+              "primary": "Document",
+              "new": "New",
+              "commit": "Save",
+              "secondary": "More",
+              "import": "Import",
+              "rename": "Rename",
+              "export-json": "Export JSON",
+              "delete": "Delete",
+              "editing": "Editing tools",
+              "undo": "Undo",
+              "redo": "Redo"
+            }
+          },
+          "org.ozma.document-workspace/1": {
+            "picker": "switch-document",
+            "label": "Switch document",
+            "save": "commit"
+          },
+          "org.ozma.document-save/1": {
+            "task": "save",
+            "control": "commit",
+            "trigger": {
+              "afterIdleMs": 600,
+              "maxWaitMs": 5000
+            },
+            "flushOn": [
+              "leave",
+              "hidden",
+              "reconnect",
+              "close",
+              "shortcut"
+            ],
+            "retryOn": [
+              "edit",
+              "reconnect",
+              "explicit"
+            ],
+            "conflict": "retain-and-stop",
+            "completion": "owner-committed",
+            "recovery": {
+              "storage": "device-opt-in",
+              "afterIdleMs": 120
+            }
+          }
+        }
+      }
+    }
+  },
+  "parent": {
+    "application": {
+      "schema": "org.ozma.application/1",
+      "app_id": "template",
+      "revision": "d162cafe02de08f114c6eeccbd3a620f72e43ac68fbbad90d5647537836314da",
+      "state": {
+        "selection": {
+          "owner": "local",
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "tasks": {
+        "select": {
+          "contract": "org.ozma.workspace",
+          "revision": "1",
+          "operation": "select",
+          "permissions": [
+            "workspace"
+          ],
+          "confirmation": false,
+          "updates": "selection"
+        }
+      }
+    },
+    "intent": {
+      "schema": "org.ozma.interface-intent/1",
+      "profile_revision": "draft-1",
+      "document_id": "workspace",
+      "revision": "d162cafe02de08f114c6eeccbd3a620f72e43ac68fbbad90d5647537836314da",
+      "application": {
+        "id": "template",
+        "revision": "d162cafe02de08f114c6eeccbd3a620f72e43ac68fbbad90d5647537836314da"
+      },
+      "predicate_vocabulary": "org.ozma.interface-predicate/1",
+      "content": [
+        {
+          "id": "workspace",
+          "entity": {
+            "type": "application",
+            "scope": "delivery",
+            "id": "template"
+          },
+          "role": "document-workspace",
+          "visibility": [
+            "visible"
+          ],
+          "attention": {
+            "audience": "principal",
+            "urgency": "primary"
+          }
+        }
+      ],
+      "controls": [
+        {
+          "id": "switch-surface",
+          "target": "select",
+          "activation": "discrete",
+          "cadence": "one-shot",
+          "arguments": [
+            {
+              "name": "id",
+              "type": "string"
+            }
+          ],
+          "feedback": {
+            "source": "local",
+            "kind": "preview"
+          }
+        }
+      ],
+      "tasks": [
+        {
+          "id": "select",
+          "application_task": "select",
+          "phase": "view",
+          "mode": "read",
+          "role": "primary"
+        }
+      ],
+      "groups": [],
+      "rules": [],
+      "extensions": {
+        "org.ozma.workspace/1": {
+          "selection": "local-exclusive",
+          "control": "switch-surface"
+        }
+      }
+    }
+  },
+  "commands": {
+    "rich-text": [
+      {
+        "id": "primary",
+        "label": "Document",
+        "commands": [
+          {
+            "id": "new",
+            "label": "New",
+            "confirmation": false
+          },
+          {
+            "id": "commit",
+            "label": "Save",
+            "confirmation": false
+          }
+        ]
+      },
+      {
+        "id": "secondary",
+        "label": "More",
+        "commands": [
+          {
+            "id": "import",
+            "label": "Import",
+            "confirmation": false
+          },
+          {
+            "id": "rename",
+            "label": "Rename",
+            "confirmation": false
+          },
+          {
+            "id": "export-json",
+            "label": "Export JSON",
+            "confirmation": false
+          },
+          {
+            "id": "export-markdown",
+            "label": "Export Markdown",
+            "confirmation": false
+          },
+          {
+            "id": "print",
+            "label": "Print (unmanaged)",
+            "confirmation": false
+          },
+          {
+            "id": "delete",
+            "label": "Delete",
+            "confirmation": true
+          }
+        ]
+      },
+      {
+        "id": "editing",
+        "label": "Editing tools",
+        "commands": [
+          {
+            "id": "bold",
+            "label": "Bold",
+            "confirmation": false
+          },
+          {
+            "id": "italic",
+            "label": "Italic",
+            "confirmation": false
+          },
+          {
+            "id": "heading",
+            "label": "Heading",
+            "confirmation": false
+          },
+          {
+            "id": "list",
+            "label": "List",
+            "confirmation": false
+          },
+          {
+            "id": "undo",
+            "label": "Undo",
+            "confirmation": false
+          },
+          {
+            "id": "redo",
+            "label": "Redo",
+            "confirmation": false
+          }
+        ]
+      }
+    ],
+    "spreadsheet": [
+      {
+        "id": "primary",
+        "label": "Document",
+        "commands": [
+          {
+            "id": "new",
+            "label": "New",
+            "confirmation": false
+          },
+          {
+            "id": "commit",
+            "label": "Save",
+            "confirmation": false
+          }
+        ]
+      },
+      {
+        "id": "secondary",
+        "label": "More",
+        "commands": [
+          {
+            "id": "import",
+            "label": "Import",
+            "confirmation": false
+          },
+          {
+            "id": "rename",
+            "label": "Rename",
+            "confirmation": false
+          },
+          {
+            "id": "export-json",
+            "label": "Export JSON",
+            "confirmation": false
+          },
+          {
+            "id": "delete",
+            "label": "Delete",
+            "confirmation": true
+          }
+        ]
+      },
+      {
+        "id": "editing",
+        "label": "Editing tools",
+        "commands": [
+          {
+            "id": "undo",
+            "label": "Undo",
+            "confirmation": false
+          },
+          {
+            "id": "redo",
+            "label": "Redo",
+            "confirmation": false
+          }
+        ]
+      }
+    ],
+    "presentation": [
+      {
+        "id": "primary",
+        "label": "Document",
+        "commands": [
+          {
+            "id": "new",
+            "label": "New",
+            "confirmation": false
+          },
+          {
+            "id": "commit",
+            "label": "Save",
+            "confirmation": false
+          }
+        ]
+      },
+      {
+        "id": "secondary",
+        "label": "More",
+        "commands": [
+          {
+            "id": "import",
+            "label": "Import",
+            "confirmation": false
+          },
+          {
+            "id": "rename",
+            "label": "Rename",
+            "confirmation": false
+          },
+          {
+            "id": "export-json",
+            "label": "Export JSON",
+            "confirmation": false
+          },
+          {
+            "id": "delete",
+            "label": "Delete",
+            "confirmation": true
+          }
+        ]
+      },
+      {
+        "id": "editing",
+        "label": "Editing tools",
+        "commands": [
+          {
+            "id": "undo",
+            "label": "Undo",
+            "confirmation": false
+          },
+          {
+            "id": "redo",
+            "label": "Redo",
+            "confirmation": false
+          }
+        ]
+      }
+    ],
+    "vector-canvas": [
+      {
+        "id": "primary",
+        "label": "Document",
+        "commands": [
+          {
+            "id": "new",
+            "label": "New",
+            "confirmation": false
+          },
+          {
+            "id": "commit",
+            "label": "Save",
+            "confirmation": false
+          }
+        ]
+      },
+      {
+        "id": "secondary",
+        "label": "More",
+        "commands": [
+          {
+            "id": "import",
+            "label": "Import",
+            "confirmation": false
+          },
+          {
+            "id": "rename",
+            "label": "Rename",
+            "confirmation": false
+          },
+          {
+            "id": "export-json",
+            "label": "Export JSON",
+            "confirmation": false
+          },
+          {
+            "id": "delete",
+            "label": "Delete",
+            "confirmation": true
+          }
+        ]
+      },
+      {
+        "id": "editing",
+        "label": "Editing tools",
+        "commands": [
+          {
+            "id": "undo",
+            "label": "Undo",
+            "confirmation": false
+          },
+          {
+            "id": "redo",
+            "label": "Redo",
+            "confirmation": false
+          }
+        ]
+      }
+    ]
+  },
+  "dataRevision": "7d54e51d62fd2a39f305647c8dc720c0bba3968b54e3f38ad3bb9b93aa9c3801",
+  "save": {
+    "task": "save",
+    "control": "commit",
+    "trigger": {
+      "afterIdleMs": 600,
+      "maxWaitMs": 5000
+    },
+    "flushOn": [
+      "leave",
+      "hidden",
+      "reconnect",
+      "close",
+      "shortcut"
+    ],
+    "retryOn": [
+      "edit",
+      "reconnect",
+      "explicit"
+    ],
+    "conflict": "retain-and-stop",
+    "completion": "owner-committed",
+    "recovery": {
+      "storage": "device-opt-in",
+      "afterIdleMs": 120
+    }
+  }
+}

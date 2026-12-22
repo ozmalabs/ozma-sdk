@@ -80,6 +80,9 @@ pub fn status(path: &Path) -> Result<Value, String> {
 }
 
 pub(crate) fn open(path: &Path) -> Result<Connection, String> {
+    open_site(path, false)
+}
+fn open_site(path: &Path, allow_quorum: bool) -> Result<Connection, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -108,9 +111,10 @@ pub(crate) fn open(path: &Path) -> Result<Connection, String> {
     .map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(3))
         .map_err(|e| e.to_string())?;
-    if conn
-        .table_exists(None, "provider_quorum")
-        .map_err(|e| e.to_string())?
+    if !allow_quorum
+        && conn
+            .table_exists(None, "provider_quorum")
+            .map_err(|e| e.to_string())?
     {
         return Err("dedicated quorum ledger".into());
     }
@@ -155,7 +159,7 @@ pub fn issue(
     if !(1..=1024).contains(&capacity) {
         return Err("capacity must be an integer in 1..1024".into());
     }
-    let mut conn = open(path)?;
+    let mut conn = open_site(path, !reader)?;
     let guarded = crate::provider_authority::connect(&conn, path).map_err(|e| e.to_string())?;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -214,7 +218,7 @@ pub fn issue(
 }
 
 pub fn revoke(path: &Path, handle: &str) -> Result<bool, String> {
-    let mut conn = open(path)?;
+    let mut conn = open_site(path, true)?;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
@@ -226,8 +230,45 @@ pub fn revoke(path: &Path, handle: &str) -> Result<bool, String> {
     Ok(n == 1)
 }
 
+use crate::provider_quorum::Quorum;
+pub fn bind_site(q: &Quorum) -> Result<(), Box<dyn std::error::Error>> {
+    let mut conn = open_site(Path::new(&q.ledger), true)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if tx.table_exists(None, "provider_owner")?
+        || tx.table_exists(None, "provider_handoff")?
+        || tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM maintenance_requests)",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err("fresh dedicated site required".into());
+    }
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS provider_quorum(installation TEXT PRIMARY KEY,owner TEXT); INSERT OR IGNORE INTO maintenance_metadata VALUES('quorum','1'); CREATE TRIGGER IF NOT EXISTS quorum_only BEFORE INSERT ON maintenance_requests BEGIN SELECT RAISE(ABORT,'quorum required'); END;")?;
+    tx.execute(
+        "INSERT INTO provider_quorum SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM provider_quorum)",
+        params![q.installation, q.owner],
+    )?;
+    check_site(&tx, q)?;
+    tx.commit()?;
+    Ok(())
+}
+fn check_site(tx: &Connection, q: &Quorum) -> Result<(), String> {
+    if !tx
+        .query_row(
+            "SELECT count(*)=1 AND min(installation=? AND owner=?) FROM provider_quorum",
+            params![q.installation, q.owner],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+    {
+        return Err("wrong quorum binding".into());
+    }
+    Ok(())
+}
 pub fn process(
     path: &Path,
+    quorum: Option<&Quorum>,
     secret: &str,
     route: &str,
     body: &Value,
@@ -252,14 +293,22 @@ pub fn process(
     {
         return Ok((404, None));
     }
-    let mut conn = open(path)?;
+    if quorum.is_some() && route == "/provider/evidence" {
+        return Ok((403, None));
+    }
+    let mut conn = open_site(path, quorum.is_some())?;
     let digest = format!("{:x}", Sha256::digest(secret.as_bytes()));
     let guarded = crate::provider_authority::connect(&conn, path).map_err(|e| e.to_string())?;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
     crate::provider_authority::check(&tx, guarded).map_err(|e| e.to_string())?;
-    let install = installation(&tx)?;
+    let install = if let Some(q) = quorum {
+        check_site(&tx, q)?;
+        q.installation.clone()
+    } else {
+        installation(&tx)?
+    };
     let row: Option<(String, u64)> = tx
         .query_row(
             "SELECT pin,capacity FROM provider_credentials WHERE digest=? AND expires>?",
@@ -289,6 +338,9 @@ pub fn process(
     let Some((pin, capacity)) = row else {
         return Ok((403, None));
     };
+    if quorum.is_some_and(|q| q.pin != pin || q.capacity != capacity as i64) {
+        return Ok((403, None));
+    }
     if route == "/provider/evidence" {
         let Some(offset) = body["offset"].as_u64().filter(|n| *n <= capacity) else {
             return Ok((400, None));
@@ -308,11 +360,14 @@ pub fn process(
         ));
     }
     if route == "/provider/capabilities" {
-        let count: u64 = tx
-            .query_row("SELECT COUNT(*) FROM maintenance_requests", [], |r| {
+        let count: u64 = if let Some(q) = quorum {
+            capacity - q.remaining()? as u64
+        } else {
+            tx.query_row("SELECT COUNT(*) FROM maintenance_requests", [], |r| {
                 r.get(0)
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
+        };
         tx.commit().map_err(|e| e.to_string())?;
         return Ok((
             200,
@@ -345,6 +400,10 @@ pub fn process(
         || body["evidence"] != "accepted"
     {
         return Ok((if body["pin"] != pin { 403 } else { 400 }, None));
+    }
+    if let Some(q) = quorum {
+        let (status, result) = q.decide(body, &route[10..])?;
+        return Ok((status, (!result.is_null()).then_some(result)));
     }
     let encoded = canonical(body)?;
     let existing: Option<(String, String)> = tx

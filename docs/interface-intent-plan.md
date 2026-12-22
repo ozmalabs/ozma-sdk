@@ -6,6 +6,49 @@ below are open. These are separate evidence gates, not changes to the original
 28-node counts. Start with fixtures against pinned candidates; require actual
 consumer evidence before marking an integration qualified.
 
+## GTK and Qt libraries: widgets to intent
+
+The SDK now includes `ozma_sdk.gtk_intent` and `ozma_sdk.qt_intent` for
+one-way snapshots of live widget trees. Both use `ozma_sdk.widget_intent` to
+emit revision-bound Application IR and InterfaceIntent. Call on the toolkit UI
+thread after constructing and showing the form. Use stable, unique GTK widget
+names or Qt object names. Unnamed controls receive positional IDs; avoid binding
+those IDs across changes in layout or membership.
+
+```python
+from ozma_sdk import gtk_intent, qt_intent
+
+bindings = {"save": {"contract": "org.example.editor", "revision": "1",
+                     "operation": "save", "permissions": ["write"],
+                     "confirmation": True}}
+gtk_records = gtk_intent.translate(gtk_root, "editor", bindings=bindings)
+qt_records = qt_intent.translate(qt_root, "editor", bindings=bindings)
+```
+
+The initial subset covers windows, groups, labels, text entries, toggles and
+buttons. Budget: 256 nodes and 32 levels. The `org.ozma.widget-import/1`
+extension records the ordered nodes and diagnostics for unsupported, inactive
+and unbound controls. Unbound widgets produce no executable controls. The
+importer never calls signal handlers or reads editable field contents. Captions,
+placeholders, names and window titles are included; review them for sensitive
+data before distribution. A task declaration grants no execution authority.
+
+**Evidence:** `test_widget_intent.py` compares equivalent GTK4 and PyQt5 forms,
+checks both JSON schemas and excludes password and editable values. PyQt6 and
+PySide6 support is unqualified. The libraries are Python SDK modules; direct
+C/C++ bindings remain open.
+
+**Planned gates:**
+
+1. Extend T0 with toolkit versions, widget provenance, typed ranges, tables,
+   text editors and explicit losses for custom drawing and opaque subtrees.
+2. Extend T2 with opt-in signal observers, revisioned patches, focus and
+   selection, permission withdrawal, reconnection and feedback-loop prevention.
+3. Extend T3 with GTK → intent → Qt and Qt → intent → GTK replay using explicit
+   authorized handlers. Compare effect counts and recovery against the pilot.
+4. Qualify GTK and Qt accessibility through T4 and run native C/C++ consumers
+   alongside the Python bindings. Keep Qt Designer file import as a separate T1 gate.
+
 ## Shared pilot and oracle
 
 The [world and workspace track](world-workspace-plan.md) extends this trace
