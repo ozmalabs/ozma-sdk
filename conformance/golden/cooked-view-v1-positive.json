@@ -1,0 +1,4 @@
+[
+  {"schema":"org.ozma.cooked-view/1","revision":1,"required":["flat-mesh/v1","perspective/v1"],"source":"room","mesh":{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","triangles":1},"camera":{"position":[0,0,0],"yaw":0,"pitch":0,"fov_y_deg":76,"width":1280,"height":720}},
+  {"schema":"org.ozma.cooked-view/1","revision":1,"required":["perspective/v1","flat-mesh/v1"],"source":"a-0-z","mesh":{"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","triangles":262144},"camera":{"position":[-100000,100000,0.5],"yaw":-6.284,"pitch":1.56,"fov_y_deg":170,"width":1,"height":8192}}
+]
