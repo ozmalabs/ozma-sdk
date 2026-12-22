@@ -11,10 +11,11 @@ and revocation. `check_delivery_intent.py` uses Field Journal and Briefs in
 Chromium, GTK/WebKit and native GTK collection controls. Selection has no
 owner effects. Earlier editor kinds remain compatible.
 
-## INTENT-005 — Multiple surfaces and provider-bound roles — open
+## INTENT-005 — Multiple surfaces and provider-bound roles — partially resolved
 
-**Reproduction:** request a rich-text document and a linked semantic diagram in
-one source. The single-surface profile rejects the request. Keep it rejected
+`org.ozma.workspace/1` supports multiple independent document surfaces and
+per-surface revocation. **Remaining reproduction:** request a rich-text
+document and a linked semantic diagram in one source. Keep the diagram rejected
 until the resolver can negotiate both roles, scope the diagram provider to the
 right instance, and prove independent selection, grants and writes in both hosts.
 

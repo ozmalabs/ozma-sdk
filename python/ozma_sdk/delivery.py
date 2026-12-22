@@ -51,6 +51,7 @@ KINDS = (
     "ozagia",
     "admin",
     "document",
+    "workspace",
 )
 SCHEMA = "org.ozma.delivery/1"
 MAX = 65536
@@ -87,7 +88,16 @@ def identifier(value):
 
 def validate(app):
     identifier(app["id"])
-    if app.get('kind') == 'document' or 'application' in app or 'intent' in app:
+    if (
+        app.get("kind") == "workspace"
+        and app.get("composition", {}).get("schema") != delivery_intent.COMPOSITION
+    ):
+        raise ValueError("missing composition")
+    if (
+        app.get("kind") in ("document", "workspace")
+        or "application" in app
+        or "intent" in app
+    ):
         delivery_intent.verify(app)
     if app["kind"] == "records":
         delivery_records.schema(app)
@@ -101,6 +111,41 @@ def validate(app):
     for f in app.get("files", []):
         if not all(identifier(part) for part in f["path"].split("/")):
             raise ValueError("invalid resource")
+
+
+def workspace_children(pack, app):
+    parts = []
+    children = []
+    members = app["composition"].get("members")
+    if not isinstance(members, list) or not 2 <= len(members) <= 12:
+        raise ValueError("invalid workspace size")
+    for member in members:
+        key = "surface:" + app["id"] + ":" + identifier(member["id"])
+        resource = pack.resolve(key)
+        if resource.kind != SCHEMA or resource.size > MAX:
+            raise ValueError("invalid surface manifest")
+        child = json.loads(resource.read(0, resource.size))
+        validate(child)
+        parts.append(
+            dict(
+                id=member["id"],
+                title=child["title"],
+                role=child["surface"],
+                save=child["intent"]["extensions"][delivery_intent.SAVE_INTENT],
+            )
+        )
+        children.append((key, child))
+    expected = delivery_intent.compose_workspace(
+        dict(
+            schema=delivery_intent.COMPOSITION,
+            id=app["id"],
+            title=app["title"],
+            surfaces=parts,
+        )
+    )
+    if expected != (app, [child for _, child in children]):
+        raise ValueError("workspace binding mismatch")
+    return children
 
 
 def admit(root, image, pin, ids, users, *, capabilities=()):
@@ -137,6 +182,35 @@ def admit(root, image, pin, ids, users, *, capabilities=()):
                     "INSERT INTO grants VALUES(?,?,?)",
                     [(u, name, capability) for u in users],
                 )
+                if app["kind"] == "workspace":
+                    if (
+                        "workspace" not in capabilities
+                        or "document" not in capabilities
+                        or "guest" in users
+                    ):
+                        raise ValueError("workspace and document permissions required")
+                    for event in ("DELETE", "UPDATE"):
+                        db.execute(f"""CREATE TRIGGER IF NOT EXISTS revoke_workspace_children_{event}
+                            AFTER {event} ON grants WHEN OLD.capability='workspace'
+                            BEGIN DELETE FROM grants WHERE name=OLD.name AND app IN
+                            (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.app||':')=1); END""")
+                    db.execute("""CREATE TRIGGER IF NOT EXISTS revoke_workspace_parent_delete
+                        AFTER DELETE ON apps WHEN OLD.kind='workspace'
+                        BEGIN DELETE FROM grants WHERE app IN
+                        (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.id||':')=1); END""")
+                    db.execute("""CREATE TRIGGER IF NOT EXISTS revoke_workspace_parent_update
+                        AFTER UPDATE OF id,pin,kind,resource ON apps WHEN OLD.kind='workspace'
+                        BEGIN DELETE FROM grants WHERE app IN
+                        (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.id||':')=1); END""")
+                    for resource, child in workspace_children(pack, app):
+                        db.execute(
+                            "INSERT INTO apps VALUES(?,?,?,?,?)",
+                            (child["id"], child["title"], "document", pin, resource),
+                        )
+                        db.executemany(
+                            "INSERT INTO grants VALUES(?,?,'document')",
+                            [(u, child["id"]) for u in users],
+                        )
             dest = root / (pin + ".ozro")
             if not dest.exists():
                 os.link(staged, dest)
@@ -149,8 +223,23 @@ def bundle(path, apps, files=()):
         Package.create(Path(tmp) / "suite") as pack,
     ):
         with pack.workspace(expected=pack.head) as w:
+            seen = set()
             for app in apps:
-                if app.get('schema') == delivery_intent.DOCUMENT_PROFILE:
+                if app["id"] in seen:
+                    raise ValueError("duplicate application")
+                seen.add(app["id"])
+                if app.get("schema") == delivery_intent.COMPOSITION:
+                    app, children = delivery_intent.compose_workspace(app)
+                    for member, child in zip(app["composition"]["members"], children):
+                        validate(child)
+                        w.put(
+                            "surface:" + app["id"] + ":" + member["id"],
+                            encode(child),
+                            kind=SCHEMA,
+                        )
+                elif app.get("kind") == "workspace":
+                    raise ValueError("use workspace source")
+                if app.get("schema") == delivery_intent.DOCUMENT_PROFILE:
                     app = delivery_intent.compose(app)
                 validate(app)
                 if app['kind'] in delivery_intent.ROLES:
@@ -424,15 +513,60 @@ class Handler(BaseHTTPRequestHandler):
                     apps = [
                         {"id": i, "title": t}
                         for i, t in self.db.execute(
-                            "SELECT id,title FROM grants JOIN apps ON id=app WHERE name=? ORDER BY app LIMIT 101 OFFSET ?",
+                            "SELECT id,title FROM grants JOIN apps ON id=app WHERE name=? AND resource NOT LIKE 'surface:%' ORDER BY app LIMIT 101 OFFSET ?",
                             (self.user, offset),
                         )
                     ]
+                    workspace = {}
+                    if kind == "workspace":
+                        if capability != "workspace" or self.user == "guest":
+                            raise Denied(403)
+                        allowed = []
+                        for m in app["composition"]["members"]:
+                            resource = "surface:" + name + ":" + m["id"]
+                            row = self.db.execute(
+                                "SELECT title FROM apps JOIN grants ON app=id WHERE name=? AND id=? AND resource=? AND pin=? AND kind='document' AND capability='document'",
+                                (self.user, m["target"], resource, self.pin),
+                            ).fetchone()
+                            if row:
+                                allowed.append(
+                                    dict(id=m["id"], title=row[0], resource=resource)
+                                )
+                        choices = parse_qs(url.query, keep_blank_values=True).get(
+                            "surface", [None]
+                        )
+                        if len(choices) != 1:
+                            raise Denied(400)
+                        chosen = choices[0]
+                        selected = next(
+                            (s for s in allowed if chosen is None or s["id"] == chosen),
+                            None,
+                        )
+                        if not selected:
+                            raise Denied(403)
+                        workspace = {
+                            "workspace": dict(
+                                id=name,
+                                title=app["title"],
+                                revision=r.revision,
+                                application=app["application"],
+                                intent=app["intent"],
+                                selected=selected["id"],
+                                surfaces=[
+                                    dict(id=s["id"], title=s["title"]) for s in allowed
+                                ],
+                            )
+                        }
+                        r = image.resolve(selected["resource"])
+                        app = json.loads(r.read(0, r.size))
+                    elif key.startswith("surface:") or "surface" in parse_qs(url.query):
+                        raise Denied(403)
                     return self.reply(
                         200,
                         {
                             "schema": SCHEMA,
                             "app": app,
+                            **workspace,
                             **({'legacySave':delivery_intent.DEFAULT_SAVE} if app['kind'] in delivery_intent.DOCUMENTS | delivery_intent.TEXT_DOCUMENTS and delivery_intent.SAVE_INTENT not in app.get('intent',{}).get('extensions',{}) else {}),
                             **({'legacyCommands': delivery_intent.COMMANDS} if app['kind'] in delivery_intent.DOCUMENTS and not app.get('intent',{}).get('groups') else {}),
                             "apps": apps[:100],
@@ -910,6 +1044,7 @@ def main():
         elif task == "revoke":
             p.add_argument("--user", required=True)
             p.add_argument("--app", required=True)
+            p.add_argument("--surface")
         elif task == "bundle":
             p.add_argument("manifest", type=Path)
         elif task == "projection-policy":
@@ -1028,9 +1163,17 @@ def main():
     elif a.action == "revoke":
         with closing(connect(a.root)) as db:
             db.execute("BEGIN IMMEDIATE")
+            if a.surface:
+                row = db.execute(
+                    "SELECT id FROM apps WHERE resource=?",
+                    ("surface:" + identifier(a.app) + ":" + identifier(a.surface),),
+                ).fetchone()
+                if not row:
+                    parser.error("unknown workspace surface")
+                a.app = row[0]
             db.execute("DELETE FROM grants WHERE name=? AND app=?", (a.user, a.app))
             db.execute(
-                "UPDATE users SET home=coalesce((SELECT min(app) FROM grants WHERE name=?),home) WHERE name=? AND home=?",
+                "UPDATE users SET home=coalesce((SELECT min(app) FROM grants JOIN apps ON id=app WHERE name=? AND resource NOT LIKE 'surface:%'),home) WHERE name=? AND home=?",
                 (a.user, a.user, a.app),
             )
             db.commit()

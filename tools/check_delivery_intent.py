@@ -88,6 +88,11 @@ def desktop(url, creds, checks, out):
                 "(()=>{let b=document.querySelector('.oa-tabs button:nth-child(4)');if(!b)return false;b.click();return true})()"
             )
         until(probe)
+        if name == "project":
+            until(
+                "(()=>{const b=document.querySelectorAll('.oz-surfaces button')[1];if(!b||b.closest('[inert]'))return false;b.click();return true})()"
+            )
+            until("document.querySelector('[aria-label=\"Cell A1\"]')?.value==='42'")
         if commands:
             until(
                 f"""JSON.stringify([...document.querySelectorAll('[data-command]')].map(b=>[b.dataset.command,b.textContent]))===JSON.stringify({json.dumps(commands)})"""
@@ -128,11 +133,18 @@ def fixture(root):
     init(root, 10)
     with Host(root, 0):
         pass
-    for name in ("office", "draw", "admin", "documents"):
+    for name in ("office", "draw", "admin", "documents", "project"):
         apps = json.loads((SDK / f"examples/delivery/{name}.json").read_text())
-        if name=='documents':
-            schema=Draft202012Validator(json.loads((SDK/'spec/schemas/display/delivery-document-v1.schema.json').read_text()))
-            for source in apps: schema.validate(source)
+        if name == "documents":
+            schema = Draft202012Validator(
+                json.loads(
+                    (
+                        SDK / "spec/schemas/display/delivery-document-v1.schema.json"
+                    ).read_text()
+                )
+            )
+            for source in apps:
+                schema.validate(source)
         image = root.parent / name
         pin = bundle(image, apps)["pin"]
         admit(
@@ -141,7 +153,7 @@ def fixture(root):
             pin,
             [a["id"] for a in apps],
             ["alice"],
-            capabilities=set(ROLES) | {"document"},
+            capabilities=set(ROLES) | {"document", "workspace"},
         )
     subprocess.run(
         [
@@ -339,6 +351,46 @@ def check(root, url, out):
                 assert write.value.ok
                 expect(page.locator(".oz-save-status")).to_have_text("Saved")
             print(name, operation, plan["pin"][:12], flush=True)
+        project = api("/plan?app=project")
+        from ozma_sdk.document_workspace import surface_selector
+
+        selections = []
+        native_nav, native_buttons = surface_selector(
+            project["workspace"], selections.append
+        )
+        native_buttons["budget"].emit("clicked")
+        assert selections == ["budget"]
+        for key, schema in SCHEMAS.items():
+            schema.validate(project["workspace"][key])
+            schema.validate(project["app"][key])
+        page.locator("aside.oz-sidebar").get_by_text("Project Workspace").click()
+        nav = page.locator(".oz-surfaces")
+        expect(nav.locator("button")).to_have_count(4)
+        expect(nav.locator("button")).to_have_text(
+            [b.get_label() for b in native_buttons.values()]
+        )
+        page.locator(".oz-paper").fill("Shared overview")
+        nav.get_by_text("Budget").click()
+        cell = page.get_by_label("Cell A1", exact=True)
+        cell.fill("42")
+        cell.press("Enter")
+        nav.get_by_text("Overview").click()
+        expect(page.locator(".oz-paper")).to_have_text("Shared overview")
+        page.screenshot(path=out / "project-web.png")
+        for surface in ("overview", "budget", "design", "briefing"):
+            plan = api("/plan?app=project&surface=" + surface)
+            verify(plan["app"])
+            assert api("/state/" + plan["app"]["id"])["version"] == int(
+                surface in ("overview", "budget")
+            )
+        checks.append(
+            (
+                "project",
+                "Project Workspace",
+                "document.querySelector('.oz-paper')?.innerText.trim()==='Shared overview'",
+                [],
+            )
+        )
         desktop(f"http://127.0.0.1:{port}/login", creds, checks, out)
         page.locator(".oz-sidebar").get_by_text("Notes", exact=True).click()
         expect(page.locator(".oz-editor")).to_have_value("Saved from desktop")
@@ -424,11 +476,13 @@ def check(root, url, out):
             assert value["version"] == 3, value
             saved = json.loads(value["value"])["files"]
             assert saved[0]["name"] == "Inspect " + name
-            with page.expect_response(lambda r:r.url.endswith('/state/'+name)):
+            with page.expect_response(lambda r: r.url.endswith("/state/" + name)):
                 page.locator(".oz-sidebar").get_by_text(
                     api("/plan?app=" + name)["app"]["title"], exact=True
                 ).click()
-            expect(page.get_by_label('Switch document').locator('option').first).to_have_text('Inspect '+name)
+            expect(
+                page.get_by_label("Switch document").locator("option").first
+            ).to_have_text("Inspect " + name)
             page.get_by_label("Switch document").select_option(index=1)
             expect(page.locator(".oz-paper")).to_have_text("Private " + name)
         assert not errors, errors

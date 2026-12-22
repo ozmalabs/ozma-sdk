@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,6 +13,89 @@ import pytest
 from ozma_sdk.delivery import Host, admit, bundle, init, validate
 from ozma_sdk.delivery_intent import compose, verify, DOCUMENT_PROFILE, SURFACES
 from test_delivery import call
+
+PROJECT = json.loads(
+    (Path(__file__).resolve().parents[3] / "examples/delivery/project.json").read_text()
+)[0]
+
+
+def test_workspace_bindings():
+    from ozma_sdk.delivery_intent import compose_workspace
+
+    parent, children = compose_workspace(PROJECT)
+    validate(parent)
+    reversed_source = {**PROJECT, "surfaces": list(reversed(PROJECT["surfaces"]))}
+    reordered, others = compose_workspace(reversed_source)
+    assert children == list(reversed(others))
+    assert reordered["application"]["revision"] != parent["application"]["revision"]
+    first = PROJECT["surfaces"][0]
+    for parts in [
+        [first],
+        [first, first],
+        [first, dict(first, id="bad/path")],
+        [first, dict(first, id="b", role="semantic-diagram")],
+    ]:
+        with pytest.raises(ValueError):
+            compose_workspace({**PROJECT, "surfaces": parts})
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_workspace_grants(tmp_path, native):
+    root = tmp_path / "host"
+    init(root, 10)
+    image = tmp_path / "work.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    with pytest.raises(ValueError):
+        admit(root, image, pin, ["project"], ["alice"], capabilities=["workspace"])
+    admit(
+        root,
+        image,
+        pin,
+        ["project"],
+        ["alice", "bob"],
+        capabilities=["workspace", "document"],
+    )
+    with serve(root, native) as host:
+        path = "/plan?app=project"
+        overview = call(host, path, "alice")
+        budget = call(host, path + "&surface=budget", "alice")
+        assert overview["workspace"]["selected"] == "overview"
+        assert budget["app"]["surface"] == "spreadsheet"
+        assert not any(a["id"].startswith("surface-") for a in overview["apps"])
+        target = budget["app"]["id"]
+        state = "/state/" + target
+        call(host, "/plan?app=" + target, "alice", expected=403)
+        payload = dict(
+            principal="alice",
+            version=0,
+            value='{"files":[]}',
+            revision=overview["revision"],
+        )
+        call(host, state, "alice", "PUT", payload, 409)
+        payload["revision"] = budget["revision"]
+        assert call(host, state, "alice", "PUT", payload)["version"] == 1
+        assert call(host, "/state/" + overview["app"]["id"], "alice")["version"] == 0
+        revoke = [
+            sys.executable,
+            "-m",
+            "ozma_sdk.delivery",
+            "revoke",
+            root,
+            "--user",
+            "alice",
+            "--app",
+            "project",
+        ]
+        subprocess.run(revoke + ["--surface", "budget"], check=True)
+        call(host, path + "&surface=budget", "alice", expected=403)
+        call(host, state, "alice", "PUT", dict(payload, version=1), 403)
+        call(host, state, "alice", expected=403)
+        assert "Budget" not in json.dumps(call(host, path, "alice"))
+        assert call(host, state, "bob")["version"] == 0
+        subprocess.run(revoke, check=True)
+        call(host, "/state/" + overview["app"]["id"], "alice", expected=403)
+        call(host, path, "alice", expected=403)
+        assert len(call(host, path, "bob")["workspace"]["surfaces"]) == 4
 
 
 @pytest.mark.parametrize("role", sorted(SURFACES))

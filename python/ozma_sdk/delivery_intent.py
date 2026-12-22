@@ -134,6 +134,126 @@ def validate_save(policy):
 TEXT_DOCUMENTS = frozenset({"notes", "markdown"})
 SURFACES = {ROLES[k]: k for k in DOCUMENTS - {"draw"}}
 DOCUMENT_PROFILE = "org.ozma.document/1"
+COMPOSITION = "org.ozma.workspace/1"
+
+
+def compose_workspace(source):
+    """Bind an ordered set of selectable document surfaces to one package."""
+    import re
+
+    if (
+        set(source) != {"schema", "id", "title", "surfaces"}
+        or source["schema"] != COMPOSITION
+        or not isinstance(source["surfaces"], list)
+        or not 2 <= len(source["surfaces"]) <= 12
+    ):
+        raise ValueError("invalid workspace")
+    members = []
+    children = []
+    for part in source["surfaces"]:
+        if (
+            not isinstance(part, dict)
+            or not isinstance(part.get("id"), str)
+            or not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,39}", part["id"])
+            or "schema" in part
+            or any(m["id"] == part["id"] for m in members)
+        ):
+            raise ValueError("invalid or duplicate surface")
+        # Stable across reorder/rename. Resource keys separately bind the parent.
+        identity = json.dumps(
+            [source["id"], part["id"]], separators=(",", ":")
+        ).encode()
+        target = "surface-" + hashlib.sha256(identity).hexdigest()
+        child = compose({**part, "schema": DOCUMENT_PROFILE, "id": target})
+        members.append(
+            dict(
+                id=part["id"], target=target, revision=child["application"]["revision"]
+            )
+        )
+        children.append(child)
+    parent = dict(
+        id=source["id"],
+        kind="workspace",
+        title=source["title"],
+        files=[],
+        widgets=[],
+        composition={
+            "schema": COMPOSITION,
+            "selection": "local-exclusive",
+            "members": members,
+        },
+    )
+    parent.update(workspace_records(parent))
+    return parent, children
+
+
+def workspace_records(parent):
+    base = {k: v for k, v in parent.items() if k not in ("application", "intent")}
+    revision = hashlib.sha256(
+        json.dumps(base, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    application = {
+        "schema": "org.ozma.application/1",
+        "app_id": parent["id"],
+        "revision": revision,
+        "state": {"selection": {"owner": "local", "value": {"type": "string"}}},
+        "tasks": {
+            "select": {
+                "contract": "org.ozma.workspace",
+                "revision": "1",
+                "operation": "select",
+                "permissions": ["workspace"],
+                "confirmation": False,
+                "updates": "selection",
+            }
+        },
+    }
+    intent = {
+        "schema": "org.ozma.interface-intent/1",
+        "profile_revision": "draft-1",
+        "document_id": "workspace",
+        "revision": revision,
+        "application": {"id": parent["id"], "revision": revision},
+        "predicate_vocabulary": "org.ozma.interface-predicate/1",
+        "content": [
+            {
+                "id": "workspace",
+                "entity": {
+                    "type": "application",
+                    "scope": "delivery",
+                    "id": parent["id"],
+                },
+                "role": "document-workspace",
+                "visibility": ["visible"],
+                "attention": {"audience": "principal", "urgency": "primary"},
+            }
+        ],
+        "controls": [
+            {
+                "id": "switch-surface",
+                "target": "select",
+                "activation": "discrete",
+                "cadence": "one-shot",
+                "arguments": [{"name": "id", "type": "string"}],
+                "feedback": {"source": "local", "kind": "preview"},
+            }
+        ],
+        "tasks": [
+            {
+                "id": "select",
+                "application_task": "select",
+                "phase": "view",
+                "mode": "read",
+                "role": "primary",
+            }
+        ],
+        "groups": [],
+        "rules": [],
+        "extensions": {
+            COMPOSITION: {"selection": "local-exclusive", "control": "switch-surface"}
+        },
+    }
+    return dict(application=application, intent=intent)
 
 
 def compose(source):
@@ -345,6 +465,11 @@ def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
 
 
 def verify(app):
+    if app.get("kind") == "workspace":
+        expected = workspace_records(app)
+        if any(app.get(k) != v for k, v in expected.items()):
+            raise ValueError("invalid workspace intent")
+        return "document-workspace", "select"
     if not isinstance(app.get("intent"), dict):
         raise ValueError("invalid intent")
     extensions = app["intent"].get("extensions", {})

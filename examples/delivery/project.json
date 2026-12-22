@@ -1,0 +1,13 @@
+[
+  {
+    "schema": "org.ozma.workspace/1",
+    "id": "project",
+    "title": "Project Workspace",
+    "surfaces": [
+      {"id": "overview", "title": "Overview", "role": "rich-text"},
+      {"id": "budget", "title": "Budget", "role": "spreadsheet"},
+      {"id": "design", "title": "Design", "role": "vector-canvas"},
+      {"id": "briefing", "title": "Briefing", "role": "presentation"}
+    ]
+  }
+]

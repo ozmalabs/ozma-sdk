@@ -47,6 +47,33 @@ Both examples use the same rich-text controls. This profile does not admit
 privileged routes, multiple surfaces or custom code. The independent GTK host
 supports collection operations; content editing in the desktop shell uses WebKit.
 
+### Compose several document surfaces
+
+The [Project Workspace example](../examples/delivery/project.json) uses the
+[workspace source schema](../spec/schemas/display/delivery-workspace-v1.schema.json).
+Declare 2–12 ordered surfaces. Each surface has its own ID, title, supported
+document role and optional save policy. The compiler binds a local selection
+task to the parent and creates a pinned document manifest per surface. The
+storage identity depends on the parent and surface IDs. Keep those IDs stable
+across renames and reordering. Do not reuse one for incompatible data.
+
+```sh
+python3 -m ozma_sdk.delivery bundle project.ozro examples/delivery/project.json
+# Verify the package and set PIN to its pin. Both capabilities are required.
+python3 -m ozma_sdk.delivery admit "$ROOT" project.ozro --pin "$PIN" \
+  --app project --user alice --capability workspace --capability document
+python3 -m ozma_sdk.delivery revoke "$ROOT" --app project --surface budget --user alice
+```
+
+`/plan?app=project` selects the first allowed surface. Add `&surface=budget`
+to request a particular one. Plans contain only authorized choices. Switching
+flushes outstanding edits before loading the next surface. Selection alone
+does not write data. All surfaces are granted at initial admission. Revoking
+the parent removes the user's grants to all its surfaces. Existing private
+copies on a device remain readable offline. Switching to another surface
+requires connectivity. The native GTK selector emits the same stable choice
+IDs; the full desktop workspace still uses WebKit.
+
 ### Document workspace
 
 `org.ozma.document-workspace/1` binds the selector to a local `document.select`

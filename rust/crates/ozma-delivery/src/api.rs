@@ -67,13 +67,61 @@ pub fn dispatch(
             return Ok(fail(400));
         }
         let (kind,pin,key) = match db.query_row("SELECT a.kind,a.pin,a.resource FROM apps a JOIN grants g ON g.app=a.id WHERE g.name=? AND a.id=?", (user,appid), |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))) { Ok(x)=>x, Err(_)=>return Ok(fail(403)) };
-        let (app, revision, generation) = crate::pack::manifest(root, &pin, &key)?;
+        let (mut app, mut revision, generation) = crate::pack::manifest(root, &pin, &key)?;
         if app.get("id").and_then(Value::as_str) != Some(appid)
             || app.get("kind").and_then(Value::as_str) != Some(kind.as_str())
         {
             return Ok(fail(502));
         }
-        let mut stmt=db.prepare("SELECT a.id,a.title FROM grants g JOIN apps a ON a.id=g.app WHERE g.name=? ORDER BY a.id LIMIT 101 OFFSET ?").map_err(|_|503u16)?;
+        let mut workspace = None;
+        if kind == "workspace" {
+            if query
+                .split('&')
+                .filter(|p| p.starts_with("surface="))
+                .count()
+                > 1
+            {
+                return Err(400);
+            }
+            let db = db.transaction().map_err(|_| 503u16)?;
+            if user == "guest"
+                || ozma_authority::granted_pin(&db, user, appid, "workspace")?.as_deref()
+                    != Some(&pin)
+            {
+                return Err(403);
+            }
+            let members = app["composition"]["members"]
+                .as_array()
+                .filter(|v| (2..=12).contains(&v.len()))
+                .ok_or(502u16)?;
+            let mut surfaces = Vec::new();
+            let mut selected = None;
+            for m in members {
+                let id = m["id"].as_str().filter(|s| ident(s)).ok_or(502u16)?;
+                let target = m["target"].as_str().ok_or(502u16)?;
+                let resource = format!("surface:{appid}:{id}");
+                let title:Option<String>=db.query_row("SELECT title FROM apps JOIN grants ON app=id WHERE name=? AND id=? AND resource=? AND pin=? AND kind='document' AND capability='document'",(user,target,&resource,&pin),|r|r.get(0)).optional().map_err(|_|503u16)?;
+                if let Some(title) = title {
+                    surfaces.push(json!({"id":id,"title":title}));
+                    if selected.is_none() && param("surface").is_none_or(|s| s == id) {
+                        selected = Some((id, resource, target));
+                    }
+                }
+            }
+            let (id, resource, target) = selected.ok_or(403u16)?;
+            let (child, rev, _) = crate::pack::manifest(root, &pin, &resource)?;
+            if child["id"] != target || child["kind"] != "document" {
+                return Err(502);
+            }
+            workspace = Some(
+                json!({"id":appid,"title":app["title"],"revision":revision,"application":app["application"],"intent":app["intent"],"selected":id,"surfaces":surfaces}),
+            );
+            app = child;
+            revision = rev;
+        } else if key.starts_with("surface:") || param("surface").is_some() {
+            return Err(403);
+        }
+        let mut stmt=db.prepare("SELECT a.id,a.title FROM grants g JOIN apps a ON a.id=g.app WHERE g.name=? AND a.resource NOT LIKE 'surface:%' ORDER BY a.id LIMIT 101 OFFSET ?").map_err(|_|503u16)?;
         let rows = stmt
             .query_map((user, offset), |r| {
                 Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?}))
@@ -81,6 +129,9 @@ pub fn dispatch(
             .map_err(|_| 503u16)?;
         let apps: Vec<Value> = rows.collect::<Result<_, _>>().map_err(|_| 503u16)?;
         let mut plan = json!({"schema":"org.ozma.delivery/1","app":app,"apps":apps.iter().take(100).cloned().collect::<Vec<_>>(),"more":apps.len()>100,"offset":offset,"principal":user,"revision":revision,"generation":generation,"pin":pin});
+        if let Some(workspace) = workspace {
+            plan["workspace"] = workspace;
+        }
         if matches!(
             kind.as_str(),
             "writer" | "sheets" | "slides" | "canvas" | "draw"

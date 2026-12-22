@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/display/delivery-workspace-v1.schema.json",
+  "title": "Delivery workspace source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "title", "surfaces"],
+  "properties": {
+    "schema": {"const":"org.ozma.workspace/1"},
+    "id": {"type":"string", "pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+    "title": {"type":"string", "minLength":1, "maxLength":128},
+    "surfaces": {
+      "type":"array", "minItems":2, "maxItems":12,
+      "items": {
+        "type":"object", "additionalProperties":false,
+        "required":["id","title","role"],
+        "properties": {
+          "id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$"},
+          "title":{"$ref":"#/properties/title"},
+          "role":{"$ref":"delivery-document-v1.schema.json#/properties/role"},
+          "save":{"$ref":"delivery-document-v1.schema.json#/properties/save"}
+        }
+      }
+    }
+  }
+}

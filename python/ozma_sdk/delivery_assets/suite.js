@@ -80,8 +80,10 @@
       state.plan.principal || "Trusted session",
     );
     const app = state.plan.app;
+    const workspace = state.plan.workspace;
+    const destination = workspace?.id ?? state.appId;
     const top = el("div", "oz-page-head");
-    const title = el("h1", "", app.title || app.id);
+    const title = el("h1", "", workspace?.title || app.title || app.id);
     title.title = `Revision ${state.plan.revision.slice(0, 12)}`;
     top.append(title);
     header.append(brand, top, identity);
@@ -99,7 +101,7 @@
         () => openApp(app.id),
         "oz-nav-item",
       );
-      if (app.id === state.appId) {
+      if (app.id === destination) {
         item.classList.add("active");
         item.setAttribute("aria-current", "page");
       }
@@ -109,15 +111,50 @@
       if (state.plan.offset)
         aside.append(
           button("Previous", () =>
-            openApp(state.appId, state.plan.offset - 100),
+            openApp(destination, state.plan.offset - 100, workspace?.selected),
           ),
         );
       if (state.plan.more)
         aside.append(
-          button("Next", () => openApp(state.appId, state.plan.offset + 100)),
+          button("Next", () =>
+            openApp(destination, state.plan.offset + 100, workspace?.selected),
+          ),
         );
     }
     const main = el("main", "oz-main");
+    if (workspace) {
+      const binding = workspace.intent?.extensions?.["org.ozma.workspace/1"];
+      if (
+        binding?.selection !== "local-exclusive" ||
+        workspace.intent.rules?.length !== 0 ||
+        workspace.application?.app_id !== workspace.id ||
+        workspace.intent.application?.revision !==
+          workspace.application.revision ||
+        workspace.application.tasks?.select?.operation !== "select" ||
+        !workspace.intent.controls?.some(
+          (c) => c.id === binding.control && c.target === "select",
+        )
+      )
+        return showFatal(new Error("Unsupported workspace intent"));
+      const switcher = el("nav", "oz-sidebar oz-surfaces");
+      switcher.setAttribute("aria-label", workspace.title);
+      for (const surface of workspace.surfaces) {
+        const item = button(
+          surface.title,
+          () => {
+            if (surface.id !== workspace.selected)
+              openApp(destination, state.plan.offset, surface.id);
+          },
+          "oz-nav-item",
+        );
+        if (surface.id === workspace.selected) {
+          item.classList.add("active");
+          item.setAttribute("aria-current", "page");
+        }
+        switcher.append(item);
+      }
+      main.append(switcher);
+    }
     const content = el("section", "oz-content");
     main.append(content);
     layout.append(aside, main);
@@ -127,7 +164,7 @@
       ?.scrollIntoView({ inline: "nearest", block: "nearest" });
     renderApp(content);
   }
-  async function openApp(id, offset = state.plan?.offset || 0) {
+  async function openApp(id, offset = state.plan?.offset || 0, surface) {
     if (state.loading || (state.saving && !state.documentFlush)) return;
     const pane = document.querySelector(".oz-draw-pane");
     if (typeof pane?.canLeave === "function" && !(await pane.canLeave()))
@@ -146,11 +183,20 @@
     root.inert = true;
     const url = new URL("/plan", location.origin);
     if (id) url.searchParams.set("app", id);
+    if (surface) url.searchParams.set("surface", surface);
     url.searchParams.set("offset", offset);
     try {
       const plan = await request(url);
       await activate(plan);
     } catch (e) {
+      if (surface && !e.status && !navigator.onLine) {
+        notice(
+          root.querySelector(".oz-main"),
+          "Reconnect to switch surfaces.",
+          "error",
+        );
+        return;
+      }
       if (!e.status && !navigator.onLine && !id) {
         const cached = await offline.lastCollection().catch(() => null);
         if (cached) return activate(cached);
@@ -412,7 +458,12 @@
         return { raw: state.value || "" };
       },
       reload() {
-        if (generation === state.generation) openApp(state.appId);
+        if (generation === state.generation)
+          openApp(
+            plan.workspace?.id ?? state.appId,
+            plan.offset,
+            plan.workspace?.selected,
+          );
       },
       pending(flush) {
         if (generation !== state.generation) return;

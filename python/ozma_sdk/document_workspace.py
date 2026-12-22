@@ -4,6 +4,42 @@ import json
 from pathlib import Path
 
 
+def surface_selector(workspace, select):
+    """Emit stable IDs from a filtered plan. Only a new owner plan changes selection."""
+    from .delivery_intent import COMPOSITION
+    from .command_bar import Gtk
+
+    intent = workspace["intent"]
+    application = workspace["application"]
+    binding = intent["extensions"][COMPOSITION]
+    members = workspace["surfaces"]
+    ids = {s["id"] for s in members}
+    if (
+        binding != {"selection": "local-exclusive", "control": "switch-surface"}
+        or intent["rules"]
+        or application["app_id"] != workspace["id"]
+        or application["revision"] != intent["application"]["revision"]
+        or application["tasks"]["select"]["operation"] != "select"
+        or not any(
+            c["id"] == binding["control"] and c["target"] == "select"
+            for c in intent["controls"]
+        )
+        or len(ids) != len(members)
+        or workspace["selected"] not in ids
+    ):
+        raise ValueError("Unsupported surface selector")
+    root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    buttons = {}
+    for member in members:
+        key = member["id"]
+        button = Gtk.Button(label=member["title"])
+        button.set_sensitive(key != workspace["selected"])
+        button.connect("clicked", lambda _, target=key: select(target))
+        root.append(button)
+        buttons[key] = button
+    return root, buttons
+
+
 class Workspace:
     """Run the trusted workspace state machine in JavaScriptCore."""
 
