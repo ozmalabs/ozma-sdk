@@ -17,6 +17,7 @@ from playwright.sync_api import sync_playwright, expect
 from ozma_sdk.delivery import init, Host, admit, bundle
 from ozma_sdk.delivery_intent import ROLES, verify, resolve_commands, DOCUMENTS
 from ozma_sdk.command_bar import build
+from ozma_sdk.document_workspace import document_controls
 from ozma_sdk.delivery_desktop import window, Gtk, WebKit
 from gi.repository import GLib
 
@@ -200,11 +201,11 @@ def check(root, url, out):
     creds = json.loads((root / "accounts.json").read_text())
     port = urlsplit(url).port
 
-    def api(path, body=None):
+    def api(path, body=None, method=None):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         try:
             conn.request(
-                "POST" if body else "GET",
+                method or ("POST" if body else "GET"),
                 path,
                 json.dumps(body) if body else None,
                 {
@@ -325,6 +326,65 @@ def check(root, url, out):
         page.locator(".oz-sidebar").get_by_text("Notes", exact=True).click()
         expect(page.locator(".oz-editor")).to_have_value("Saved from desktop")
         assert api("/state/notes")["version"] == 3
+        # Exercise the shared workspace in native GTK, without a WebView.
+        for name in sorted(DOCUMENTS):
+            plan = api("/plan?app=" + name)
+            path = "/state/" + name
+            before = api(path)
+            changes = []
+            consents = []
+            writes = []
+
+            def persist(payload, complete):
+                result = api(
+                    path,
+                    dict(
+                        principal="alice",
+                        revision=plan["revision"],
+                        version=before["version"],
+                        value=payload,
+                    ),
+                    "PUT",
+                )
+                writes.append(result["version"])
+                complete(True)
+
+            header, buttons, dispatch = document_controls(
+                plan["app"],
+                before["value"],
+                persist,
+                lambda cmd, accept: consents.append(accept),
+                changes.append,
+            )
+            buttons["new"].emit("clicked")
+            assert header.status.get_text() == "Unsaved changes"
+            buttons["delete"].emit("clicked")
+            header.picker.set_selected(0)
+            header.picker.set_selected(1)
+            consents[0]()
+            header.picker.set_selected(0)
+            assert (
+                len(changes[-1]["documents"]) == 2 and changes[-1]["data"] is not None
+            )
+            assert not writes
+            header.picker.set_selected(1)
+            dispatch(
+                dict(type="rename", id=changes[-1]["selected"], name="Created in GTK")
+            )
+            buttons["commit"].emit("clicked")
+            assert (
+                writes == [before["version"] + 1]
+                and header.status.get_text() == "Saved"
+            )
+            page.locator(".oz-sidebar").get_by_text(
+                plan["app"]["title"], exact=True
+            ).click()
+            picker = page.get_by_label("Switch document")
+            expect(picker.locator("option")).to_have_text(
+                ["Inspect " + name, "Created in GTK"]
+            )
+            picker.select_option(index=1)
+            expect(page.locator(".oz-office-status")).to_have_text("Saved")
         assert not errors, errors
         b.close()
 

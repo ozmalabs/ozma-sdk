@@ -87,7 +87,10 @@ ROLES = {
 }
 
 
-def records(app, *, legacy=False):
+WORKSPACE = "org.ozma.document-workspace/1"
+
+
+def records(app, *, legacy=False, workspace=True):
     role, name = app["kind"], app["id"]
     if role not in ROLES:
         raise ValueError("unsupported presentation")
@@ -95,6 +98,8 @@ def records(app, *, legacy=False):
     groups = document_commands(role) if role in DOCUMENTS and not legacy else []
     if groups:
         base = {"manifest": base, "commands": groups}
+        if workspace:
+            base["workspace"] = WORKSPACE
     revision = hashlib.sha256(
         json.dumps(
             base, sort_keys=True, separators=(",", ":"), allow_nan=False
@@ -192,13 +197,55 @@ def records(app, *, legacy=False):
         )
     if groups:
         bind_commands(application, intent, groups)
+        if workspace:
+            application["state"]["selection"] = {
+                "owner": "local",
+                "value": {"type": ["string", "null"]},
+            }
+            application["tasks"]["document.select"] = {
+                "contract": "org.ozma.document",
+                "revision": "1",
+                "operation": "select",
+                "permissions": [],
+                "confirmation": False,
+                "updates": "selection",
+            }
+            intent["tasks"].append(
+                {
+                    "id": "document.select",
+                    "application_task": "document.select",
+                    "phase": "editing",
+                    "mode": "edit",
+                    "role": "primary",
+                }
+            )
+            intent["controls"].append(
+                {
+                    "id": "switch-document",
+                    "target": "document.select",
+                    "arguments": [{"name": "id", "type": "string"}],
+                    "activation": "discrete",
+                    "cadence": "one-shot",
+                    "feedback": {"source": "local", "kind": "preview"},
+                }
+            )
+            intent["extensions"][WORKSPACE] = {
+                "picker": "switch-document",
+                "label": "Switch document",
+                "save": "commit",
+            }
     return {"application": application, "intent": intent}
 
 
 def verify(app):
     if not isinstance(app.get("intent"), dict):
         raise ValueError("invalid intent")
-    expected = records(app, legacy=not (app.get("intent") or {}).get("groups"))
+    extensions = app["intent"].get("extensions", {})
+    if not isinstance(extensions, dict):
+        raise ValueError("invalid extensions")
+    expected = records(
+        app, legacy=not app["intent"].get("groups"), workspace=WORKSPACE in extensions
+    )
     for key, record in expected.items():
         if json.dumps(app.get(key), sort_keys=True) != json.dumps(
             record, sort_keys=True

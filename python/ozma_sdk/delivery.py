@@ -853,6 +853,7 @@ class Host(ThreadingHTTPServer):
                 "live.js",
                 "projections.js",
                 "command_bar.js",
+                "workspace.js",
                 "office.js",
                 "ozagia.js",
                 "admin.js",

@@ -1,0 +1,61 @@
+"""Run the production workspace in a DOM-free runtime."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from ozma_sdk.delivery_intent import records, verify, WORKSPACE
+
+
+def test_workspace_profile_and_prior_revision():
+    base = dict(id="writer", title="Writer", kind="writer")
+    previous = records(base, workspace=False)
+    current = records(base)
+    assert previous["application"]["revision"] != current["application"]["revision"]
+    assert verify({**base, **previous}) == verify({**base, **current})
+    current["intent"]["extensions"][WORKSPACE]["picker"] = "delete"
+    with pytest.raises(ValueError):
+        verify({**base, **current})
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node required")
+def test_document_transitions():
+    source = (
+        Path(__file__).resolve().parents[3]
+        / "python/ozma_sdk/delivery_assets/workspace.js"
+    )
+    script = r"""
+    const assert=require('node:assert/strict');
+    require(process.argv[1]);
+    const run=createOzmaWorkspace();
+    assert.throws(()=>run({type:'load',raw:'{}'}));
+    const first=run({type:'load',raw:'',title:'Test'}).selected;
+    run({type:'edit',id:first,data:'early'});
+    const sent=run({type:'save'});
+    assert.throws(()=>run({type:'save'}));
+    run({type:'edit',id:first,data:'late'});
+    assert.throws(()=>run({type:'receipt',ticket:12,ok:true}));
+    assert.equal(run({type:'receipt',ticket:sent.ticket,ok:true}).dirty,true);
+    assert.throws(()=>run({type:'receipt',ticket:sent.ticket,ok:true}));
+    const other=run({type:'new'}).selected;
+    run({type:'rename',id:other,name:'Test document'});
+    assert.throws(()=>run({type:'edit',id:first,data:null}));
+    run({type:'select',id:first});
+    assert.equal(run({type:'undo',id:first}).data,'early');
+    assert.equal(run({type:'select',id:other}).canRedo,false);
+    assert.throws(()=>run({type:'delete',id:other}));
+    assert.equal(run({type:'delete',id:other,confirmed:true}).selected,first);
+    assert.throws(()=>run({type:'select',id:other}));
+    assert.equal(run({type:'redo',id:first}).data,'late');
+    const retry=run({type:'save'});
+    const failed=run({type:'receipt',ticket:retry.ticket,ok:false,conflict:true});
+    assert.ok(failed.dirty && failed.status.includes('Conflict'));
+    for(let i=0;i<60;i++)run({type:'edit',id:first,data:i});
+    for(let i=0;i<50;i++)run({type:'undo',id:first});
+    assert.equal(run({type:'snapshot'}).canUndo,false);
+    console.log(sent.payload);
+    """
+    value = subprocess.check_output(["node", "-e", script, source], text=True)
+    assert json.loads(value) == {"files": [{"name": "Test document", "data": "early"}]}

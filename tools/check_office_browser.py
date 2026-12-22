@@ -98,6 +98,34 @@ def check(host):
         expect(editor).to_contain_text("qualification note")
         switcher.select_option(index=1)
         expect(editor).to_contain_text("second document")
+        page.locator('[data-command="undo"]').click()
+        expect(editor).not_to_contain_text('second document')
+        switcher.select_option(index=0)
+        expect(editor).to_contain_text('qualification note')
+        switcher.select_option(index=1)
+        page.locator('[data-command="redo"]').click()
+        expect(editor).to_contain_text('second document')
+        # Inject a newer edit after dispatch but before the owner's reply.
+        page.evaluate('''() => {
+          const original=window.fetch;
+          window.fetch=async (...args)=>{
+            const response=await original(...args);
+            if(args[1]?.method==='PUT') {
+              window.fetch=original;
+              await new Promise(resolve=>window.releaseSave=resolve);
+            }
+            return response;
+          };
+        }''')
+        with page.expect_response(lambda r:r.url.endswith('/state/writer')):
+            editor.press('Control+s')
+        page.wait_for_function('!!window.releaseSave')
+        editor.fill('edit during save')
+        page.evaluate('window.releaseSave()')
+        expect(page.locator('.oz-office-status')).to_have_text('Unsaved changes')
+        expect(editor).to_contain_text('edit during save')
+        page.locator('[data-command="undo"]').click()
+        expect(editor).to_contain_text('second document')
         editor.press("Control+s")
         expect(page.locator(".oz-office-status")).to_have_text("Saved")
         page.reload()

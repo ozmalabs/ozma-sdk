@@ -182,11 +182,18 @@
     if (a.intent || a.application) {
       const id = write ? "save" : "inspect";
       const task = a.application?.tasks?.[id];
-      if (task?.contract !== "org.ozma.delivery" || task.revision !== "1" ||
-          task.confirmation !== false || task.operation !== (write ? "state.put" : "state.read") ||
-          task.permissions?.length !== 1 || task.permissions[0] !== a.kind ||
-          !a.intent?.controls?.some(c => c.target === id && c.activation === "discrete") ||
-          !a.intent.tasks?.some(t => t.id === id && t.application_task === id))
+      if (
+        task?.contract !== "org.ozma.delivery" ||
+        task.revision !== "1" ||
+        task.confirmation !== false ||
+        task.operation !== (write ? "state.put" : "state.read") ||
+        task.permissions?.length !== 1 ||
+        task.permissions[0] !== a.kind ||
+        !a.intent?.controls?.some(
+          (c) => c.target === id && c.activation === "discrete",
+        ) ||
+        !a.intent.tasks?.some((t) => t.id === id && t.application_task === id)
+      )
         throw new Error("Unsupported document task");
     }
     return `/state/${encodeURIComponent(a.id)}`;
@@ -195,22 +202,45 @@
     const a = state.plan.app;
     let kind = String(a.kind || "").toLowerCase();
     if ("intent" in a || "application" in a) {
-      const i = a.intent, app = a.application, role = i?.content?.[0]?.role;
+      const i = a.intent,
+        app = a.application,
+        role = i?.content?.[0]?.role;
       const task = app?.tasks?.inspect;
       const adapter = new Map([
-        ['rich-text','writer'], ['spreadsheet','sheets'], ['presentation','slides'],
-        ['vector-canvas','canvas'], ['semantic-diagram','draw'], ['plain-text','notes'],
-        ['markdown-text','markdown'], ['address-book','contacts'], ['dated-events','calendar'],
-        ['operations-overview','admin'],
+        ["rich-text", "writer"],
+        ["spreadsheet", "sheets"],
+        ["presentation", "slides"],
+        ["vector-canvas", "canvas"],
+        ["semantic-diagram", "draw"],
+        ["plain-text", "notes"],
+        ["markdown-text", "markdown"],
+        ["address-book", "contacts"],
+        ["dated-events", "calendar"],
+        ["operations-overview", "admin"],
       ]).get(role);
-      if (i?.schema !== "org.ozma.interface-intent/1" || i.profile_revision !== "draft-1" ||
-          app?.schema !== "org.ozma.application/1" || app.app_id !== a.id ||
-          i.application?.id !== a.id || !app.revision || i.application.revision !== app.revision ||
-          i.revision !== app.revision || i.rules?.length !== 0 || !Array.isArray(i.groups) ||
-          (i.groups.length && !['writer','sheets','slides','draw','canvas'].includes(adapter)) ||
-          i.controls?.[0]?.target !== "inspect" || i.tasks?.[0]?.application_task !== "inspect" ||
-          task?.contract !== "org.ozma.delivery" || task.revision !== "1" || task.confirmation !== false ||
-          task.operation !== (adapter === "admin" ? "overview" : "state.read") || adapter !== kind)
+      if (
+        i?.schema !== "org.ozma.interface-intent/1" ||
+        i.profile_revision !== "draft-1" ||
+        app?.schema !== "org.ozma.application/1" ||
+        app.app_id !== a.id ||
+        i.application?.id !== a.id ||
+        !app.revision ||
+        i.application.revision !== app.revision ||
+        i.revision !== app.revision ||
+        i.rules?.length !== 0 ||
+        !Array.isArray(i.groups) ||
+        (i.groups.length &&
+          !["writer", "sheets", "slides", "draw", "canvas"].includes(
+            adapter,
+          )) ||
+        i.controls?.[0]?.target !== "inspect" ||
+        i.tasks?.[0]?.application_task !== "inspect" ||
+        task?.contract !== "org.ozma.delivery" ||
+        task.revision !== "1" ||
+        task.confirmation !== false ||
+        task.operation !== (adapter === "admin" ? "overview" : "state.read") ||
+        adapter !== kind
+      )
         return notice(host, "Unsupported inspection intent.", "error");
       kind = adapter;
       host.dataset.intent = i.document_id;
@@ -221,27 +251,7 @@
     }
     if (kind === "draw") return drawWorkspace(host);
     if (["writer", "sheets", "slides", "canvas"].includes(kind)) {
-      const generation = state.generation;
-      return window.ozmaOffice(host, kind, {
-        plan: state.plan,
-        async load() {
-          await loadState();
-          if (generation !== state.generation || state.loadError)
-            throw new Error(state.loadError || "State unavailable");
-          return state.value || "";
-        },
-        async dirty() {
-          if (generation !== state.generation) return false;
-          state.pending = async () => confirm("Discard unsaved changes?");
-        },
-        async save(value) {
-          if (generation !== state.generation || state.saving) return false;
-          return save(
-            value,
-            host.querySelector(".oz-office-status") || el("span"),
-          );
-        },
-      });
+      return window.ozmaOffice(host, kind, documentOwner());
     }
     if (kind === "ozagia") {
       if (window.ozagiaWorkspace)
@@ -289,13 +299,9 @@
     const c = card(host, a.title || "Application");
     notice(c, "This application has no supported view.", "info");
   }
-  function drawWorkspace(host) {
+  function documentOwner() {
     const generation = state.generation;
-    const tabs = el("nav", "oz-draw-tabs");
-    tabs.setAttribute("aria-label", "Drawing views");
-    const editorHost = el("div", "oz-draw-editor");
-    const pane = el("div", "oz-draw-pane");
-    const editor = window.ozmaOffice(editorHost, "draw", {
+    return {
       plan: state.plan,
       async load() {
         await loadState();
@@ -308,13 +314,28 @@
           state.pending = async () => confirm("Discard unsaved changes?");
       },
       async save(value) {
-        if (generation !== state.generation || state.saving) return false;
-        return save(
-          value,
-          editorHost.querySelector(".oz-office-status") || el("span"),
-        );
+        if (generation !== state.generation || state.saving)
+          return { ok: false };
+        state.saving = true;
+        try {
+          await putState(value);
+          state.pending = null;
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, conflict: e.status === 409 };
+        } finally {
+          state.saving = false;
+        }
       },
-    });
+    };
+  }
+  function drawWorkspace(host) {
+    const generation = state.generation;
+    const tabs = el("nav", "oz-draw-tabs");
+    tabs.setAttribute("aria-label", "Drawing views");
+    const editorHost = el("div", "oz-draw-editor");
+    const pane = el("div", "oz-draw-pane");
+    const editor = window.ozmaOffice(editorHost, "draw", documentOwner());
     let active = "editor";
     let mounted = null;
     const api = async (operation, args = {}) => {
@@ -543,6 +564,19 @@
       state.timer = setTimeout(state.pending, 500);
     });
   }
+  async function putState(value) {
+    const result = await request(stateEndpoint(state.plan, true), {
+      method: "PUT",
+      headers: actionHeaders,
+      body: JSON.stringify({
+        version: state.version,
+        value,
+        principal: state.plan.principal,
+        revision: state.plan.revision,
+      }),
+    });
+    state.version = result.version;
+  }
   async function save(value, status) {
     if (state.saving) return false;
     clearTimeout(state.timer);
@@ -557,20 +591,7 @@
         status.textContent = "Local draft";
         return true;
       }
-      const result = await request(
-        stateEndpoint(state.plan, true),
-        {
-          method: "PUT",
-          headers: actionHeaders,
-          body: JSON.stringify({
-            version: state.version,
-            value,
-            principal: state.plan.principal,
-            revision: state.plan.revision,
-          }),
-        },
-      );
-      state.version = result.version;
+      await putState(value);
       state.pending = null;
       status.textContent = "Saved";
       return true;

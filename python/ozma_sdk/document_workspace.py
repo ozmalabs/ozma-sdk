@@ -1,0 +1,198 @@
+"""Python adapter for the DOM-free document workspace state machine."""
+
+import json
+from pathlib import Path
+
+
+class Workspace:
+    """Run the trusted workspace state machine in JavaScriptCore."""
+
+    def __init__(self):
+        import gi
+
+        gi.require_version("JavaScriptCore", "6.0")
+        from gi.repository import JavaScriptCore
+
+        self._javascript_core = JavaScriptCore
+        self._context = JavaScriptCore.Context.new()
+        source_path = Path(__file__).with_name("delivery_assets") / "workspace.js"
+        source = source_path.read_text(encoding="utf-8")
+        self._context.evaluate(source, -1)
+        exception = self._context.get_exception()
+        if exception:
+            self._context.clear_exception()
+            raise ValueError(str(exception))
+
+    def dispatch(self, event):
+        """Dispatch a JSON-compatible event and return the resulting snapshot."""
+        encoded = json.dumps(event, allow_nan=False)
+        value = self._javascript_core.Value.new_from_json(self._context, encoded)
+        machine = self._context.get_value("ozmaWorkspace")
+        result = machine.function_call([value])
+        exception = self._context.get_exception()
+        if exception:
+            self._context.clear_exception()
+            raise ValueError(str(exception))
+        if result is None:
+            raise ValueError("workspace state machine returned no value")
+        try:
+            snapshot = json.loads(result.to_json(0))
+        except (TypeError, ValueError) as error:
+            raise ValueError("workspace returned invalid JSON") from error
+        return snapshot
+
+
+class DocumentHeader:
+    """GTK4 document picker and status header."""
+
+    def __init__(self, workspace, changed, app):
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gtk
+        from .delivery_intent import WORKSPACE, verify
+
+        verify(app)
+        config = app["intent"].get("extensions", {}).get(WORKSPACE)
+        if not config:
+            raise ValueError("Document workspace profile required")
+
+        self.workspace = workspace
+        self.changed = changed
+        self._refreshing = False
+        self._documents = []
+        self.root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.picker = Gtk.DropDown.new_from_strings([])
+        self.picker.update_property([Gtk.AccessibleProperty.LABEL], [config["label"]])
+        self.status = Gtk.Label(label="")
+        self.root.append(self.picker)
+        self.root.append(self.status)
+        self.picker.connect("notify::selected", self._on_selected)
+
+    def refresh(self, snapshot):
+        self._refreshing = True
+        try:
+            if self._documents != snapshot["documents"]:
+                self._documents = list(snapshot["documents"])
+                self.picker.set_model(
+                    self._string_model([d["name"] for d in self._documents])
+                )
+            self.picker.set_sensitive(bool(self._documents))
+            selected_id = snapshot.get("selected")
+            selected_index = next(
+                (
+                    index
+                    for index, document in enumerate(self._documents)
+                    if document.get("id") == selected_id
+                ),
+                0 if self._documents else 0xFFFFFFFF,
+            )
+            self.picker.set_selected(selected_index)
+            self.status.set_text(str(snapshot.get("status", "")))
+        finally:
+            self._refreshing = False
+
+    @staticmethod
+    def _string_model(names):
+        from gi.repository import Gtk
+
+        return Gtk.StringList.new(names)
+
+    def _on_selected(self, picker, _property):
+        if self._refreshing:
+            return
+        index = picker.get_selected()
+        if index >= len(self._documents):
+            return
+        snapshot = self.workspace.dispatch(
+            {"type": "select", "id": self._documents[index]["id"]}
+        )
+        self.refresh(snapshot)
+        self.changed(snapshot)
+
+
+def document_controls(app, raw, save, confirm, changed):
+    """Mount native collection controls. The caller owns content and persistence.
+
+    save(payload, complete) must acknowledge with complete(ok, conflict=False)
+    on the GTK thread. Bind selection to this workspace instance only.
+    """
+    from .command_bar import build
+    from .delivery_intent import resolve_commands
+
+    machine = Workspace()
+
+    def render(view):
+        buttons["commit"].set_sensitive(view["ticket"] is None)
+        buttons["delete"].set_sensitive(view["selected"] is not None)
+        buttons["undo"].set_sensitive(view["canUndo"])
+        buttons["redo"].set_sensitive(view["canRedo"])
+        changed(view)
+
+    header = DocumentHeader(machine, render, app)
+
+    def dispatch(event):
+        view = machine.dispatch(event)
+        header.refresh(view)
+        render(view)
+        return view
+
+    def commit():
+        pending = dispatch({"type": "save"})
+
+        def complete(ok, conflict=False):
+            return dispatch(
+                {
+                    "type": "receipt",
+                    "ticket": pending["ticket"],
+                    "ok": ok,
+                    "conflict": conflict,
+                }
+            )
+
+        try:
+            save(pending["payload"], complete)
+        except Exception:
+            if machine.dispatch({"type": "snapshot"})["ticket"] == pending["ticket"]:
+                complete(False)
+            raise
+
+    def guard(command, proceed):
+        generation = machine.dispatch({"type": "snapshot"})["generation"]
+
+        def accept():
+            current = machine.dispatch({"type": "snapshot"})
+            if current["selected"] and current["generation"] == generation:
+                proceed()
+
+        confirm(command, accept)
+
+    handlers = {
+        "new": lambda: dispatch({"type": "new"}),
+        "commit": commit,
+        **{
+            op: lambda action=op: dispatch(
+                {
+                    "type": action,
+                    "id": machine.dispatch({"type": "snapshot"})["selected"],
+                }
+            )
+            for op in ("undo", "redo")
+        },
+        "delete": lambda: dispatch(
+            {
+                "type": "delete",
+                "id": machine.dispatch({"type": "snapshot"})["selected"],
+                "confirmed": True,
+            }
+        ),
+    }
+    groups = []
+    for group in resolve_commands(app):
+        available = [c for c in group["commands"] if c["id"] in handlers]
+        if available:
+            groups.append({**group, "commands": available})
+    bar, buttons = build(groups, handlers, guard)
+    header.root.append(bar)
+    dispatch({"type": "load", "title": app["title"], "raw": raw})
+    return header, buttons, dispatch

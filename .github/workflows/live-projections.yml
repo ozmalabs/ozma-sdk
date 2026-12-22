@@ -14,6 +14,8 @@ on:
       - 'conformance/suites/python/test_delivery_intent.py'
       - 'python/ozma_sdk/contracts/document-commands.json'
       - 'python/ozma_sdk/command_bar.py'
+      - 'python/ozma_sdk/document_workspace.py'
+      - 'conformance/suites/python/test_document_workspace.py'
       - 'examples/delivery/admin.json'
       - 'conformance/suites/python/test_native_queue.py'
       - 'conformance/suites/python/test_native_queue_admin.py'
@@ -40,6 +42,8 @@ on:
       - 'conformance/suites/python/test_delivery_intent.py'
       - 'python/ozma_sdk/contracts/document-commands.json'
       - 'python/ozma_sdk/command_bar.py'
+      - 'python/ozma_sdk/document_workspace.py'
+      - 'conformance/suites/python/test_document_workspace.py'
       - 'examples/delivery/admin.json'
       - 'conformance/suites/python/test_native_queue.py'
       - 'conformance/suites/python/test_native_queue_admin.py'
@@ -84,4 +88,4 @@ jobs:
           PYTHONPATH: python
           OZMA_PROJECTION_PROVIDER: ${{ github.workspace }}/rust/target/release/ozma-projections
           OZMA_NATIVE_DELIVERY: ${{ github.workspace }}/rust/target/release/ozma-delivery
-        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py conformance/suites/python/test_native_delivery.py conformance/suites/python/test_native_admin.py conformance/suites/python/test_delivery_intent.py
+        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py conformance/suites/python/test_native_delivery.py conformance/suites/python/test_native_admin.py conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_document_workspace.py

@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+// Shared, synchronous document transitions. The host owns I/O and confirmation.
+function createOzmaWorkspace() {
+  let docs,
+    selected = null,
+    next = 0,
+    changes = 0,
+    saved = 0;
+  let pending = null,
+    ticket = 0,
+    failure = "";
+  const journal = [];
+  let units = 0, selectionEpoch = 0;
+  const entry = (name, data) => ({ id: `doc-${++next}`, name, data });
+  const current = () => docs.find((d) => d.id === selected);
+  function discard(i) {
+    units -= journal[i].value.length;
+    journal.splice(i, 1);
+  }
+  function record(doc, direction) {
+    const value = JSON.stringify(doc.data);
+    journal.push({ id: doc.id, direction, value });
+    units += value.length;
+    // One bound for the entire workspace, including redo. Units are UTF-16.
+    while (journal.length > 50 || units > 4 * 1024 * 1024) discard(0);
+  }
+  function forget(id, direction) {
+    for (let i = journal.length - 1; i >= 0; i--) {
+      const e = journal[i];
+      if (e.id === id && (!direction || direction === e.direction)) discard(i);
+    }
+  }
+  function history(direction) {
+    for (let i = journal.length - 1; i >= 0; i--)
+      if (journal[i].id === selected && journal[i].direction === direction)
+        return i;
+    return -1;
+  }
+  return function dispatch(e) {
+    if (!docs && e.type !== "load") throw new Error("Workspace not loaded");
+    const doc = docs && current();
+    let payload;
+    switch (e.type) {
+      case "load": {
+        if (docs) throw new Error("Already loaded");
+        const files = e.raw
+          ? JSON.parse(e.raw).files
+          : [{ name: e.title + " document", data: null }];
+        if (
+          !Array.isArray(files) ||
+          files.some(
+            (f) =>
+              !f ||
+              typeof f.name !== "string" ||
+              !f.name ||
+              !Object.hasOwn(f, "data"),
+          )
+        )
+          throw new Error("Invalid document collection");
+        docs = files.map((f) => entry(f.name, f.data));
+        selected = docs[0]?.id ?? null;
+        break;
+      }
+      case "select":
+        if (!docs.some((d) => d.id === e.id))
+          throw new Error("Unknown document");
+        if (selected !== e.id) selectionEpoch++;
+        selected = e.id;
+        break;
+      case "new":
+      case "import": {
+        let name = "Untitled";
+        if (e.type === "import") {
+          if (typeof e.name !== "string" || !e.name || e.data === undefined)
+            throw new Error("Invalid import");
+          name = e.name;
+        } else {
+          const names = new Set(docs.map((d) => d.name));
+          for (let n = 2; names.has(name); n++) name = `Untitled ${n}`;
+        }
+        const added = entry(name, e.type === "new" ? null : e.data);
+        docs.push(added);
+        selected = added.id;
+        changes++;
+        break;
+      }
+      case "rename":
+      case "delete":
+      case "edit":
+      case "undo":
+      case "redo": {
+        if (!doc || e.id !== selected) throw new Error("Stale document");
+        if (e.type === "rename") {
+          if (typeof e.name !== "string" || !e.name.trim())
+            throw new Error("Invalid title");
+          doc.name = e.name.trim();
+        } else if (e.type === "delete") {
+          if (e.confirmed !== true) throw new Error("Confirmation required");
+          const index = docs.indexOf(doc);
+          forget(selected);
+          docs.splice(index, 1);
+          selected = docs[Math.min(index, docs.length - 1)]?.id ?? null;
+        } else if (e.type === "edit") {
+          if (e.data === undefined) throw new Error("Missing document data");
+          forget(selected, "redo");
+          record(doc, "undo");
+          doc.data = e.data;
+        } else {
+          const i = history(e.type);
+          if (i < 0) break;
+          const restored = JSON.parse(journal[i].value);
+          discard(i);
+          record(doc, e.type === "undo" ? "redo" : "undo");
+          doc.data = restored;
+        }
+        changes++;
+        break;
+      }
+      case "save":
+        if (pending) throw new Error("Save already pending");
+        payload = JSON.stringify({
+          files: docs.map(({ name, data }) => ({ name, data })),
+        });
+        pending = { ticket: ++ticket, changes };
+        failure = "";
+        break;
+      case "receipt":
+        if (!pending || pending.ticket !== e.ticket)
+          throw new Error("Stale save receipt");
+        if (e.ok === true) saved = pending.changes;
+        else
+          failure = e.conflict
+            ? "Conflict — changes retained"
+            : "Save failed — changes retained";
+        pending = null;
+        break;
+      case "snapshot":
+        break;
+      default:
+        throw new Error("Unsupported workspace event");
+    }
+    const dirty = changes !== saved;
+    return {
+      documents: docs.map(({ id, name }) => ({ id, name })),
+      selected,
+      generation: changes + selectionEpoch,
+      data: current()?.data ?? null,
+      dirty,
+      ticket: pending?.ticket ?? null,
+      payload,
+      canUndo: history("undo") >= 0,
+      canRedo: history("redo") >= 0,
+      status:
+        failure || (pending ? "Saving…" : dirty ? "Unsaved changes" : "Saved"),
+    };
+  };
+}
+globalThis.createOzmaWorkspace = createOzmaWorkspace;
+globalThis.ozmaWorkspace = createOzmaWorkspace();

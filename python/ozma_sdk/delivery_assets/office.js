@@ -85,18 +85,29 @@
     const { panel, commands } = disclosure(
       groups.find((g) => g.id === "secondary")?.label,
     );
-    files.setAttribute("aria-label", "Switch document");
+    const intent = api.plan.app.intent;
+    const workspace = intent?.extensions?.["org.ozma.document-workspace/1"];
+    if (
+      workspace &&
+      (workspace.save !== "commit" ||
+        !intent.controls.some(
+          (c) => c.id === workspace.picker && c.target === "document.select",
+        ) ||
+        api.plan.app.application.tasks["document.select"]?.updates !==
+          "selection")
+    ) {
+      host.textContent = "Unsupported document workspace.";
+      return;
+    }
+    files.setAttribute("aria-label", workspace?.label || "Switch document");
     status.setAttribute("role", "status");
     tools.setAttribute("role", "group");
     bar.append(files, status);
     wrap.append(bar, area);
     wrap.inert = true;
     host.append(wrap);
-    let docs = [],
-      current = -1,
-      dirty = false,
-      undo = [],
-      redo = [],
+    const dispatch = window.createOzmaWorkspace();
+    let view,
       ready = false,
       failed = false;
     const title =
@@ -107,39 +118,33 @@
         canvas: "Canvas",
         draw: "OzmaDraw",
       }[kind] || kind;
-    const mark = () => {
-      dirty = true;
-      status.textContent = "Unsaved changes";
-      if (api.dirty) api.dirty();
-    };
+    const selected = () => view.documents.find((d) => d.id === view.selected);
     const handlers = new Map();
     const action = (id, fn) => handlers.set(id, fn);
-    const refresh = () => {
+    const apply = (event) => {
+      view = dispatch(event);
+      status.textContent = view.status;
+      if (view.dirty) api.dirty?.();
+      save.disabled = view.ticket !== null;
+      buttons.get("undo").disabled = !view.canUndo;
+      buttons.get("redo").disabled = !view.canRedo;
+      if (["edit", "save", "receipt"].includes(event.type)) return view;
       files.replaceChildren();
-      docs.forEach((d, i) => {
+      view.documents.forEach((d) => {
         const o = E("option", d.name);
-        o.value = String(i);
+        o.value = d.id;
         files.append(o);
       });
-      if (current >= 0) files.value = String(current);
+      if (view.selected) files.value = view.selected;
       else files.append(E("option", "No documents"));
-      files.disabled = current < 0;
-      files.title = docs[current]?.name || "No documents";
-    };
-    const clearHistory = () => {
-      undo = [];
-      redo = [];
-    };
-    const snapshot = () => {
-      if (current >= 0) {
-        undo.push(JSON.stringify(docs[current].data));
-        if (undo.length > 50) undo.shift();
-        redo = [];
-      }
+      files.disabled = !view.selected;
+      files.title = selected()?.name || "No documents";
+      if (event.type !== "rename") paint();
     };
     const paint = () => {
       area.replaceChildren();
-      if (current < 0) {
+      const id = view.selected;
+      if (!id) {
         area.append(
           E("p", "Choose New to start a document or More to import one."),
         );
@@ -160,7 +165,7 @@
           );
         });
         paper.addEventListener("drop", (e) => e.preventDefault());
-        const data = docs[current].data;
+        const data = view.data;
         if (Array.isArray(data?.runs))
           for (const x of data.runs) {
             const n = build(x);
@@ -169,11 +174,14 @@
         else if (typeof data?.text === "string") paper.textContent = data.text;
         else paper.append(E("p"));
         paper.addEventListener("input", () => {
-          snapshot();
-          docs[current].data = {
-            runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
-          };
-          mark();
+          if (!paper.isConnected) return;
+          apply({
+            type: "edit",
+            id,
+            data: {
+              runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
+            },
+          });
         });
         area.append(paper);
         return;
@@ -191,25 +199,18 @@
                 : "ozmaCanvas"
         ];
       if (typeof fn === "function" && ready && !failed)
-        fn(box, docs[current].data ?? null, (data) => {
+        fn(box, view.data, (data) => {
           if (!box.isConnected) return;
-          snapshot();
-          docs[current].data = data;
-          mark();
+          apply({ type: "edit", id, data });
         });
       else
         box.textContent = failed
           ? "Unable to edit because saved content failed to load."
           : title + " editor is unavailable.";
     };
-    const open = (i) => {
-      clearHistory();
-      current = i;
-      refresh();
-      paint();
-      status.textContent = dirty ? "Unsaved changes" : "Saved";
-    };
-    files.addEventListener("change", () => open(Number(files.value)));
+    files.addEventListener("change", () =>
+      apply({ type: "select", id: files.value }),
+    );
     const importer = E("input");
     importer.type = "file";
     importer.hidden = true;
@@ -231,38 +232,29 @@
           const parsed = JSON.parse(text);
           data = parsed.files ? parsed.files[0].data : parsed;
         }
-        clearHistory();
-        docs.push({ name: f.name.replace(/\.[^.]+$/, "") || "Imported", data });
-        current = docs.length - 1;
-        mark();
-        refresh();
-        paint();
+        if (wrap.isConnected)
+          apply({
+            type: "import",
+            name: f.name.replace(/\.[^.]+$/, "") || "Imported",
+            data,
+          });
       } catch (_) {
         status.textContent = "Import failed: invalid file";
       }
     });
     wrap.append(importer);
     action("new", () => {
-      clearHistory();
-      const names = new Set(docs.map((d) => d.name));
-      let name = "Untitled";
-      for (let i = 2; names.has(name); i++) name = `Untitled ${i}`;
-      docs.push({ name, data: null });
-      current = docs.length - 1;
-      mark();
-      refresh();
-      paint();
+      apply({ type: "new" });
       area.querySelector(".oz-paper")?.focus();
     });
     action("import", () => importer.click());
     action("commit", async () => {
-      if (!ready || failed) return;
+      if (!ready || failed || view.ticket !== null) return;
       status.classList.remove("oz-bad");
-      const ok = await api.save(JSON.stringify({ files: docs }));
-      if (ok) {
-        dirty = false;
-        status.textContent = "Saved";
-      } else status.textContent = "Save failed or conflict — changes retained";
+      const { ticket, payload } = apply({ type: "save" });
+      const result = await api.save(payload);
+      apply({ type: "receipt", ticket, ...result });
+      status.classList.toggle("oz-bad", !result.ok);
     });
     wrap.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -271,42 +263,33 @@
       }
     });
     action("rename", () => {
-      if (current < 0) return;
-      const n = prompt("Document name", docs[current].name);
-      if (n && n.trim()) {
-        docs[current].name = n.trim();
-        mark();
-        refresh();
-      }
+      if (!view.selected) return;
+      const name = prompt("Document name", selected().name);
+      if (name?.trim()) apply({ type: "rename", id: view.selected, name });
     });
     action("delete", () => {
-      if (current < 0) return;
-      clearHistory();
-      docs.splice(current, 1);
-      current = docs.length ? Math.min(current, docs.length - 1) : -1;
-      mark();
-      refresh();
-      paint();
+      if (view.selected)
+        apply({ type: "delete", id: view.selected, confirmed: true });
     });
     const download = (text, type, extension) => {
       const blob = new Blob([text], { type }),
         a = E("a");
       a.href = URL.createObjectURL(blob);
-      a.download = docs[current].name + extension;
+      a.download = selected().name + extension;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
     action("export-json", () => {
-      if (current < 0) return;
+      if (!view.selected) return;
       download(
-        JSON.stringify(docs[current].data ?? {}, null, 2),
+        JSON.stringify(view.data ?? {}, null, 2),
         "application/json",
         ".json",
       );
     });
     if (kind === "writer")
       action("export-markdown", () => {
-        if (current < 0) return;
+        if (!view.selected) return;
         const render = (x) => {
           if (typeof x?.text === "string") return x.text;
           const children = (x?.children || []).map(render).join("");
@@ -336,7 +319,7 @@
               return children;
           }
         };
-        const data = docs[current].data;
+        const data = view.data;
         const text =
           typeof data?.text === "string"
             ? data.text
@@ -359,20 +342,8 @@
       }
       action("print", () => window.print());
     }
-    action("undo", () => {
-      if (current < 0 || !undo.length) return;
-      redo.push(JSON.stringify(docs[current].data));
-      docs[current].data = JSON.parse(undo.pop());
-      mark();
-      paint();
-    });
-    action("redo", () => {
-      if (current < 0 || !redo.length) return;
-      undo.push(JSON.stringify(docs[current].data));
-      docs[current].data = JSON.parse(redo.pop());
-      mark();
-      paint();
-    });
+    for (const type of ["undo", "redo"])
+      action(type, () => apply({ type, id: view.selected }));
     let buttons;
     try {
       buttons = window.ozmaCommandBar.mount(
@@ -383,8 +354,7 @@
           ["editing", tools],
         ]),
         handlers,
-        (cmd) =>
-          current >= 0 && confirm(`${cmd.label} “${docs[current].name}”?`),
+        (cmd) => view.selected && confirm(`${cmd.label} “${selected().name}”?`),
       );
     } catch {
       host.textContent = "Unsupported document controls.";
@@ -394,23 +364,14 @@
     save.className = "oz-office-save";
     tools.addEventListener("mousedown", (e) => e.preventDefault());
     bar.append(panel, tools);
-    let raw = null;
     try {
-      raw = await api.load();
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        docs = Array.isArray(parsed.files) ? parsed.files : [];
-      }
+      const raw = await api.load();
+      ready = true;
+      apply({ type: "load", raw, title });
     } catch (e) {
       failed = true;
       status.textContent = "Load failed: " + e.message;
     }
-    if (!raw) docs = [{ name: title + " document", data: null }];
-    current = docs.length ? 0 : -1;
     wrap.inert = failed;
-    ready = true;
-    refresh();
-    paint();
-    if (!failed) status.textContent = "Saved";
   };
 })();

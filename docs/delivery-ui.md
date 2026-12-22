@@ -16,6 +16,27 @@ semantic content roles to editors and checks the service read/save bindings.
 The service controls authorization. Administration declares overview only.
 The other nine declare state read and save. Older packages remain supported.
 
+### Document workspace
+
+`org.ozma.document-workspace/1` binds the selector to a local `document.select`
+task. Selection never writes the collection. IDs are stable within a mounted
+workspace, including after rename and deletion of adjacent documents. Reopening
+the workspace starts a fresh selection. Storage remains `{files:[{name,data}]}`.
+
+Both hosts use the same trusted `delivery_assets/workspace.js` state machine.
+The browser runs it directly; `document_workspace.py` uses JavaScriptCore with
+JSON input and native GTK widgets. No document or package supplies executable
+code. The caller provides storage, confirmation and content rendering. The GTK
+adapter handles selection, new, delete, undo, redo and save. The main desktop
+editor still uses WebKit. The paired check also saves through GTK controls to
+Rust and reopens the collection in Chromium for each of the five surfaces.
+
+History covers content edits per document, with a shared bound of 50 entries
+and 4,194,304 UTF-16 code units. Collection deletion has no undo. A save ticket
+identifies an immutable payload; only a matching successful receipt marks that
+generation saved. Later edits stay dirty. Conflicts preserve local changes.
+Tickets and selection IDs are local bookkeeping, never authorization tokens.
+
 ### Document commands
 
 Edit `python/ozma_sdk/contracts/document-commands.json` to change command labels,
@@ -25,8 +46,9 @@ InterfaceIntent controls and affinity groups. Labels live in the
 `org.ozma.command-bar/1` extension. Save references the existing service task;
 the other commands resolve to fixed local handlers. Package data cannot supply
 code. Delete requires consent. Rebuild packages after changing the profile;
-admission accepts only the exact current profile and the original read/save
-profile. For old packages the host supplies the same catalogue separately.
+admission accepts the exact current profile, the previous command profile and
+the original read/save profile. For old packages without command groups the
+host supplies the same catalogue separately.
 
 `delivery_assets/command_bar.js` and `command_bar.py` implement web and GTK
 controls. The paired check compares button identities, labels and ordering in
