@@ -141,3 +141,35 @@ budget refusals, missed deadlines, per-principal service and opportunity
 lost. Report sampling uncertainty and unknown outcomes separately. Test
 revocation, stale graphs, ambiguous receipts and redaction before canarying.
 No live calibration or cross-host deployment is claimed by these tests.
+
+## Capacity updates and calibration
+
+`inference_fabric.advertisement` signs a complete availability record using
+the existing Delta ledger envelope. It accepts only offer enablement, decode
+speed, first-token and switching times, pool occupancy and queue time.
+`discover(owner, topology, peers, fetch, expected=revision)` pulls pinned
+systems (`{system: (signer, public_key)}`) using a host callback, e.g.
+`https_reader({system: url}, tls_context)`. Configure the TLS client identity
+on the context. Endpoints are host inputs. No redirects are followed. Trigger
+discovery on a peer event. Missing systems are disabled; invalid signatures,
+expired snapshots and sequence rollback abort the update. The owner commits
+sequence cursors and the graph together. It cannot enable an operator-disabled
+offer. Static systems outside `peers` retain their declared bindings. Publish
+to the receiving mesh's scope and do not share a pool across advertisers.
+
+After a settled call, only the independent verifier calls
+`observe(owner, mesh, principal, request, verified=..., evidence=..., first_ms=...)`.
+Supply actual first-token time only for a single generation, never a tool loop.
+`calibrate(owner, baseline, since_ms=...)` uses at most 10,000 recent matching
+observations. It returns a candidate, never publishes. With at least ten
+observations it combines prior quality (ten pseudo-observations) with the
+verified fraction, and uses median measured TTFT and decode rate where
+available. Always supply original priors and version model IDs on upgrades.
+Missing evidence is excluded; compare the support counts with all orders.
+`scarcity` maps pool IDs to queued value in microUSD, available seconds,
+remaining and total allowance (`waiting_value`, `available_seconds`,
+`remaining`, `allowance`). Added scarcity price is queued value per second
+times (2 minus remaining fraction). This is an operator forecast heuristic.
+Use `compare(graph, cases, policies)` for offline estimated policy comparisons;
+each case starts independently with the same baseline and no new reservations.
+Never infer unobserved task success from its estimates.

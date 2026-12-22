@@ -110,9 +110,50 @@ class Routing(unittest.TestCase):
         self.assertEqual(im.classify("review this diff")["task"], "diff_review")
         self.assertEqual(im.classify("hello")["task"], "general")
 
+    def test_offline_policy_comparison(self):
+        from ozma_sdk import inference_fabric as fabric
+
+        case = {
+            "task": "design",
+            "input": 100,
+            "output": 100,
+            "capabilities": ["code"],
+            "policy": {},
+            "permitted": ["one", "two"],
+        }
+        result = fabric.compare(
+            self.owner.snapshot("team"),
+            [case, dict(case, permitted=[])],
+            {"quality": {"quality": 1}, "cost": {"cost": 1}},
+        )
+        self.assertEqual(result["cost"]["offers"], {"one": 1})
+        self.assertEqual(result["quality"]["offers"], {"two": 1})
+        self.assertEqual(result["cost"]["blocked"], 1)
+        self.assertFalse(self.owner.usage("team"))
+
+    def test_peer_transport(self):
+        import ssl
+        from unittest.mock import patch
+
+        from ozma_sdk import inference_fabric as fabric
+
+        context = ssl.create_default_context()
+        for bad in ["http://host", "https://token@host", "https://host/?secret"]:
+            with self.assertRaises(ValueError):
+                fabric.https_reader({"peer": bad}, context)
+        with patch.object(fabric.http.client, "HTTPSConnection") as connect:
+            read = fabric.https_reader({"peer": "https://host/reading"}, context)
+            response = connect.return_value.getresponse.return_value
+            response.status = 302
+            self.assertIsNone(read("peer"))
+            response.status = 200
+            response.read.return_value = b"event"
+            self.assertEqual(read("peer"), b"event")
+            response.read.assert_called_once_with(262145)
+
     def test_signed_discovery(self):
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from ozma_sdk import inference_fabric as fabric
         from ozma_sdk.delta_ledger import Ledger
 
@@ -130,9 +171,14 @@ class Routing(unittest.TestCase):
                 observed_ms=9,
                 expires_ms=500,
                 offers={
-                    "one": dict(enabled=True, tokens_s=77, ttft_ms=70, switch_ms=0)
+                    "one": {
+                        "enabled": True,
+                        "tokens_s": 77,
+                        "ttft_ms": 70,
+                        "switch_ms": 0,
+                    }
                 },
-                pools={"gpu": dict(busy=0, queue_ms=10)},
+                pools={"gpu": {"busy": 0, "queue_ms": 10}},
                 signer="host",
                 private_key=key,
             )
@@ -191,9 +237,12 @@ class Routing(unittest.TestCase):
             since_ms=0,
             min_samples=2,
             scarcity={
-                "gpu": dict(
-                    waiting_value=100, available_seconds=10, remaining=5, allowance=10
-                )
+                "gpu": {
+                    "waiting_value": 100,
+                    "available_seconds": 10,
+                    "remaining": 5,
+                    "allowance": 10,
+                }
             },
         )["graph"]
         self.assertEqual(candidate["models"]["local/chat"]["quality"]["design"], 8000)

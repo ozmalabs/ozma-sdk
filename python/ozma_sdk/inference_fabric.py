@@ -1,15 +1,102 @@
 # SPDX-License-Identifier: MIT
 """Signed availability and bounded calibration for operator-approved deployment edges."""
 
+import http.client
 import json
+import ssl
 from copy import deepcopy
 from statistics import median
+from urllib.parse import urlsplit
 
 from . import delta_events
-from .inference_mesh import MAX, _check, _fields, _id, _n, materialize
+from .inference_mesh import (
+    MAX,
+    _check,
+    _fields,
+    _id,
+    _n,
+    _rank,
+    _validate_policy,
+    materialize,
+)
 from .inference_routing import _digest, _unique
 
 KIND = "org.ozma.inference-availability/1"
+
+
+def compare(graph, cases, policies):
+    """Offline, independent counterfactuals with shared demand and per-case constraints.
+
+    Only rank already-permitted edges. Report estimates, never impute success.
+    """
+    data = _spec(graph)
+    results = {}
+    for name, weights in policies.items():
+        _id(name)
+        _validate_policy({"weights": weights})
+        results[name] = {"blocked": 0, "offers": {}, "totals": {}}
+    for case in cases:
+        _fields(
+            case, ("task", "input", "output", "capabilities", "policy", "permitted")
+        )
+        _validate_policy(case["policy"])
+        _id(case["task"])
+        _n(case["input"])
+        _n(case["output"], MAX, 1)
+        for name, weights in policies.items():
+            summary = results[name]
+            try:
+                pick = _rank(
+                    data,
+                    case,
+                    dict(case["policy"], weights=weights),
+                    {},
+                    {},
+                    set(case["permitted"]),
+                )
+            except LookupError:
+                summary["blocked"] += 1
+                continue
+            offers = summary["offers"]
+            offers[pick["offer"]] = offers.get(pick["offer"], 0) + 1
+            for metric, value in pick["metrics"].items():
+                totals = summary["totals"]
+                totals[metric] = totals.get(metric, 0) + value
+    return results
+
+
+def https_reader(endpoints, context, *, timeout=3):
+    """Peer URLs and TLS client identity come only from trusted host configuration."""
+    targets = {k: urlsplit(v) for k, v in endpoints.items()}
+    _check(0 < timeout <= 15)
+    for target in targets.values():
+        _check(
+            target.scheme == "https"
+            and target.hostname
+            and target.username is None
+            and target.password is None
+            and not target.query
+            and not target.fragment
+        )
+
+    def fetch(system):
+        _check(context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED)
+        url = targets[system]
+        connection = http.client.HTTPSConnection(
+            url.hostname, url.port, context=context, timeout=timeout
+        )
+        try:
+            connection.request(
+                "GET", url.path or "/", headers={"Accept": "application/json"}
+            )
+            response = connection.getresponse()
+            if response.status != 200:
+                return None
+            return response.read(262145)
+        finally:
+            connection.close()
+
+    return fetch
 
 
 def advertisement(
@@ -26,19 +113,19 @@ def advertisement(
     private_key,
 ):
     """Publish a complete snapshot for one pinned system, with no endpoints or secrets."""
-    ref = dict(
-        system=system,
-        sequence=sequence,
-        observed_ms=observed_ms,
-        expires_ms=expires_ms,
-        offers=offers,
-        pools=pools,
-    )
+    ref = {
+        "system": system,
+        "sequence": sequence,
+        "observed_ms": observed_ms,
+        "expires_ms": expires_ms,
+        "offers": offers,
+        "pools": pools,
+    }
     _validate(ref)
     scope = "inference:" + _id(mesh)
     point = ledger.append(scope, KIND, ref)
     return delta_events.envelope(
-        dict(scope=scope, kind=KIND, point=point, parents=[], ref=ref),
+        {"scope": scope, "kind": KIND, "point": point, "parents": [], "ref": ref},
         signer=_id(signer),
         private_key=private_key,
     )
@@ -70,7 +157,8 @@ def _spec(graph):
     revision = values.pop("revision")
     values.pop("schema")
     _check(materialize(**values) == graph and revision == graph["revision"])
-    return values
+    # Break Python aliases: two named pools can have identical initial values.
+    return json.loads(json.dumps(values))
 
 
 def discover(owner, topology, peers, fetch, *, expected, max_age_ms=60000):
@@ -147,7 +235,11 @@ def discover(owner, topology, peers, fetch, *, expected, max_age_ms=60000):
                 (mesh, system, seq, point),
             )
         owner._publish(db, graph, expected)
-    return dict(revision=graph["revision"], sources=sources, missing=sorted(missing))
+    return {
+        "revision": graph["revision"],
+        "sources": sources,
+        "missing": sorted(missing),
+    }
 
 
 def _binding(offer):
@@ -174,14 +266,14 @@ def observe(owner, mesh, principal, request, *, verified, evidence, first_ms=Non
         receipt = json.loads(row[1])
         if first_ms is not None:
             _n(first_ms, receipt["elapsed_ms"])
-        sample = dict(
-            verified=verified,
-            evidence=evidence,
-            first_ms=first_ms,
-            receipt=receipt,
-            binding=_binding(body["offer"]),
-            task=body["demand"]["task"],
-        )
+        sample = {
+            "verified": verified,
+            "evidence": evidence,
+            "first_ms": first_ms,
+            "receipt": receipt,
+            "binding": _binding(body["offer"]),
+            "task": body["demand"]["task"],
+        }
         db.execute("""CREATE TABLE IF NOT EXISTS inference_samples(mesh TEXT,principal TEXT,request TEXT,
                    at_ms INTEGER,body TEXT,PRIMARY KEY(mesh,principal,request))""")
         prior = db.execute(
@@ -263,8 +355,8 @@ def calibrate(owner, baseline, *, since_ms, min_samples=10, scarcity=None):
             pool["shadow_per_s"]
             + value * (2 * allowance - remaining) // (seconds * allowance),
         )
-    return dict(
-        graph=materialize(**data),
-        support=support,
-        timing_samples={k: len(v) for k, v in by_offer.items()},
-    )
+    return {
+        "graph": materialize(**data),
+        "support": support,
+        "timing_samples": {k: len(v) for k, v in by_offer.items()},
+    }
