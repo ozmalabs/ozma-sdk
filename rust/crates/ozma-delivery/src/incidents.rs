@@ -50,6 +50,14 @@ pub fn latest(db: &Connection, key: [&str; 4]) -> Result<Option<Value>, u16> {
             .map_err(|_| 503u16)?
         {
             let id = info["id"].as_u64().ok_or(503u16)?;
+            if db
+                .table_exists(None, "maintenance_jobs")
+                .map_err(|_| 503u16)?
+            {
+                if let Some(progress)=db.query_row("SELECT state,attempt,finished FROM maintenance_progress WHERE name=? AND workspace=? AND pin=? AND binding=? AND id=?",(key[0],key[1],key[2],key[3],id),|r|Ok(json!({"state":r.get::<_,String>(0)?,"attempt":r.get::<_,u64>(1)?,"finishedAtMs":r.get::<_,Option<u64>>(2)?}))).optional().map_err(|_|503u16)?{
+                    info["job"]=progress;
+                }
+            }
             let receipt=db.query_row("SELECT requested FROM maintenance_register WHERE name=? AND workspace=? AND pin=? AND binding=? AND id=?",(key[0],key[1],key[2],key[3],id),|r|r.get::<_,Option<u64>>(0)).optional().map_err(|_|503u16)?;
             if let Some(stamp) = receipt {
                 info["maintenance"] = match stamp {

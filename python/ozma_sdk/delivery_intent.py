@@ -250,13 +250,41 @@ def compose_workspace(source):
                     or incident["acknowledgement"] != "explicit"
                     or (
                         "response" in incident
-                        and incident["response"]
-                        != {
-                            "schema": "org.ozma.incident-response/1",
-                            "on": "open",
-                            "operation": "request-maintenance",
-                            "provider": "local-register",
-                        }
+                        and (
+                            not isinstance(incident["response"], dict)
+                            or incident["response"].get("schema")
+                            != "org.ozma.incident-response/1"
+                            or incident["response"].get("on") != "open"
+                            or incident["response"].get("operation")
+                            != "request-maintenance"
+                            or incident["response"].get("provider")
+                            != "local-register"
+                            or set(incident["response"])
+                            not in (
+                                {"schema", "on", "operation", "provider"},
+                                {"schema", "on", "operation", "provider", "queue"},
+                            )
+                            or (
+                                "queue" in incident["response"]
+                                and (
+                                    not isinstance(incident["response"]["queue"], dict)
+                                    or set(incident["response"]["queue"])
+                                    != {"schema", "capacity", "leaseMs", "maxAttempts", "retryMs"}
+                                    or incident["response"]["queue"].get("schema")
+                                    != "org.ozma.maintenance-queue/1"
+                                    or any(
+                                        type(incident["response"]["queue"].get(key)) is not int
+                                        or not low <= incident["response"]["queue"][key] <= high
+                                        for key, low, high in (
+                                            ("capacity", 1, 256),
+                                            ("leaseMs", 1000, 300000),
+                                            ("maxAttempts", 1, 10),
+                                            ("retryMs", 1000, 86400000),
+                                        )
+                                    )
+                                )
+                            )
+                        )
                     )
                     or b["type"] != "quantity"
                     or not isinstance(b.get("measure"), dict)

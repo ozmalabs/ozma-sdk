@@ -677,25 +677,24 @@ def check_routing(owner, origin, budget, budget_url, out):
     watch_image = owner.parent / "freezer-watch.ozro"
     watch_pin = bundle(
         watch_image,
-        json.loads(
-            (SDK / "examples/delivery/temperature-maintenance.json").read_text()
-        ),
+        json.loads((SDK / "examples/delivery/temperature-queue.json").read_text()),
     )["pin"]
     admit(
         consumer,
         watch_image,
         watch_pin,
-        ["freezer-maintenance"],
+        ["freezer-queue"],
         ["alice"],
         capabilities=["workspace", "document"],
     )
     _, watch_token = issue(
-        consumer, "alice", "freezer-maintenance", "overview", "air", 180, publish=True
+        consumer, "alice", "freezer-queue", "overview", "air", 180, publish=True
     )
     from ozma_sdk.incidents import set_ack, set_response
 
-    set_ack(consumer, "alice", "freezer-maintenance", "excursion", True)
-    set_response(consumer, "alice", "freezer-maintenance", "excursion", True)
+    queue_scope = (consumer, "alice", "freezer-queue", "excursion")
+    set_ack(*queue_scope, True)
+    set_response(*queue_scope, True)
     conditions = owner.parent / "conditions.ozro"
     condition_pin = bundle(
         conditions,
@@ -1051,7 +1050,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                 )
                 page.screenshot(path=out / "conditions-web.png")
                 page.locator("aside.oz-sidebar").get_by_text(
-                    "Freezer Maintenance", exact=True
+                    "Freezer Queue", exact=True
                 ).click()
                 expect(page.locator(".oz-readings dd")).to_have_text(
                     ["Unavailable"] * 3
@@ -1064,12 +1063,15 @@ def check_routing(owner, origin, budget, budget_url, out):
                 incident_status = page.locator(".oz-incident")
                 receipt_text = "Maintenance request 3 recorded locally"
                 expect(page.locator(".oz-maintenance")).to_have_text(receipt_text)
+                expect(page.locator(".oz-job")).to_have_text(
+                    "Job 3 · pending · Attempt 0"
+                )
                 expect(incident_status).to_have_text(
                     "Incident 3 · open · Unacknowledged"
                 )
                 page.screenshot(path=out / "sustained-web.png")
                 watch_plan = page.evaluate(
-                    "async () => (await fetch('/plan?app=freezer-maintenance')).json()"
+                    "async () => (await fetch('/plan?app=freezer-queue')).json()"
                 )
 
                 def acknowledge(body, complete):
@@ -1078,6 +1080,14 @@ def check_routing(owner, origin, budget, budget_url, out):
                     )
 
                 native_incident = linked_values(watch_plan, acknowledge)
+                assert (
+                    native_incident.get_last_child()
+                    .get_prev_sibling()
+                    .get_prev_sibling()
+                    .get_prev_sibling()
+                    .get_text()
+                    == "Job 3 · pending · Attempt 0"
+                )
                 assert (
                     native_incident.get_last_child()
                     .get_prev_sibling()
@@ -1094,6 +1104,19 @@ def check_routing(owner, origin, budget, budget_url, out):
                     == "Incident 3 · open · Acknowledged"
                 )
                 page.screenshot(path=out / "acknowledged-web.png")
+                from ozma_sdk.maintenance import claim, finish
+
+                lease = claim(*queue_scope)
+                expect(page.locator(".oz-job")).to_have_text(
+                    "Job 3 · running · Attempt 1", timeout=16000
+                )
+                page.screenshot(path=out / "running-web.png")
+                finish(
+                    *queue_scope, lease["pin"], lease["id"], lease["token"], "completed"
+                )
+                expect(page.locator(".oz-job")).to_have_text(
+                    "Job 3 · completed · Attempt 1", timeout=16000
+                )
                 publish_sample(100, "-16.00", watch_token)
                 expect(page.locator(".oz-readings dd")).to_have_text(
                     ["-16.00 Cel", "3 samples", "Not sustained"]
@@ -1137,8 +1160,8 @@ def check_routing(owner, origin, budget, budget_url, out):
                         ),
                         (
                             "sustained",
-                            "Freezer Maintenance",
-                            "document.querySelector('.oz-maintenance')?.textContent==='Maintenance request 3 recorded locally' && document.querySelector('.oz-incident')?.textContent==='Incident 3 · recovered · Acknowledged'",
+                            "Freezer Queue",
+                            "document.querySelector('.oz-job')?.textContent==='Job 3 · completed · Attempt 1' && document.querySelector('.oz-incident')?.textContent==='Incident 3 · recovered · Acknowledged'",
                             [],
                         ),
                         (

@@ -661,7 +661,8 @@ pub fn dispatch(
                                         i["id"],
                                         i["recoveredVersion"],
                                         i["acknowledgedAtMs"],
-                                        i["canAcknowledge"]
+                                        i["canAcknowledge"],
+                                        i["job"]
                                     ],
                                     r["firstObservedAtMs"],
                                     r["sampleCount"],

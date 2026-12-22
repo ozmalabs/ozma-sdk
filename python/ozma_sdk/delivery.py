@@ -1095,7 +1095,7 @@ class Handler(BaseHTTPRequestHandler):
                                                 "acknowledgedAtMs",
                                                 "canAcknowledge",
                                             )
-                                        ]
+                                        ] + [r['incident'].get('job')]
                                     ]
                                     if "incident" in r
                                     else []

@@ -667,6 +667,53 @@ including withheld openings). No technician is contacted and no equipment
 command is sent. Use a separate archival system if permanent evidence is
 required. Do not use this bounded register as a work queue.
 
+### Queue local maintenance work
+
+[Freezer Queue](../examples/delivery/temperature-queue.json) adds the following
+field inside `incident.response`. Its work survives incident and register
+eviction. The queue shares the installation's SQLite database.
+
+```json
+"queue": {
+  "schema": "org.ozma.maintenance-queue/1",
+  "capacity": 8,
+  "leaseMs": 30000,
+  "maxAttempts": 3,
+  "retryMs": 5000
+}
+```
+
+Admit `freezer-queue`, issue a publisher token for `overview` / `air` and
+grant the response before opening incidents. Run these commands only from a
+trusted local account with access to the installation:
+
+```sh
+python -m ozma_sdk.incidents grant-response "$ROOT" --principal alice --workspace freezer-queue --binding excursion
+python -m ozma_sdk.maintenance --root "$ROOT" --principal alice --workspace freezer-queue --binding excursion jobs
+```
+
+With the same options, `claim` returns JSON null when there is no eligible
+work, or a private lease containing `pin`, `id`, `attempt`, `deadline` and
+`token`. Keep the output out of logs. Pass the token on standard input to
+`finish PIN ID completed`, `finish PIN ID failed` or `finish PIN ID retry`.
+The Python API in `ozma_sdk.maintenance` offers the same operations. Use
+`retry` only for a known retryable failure. Claims and results require the
+current response grant. Revocation stops new claims and finishes; authorized
+readers can still inspect job status.
+
+If the deadline passes without a confirmed outcome, inspect the original
+operation independently. Use `resolve PIN ID completed` or `resolve PIN ID failed`
+when verified. Choose `resolve PIN ID retry` only when repeating is safe.
+The owner never assumes that an expired lease means the operation failed.
+Expired leases appear as `unknown` on refresh; worker commands persist that
+transition. The local CLI trusts the person with installation access.
+
+When all slots hold unresolved jobs, the latest incident shows **Queue full ·
+Not queued**. Its maintenance request remains in the bounded register. Review
+it manually: freeing a slot will not dispatch it later. A future opening can
+reuse the oldest completed or failed slot. There is no automatic background
+worker, remote execution or notification in this profile.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer

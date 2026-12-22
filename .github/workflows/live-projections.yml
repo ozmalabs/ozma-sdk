@@ -26,6 +26,9 @@ on:
       - 'examples/delivery/temperature-sustained.json'
       - 'examples/delivery/temperature-incidents.json'
       - 'examples/delivery/temperature-maintenance.json'
+      - 'examples/delivery/temperature-queue.json'
+      - 'conformance/suites/python/test_maintenance_queue.py'
+      - 'python/ozma_sdk/maintenance.py'
       - 'conformance/suites/python/test_incident_response.py'
       - 'python/ozma_sdk/incidents.py'
       - 'conformance/suites/python/test_incidents.py'
@@ -85,6 +88,9 @@ on:
       - 'examples/delivery/temperature-sustained.json'
       - 'examples/delivery/temperature-incidents.json'
       - 'examples/delivery/temperature-maintenance.json'
+      - 'examples/delivery/temperature-queue.json'
+      - 'conformance/suites/python/test_maintenance_queue.py'
+      - 'python/ozma_sdk/maintenance.py'
       - 'conformance/suites/python/test_incident_response.py'
       - 'python/ozma_sdk/incidents.py'
       - 'conformance/suites/python/test_incidents.py'
@@ -150,4 +156,4 @@ jobs:
           PYTHONPATH: python
           OZMA_PROJECTION_PROVIDER: ${{ github.workspace }}/rust/target/release/ozma-projections
           OZMA_NATIVE_DELIVERY: ${{ github.workspace }}/rust/target/release/ozma-delivery
-        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py conformance/suites/python/test_native_delivery.py conformance/suites/python/test_native_admin.py conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_document_workspace.py conformance/suites/python/test_document_composition.py conformance/suites/python/test_sustained_conditions.py conformance/suites/python/test_incidents.py conformance/suites/python/test_incident_response.py
+        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py conformance/suites/python/test_native_delivery.py conformance/suites/python/test_native_admin.py conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_document_workspace.py conformance/suites/python/test_document_composition.py conformance/suites/python/test_sustained_conditions.py conformance/suites/python/test_incidents.py conformance/suites/python/test_incident_response.py conformance/suites/python/test_maintenance_queue.py

@@ -192,7 +192,8 @@ and acknowledge permission. No external operation is authorized by this policy.
 
 ### Local maintenance register
 
-The optional incident `response` MUST equal the following object:
+The optional incident `response` MUST contain exactly these fields, plus
+the optional `queue` policy defined below:
 
 ```json
 {"schema":"org.ozma.incident-response/1","on":"open",
@@ -216,6 +217,34 @@ register entry when its incident is evicted. The register is bounded evidence
 of local recording; it provides no durable external dispatch, assignment,
 execution, repair approval or completion guarantee. Delegation MUST omit both
 decisions and requests.
+
+### Local maintenance queue
+
+`response.queue` opts into durable work in the current owner installation.
+Require exactly `schema: org.ozma.maintenance-queue/1` and four integers:
+`capacity` (1..256), `leaseMs` (1000..300000), `maxAttempts` (1..10) and
+`retryMs` (1000..86400000). A granted registration creates one pending job
+in the publication transaction. Its identity is the principal, workspace,
+package pin, condition binding and opening version. A withheld response creates
+no job. Incident eviction, recovery and acknowledgement MUST NOT delete work.
+
+Capacity includes terminal receipts. At capacity, replace only the oldest
+terminal job by opening version. If none is terminal, preserve all work, accept
+the registration and expose `full` for that incident. There is no deferred
+enqueue for overflow. The latest local incident exposes `job` with `state`,
+`attempt` and nullable `finishedAtMs`. Delegated readers MUST receive no job
+information. Lease credentials MUST NOT appear in readings or job listings.
+
+Only trusted local workers with current response authority may claim or
+finish. Atomically claim the earliest eligible pending job (tie by ID),
+increment its attempt and issue a fresh private token. Only that attempt's
+token can finish a running lease before its deadline. Repeating a completed
+receipt with the matching token is idempotent while retained. Explicit retry
+returns to pending after the declared delay, or fails at the attempt limit.
+At the deadline assume an unknown outcome. Never automatically reclaim such
+work. A trusted operator must reconcile before choosing completed, failed or
+retry. Unknown jobs count toward capacity. Completion is an operator or
+worker assertion; this contract never authorizes a physical intervention.
 
 ## 3. Contract surface
 

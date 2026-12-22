@@ -309,6 +309,12 @@
             );
             if (reading.incident) {
               const incident = reading.incident;
+              if (incident.job) {
+                const job = incident.job;
+                pair.append(el("span", "oz-job", job.state === "full"
+                  ? "Queue full · Not queued"
+                  : `Job ${incident.id} · ${job.state} · Attempt ${job.attempt}`));
+              }
               if (incident.maintenance) {
                 const receipt = incident.maintenance;
                 pair.append(el("span", "oz-maintenance", receipt.status === "requested"

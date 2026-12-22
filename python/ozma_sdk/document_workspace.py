@@ -202,6 +202,10 @@ def linked_values(plan, acknowledge=None):
         root.append(label)
         incident = reading.get("incident")
         if incident:
+            if job := incident.get('job'):
+                message = ('Queue full · Not queued' if job['state']=='full' else
+                           f"Job {incident['id']} · {job['state']} · Attempt {job['attempt']}")
+                root.append(Gtk.Label(label=message, wrap=True))
             if receipt := incident.get('maintenance'):
                 message = (f"Maintenance request {receipt['id']} recorded locally"
                            if receipt['status']=='requested' else 'Maintenance request withheld')

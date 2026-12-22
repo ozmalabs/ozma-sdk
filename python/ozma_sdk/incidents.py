@@ -47,6 +47,8 @@ def configure(db, app, pin):
       ORDER BY id DESC LIMIT -1 OFFSET (SELECT capacity FROM incident_policy WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)); END""")
     if any("response" in b["incident"] for b in policies):
         _configure_register(db)
+    if any("queue" in b["incident"].get("response", {}) for b in policies):
+        _configure_queue(db)
     for b in policies:
         db.execute(
             "INSERT OR REPLACE INTO incident_policy VALUES(?,?,?,?,?,?,?,?)",
@@ -94,6 +96,44 @@ def _configure_register(db):
     db.execute("""CREATE TRIGGER IF NOT EXISTS prune_maintenance AFTER DELETE ON incidents BEGIN
       DELETE FROM maintenance_register WHERE name=OLD.name AND workspace=OLD.workspace AND pin=OLD.pin
       AND binding=OLD.binding AND id=OLD.id; END""")
+
+
+def _configure_queue(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS maintenance_jobs(
+      name TEXT,workspace TEXT,pin TEXT,binding TEXT,id INTEGER,created INTEGER,
+      state TEXT,attempt INTEGER,token TEXT,deadline INTEGER,available INTEGER,finished INTEGER,
+      PRIMARY KEY(name,workspace,pin,binding,id)) WITHOUT ROWID""")
+    db.execute("""CREATE VIEW IF NOT EXISTS maintenance_limits AS
+      SELECT workspace,pin,binding,
+        json_extract(definition,'$.incident.response.queue.capacity') AS capacity,
+        json_extract(definition,'$.incident.response.queue.leaseMs') AS lease_ms,
+        json_extract(definition,'$.incident.response.queue.maxAttempts') AS max_attempts,
+        json_extract(definition,'$.incident.response.queue.retryMs') AS retry_ms
+      FROM incident_policy WHERE json_extract(definition,'$.incident.response.queue.schema')='org.ozma.maintenance-queue/1' """)
+    db.execute("""CREATE VIEW IF NOT EXISTS maintenance_allowed AS
+      SELECT name,workspace,pin,binding,lease_ms,max_attempts,retry_ms FROM maintenance_scope
+      JOIN incident_response_grants USING(name,workspace,pin,binding)
+      JOIN maintenance_limits USING(workspace,pin,binding)""")
+    # Preserve every unresolved job, even if its originating incident is evicted.
+    # A full queue must not stop observation ingestion or lose the register entry.
+    scope = "name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding"
+    count = f"(SELECT count(*) FROM maintenance_jobs WHERE {scope})"
+    capacity = "(SELECT capacity FROM maintenance_limits WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)"
+    db.execute(f"""CREATE TRIGGER IF NOT EXISTS enqueue_maintenance AFTER INSERT ON maintenance_register
+      WHEN NEW.requested IS NOT NULL AND {capacity} IS NOT NULL BEGIN
+      DELETE FROM maintenance_jobs WHERE {scope} AND {count}>={capacity} AND id=(
+        SELECT min(id) FROM maintenance_jobs WHERE {scope} AND state IN ('completed','failed'));
+      INSERT INTO maintenance_jobs(name,workspace,pin,binding,id,created,state,attempt,available)
+        SELECT NEW.name,NEW.workspace,NEW.pin,NEW.binding,NEW.id,NEW.requested,'pending',0,NEW.requested
+        WHERE {count}<{capacity}; END""")
+    db.execute("""CREATE VIEW IF NOT EXISTS maintenance_progress AS
+      SELECT r.name,r.workspace,r.pin,r.binding,r.id,
+        CASE WHEN j.state='running' AND j.deadline<=unixepoch()*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER)
+          THEN 'unknown' ELSE coalesce(j.state,'full') END AS state,
+        coalesce(j.attempt,0) AS attempt,j.finished FROM maintenance_register r
+        JOIN maintenance_limits USING(workspace,pin,binding)
+        LEFT JOIN maintenance_jobs j USING(name,workspace,pin,binding,id)
+        WHERE r.requested IS NOT NULL""")
 
 
 def has_register(db):
@@ -240,6 +280,17 @@ def latest(db, key):
                 dict(status="withheld")
                 if receipt[0] is None
                 else dict(status="requested", id=ident, requestedAtMs=receipt[0])
+            )
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='maintenance_jobs'"
+    ).fetchone():
+        progress = db.execute(
+            "SELECT state,attempt,finished FROM maintenance_progress WHERE name=? AND workspace=? AND pin=? AND binding=? AND id=?",
+            (*key, ident),
+        ).fetchone()
+        if progress:
+            result["job"] = dict(
+                state=progress[0], attempt=progress[1], finishedAtMs=progress[2]
             )
     return result
 
