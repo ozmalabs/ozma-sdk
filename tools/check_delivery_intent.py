@@ -1109,27 +1109,36 @@ def check_routing(owner, origin, budget, budget_url, out):
                 page.screenshot(path=out / "acknowledged-web.png")
                 from ozma_sdk import worker_access
 
-                worker_handle, credential = worker_access.issue(*queue_scope, "shift-one", 120)
-                auth = dict(headers, Authorization="Bearer " + credential)
-                lease = owner_request(
-                    "POST", "/maintenance/claim", {}, endpoint=url, auth=auth
+                worker_handle, credential = worker_access.issue(
+                    *queue_scope, "shift-one", 120
                 )
+                worker_secret = consumer.parent / "remote-worker.token"
+                worker_secret.touch(mode=0o600)
+                worker_secret.write_text(credential)
+                worker_state = consumer.parent / "remote-worker-state"
+                worker_state.mkdir(mode=0o700)
+                worker = [
+                    os.environ["OZMA_NATIVE_DELIVERY"],
+                    "remote-maintenance",
+                    "--origin",
+                    url,
+                    "--credential",
+                    worker_secret,
+                    "--state",
+                    worker_state,
+                    "--worker",
+                    "shift-one",
+                    "--pin",
+                    watch_pin,
+                ]
+                lease = json.loads(subprocess.check_output([*worker, "claim"]))
                 assert lease["worker"] == "shift-one"
                 expect(page.locator(".oz-job")).to_have_text(
                     "Job 3 · running · Attempt 1", timeout=16000
                 )
                 page.screenshot(path=out / "running-web.png")
-                receipt = owner_request(
-                    "POST",
-                    "/maintenance/finish",
-                    dict(
-                        pin=lease["pin"],
-                        id=lease["id"],
-                        token=lease["token"],
-                        outcome="completed",
-                    ),
-                    endpoint=url,
-                    auth=auth,
+                receipt = json.loads(
+                    subprocess.check_output([*worker, "finish", "completed"])
                 )
                 assert receipt["worker"] == "shift-one" and worker_access.revoke(
                     consumer, worker_handle

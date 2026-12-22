@@ -793,6 +793,56 @@ invalidates its worker credentials even if the grant is later restored.
 The service authenticates possession of the bearer secret. It does not attest
 to a device or independently verify the reported operation.
 
+### Run the native client on a separate worker
+
+Use `ozma-delivery remote-maintenance` on a Unix worker with no installation
+database. Supply the owner origin (HTTPS without a path or trailing slash),
+the admitted package's 64-character lowercase hex pin, the provisioned worker
+name and a private file containing **only** the bearer secret. Use mode 0600
+for the credential and a separate, dedicated directory with mode 0700 for
+state. Both must belong to the worker account. Use trusted parent directories
+and a local filesystem supporting advisory locks, atomic rename and fsync.
+Keep clocks synchronized. Only `http://127.0.0.1:PORT` permits cleartext for
+local tests. The client disables proxies and redirects and limits each POST to
+five seconds, 1024 request bytes and 4096 response bytes.
+
+```sh
+remote_worker() {
+  ozma-delivery remote-maintenance --origin "$OWNER_ORIGIN" \
+    --worker shift-one --pin "$PIN" --credential "$CREDENTIAL_FILE" \
+    --state "$WORKER_DIR" "$@"
+}
+remote_worker status
+remote_worker claim
+```
+
+`status` reads the local journal without contacting the owner. `claim` prints
+`null` when the queue is empty. A `claimed` record identifies one attempt;
+repeating `claim` returns that same record while held. **Do not run the work
+again just because the command returned a record.** Coordinate one executor
+per directory; the lock covers each CLI invocation, not the interval between
+commands. The client reports outcomes and never performs a repair itself.
+
+After independently establishing the result, run `remote_worker finish completed`,
+`remote_worker finish failed` or `remote_worker finish retry`. Only request a
+retry if repeating the operation is safe. A confirmed receipt replaces the
+lease and omits its token. Repeating the same finish returns that local receipt
+until the next claim. The single-slot journal is private plaintext and is not
+an archive. It is bound to origin, credential, worker ID and package pin.
+
+| Local status | Recovery procedure |
+|---|---|
+| `claiming` | The owner may have leased work. Further claims are blocked. Check the owner queue and reconcile any expired attempt locally. |
+| `claimed` | Check whether work already occurred before continuing. |
+| `expired` | Stop and reconcile at the owner. |
+| `finishing` | Repeat only the same `finish` outcome. A lost completed receipt can be retrieved while retained. A lost retry or failure reply may return 409; inspect the owner before proceeding. |
+| `completed`, `pending`, `failed` | The last reported outcome was confirmed. `pending` means the owner scheduled a retry. |
+
+If the slot cannot be reconciled through `finish`, have the owner verify the
+job and any external effect, resolve unknown attempts, revoke the credential
+and provision a fresh credential and state directory. Securely retire the old
+directory. Never clear an uncertain slot to force another claim.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer
