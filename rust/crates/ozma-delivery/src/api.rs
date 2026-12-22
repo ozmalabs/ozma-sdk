@@ -91,7 +91,7 @@ pub fn dispatch(
             ))
             .map_err(|_| 503u16)?;
         }
-        if matches!(kind.as_str(), "writer" | "sheets" | "slides" | "canvas" | "draw")
+        if matches!(kind.as_str(), "writer" | "sheets" | "slides" | "canvas" | "draw" | "notes" | "markdown")
             && app["intent"]["extensions"].get("org.ozma.document-save/1").is_none() {
             plan["legacySave"]=serde_json::from_str(include_str!("../../../../python/ozma_sdk/contracts/document-save.json")).map_err(|_|503u16)?;
         }

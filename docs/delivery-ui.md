@@ -38,6 +38,10 @@ generation saved. Later edits stay dirty. Conflicts preserve local changes.
 Tickets and selection IDs are local bookkeeping, never authorization tokens.
 
 `org.ozma.document-save/1` binds the commit control to the service save task.
+Notes and Markdown share the Office save driver, preserving their plain string
+payloads. A previous offline Notes/Markdown copy opens read-only until synced or
+cleared; revision mismatches cannot sync. New device copies use the shared
+recovery controls and reconnect automatically under the default policy.
 The [default intent](../python/ozma_sdk/contracts/document-save.json) requests
 600 ms idle, a five-second deadline during continuous editing, and flush on
 departure, hiding, reconnect, close or shortcut. Retry events are separate;
@@ -46,7 +50,7 @@ conflicts suspend automatic writes. To author another policy use
 bundle. Earlier packages use the host's compatibility intent. The SDK rejects
 unsupported effects, unsafe timings and automatic device retention.
 
-**More → Keep offline** opts the current browser profile into unencrypted local
+**Keep offline** (under **More** in Office) opts the current browser profile into unencrypted local
 storage of the whole application collection, including the plan. Anyone with
 access to that profile can read it offline. The most recently checkpointed
 collection opens on offline navigation. Remove the device copy before sharing

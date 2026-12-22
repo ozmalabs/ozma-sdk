@@ -1,7 +1,6 @@
 """Exercise Office device recovery with a disposable persistent Chromium profile."""
 
 import json
-import base64
 import os
 import subprocess
 import tempfile
@@ -14,14 +13,13 @@ from ozma_sdk.delivery import Host, admit, bundle, init
 
 def check(pw, root, url):
     profile = root.parent / "profile"
-    password = json.loads((root / "accounts.json").read_text())["alice"]
+    passwords = json.loads((root / "accounts.json").read_text())
 
-    def launch():
-        auth = base64.b64encode(("alice:" + password).encode()).decode()
+    def launch(user="alice"):
         ctx = pw.chromium.launch_persistent_context(
             profile,
             executable_path=os.getenv("OZMA_CHROMIUM"),
-            extra_http_headers={"Authorization": "Basic " + auth},
+            http_credentials={"username": user, "password": passwords[user]},
         )
         p = ctx.pages[0]
         p.set_default_timeout(7000)
@@ -44,6 +42,15 @@ def check(pw, root, url):
     expect(p.locator(".oz-paper")).to_contain_text("unsent first")
     p.locator(".oz-paper").fill("unsent second")
     expect(p.locator(".oz-office-status")).to_contain_text("Saved on this device")
+    ctx.close()
+
+    ctx, p = launch("bob")
+    expect(p.locator(".oz-paper")).to_have_text("")
+    expect(p.locator(".oz-office-status")).to_have_text("Saved")
+    assert (
+        p.evaluate("async()=> (await (await fetch('/state/writer')).json()).version")
+        == 0
+    )
     ctx.close()
 
     ctx, p = launch()
@@ -93,7 +100,7 @@ if __name__ == "__main__":
             ).read_text()
         )
         pin = bundle(image, apps)["pin"]
-        admit(root, image, pin, ["writer"], ["alice"], capabilities=["writer"])
+        admit(root, image, pin, ["writer"], ["alice", "bob"], capabilities=["writer"])
         with subprocess.Popen(
             [os.environ["OZMA_NATIVE_DELIVERY"], root, "0"], stdout=subprocess.PIPE
         ) as proc:

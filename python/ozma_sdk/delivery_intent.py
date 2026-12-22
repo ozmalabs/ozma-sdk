@@ -131,12 +131,18 @@ def validate_save(policy):
             raise ValueError("invalid draft recovery")
 
 
+TEXT_DOCUMENTS = frozenset({'notes', 'markdown'})
+
 def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
     role, name = app["kind"], app["id"]
     if role not in ROLES:
         raise ValueError("unsupported presentation")
     base = {k: v for k, v in app.items() if k not in ("application", "intent")}
     groups = document_commands(role) if role in DOCUMENTS and not legacy else []
+    text_save = role in TEXT_DOCUMENTS and save_intent is not None
+    if text_save:
+        validate_save(save_intent)
+        base = {'manifest':base,'save':save_intent}
     if groups:
         base = {"manifest": base, "commands": groups}
         if workspace:
@@ -278,7 +284,8 @@ def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
                 "label": "Switch document",
                 "save": "commit",
             }
-    if groups and workspace and save_intent is not None:
+    if text_save or (groups and workspace and save_intent is not None):
+        intent.setdefault('extensions', {})
         intent["extensions"][SAVE_INTENT] = json.loads(json.dumps(save_intent))
     return {"application": application, "intent": intent}
 

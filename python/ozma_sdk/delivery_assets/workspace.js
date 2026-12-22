@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Shared, synchronous document transitions. The host owns I/O and confirmation.
 function createOzmaWorkspace() {
-  let policy;
+  let policy,
+    textOnly = false;
   let docs,
     selected = null,
     next = 0,
@@ -72,9 +73,12 @@ function createOzmaWorkspace() {
               policy.recovery.afterIdleMs > policy.trigger.afterIdleMs))
         )
           throw new Error("Unsupported save intent");
-        const files = e.raw
-          ? JSON.parse(e.raw).files
-          : [{ name: e.title + " document", data: null }];
+        textOnly = e.textOnly === true;
+        const files = textOnly
+          ? [{ name: e.title, data: e.raw }]
+          : e.raw
+            ? JSON.parse(e.raw).files
+            : [{ name: e.title + " document", data: null }];
         if (
           !Array.isArray(files) ||
           files.some(
@@ -151,15 +155,19 @@ function createOzmaWorkspace() {
         break;
       }
       case "export":
-        payload = JSON.stringify({
-          files: docs.map(({ name, data }) => ({ name, data })),
-        });
+        payload = textOnly
+          ? doc.data
+          : JSON.stringify({
+              files: docs.map(({ name, data }) => ({ name, data })),
+            });
         break;
       case "save":
         if (pending) throw new Error("Save already pending");
-        payload = JSON.stringify({
-          files: docs.map(({ name, data }) => ({ name, data })),
-        });
+        payload = textOnly
+          ? doc.data
+          : JSON.stringify({
+              files: docs.map(({ name, data }) => ({ name, data })),
+            });
         pending = { ticket: ++ticket, changes };
         firstEdit = due = null;
         failure = "";
@@ -218,3 +226,49 @@ function createOzmaWorkspace() {
 }
 globalThis.createOzmaWorkspace = createOzmaWorkspace;
 globalThis.ozmaWorkspace = createOzmaWorkspace();
+
+// Hosts deliver events and perform owner I/O. The workspace decides when to save.
+globalThis.ozmaSaveDriver = function (api, mounted, apply, checkpoint) {
+  let view, timer, inFlight;
+  async function flush(reason = "timer") {
+    if (!mounted() || !view) return false;
+    if (reason !== "timer" && !view.flushOn.includes(reason))
+      return !view.dirty;
+    clearTimeout(timer);
+    while (view.dirty) {
+      if (view.conflict) return false;
+      if (!inFlight) {
+        const { ticket, payload } = apply({ type: "save" });
+        inFlight = checkpoint()
+          .then(() => api.save(payload))
+          .catch(() => ({ ok: false }))
+          .then(async (result) => {
+            apply({ type: "receipt", ticket, ...result });
+            await checkpoint();
+            return result.ok;
+          })
+          .finally(() => {
+            inFlight = null;
+          });
+      }
+      if (!(await inFlight)) return false;
+      clearTimeout(timer);
+    }
+    return true;
+  }
+  return {
+    flush,
+    get saving() {
+      return !!inFlight;
+    },
+    cancel() {
+      clearTimeout(timer);
+    },
+    update(snapshot) {
+      view = snapshot;
+      clearTimeout(timer);
+      if (view.saveAfter !== null) timer = setTimeout(flush, view.saveAfter);
+      api.pending(view.dirty ? flush : null);
+    },
+  };
+};

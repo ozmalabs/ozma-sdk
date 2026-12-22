@@ -430,7 +430,7 @@ class Handler(BaseHTTPRequestHandler):
                         {
                             "schema": SCHEMA,
                             "app": app,
-                            **({'legacySave':delivery_intent.DEFAULT_SAVE} if app['kind'] in delivery_intent.DOCUMENTS and delivery_intent.SAVE_INTENT not in app.get('intent',{}).get('extensions',{}) else {}),
+                            **({'legacySave':delivery_intent.DEFAULT_SAVE} if app['kind'] in delivery_intent.DOCUMENTS | delivery_intent.TEXT_DOCUMENTS and delivery_intent.SAVE_INTENT not in app.get('intent',{}).get('extensions',{}) else {}),
                             **({'legacyCommands': delivery_intent.COMMANDS} if app['kind'] in delivery_intent.DOCUMENTS and not app.get('intent',{}).get('groups') else {}),
                             "apps": apps[:100],
                             "more": len(apps) > 100,

@@ -67,17 +67,22 @@
     }
     return n;
   };
-  window.ozmaOffice = async (host, kind, api) => {
-    host.replaceChildren();
+  window.ozmaOffice = async (host, kind, api, previewText) => {
+    const textOnly = !!previewText;
+    if (!textOnly) host.replaceChildren();
     const wrap = E("section", undefined, "oz-office"),
       bar = E("div", undefined, "oz-office-bar"),
       tools = E("div", undefined, "oz-edit-tools"),
       files = E("select"),
-      status = E("span", "Loading…", "oz-office-status"),
+      status = E(
+        "span",
+        "Loading…",
+        textOnly ? "oz-save-status" : "oz-office-status",
+      ),
       area = E("div", undefined, "oz-office-workspace");
     let groups;
     try {
-      groups = window.ozmaCommandBar.resolve(api.plan);
+      groups = textOnly ? [] : window.ozmaCommandBar.resolve(api.plan);
     } catch {
       host.textContent = "Unsupported document controls.";
       return;
@@ -102,7 +107,8 @@
     files.setAttribute("aria-label", workspace?.label || "Switch document");
     status.setAttribute("role", "status");
     tools.setAttribute("role", "group");
-    bar.append(files, status);
+    if (!textOnly) bar.append(files);
+    bar.append(status);
     wrap.append(bar, area);
     wrap.inert = true;
     host.append(wrap);
@@ -110,20 +116,11 @@
     let view,
       ready = false,
       failed = false;
-    const title =
-      {
-        writer: "Writer",
-        sheets: "Sheets",
-        slides: "Slides",
-        canvas: "Canvas",
-        draw: "OzmaDraw",
-      }[kind] || kind;
+    const title = api.plan.app.title;
     const selected = () => view.documents.find((d) => d.id === view.selected);
     const handlers = new Map();
     const action = (id, fn) => handlers.set(id, fn);
-    let timer,
-      inFlight,
-      checkpointTimer,
+    let checkpointTimer,
       checkpointId = 0,
       durable = false;
     function showStatus() {
@@ -157,31 +154,13 @@
       }
       showStatus();
     }
-    async function flush(reason = "timer") {
-      if (!ready || failed || !wrap.isConnected) return false;
-      if (reason !== "timer" && !view.flushOn.includes(reason))
-        return !view.dirty;
-      clearTimeout(timer);
-      while (view.dirty) {
-        if (view.conflict) return false;
-        if (!inFlight) {
-          const { ticket, payload } = apply({ type: "save" });
-          inFlight = checkpoint()
-            .then(() => api.save(payload))
-            .catch(() => ({ ok: false }))
-            .then((result) => {
-              apply({ type: "receipt", ticket, ...result });
-              return checkpoint().then(() => {
-                inFlight = null;
-                return result.ok;
-              });
-            });
-        }
-        if (!(await inFlight)) return false;
-        clearTimeout(timer);
-      }
-      return true;
-    }
+    const driver = window.ozmaSaveDriver(
+      api,
+      () => ready && !failed && wrap.isConnected,
+      (e) => apply(e),
+      checkpoint,
+    );
+    const { flush } = driver;
     const apply = (event) => {
       view = dispatch(event);
       if (
@@ -195,13 +174,15 @@
         checkpointTimer = setTimeout(checkpoint, view.checkpointAfter);
       }
       showStatus();
-      clearTimeout(timer);
-      if (view.saveAfter !== null) timer = setTimeout(flush, view.saveAfter);
-      api.pending(view.dirty ? flush : null);
+      driver.update(view);
       save.hidden = !view.failed || view.conflict;
       recovery.hidden = !view.failed;
       discard.hidden = !view.failed;
       save.disabled = view.ticket !== null;
+      if (textOnly) {
+        if (event.type === "load") paint();
+        return view;
+      }
       buttons.get("undo").disabled = !view.canUndo;
       buttons.get("redo").disabled = !view.canRedo;
       if (["edit", "save", "receipt"].includes(event.type)) return view;
@@ -220,6 +201,19 @@
     const paint = () => {
       area.replaceChildren();
       const id = view.selected;
+      if (textOnly) {
+        const input = E("textarea", undefined, "oz-editor");
+        input.setAttribute("aria-label", "Document text");
+        input.value = view.data;
+        const preview = E("div", undefined, "oz-preview");
+        area.append(input, E("h3", "Preview", "oz-preview-title"), preview);
+        previewText(preview, input.value);
+        input.addEventListener("input", () => {
+          previewText(preview, input.value);
+          apply({ type: "edit", id, data: input.value });
+        });
+        return;
+      }
       if (!id) {
         area.append(
           E("p", "Choose New to start a document or More to import one."),
@@ -415,21 +409,27 @@
       action(type, () => apply({ type, id: view.selected }));
     let buttons;
     try {
-      buttons = window.ozmaCommandBar.mount(
-        groups,
-        new Map([
-          ["primary", bar],
-          ["secondary", commands],
-          ["editing", tools],
-        ]),
-        handlers,
-        (cmd) => view.selected && confirm(`${cmd.label} “${selected().name}”?`),
-      );
+      if (!textOnly)
+        buttons = window.ozmaCommandBar.mount(
+          groups,
+          new Map([
+            ["primary", bar],
+            ["secondary", commands],
+            ["editing", tools],
+          ]),
+          handlers,
+          (cmd) =>
+            view.selected && confirm(`${cmd.label} “${selected().name}”?`),
+        );
     } catch {
       host.textContent = "Unsupported document controls.";
       return;
     }
-    const save = buttons.get("commit");
+    const save = textOnly ? E("button", "Retry save") : buttons.get("commit");
+    if (textOnly) {
+      save.onclick = () => flush("explicit");
+      bar.append(save);
+    }
     save.hidden = true;
     save.setAttribute("aria-label", "Retry save");
     save.className = "oz-office-save";
@@ -452,7 +452,7 @@
       showStatus();
     }
     local.onclick = async () => {
-      if (inFlight || !ready) return;
+      if (driver.saving || !ready) return;
       if (
         !confirm(
           api.enabled
@@ -476,16 +476,17 @@
         wrap.inert = false;
       }
     };
-    commands.prepend(local);
+    if (textOnly) bar.append(local);
+    else commands.prepend(local);
     recovery.hidden = discard.hidden = true;
     recovery.onclick = () => {
       const a = E("a");
       a.href = URL.createObjectURL(
         new Blob([dispatch({ type: "export" }).payload], {
-          type: "application/json",
+          type: textOnly ? "text/plain" : "application/json",
         }),
       );
-      a.download = `${kind}-recovery.json`;
+      a.download = `${kind}-recovery.${textOnly ? "txt" : "json"}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
@@ -497,7 +498,7 @@
         )
       )
         return;
-      clearTimeout(timer);
+      driver.cancel();
       if (!navigator.onLine) {
         device.textContent = "Reconnect before discarding changes.";
         return;
@@ -516,7 +517,7 @@
     };
     bar.append(recovery, discard, device);
     tools.addEventListener("mousedown", (e) => e.preventDefault());
-    bar.append(panel, tools);
+    if (!textOnly) bar.append(panel, tools);
     try {
       const loaded = await api.load();
       durable = !!loaded.dirty;
@@ -524,7 +525,13 @@
       if (api.enabled && !api.available)
         device.textContent = "Device copy unavailable. Check other tabs.";
       ready = true;
-      apply({ type: "load", ...loaded, title, saveIntent: api.saveIntent });
+      apply({
+        type: "load",
+        ...loaded,
+        title,
+        textOnly,
+        saveIntent: api.saveIntent,
+      });
     } catch (e) {
       failed = true;
       status.textContent = "Load failed: " + e.message;

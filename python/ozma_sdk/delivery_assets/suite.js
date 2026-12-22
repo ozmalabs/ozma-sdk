@@ -1,6 +1,8 @@
 (() => {
   "use strict";
   const root = document.getElementById("app");
+  if (location.pathname === "/login" && location.search === "?reauth=1")
+    history.replaceState(null, "", "/login");
   if (!root) return;
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -18,7 +20,6 @@
     plan: null,
     appId: null,
     saving: false,
-    pending: null,
     generation: 0,
   };
   const request = async (url, options = {}) => {
@@ -50,7 +51,6 @@
     state.plan = plan;
     state.appId = plan.app.id;
     state.generation++;
-    state.pending = null;
     state.documentFlush = null;
     state.loadError = null;
     state.value = "";
@@ -61,7 +61,8 @@
       JSON.stringify([plan.principal, plan.app.id])
     ) {
       const local = await offline.restore(plan.principal, plan.app.id);
-      if (local?.plan.revision === plan.revision) state.local = local;
+      if (local?.dirty || local?.plan.revision === plan.revision)
+        state.local = local;
     }
     shell();
   }
@@ -140,7 +141,7 @@
         state.loading = false;
         root.inert = false;
       }
-    } else if (state.pending && !(await state.pending())) return;
+    }
     state.loading = true;
     root.inert = true;
     const url = new URL("/plan", location.origin);
@@ -150,11 +151,11 @@
       const plan = await request(url);
       await activate(plan);
     } catch (e) {
-      if (!navigator.onLine && !id) {
+      if (!e.status && !navigator.onLine && !id) {
         const cached = await offline.lastCollection().catch(() => null);
         if (cached) return activate(cached);
       }
-      if (!navigator.onLine && localStorage.getItem(localKey)) {
+      if (!e.status && !navigator.onLine && localStorage.getItem(localKey)) {
         const local = await offline.restore(
           ...JSON.parse(localStorage.getItem(localKey)),
         );
@@ -294,7 +295,19 @@
         },
       });
     }
-    if (kind === "notes" || kind === "markdown") return editor(host, kind);
+    if (kind === "notes" || kind === "markdown") {
+      const api = documentOwner();
+      // Existing private device drafts retain their explicit sync path.
+      if (state.local) return legacyDraft(host, kind);
+      const cardHost = card(
+        host,
+        a.title,
+        "Your changes are saved to this application",
+      );
+      return window.ozmaOffice(cardHost, kind, api, (preview, value) =>
+        renderMarkdown(preview, value, kind === "notes"),
+      );
+    }
     if (kind === "contacts" || kind === "calendar")
       return records(host, a, kind);
     if (kind === "files" || kind === "gallery") return resources(host, a, kind);
@@ -406,7 +419,6 @@
         state.saving = true;
         try {
           await putState(value);
-          state.pending = null;
           return { ok: true };
         } catch (e) {
           return { ok: false, conflict: e.status === 409 };
@@ -564,17 +576,18 @@
       if (gen === state.generation) state.loadError = e.message;
     }
   }
-  async function editor(host, kind) {
+  async function legacyDraft(host, kind) {
     const c = card(
       host,
       kind === "notes" ? "Notes" : "Markdown",
-      "Your changes are saved to this application",
+      "Previous offline copy. Sync or clear this copy to resume editing.",
     );
     const status = el("span", "oz-save-status", "Loading…");
     c.querySelector(".oz-card-head").append(status);
     await loadState();
     if (!c.isConnected) return;
     const area = el("textarea", "oz-editor");
+    area.readOnly = true;
     area.setAttribute("aria-label", "Document text");
     area.placeholder =
       kind === "notes" ? "Write a note…" : "# Write in Markdown…";
@@ -592,64 +605,26 @@
     status.textContent = "Saved";
     if ("serviceWorker" in navigator && window.isSecureContext) {
       const plan = state.plan;
-      if (!state.local) {
-        const enable = button("Keep offline", async () => {
-          if (
-            state.pending ||
-            state.saving ||
-            !confirm(
-              "Store this document unencrypted in this browser profile? Anyone using this profile can access it offline.",
-            )
-          )
-            return;
-          const previous = localStorage.getItem(localKey);
-          if (
-            previous &&
-            previous !== JSON.stringify([plan.principal, plan.app.id])
-          ) {
-            notice(c, "Clear the existing offline workspace first.");
-            return;
-          }
-          await navigator.serviceWorker.register("/sw.js");
-          await navigator.serviceWorker.ready;
-          await offline.remember(plan, state.version, area.value);
-          localStorage.setItem(
-            localKey,
-            JSON.stringify([plan.principal, plan.app.id]),
-          );
-          await activate(plan);
-        });
-        c.append(enable);
-      } else {
-        if (state.local.dirty) status.textContent = "Local draft";
-        c.append(
-          button("Sync draft", async () => {
-            if (state.pending && !(await state.pending())) return;
-            if (await offline.sync(plan)) await activate(plan);
-            else
-              status.textContent =
-                "No sync. Check connection, access or version. Draft retained.";
-          }),
-          button("Clear offline copy", async () => {
-            if (!confirm("Discard local drafts and remove the offline copy?"))
-              return;
-            clearTimeout(state.timer);
-            state.pending = null;
-            await offline.clear(plan);
+      if (state.local.dirty) status.textContent = "Local draft";
+      c.append(
+        button("Sync draft", async () => {
+          if (await offline.sync(plan)) {
             localStorage.removeItem(localKey);
-            location.reload();
-          }),
-        );
-      }
+            await activate(plan);
+          } else
+            status.textContent =
+              "No sync. Check connection, access or version. Draft retained.";
+        }),
+        button("Clear offline copy", async () => {
+          if (!confirm("Discard local drafts and remove the offline copy?"))
+            return;
+          await offline.clear(plan);
+          localStorage.removeItem(localKey);
+          location.reload();
+        }),
+      );
     }
     renderMarkdown(preview, area.value, kind === "notes");
-    area.addEventListener("input", () => {
-      renderMarkdown(preview, area.value, kind === "notes");
-      status.textContent = "Unsaved changes";
-      clearTimeout(state.timer);
-      state.pending = () => save(area.value, status);
-      state.timer = setTimeout(state.pending, 500);
-    });
   }
   async function putState(value) {
     const result = await request(stateEndpoint(state.plan, true), {
@@ -666,20 +641,11 @@
   }
   async function save(value, status) {
     if (state.saving) return false;
-    clearTimeout(state.timer);
     state.saving = true;
     root.inert = true;
     status.textContent = "Saving…";
     try {
-      if (state.local) {
-        await offline.draft(state.plan, state.version, value);
-        state.pending = null;
-        state.local = await offline.restore(state.plan.principal, state.appId);
-        status.textContent = "Local draft";
-        return true;
-      }
       await putState(value);
-      state.pending = null;
       status.textContent = "Saved";
       return true;
     } catch (e) {
@@ -845,7 +811,7 @@
     if (document.hidden) state.documentFlush?.("hidden");
   });
   window.addEventListener("beforeunload", (e) => {
-    if (state.documentFlush || state.pending || state.saving) {
+    if (state.documentFlush || state.saving) {
       state.documentFlush?.("close");
       e.preventDefault();
       e.returnValue = "";

@@ -6,6 +6,23 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
+
+@pytest.mark.parametrize("kind", ["notes", "markdown"])
+def test_text_save_policy(kind):
+    app = dict(id=kind, kind=kind, title=kind.title())
+    prior = records(app, save_intent=None)
+    custom = {
+        **DEFAULT_SAVE,
+        "trigger": {"afterIdleMs": 1500, "maxWaitMs": 4000},
+        "recovery": None,
+    }
+    current = records(app, save_intent=custom)
+    assert current["intent"]["extensions"][SAVE_INTENT] == custom
+    assert current["application"]["revision"] != prior["application"]["revision"]
+    assert verify({**app, **current}) == verify({**app, **prior})
+
+
 from ozma_sdk.delivery_intent import (
     records,
     verify,
@@ -64,6 +81,12 @@ def test_document_transitions():
     const assert=require('node:assert/strict');
     require(process.argv[1]);
     const saveIntent=JSON.parse(process.argv[2]);
+    const text=createOzmaWorkspace();
+    const raw='{"files":[]}';
+    const textView=text({type:'load',textOnly:true,title:'Text',raw,saveIntent});
+    assert.equal(textView.data,raw);
+    assert.equal(text({type:'edit',id:textView.selected,data:'行\n🌐'}).saveAfter,saveIntent.trigger.afterIdleMs);
+    assert.equal(text({type:'save'}).payload,'行\n🌐');
     const custom=createOzmaWorkspace();
     custom({type:'load',title:'Custom',saveIntent:{...saveIntent,trigger:{afterIdleMs:1900,maxWaitMs:2500},recovery:null,retryOn:['explicit']}});
     const edited=custom({type:'new'});

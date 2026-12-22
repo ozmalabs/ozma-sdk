@@ -13,12 +13,13 @@ reject unknown bindings. Close when two differently named applications with the
 same supported roles pass admission and run through unchanged web and native
 adapters, with no effects on selection.
 
-## INTENT-002 — Save policy is limited to Office delivery — open
+## INTENT-002 — Save policy coverage and negotiation — open
 
-**Reproduction:** declare a different idle delay for Notes or Markdown. Their
-`suite.js` editor still uses a local timer. The Office `org.ozma.document-save/1`
-extension is a bounded migration; the SDK lacks a general negotiated lifecycle
-profile. Do not claim custom save behavior on those editors. Close when a shared
+Notes and Markdown now use `org.ozma.document-save/1` with the five Office
+editors. `test_document_workspace.py` exercises custom timing and raw text.
+**Remaining reproduction:** request a custom save policy on a Contacts or
+Calendar record. Those surfaces still commit from explicit actions, and the
+SDK lacks a general negotiated lifecycle profile. Close when a shared
 schema and resolver cover all editable surfaces, unsupported requirements are
 refused, and changing just the intent changes the write trace on both hosts.
 One settled edit should produce one acknowledged write, with zero overwrites
@@ -33,12 +34,13 @@ Report that limitation and withhold unsupported native actions. Close with
 equivalent selection, formatting, undo and save traces on independent renderers,
 including one owner write for a committed edit and none for selection.
 
-## INTENT-004 — Reauthentication on offline-shell restart — open
+## INTENT-004 — Reauthentication on offline-shell restart — fixed in Chromium
 
 **Reproduction:** enable device storage, reload offline, close the persistent
 Chromium profile and reopen `/login` with Playwright `http_credentials`. The
-navigation returned 401 on restart. Supplying a fresh Authorization header in
-the disposable test restores the draft. Keep authentication required. Do not
-cache credentials or substitute cached private data for an online denial.
-Close after interactive reauthentication works on restart without injected
-headers and a different principal cannot read or publish the draft online.
+navigation previously returned 401 on restart. `sw.js` now hands the challenge
+back to browser navigation once. `tools/check_office_recovery.py` verifies
+that Bob sees an empty collection, Alice recovers her own draft, and an owner
+conflict preserves both versions. No Authorization header is injected by the
+test. The opted-in browser profile is still a shared offline trust boundary;
+this check covers online application behavior, not local disk isolation.
