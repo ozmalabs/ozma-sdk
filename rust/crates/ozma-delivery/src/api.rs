@@ -21,7 +21,7 @@ fn json_reply(status: u16, v: Value) -> Reply {
         vec![],
     )
 }
-fn ident(s: &str) -> bool {
+pub(crate) fn ident(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 96
         && s.as_bytes()[0].is_ascii_alphanumeric()

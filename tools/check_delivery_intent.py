@@ -630,7 +630,22 @@ def check_routing(owner, origin, budget, budget_url, out):
         ["alice"],
         capabilities=["workspace", "document"],
     )
-    handle, token = issue(owner, "alice", "project", "overview", "slides", 120)
+    from ozma_sdk.delivery import stage_provider
+
+    studio = owner.parent / "studio.ozro"
+    studio_pin = bundle(
+        studio, json.loads((SDK / "examples/delivery/studio.json").read_text())
+    )["pin"]
+    admit(
+        owner,
+        studio,
+        studio_pin,
+        ["studio"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    stage_provider(consumer, studio, studio_pin, "studio")
+    handle, token = issue(owner, "alice", "studio", "review", "published-slides", 120)
     secret = consumer / "slides.token"
     secret.touch(mode=0o600)
     secret.write_text(token)
@@ -646,9 +661,9 @@ def check_routing(owner, origin, budget, budget_url, out):
         "X-Ozma-Action": "1",
     }
 
-    def budget_request(method, path, body=None):
+    def owner_request(method, path, body=None, endpoint=budget_url):
         conn = http.client.HTTPConnection(
-            "127.0.0.1", urlsplit(budget_url).port, timeout=5
+            "127.0.0.1", urlsplit(endpoint).port, timeout=5
         )
         try:
             conn.request(method, path, json.dumps(body) if body else None, headers)
@@ -658,8 +673,8 @@ def check_routing(owner, origin, budget, budget_url, out):
         finally:
             conn.close()
 
-    source = budget_request("GET", "/plan?app=project&surface=budget")
-    budget_request(
+    source = owner_request("GET", "/plan?app=project&surface=budget")
+    owner_request(
         "PUT",
         "/state/" + source["app"]["id"],
         dict(
@@ -674,6 +689,24 @@ def check_routing(owner, origin, budget, budget_url, out):
                 }
             ),
         ),
+    )
+    password = json.loads((owner / "accounts.json").read_text())["alice"]
+    headers["Authorization"] = (
+        "Basic " + base64.b64encode(("alice:" + password).encode()).decode()
+    )
+    decks = owner_request("GET", "/plan?app=studio&surface=decks", endpoint=origin)
+    owner_request(
+        "PUT",
+        "/state/" + decks["app"]["id"],
+        dict(
+            principal="alice",
+            revision=decks["revision"],
+            version=0,
+            value=json.dumps(
+                {"files": [dict(name="Launch", data={"slides": [{}, {}]})]}
+            ),
+        ),
+        endpoint=origin,
     )
     config = consumer / "routes.json"
     config.write_text(
@@ -696,6 +729,12 @@ def check_routing(owner, origin, budget, budget_url, out):
                         workspace="project",
                         surface="overview",
                         binding="slides",
+                        provider=dict(
+                            workspace="studio",
+                            surface="review",
+                            binding="published-slides",
+                            pin=studio_pin,
+                        ),
                         origin=origin.rstrip("/"),
                         tokenFile=secret.name,
                         maxBytes=8192,

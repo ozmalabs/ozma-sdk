@@ -12,6 +12,8 @@
       "properties":{
         "principal":{"$ref":"#/$defs/id"},"workspace":{"$ref":"#/$defs/id"},
         "surface":{"$ref":"#/$defs/id"},"binding":{"$ref":"#/$defs/id"},
+        "provider":{"type":"object","additionalProperties":false,"required":["workspace","surface","binding","pin"],
+          "properties":{"workspace":{"$ref":"#/$defs/id"},"surface":{"$ref":"#/$defs/id"},"binding":{"$ref":"#/$defs/id"},"pin":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
         "origin":{"type":"string","format":"uri"},"tokenFile":{"type":"string","minLength":1},
         "maxBytes":{"type":"integer","minimum":1,"maximum":65536},"pin":{"type":"string","minLength":1}
       }

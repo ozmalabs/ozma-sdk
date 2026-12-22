@@ -27,7 +27,7 @@ class ReadingRoutes:
         ):
             raise ValueError("invalid workspace routes")
         for route in data["routes"]:
-            if not isinstance(route, dict) or set(route) != {
+            if not isinstance(route, dict) or set(route) - {"provider"} != {
                 "principal",
                 "workspace",
                 "surface",
@@ -39,6 +39,8 @@ class ReadingRoutes:
             }:
                 raise ValueError("invalid reading route")
             key = (route["principal"], route["workspace"], route["surface"])
+            if "provider" in route and not isinstance(route["provider"], dict):
+                raise ValueError("invalid provider")
             group = self.routes.setdefault(key, {})
             if route["binding"] in group or len(group) >= 2:
                 raise ValueError(
@@ -67,6 +69,7 @@ class ReadingRoutes:
                 token=token,
                 max_bytes=route["maxBytes"],
                 timeout=2,
+                provider=route.get("provider"),
             )
             if peer.pin != route["pin"]:
                 raise ValueError("route package mismatch")

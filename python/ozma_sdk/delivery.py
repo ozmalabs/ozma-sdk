@@ -240,6 +240,37 @@ def resolve_count(db, user, target, pin, binding, policy):
     return 'unavailable',version[0] if version else 0,None
 
 
+def stage_provider(root, image, pin, workspace):
+    """Verify an operator-selected provider image without installing apps or grants."""
+    if not re.fullmatch("[0-9a-f]{64}", pin):
+        raise ValueError("invalid provider pin")
+    key = "app:" + identifier(workspace)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        staged = Path(tmp) / "provider"
+        shutil.copyfile(image, staged)
+        with Image(staged, pin=pin) as pack:
+            pack.verify()
+            manifest = pack.resolve(key)
+            if manifest.kind != SCHEMA or manifest.size > MAX:
+                raise ValueError("invalid provider manifest")
+            app = json.loads(manifest.read(0, manifest.size))
+            validate(app)
+            if (
+                app["id"] != workspace
+                or app["kind"] != "workspace"
+                or app["composition"].get("dataRevision")
+                != delivery_intent.DATA_REVISION
+            ):
+                raise ValueError("invalid provider workspace")
+            workspace_children(pack, app)
+        dest = Path(root) / (pin + ".ozro")
+        try:
+            os.link(staged, dest)
+        except FileExistsError:
+            with Image(dest, pin=pin) as existing:
+                existing.verify()
+
+
 def admit(root, image, pin, ids, users, *, capabilities=()):
     """Operator-side admission; image placement never comes from an HTTP request."""
     root = Path(root)
@@ -1478,7 +1509,16 @@ class Host(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True, dest="action")
-    for task in ("init", "serve", "admit", "revoke", "bundle", "projection-policy", "admin-policy"):
+    for task in (
+        "init",
+        "serve",
+        "admit",
+        "revoke",
+        "bundle",
+        "projection-policy",
+        "admin-policy",
+        "stage-provider",
+    ):
         p = sub.add_parser(task)
         p.add_argument("root", type=Path)
         if task == "init":
@@ -1489,11 +1529,15 @@ def main():
             p.add_argument("--key")
             p.add_argument("--ozagia-config", type=Path)
             p.add_argument("--projection-provider")
-            p.add_argument('--workspace-routes',type=Path)
+            p.add_argument("--workspace-routes", type=Path)
         elif task == "revoke":
             p.add_argument("--user", required=True)
             p.add_argument("--app", required=True)
             p.add_argument("--surface")
+        elif task == "stage-provider":
+            p.add_argument("image", type=Path)
+            p.add_argument("--pin", required=True)
+            p.add_argument("--workspace", required=True)
         elif task == "bundle":
             p.add_argument("manifest", type=Path)
         elif task == "projection-policy":
@@ -1516,6 +1560,8 @@ def main():
         print(json.dumps(init(a.root, a.count)))
     elif a.action == "admit":
         admit(a.root, a.image, a.pin, a.app, a.user, capabilities=a.capability)
+    elif a.action == "stage-provider":
+        stage_provider(a.root, a.image, a.pin, a.workspace)
     elif a.action == "bundle":
         print(json.dumps(bundle(a.root, json.loads(a.manifest.read_text()))))
     elif a.action == "projection-policy":

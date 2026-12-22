@@ -161,7 +161,7 @@ example uses no worker and requires no scheduler.
 
 ### Read one binding from an independent host
 
-`WorkspacePeer` is an opt-in Python SDK reader for two databases with the
+`WorkspacePeer` reads from an independent database. By default it requires the
 same admitted OzmaPack pin. An operator selects the remote origin and supplies
 a credential outside the package. Prefer a scoped token. The older password
 option retains the account's normal permissions. Only use trusted origins.
@@ -199,8 +199,8 @@ a background loop or automatically replace a local UI binding.
 ### Route a workspace reading to another owner
 
 The Python and native Rust delivery hosts accept the same operator-owned
-[routes file](../spec/schemas/display/workspace-routes-v1.schema.json). All
-hosts must admit the same workspace package. Issue a delegated credential for
+[routes file](../spec/schemas/display/workspace-routes-v1.schema.json). Without
+a `provider` mapping both hosts must admit the same workspace package. Issue a delegated credential for
 each binding on its owner as described below. Put each token in a private
 regular file outside the application package. Example `routes.json` (replace
 the pins and origins):
@@ -256,6 +256,39 @@ reading without a Python sidecar on the native host. For a routed target the
 native consumer returns immediate conditional responses instead of waiting
 on local-only change notifications. Remote changes are checked at the
 target's refresh interval. There is no background replication or write-back.
+
+### Map a count from another package
+
+For example, [Presentation Studio](../examples/delivery/studio.json) publishes
+`published-slides` on `review`. Project Workspace calls the same measurement
+`slides` on `overview`. To connect them, admit Studio on the owner and issue
+its credential using `--workspace studio --surface review --binding published-slides`.
+Transfer that token privately. Obtain the Studio package and its trusted pin
+separately. On the consumer, verify and stage the package before starting delivery:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.delivery stage-provider "$ROOT" studio.ozro \
+  --pin "$STUDIO_PIN" --workspace studio
+```
+
+Staging stores the verified image under its pin without creating applications,
+grants or document state. Keep Project's pin on the outer route. Set the origin
+and token file to Studio's and add this `provider` object to the `slides` route,
+substituting the real Studio pin:
+
+```json
+{"provider":{"workspace":"studio","surface":"review",
+             "binding":"published-slides","pin":"REPLACE_WITH_STUDIO_PIN"}}
+```
+
+Both hosts require a read-only integer count with matching data contract
+revision, measure and source document role. The operator chooses which
+collection is relevant. Matching spreadsheet coordinates alone cannot establish
+that two cells mean the same thing, so literal cells require the original package.
+The peer checks the owner's pin, target revision, principal and scoped offer.
+The consumer presents the local label and binding and marks the value as remote.
+After a provider package change, stage the new image, update the pin and
+credential, and restart the consumer.
 
 ### Delegate one reading
 

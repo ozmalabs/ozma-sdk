@@ -50,7 +50,7 @@ pub fn load(path: &Path, root: &Path, db: &Connection) -> Option<()> {
         let pin = c["pin"].as_str()?;
         let origin = c["origin"].as_str()?;
         let uri = origin.parse::<hyper::Uri>().ok()?;
-        if c.as_object()?.len() != 8
+        if c.as_object()?.len() != 8 + usize::from(c.get("provider").is_some())
             || !(1..=65536).contains(&c["maxBytes"].as_u64()?)
             || uri.authority()?.as_str().contains('@')
             || origin
@@ -119,9 +119,80 @@ pub fn load(path: &Path, root: &Path, db: &Connection) -> Option<()> {
                 return None;
             }
         }
-        let (_, revision, _) =
-            crate::pack::manifest(root, pin, &format!("surface:{app}:{id}")).ok()?;
-        let offer = json!({"id":key,"source":b["source"],"type":b["type"],"measure":b["measure"]});
+        let provider = c.get("provider").unwrap_or(c);
+        let remote_pin = provider["pin"].as_str()?;
+        let remote_app = provider["workspace"].as_str()?;
+        let remote_surface = provider["surface"].as_str()?;
+        let remote_id = provider["binding"].as_str()?;
+        let (target, offer) = if c.get("provider").is_some() {
+            if provider.as_object()?.len() != 4
+                || [remote_app, remote_surface, remote_id]
+                    .iter()
+                    .any(|s| !crate::api::ident(s))
+            {
+                return None;
+            }
+            let (owner, _, _) =
+                crate::pack::manifest(root, remote_pin, &format!("app:{remote_app}")).ok()?;
+            let remote = &owner["composition"];
+            if owner["kind"] != "workspace"
+                || owner["id"] != remote_app
+                || b["type"] != "integer"
+                || [comp, remote].iter().any(|c| {
+                    c["dataContract"] != crate::api::DATA.0["schema"]
+                        || c["dataRevision"] != crate::api::DATA.1.as_str()
+                })
+            {
+                return None;
+            }
+            let binding = remote["bindings"].as_array()?.iter().find(|v| {
+                v["id"] == remote_id
+                    && v["targets"]
+                        .as_array()
+                        .is_some_and(|ts| ts.iter().any(|t| t == remote_surface))
+            })?;
+            if binding["access"] != "read"
+                || binding["type"] != b["type"]
+                || binding["measure"] != b["measure"]
+            {
+                return None;
+            }
+            let src = b["source"].as_str()?;
+            let other = binding["source"].as_str()?;
+            if !crate::api::ident(other) {
+                return None;
+            }
+            let (local, _, _) =
+                crate::pack::manifest(root, pin, &format!("surface:{app}:{src}")).ok()?;
+            let (external, _, _) =
+                crate::pack::manifest(root, remote_pin, &format!("surface:{remote_app}:{other}"))
+                    .ok()?;
+            if local["surface"] != external["surface"] {
+                return None;
+            }
+            let member = remote["members"]
+                .as_array()?
+                .iter()
+                .find(|m| m["id"] == remote_surface)?;
+            (
+                member["target"].as_str()?.to_owned(),
+                json!({"id":remote_id,"source":other,"type":"integer","measure":b["measure"]}),
+            )
+        } else {
+            (
+                target.to_owned(),
+                json!({"id":key,"source":b["source"],"type":b["type"],"measure":b["measure"]}),
+            )
+        };
+        let (child, revision, _) = crate::pack::manifest(
+            root,
+            remote_pin,
+            &format!("surface:{remote_app}:{remote_surface}"),
+        )
+        .ok()?;
+        if child["id"] != target {
+            return None;
+        }
         let agent = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
@@ -132,7 +203,7 @@ pub fn load(path: &Path, root: &Path, db: &Connection) -> Option<()> {
             config: c.clone(),
             agent,
             auth: format!("Bearer {token}"),
-            target: target.to_owned(),
+            target,
             revision,
             offer,
             last: Mutex::new(None),
@@ -166,16 +237,19 @@ pub fn fetch(routes: &[&Route], pin: &str) -> Option<Value> {
 
 impl Route {
     pub fn binding(&self) -> &Value {
-        &self.offer["id"]
+        &self.config["binding"]
+    }
+    fn provider(&self) -> &Value {
+        self.config.get("provider").unwrap_or(&self.config)
     }
     fn get(&self, view: &str, since: &str) -> Option<Value> {
         let c = &self.config;
         let url = format!(
             "{}/plan?app={}&surface={}&binding={}&view={view}&since={since}",
             c["origin"].as_str()?.trim_end_matches('/'),
-            c["workspace"].as_str()?,
-            c["surface"].as_str()?,
-            c["binding"].as_str()?
+            self.provider()["workspace"].as_str()?,
+            self.provider()["surface"].as_str()?,
+            self.provider()["binding"].as_str()?
         );
         let mut response = self
             .agent
@@ -208,7 +282,7 @@ impl Route {
         let v: Value = serde_json::from_slice(&raw).ok()?;
         (v.is_object()
             && v["principal"] == c["principal"]
-            && v["pin"] == c["pin"]
+            && v["pin"] == self.provider()["pin"]
             && v["app"] == self.target
             && v["revision"] == self.revision)
             .then_some(v)
@@ -235,8 +309,8 @@ impl Route {
         if previous.is_none() {
             let info = self.get("offers", "initial")?;
             if info["schema"] != "org.ozma.workspace-offers/1"
-                || info["workspace"] != self.config["workspace"]
-                || info["surface"] != self.config["surface"]
+                || info["workspace"] != self.provider()["workspace"]
+                || info["surface"] != self.provider()["surface"]
                 || info["access"] != "read"
                 || info["storage"] != "transient"
                 || info["offers"] != json!([self.offer])

@@ -863,6 +863,136 @@ def test_independent_routes_on_one_target(tmp_path, native):
             assert [r["id"] for r in result["readings"]] == ["slides"]
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_cross_package_measure(tmp_path, native):
+    from ozma_sdk.delivery import stage_provider
+    from ozma_sdk.workspace_access import issue, revoke
+
+    local, remote = tmp_path / "consumer", tmp_path / "owner"
+    studio = json.loads(
+        (
+            Path(__file__).resolve().parents[3] / "examples/delivery/studio.json"
+        ).read_text()
+    )[0]
+    studio["bindings"].append(
+        dict(studio["bindings"][0], id="decks-total", measure="document-count")
+    )
+
+    def install(root, app):
+        init(root, 10)
+        image = tmp_path / (app["id"] + ".ozro")
+        pin = bundle(image, [app])["pin"]
+        admit(
+            root,
+            image,
+            pin,
+            [app["id"]],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+        with Host(root, 0):
+            pass
+        return pin
+
+    pin = install(local, PROJECT)
+    other = install(remote, studio)
+    assert other != pin
+    with pytest.raises(ValueError):
+        stage_provider(local, remote / (other + ".ozro"), pin, "studio")
+    assert not (local / (other + ".ozro")).exists()
+    for _ in range(2):
+        stage_provider(local, remote / (other + ".ozro"), other, "studio")
+    handle, token = issue(remote, "alice", "studio", "review", "published-slides", 120)
+    secret = tmp_path / "secret"
+    secret.touch(mode=0o600)
+    secret.write_text(token)
+    config = tmp_path / "routes.json"
+    with serve(remote, not native) as owner:
+        provider = dict(
+            workspace="studio", surface="review", binding="published-slides", pin=other
+        )
+        route = dict(
+            workspace="project",
+            surface="overview",
+            binding="slides",
+            pin=pin,
+            provider=provider,
+            principal="alice",
+            origin=f"http://127.0.0.1:{owner.server_port}",
+            tokenFile="secret",
+            maxBytes=8192,
+        )
+
+        def configure(r):
+            config.write_text(
+                json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=[r]))
+            )
+
+        for invalid in (
+            dict(route, binding="budget-total"),
+            dict(route, provider=dict(provider, binding="decks-total")),
+            dict(route, provider=dict(provider, surface="decks")),
+            dict(route, provider=dict(provider, pin=pin)),
+        ):
+            configure(invalid)
+            with pytest.raises((KeyError, ValueError, FileNotFoundError)):
+                Host(local, 0, workspace_routes=config)
+            if native and os.getenv("OZMA_NATIVE_DELIVERY"):
+                assert (
+                    subprocess.run(
+                        [
+                            os.environ["OZMA_NATIVE_DELIVERY"],
+                            local,
+                            "0",
+                            "--workspace-routes",
+                            config,
+                        ],
+                        timeout=4,
+                    ).returncode
+                    == 2
+                )
+        configure(route)
+        with serve(local, native, workspace_routes=config) as consumer:
+            path = "/plan?app=project&surface=overview&view=readings&since="
+            before = call(consumer, path + "initial", "alice")
+            assert before["readings"][1]["value"] == 0
+            source = call(owner, "/plan?app=studio&surface=decks", "alice")
+            call(
+                owner,
+                "/state/" + source["app"]["id"],
+                "alice",
+                "PUT",
+                dict(
+                    principal="alice",
+                    revision=source["revision"],
+                    version=0,
+                    value=json.dumps(
+                        {"files": [dict(name="private", data={"slides": [{}, {}, {}]})]}
+                    ),
+                ),
+            )
+            after = call(consumer, path + before["cursor"], "alice")
+            reading = after["readings"][1]
+            assert (
+                reading["id"],
+                reading["source"],
+                reading["value"],
+                reading["provider"],
+            ) == ("slides", "briefing", 3, "remote")
+            assert all(
+                word not in json.dumps(after)
+                for word in ("private", "studio", "published-slides", other, token)
+            )
+            assert call(consumer, path + after["cursor"], "alice", expected=204) == b""
+            revoke(remote, handle)
+            assert (
+                call(consumer, path + after["cursor"], "alice")["readings"][1]["value"]
+                is None
+            )
+        with sqlite3.connect(local / "host.sqlite") as db:
+            assert not db.execute("SELECT 1 FROM apps WHERE id='studio'").fetchone()
+
+
 def test_owner_watch_capacity_and_revocation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     import base64
