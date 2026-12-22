@@ -236,9 +236,25 @@ def compose_workspace(source):
                 raise ValueError("invalid read-only binding")
             fields = b.keys() - {"id", "label", "source", "targets", "access", "type"}
             role = roles[b["source"]]
+            if (
+                b["type"] == "quantity"
+                and isinstance(b.get("measure"), dict)
+                and b["measure"].get("provenance") == "publisher"
+            ):
+                if (
+                    fields != {"measure"}
+                    or "dataContract" not in source
+                    or not valid_quantity(b["measure"])
+                    or len(b["targets"]) != 1
+                ):
+                    raise ValueError("invalid publisher binding")
+                seen.add(b["id"])
+                continue
             if b["type"] in ("literal-text", "money", "quantity"):
                 if b["type"] != "literal-text":
-                    if "dataContract" not in source or not valid_measure(b["type"], b.get("measure")):
+                    if "dataContract" not in source or not valid_measure(
+                        b["type"], b.get("measure")
+                    ):
                         raise ValueError("invalid decimal measurement contract")
                     fields = fields - {"measure"}
                     if timed(b["measure"]):

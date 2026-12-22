@@ -657,9 +657,13 @@ def check_routing(owner, origin, budget, budget_url, out):
 
     def install(root, name):
         image = owner.parent / (name + ".ozro")
-        definition = json.loads(
-            (SDK / "examples/delivery" / (name + ".json")).read_text()
-        )
+        definition = [
+            a
+            for a in json.loads(
+                (SDK / "examples/delivery/published-operations.json").read_text()
+            )
+            if a["id"] == name
+        ]
         definition[0]["bindings"][0]["measure"]["freshness"]["maxAgeMs"] = 7000
         if name == "operations":
             definition[0]["refreshMs"] = 5000
@@ -738,25 +742,25 @@ def check_routing(owner, origin, budget, budget_url, out):
     )
     import time
 
-    log = owner_request("GET", "/plan?app=cold-store&surface=log", endpoint=origin)
-    owner_headers = headers.copy()
+    _, publish_token = issue(
+        owner, "alice", "cold-store", "report", "air", 180, publish=True
+    )
+    owner_headers = dict(headers, Authorization="Bearer " + publish_token)
 
     def publish(version, value):
-        data = {"cells": [[], ["", value, str(time.time_ns() // 1000000), "good"]]}
-        owner_request(
-            "PUT",
-            "/state/" + log["app"]["id"],
+        result = owner_request(
+            "POST",
+            "/observations",
             dict(
-                principal="alice",
-                revision=log["revision"],
-                version=version,
-                value=json.dumps(
-                    {"files": [dict(name="Log", slot="primary", data=data)]}
-                ),
+                publisher="freezer-3-probe",
+                observedAtMs=time.time_ns() // 1000000,
+                quality="good",
+                value=value,
             ),
             endpoint=origin,
             auth=owner_headers,
         )
+        assert result == {"version": version + 1}
 
     decks = owner_request("GET", "/plan?app=studio&surface=decks", endpoint=origin)
     owner_request(

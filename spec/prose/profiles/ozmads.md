@@ -66,7 +66,7 @@ conversion or implied unit conversion is permitted. Null means unavailable.
 identifies a literal from the primary spreadsheet document; the owner selects
 its coordinates. A quantity MAY instead require a `freshness` object containing
 an integer `maxAgeMs` (1000–86400000) and exact `quality` (`good` or `verified`).
-For this form the binding MUST declare `timestampColumn` and `qualityColumn`
+For timed `committed-cell` readings the binding MUST declare `timestampColumn` and `qualityColumn`
 distinct from each other and the value column. All three cells are literals
 from the same primary document, row and committed version. Coordinates are
 local; the freshness policy is part of the cross-package identity.
@@ -81,6 +81,24 @@ can change the response without an edit. Timed readings use periodic conditional
 refresh and local display expiry. A 204 response MUST NOT reset the deadline.
 Timestamps and quality are owner assertions. This profile assumes synchronized
 clocks and supplies neither calibration evidence nor independent sensor verification.
+
+### Latest published observations
+
+`provenance: "publisher"` requires a `publisher` identifier, `retention: "latest"`
+and a bounded freshness object. The binding has one target and no cell or
+document coordinates. Its source and target identify required local grants.
+An authorized route may supply an exactly matching descriptor. The two
+provenance modes are distinct; neither silently substitutes for the other.
+
+The owner accepts a publish-only credential for one principal, package pin,
+workspace and binding. The submitted fields are `publisher`, `value`,
+`observedAtMs` and `quality`. Authorization, freshness, canonical decimal
+validation and strictly increasing timestamp checks precede replacement in
+one write transaction. The owner increments a binding-local version and
+retains the latest sample across credential changes. The observation version
+is independent of document versions. Conditional cursors cover this version
+and the currently visible timestamp. A native owner may wait for a change up
+to the earliest applicable observation, credential or request deadline.
 
 ## 3. Contract surface
 

@@ -1076,11 +1076,179 @@ def test_decimal_schemas():
         (s["$id"], Resource.from_contents(s)) for s in schemas
     )
     validator = Draft202012Validator(schemas[0], registry=registry)
+    for app in json.loads(
+        (sdk / "examples/delivery/published-operations.json").read_text()
+    ):
+        validator.validate(app)
+        app["bindings"][0]["column"] = 1
+        assert not validator.is_valid(app)
     for name in ("finance", "funded-project", "operations", "cold-store"):
         app = json.loads((sdk / "examples/delivery" / (name + ".json")).read_text())[0]
         validator.validate(app)
         app["bindings"][0]["measure"]["scale"] = 38
         assert not validator.is_valid(app)
+
+
+def test_publisher_watch_and_expiry(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from ozma_sdk.workspace_access import issue
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/published-operations.json"
+        ).read_text()
+    )[0]
+    app["bindings"][0]["measure"]["freshness"]["maxAgeMs"] = 1500
+    root = tmp_path / "host"
+    image = tmp_path / "operations.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root,
+        image,
+        pin,
+        ["operations"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    _, token = issue(
+        root, "alice", "operations", "overview", "temperature", 120, publish=True
+    )
+    path = "/plan?app=operations&surface=overview&view=readings&binding=temperature&watch=1&since="
+    with serve(root, True) as host, ThreadPoolExecutor(1) as pool:
+        initial = call(host, path + "initial", "alice")
+        pending = pool.submit(call, host, path + initial["cursor"], "alice")
+        time.sleep(0.2)
+        assert not pending.done()
+        sample = dict(
+            value="-18.50",
+            publisher="freezer-3-probe",
+            quality="good",
+            observedAtMs=time.time_ns() // 1000000,
+        )
+        call(
+            host,
+            "/observations",
+            method="POST",
+            body=sample,
+            Authorization="Bearer " + token,
+        )
+        result = pending.result(timeout=1.4)
+        assert result["readings"][0]["value"] == "-18.50"
+        expired = call(host, path + result["cursor"], "alice")
+        assert (
+            expired["readings"][0]["value"] is None
+            and expired["cursor"] != result["cursor"]
+        )
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_observation_publisher(tmp_path, native):
+    from ozma_sdk.workspace_access import issue, revoke
+    from ozma_sdk.delivery_intent import compose_workspace
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/published-operations.json"
+        ).read_text()
+    )[0]
+    b = app["bindings"][0]
+    for bad in [
+        dict(column=1),
+        dict(measure=dict(b["measure"], retention="forever")),
+        dict(measure=dict(b["measure"], freshness="current")),
+    ]:
+        with pytest.raises(ValueError):
+            compose_workspace(dict(app, bindings=[dict(b, **bad)]))
+    root = tmp_path / "host"
+    image = tmp_path / "operations.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root,
+        image,
+        pin,
+        ["operations"],
+        ["alice", "bob"],
+        capabilities=["workspace", "document"],
+    )
+    scope = (root, "alice", "operations", "overview", "temperature", 120)
+    path = (
+        "/plan?app=operations&surface=overview&view=readings&binding=temperature&since="
+    )
+    with serve(root, native) as host:
+        empty = call(host, path + "initial", "alice")
+        assert empty["readings"][0]["value"] is None
+        with pytest.raises(ValueError):
+            issue(*scope[:4], "stock", 120, publish=True)
+        handle, token = issue(*scope, publish=True)
+        with pytest.raises(ValueError):
+            issue(*scope, publish=True)
+        _, reader = issue(*scope)
+
+        def post(sample, expected=200, key=token):
+            return call(
+                host,
+                "/observations",
+                method="POST",
+                body=sample,
+                expected=expected,
+                Authorization="Bearer " + key,
+            )
+
+        stamp = time.time_ns() // 1000000 - 1000
+        sample = dict(
+            value="-18.50",
+            publisher="freezer-3-probe",
+            quality="good",
+            observedAtMs=stamp,
+        )
+        post(sample, 403, reader)
+        call(host, path + "initial", Authorization="Bearer " + token, expected=403)
+        for change in [
+            dict(publisher="other"),
+            dict(value="1e2"),
+            dict(value=12),
+            dict(observedAtMs=stamp + 60000),
+            dict(observedAtMs=stamp - 60000),
+            dict(quality="bad"),
+            dict(binding="stock"),
+        ]:
+            post(dict(sample, **change), 400)
+        post(dict(sample, value="9" * 1100), 413)
+        assert post(sample) == {"version": 1}
+        post(sample, 409)
+        post(dict(sample, observedAtMs=stamp - 1), 409)
+        first = call(host, path + empty["cursor"], "alice")
+        assert (
+            first["readings"][0]["value"] == "-18.50"
+            and first["readings"][0]["provider"] == "publisher"
+        )
+        assert call(host, path + first["cursor"], "alice", expected=204) == b""
+        assert call(host, path + "initial", "bob")["readings"][0]["value"] is None
+        assert revoke(root, handle)
+        post(sample, 403)
+        _, next_token = issue(*scope, publish=True)
+        post(sample, 409, next_token)
+        assert post(
+            dict(sample, observedAtMs=stamp + 1, value="-17.25"), 200, next_token
+        ) == {"version": 2}
+        with sqlite3.connect(root / "host.sqlite") as db:
+            assert db.execute("SELECT version,value FROM observations").fetchall() == [
+                (2, "-17.25")
+            ]
+            assert not db.execute("SELECT 1 FROM state").fetchone()
+    with serve(root, not native) as host:
+        second = call(host, path + first["cursor"], "alice")
+        assert second["readings"][0]["value"] == "-17.25"
+        with sqlite3.connect(root / "host.sqlite") as db:
+            db.execute(
+                "DELETE FROM grants WHERE name='alice' AND app IN (SELECT source_app FROM observations)"
+            )
+        post(dict(sample, observedAtMs=stamp + 2), 403, next_token)
+        call(host, path + "initial", "alice", expected=403)
 
 
 @pytest.mark.parametrize("native", [False, True])

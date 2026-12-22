@@ -389,6 +389,63 @@ For another quantity, agree on the versioned meaning, unit, scope and decimal
 rules, then change the package declarations. For example, `example.meter-total/1`
 with unit `kW.h`, precision 38, scale 6 and `signed: false` uses the same controls.
 
+### Publish directly to native observation storage
+
+[Published Operations](../examples/delivery/published-operations.json) contains
+two alternative workspace definitions for the example above. Use fresh roots
+since the examples share application IDs. The paired check packages each
+definition separately. For a single owner you can also bundle the file as-is
+and admit `cold-store` for Alice with workspace and document capabilities.
+The `log` surface supplies the source permission. Its document contents are
+never consulted for the published value. The report still has read-only access.
+
+On the **owner**, issue a dedicated publisher credential:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_access issue "$ROOT" \
+  --principal alice --workspace cold-store --surface report --binding air \
+  --publish --ttl 900 --output "$PRIVATE_DIR/probe.token"
+```
+
+Save the printed revocation handle and securely transfer the private token
+file to the publishing worker. The operator provisions the SQLite table on
+first issuance. Both delivery hosts can ingest observations. This example
+uses a simulated sample and the loopback owner on port 8080:
+
+```sh
+python3 - "$PRIVATE_DIR/probe.token" <<'PY'
+import http.client, json, pathlib, sys, time
+token = pathlib.Path(sys.argv[1]).read_text().strip()
+sample = dict(publisher='freezer-3-probe', observedAtMs=time.time_ns() // 1_000_000,
+              quality='good', value='-18.50')
+conn = http.client.HTTPConnection('127.0.0.1', 8080, timeout=5)
+conn.request('POST', '/observations', json.dumps(sample), {
+    'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json',
+    'X-Ozma-Action': '1'})
+response = conn.getresponse()
+print(response.status, response.read())
+conn.close()
+PY
+```
+
+Use verified HTTPS off-host. Send the original observation timestamp. The
+request body is limited to 1024 bytes. Success returns HTTP 200 and the new
+version. Malformed or stale samples return 400, invalid publisher grants 403,
+and repeated or older otherwise-valid timestamps 409. A rejected publication
+leaves the previous sample unchanged. Each accepted write replaces one row
+per principal, workspace, binding and package pin. Expired values are hidden;
+the last sample remains stored, including its timestamp for replay checks.
+There is no history or automatic removal of retired package rows.
+
+Use `workspace_access revoke` with the handle before rotating an active token.
+Revocation stops new writes. An accepted reading remains visible to authorized
+readers until its own deadline. To connect Operations, stage the owner package
+and configure the route as above using a **separate** token issued without
+`--publish`. The consumer cannot publish with that token. The native owner
+supports bounded `watch=1` waits for publication and expiry. Python owners and
+routed plans continue to refresh periodically. The publisher name is an
+operator-authorized identity; it provides no hardware attestation.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer

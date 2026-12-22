@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .ozmapack import Package
 from .ozmads_quantity import timed, observation
+from . import observations
 from .ozmapack_ro import Image, export
 from . import ozmapack_widget
 from . import delivery_records
@@ -598,7 +599,7 @@ class Handler(BaseHTTPRequestHandler):
         with closing(connect(self.server.root)) as self.db:
             try:
                 self.dispatch()
-            except Denied as e:
+            except (Denied, observations.PublicationError) as e:
                 self.db.rollback()
                 code = e.args[0]
                 headers = (
@@ -635,6 +636,25 @@ class Handler(BaseHTTPRequestHandler):
         if get and path in self.server.assets:
             body, mime = self.server.assets[path]
             return self.reply(200, body, mime, True)
+        if self.command == "POST" and self.path == "/observations":
+            if (
+                self.headers.get("Transfer-Encoding")
+                or len(self.headers.get_all("Content-Length", [])) != 1
+            ):
+                raise Denied(400)
+            auth = self.headers.get("Authorization", "")
+            if len(
+                self.headers.get_all("Authorization", [])
+            ) != 1 or not auth.startswith("Bearer "):
+                raise Denied(403)
+            length = int(self.headers.get("Content-Length", "-1"))
+            if not 1 <= length <= 1024:
+                raise Denied(413)
+            self.op = "publish"
+            self.user, self.app, self.pin, version = observations.publish(
+                self.db, auth[7:], json.loads(self.rfile.read(length))
+            )
+            return self.reply(200, dict(version=version))
         self.user = self.identity()
         if path == "/login" and self.user == "guest":
             raise Denied(401)
@@ -939,6 +959,16 @@ class Handler(BaseHTTPRequestHandler):
                                     else:
                                         readings[-1]["value"] = None
                                 continue
+                            if (
+                                binding["type"] == "quantity"
+                                and binding["measure"]["provenance"] == "publisher"
+                            ):
+                                readings.append(
+                                    observations.read(
+                                        self.db, self.user, name, self.pin, binding
+                                    )
+                                )
+                                continue
                             count = policy and binding["type"] == "integer"
                             if count:
                                 row = resolve_count(
@@ -1008,6 +1038,11 @@ class Handler(BaseHTTPRequestHandler):
                         if cursor and has_samples:
                             stamps = [
                                 [r["id"], r.get("observedAtMs")]
+                                + (
+                                    [r["version"]]
+                                    if r["measure"]["provenance"] == "publisher"
+                                    else []
+                                )
                                 for r in readings
                                 if timed(r.get("measure"))
                             ]

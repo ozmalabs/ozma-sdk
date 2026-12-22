@@ -10,20 +10,36 @@ def valid_quantity(m):
     return (
         isinstance(m, dict)
         and set(m)
-        == {
-            "schema",
-            "quantity",
-            "unit",
-            "scope",
-            "precision",
-            "scale",
-            "signed",
-            "freshness",
-            "provenance",
-        }
+        == (
+            {
+                "schema",
+                "quantity",
+                "unit",
+                "scope",
+                "precision",
+                "scale",
+                "signed",
+                "freshness",
+                "provenance",
+            }
+            | (
+                {"publisher", "retention"}
+                if m.get("provenance") == "publisher"
+                else set()
+            )
+        )
         and m["schema"] == SCHEMA
         and (m["freshness"] == "current" or valid_policy(m["freshness"]))
-        and m["provenance"] == "committed-cell"
+        and (
+            m["provenance"] == "committed-cell"
+            or (
+                m["provenance"] == "publisher"
+                and valid_policy(m["freshness"])
+                and m["retention"] == "latest"
+                and isinstance(m["publisher"], str)
+                and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", m["publisher"])
+            )
+        )
         and type(m["signed"]) is bool
         and type(m["precision"]) is int
         and 1 <= m["precision"] <= 38

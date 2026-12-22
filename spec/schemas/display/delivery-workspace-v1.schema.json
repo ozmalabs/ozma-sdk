@@ -28,13 +28,15 @@
         "type":"object", "additionalProperties":false,
         "required":["id","label","source","targets","access","type"],
         "if":{"required":["measure"],"properties":{"measure":{"type":"object","required":["freshness"],"properties":{"freshness":{"type":"object"}}}}},
-        "then":{"required":["timestampColumn","qualityColumn"]},
+        "then":{"if":{"properties":{"measure":{"properties":{"provenance":{"const":"publisher"}}}}},"then":{"properties":{"timestampColumn":false,"qualityColumn":false}},"else":{"required":["timestampColumn","qualityColumn"]}},
         "else":{"properties":{"timestampColumn":false,"qualityColumn":false}},
         "oneOf":[
           {"properties":{"type":{"const":"literal-text"},"measure":false},"required":["document","row","column"]},
           {"properties":{"type":{"const":"integer"},"measure":{"type":"string"},"document":false,"row":false,"column":false},"required":["measure"]},
           {"properties":{"type":{"const":"money"},"measure":{"$ref":"workspace-offers-v1.schema.json#/$defs/budget"}},"required":["document","row","column","measure"]},
-          {"properties":{"type":{"const":"quantity"},"measure":{"$ref":"workspace-offers-v1.schema.json#/$defs/quantity"}},"required":["document","row","column","measure"]}
+          {"properties":{"type":{"const":"quantity"},"measure":{"$ref":"workspace-offers-v1.schema.json#/$defs/quantity"}},"required":["measure"],
+            "if":{"properties":{"measure":{"properties":{"provenance":{"const":"publisher"}}}}},
+            "then":{"properties":{"document":false,"row":false,"column":false,"targets":{"maxItems":1}}},"else":{"required":["document","row","column"]}}
         ],
         "properties": {
           "id":{"$ref":"#/properties/surfaces/items/properties/id"},

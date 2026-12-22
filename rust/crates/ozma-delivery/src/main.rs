@@ -2,6 +2,7 @@ mod admin;
 mod admin_view;
 mod api;
 mod assets;
+mod observations;
 mod pack;
 mod routes;
 mod state;
@@ -145,8 +146,9 @@ async fn process(
         None => return error(401),
     };
     let delegated = scheme == "Bearer";
+    let publish = delegated && method == "POST" && target == "/observations";
     let (user, password) = if delegated {
-        if method != "GET" || path != "/plan" {
+        if !publish && (method != "GET" || path != "/plan") {
             return error(403);
         }
         (String::new(), data.to_owned())
@@ -171,7 +173,10 @@ async fn process(
         }
         (user.to_owned(), password.to_owned())
     };
-    let body = match Limited::new(req.into_body(), 2_101_248).collect().await {
+    let body = match Limited::new(req.into_body(), if publish { 1024 } else { 2_101_248 })
+        .collect()
+        .await
+    {
         Ok(c) => c.to_bytes(),
         Err(_) => return error(413),
     };
@@ -213,6 +218,10 @@ async fn process(
                 db.busy_timeout(Duration::from_secs(2))
                     .map_err(|_| 500u16)?;
                 let computed = format!("{:x}", sha2::Sha256::digest(password.as_bytes()));
+                if publish {
+                    let reply = observations::publish(&mut db, &computed, &body)?;
+                    return Ok((reply, vec![], 0, None, user));
+                }
                 let user = if delegated {
                     db.query_row(
                         "SELECT name FROM reading_tokens WHERE digest=? AND expires>unixepoch()",

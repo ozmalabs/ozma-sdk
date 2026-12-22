@@ -13,7 +13,7 @@ fn response(
 ) -> Reply {
     (status, mime, body, headers)
 }
-fn json_reply(status: u16, v: Value) -> Reply {
+pub(crate) fn json_reply(status: u16, v: Value) -> Reply {
     response(
         status,
         "application/json",
@@ -77,7 +77,12 @@ pub(crate) fn valid_amount(text: &str, measure: &Value) -> bool {
     };
     let (precision, signed) = match measure["schema"].as_str() {
         Some("org.ozma.approved-budget/1") if scale <= 4 => (18 + scale, false),
-        Some("org.ozma.data.quantity/1") if measure["provenance"] == "committed-cell" => {
+        Some("org.ozma.data.quantity/1")
+            if matches!(
+                measure["provenance"].as_str(),
+                Some("committed-cell" | "publisher")
+            ) =>
+        {
             let (Some(p @ 1..=38), Some(s)) =
                 (measure["precision"].as_u64(), measure["signed"].as_bool())
             else {
@@ -308,7 +313,8 @@ pub fn dispatch(
                 if param("view") == Some("offers") {
                     let watch = composition["watchReadings"] == "prefer-owner"
                         && !bindings.iter().any(|b| {
-                            b["measure"]["freshness"].is_object()
+                            (b["measure"]["freshness"].is_object()
+                                && b["measure"]["provenance"] != "publisher")
                                 || b["id"].as_str().and_then(route).is_some()
                         });
                     let offers:Vec<_>=bindings.iter().map(|b|json!({"id":b["id"],"source":b["source"],"type":b["type"],"measure":b["measure"]})).collect();
@@ -369,6 +375,16 @@ pub fn dispatch(
                             .is_some_and(|ts| ts.iter().any(|t| t == id))
                 });
                 let mut complete = true;
+                let watchable = !bindings.iter().any(|b| {
+                    b["measure"]["freshness"].is_object()
+                        && b["measure"]["provenance"] != "publisher"
+                        && b["targets"]
+                            .as_array()
+                            .is_some_and(|ts| ts.iter().any(|t| t == id))
+                        && b["source"]
+                            .as_str()
+                            .is_some_and(|s| authorized.contains_key(s))
+                });
                 if let (Some("readings"), Some(since)) = (param("view"), param("since")) {
                     // Preserve binding order for identical cursors on both hosts.
                     let mut heads: Vec<(&str, Option<String>)> = Vec::new();
@@ -387,7 +403,7 @@ pub fn dispatch(
                         let scope = json!([user, source_id]).to_string();
                         let head=db.query_row("SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",[scope],|r|r.get(0)).optional().map_err(|_|503u16)?;
                         heads.push((source, head));
-                        if !timed
+                        if watchable
                             && routed.is_empty()
                             && composition["watchReadings"] == "prefer-owner"
                             && param("watch") == Some("1")
@@ -482,6 +498,10 @@ pub fn dispatch(
                             }
                         }
                         readings.push(reading);
+                        continue;
+                    }
+                    if b["type"] == "quantity" && b["measure"]["provenance"] == "publisher" {
+                        readings.push(crate::observations::read(&db, user, appid, &pin, b)?);
                         continue;
                     }
                     if let Some(order) = providers.filter(|_| b["type"] == "integer") {
@@ -593,10 +613,28 @@ pub fn dispatch(
                     readings.push(reading);
                 }
                 if let Some(base) = cursor.as_ref().filter(|_| timed) {
+                    if let Some(end) = readings
+                        .iter()
+                        .filter_map(|r| r["expiresAtMs"].as_u64())
+                        .min()
+                    {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_err(|_| 503u16)?
+                            .as_millis() as u64;
+                        observation.wait_ms =
+                            observation.wait_ms.min(end.saturating_sub(now).max(1));
+                    }
                     let stamps: Vec<_> = readings
                         .iter()
                         .filter(|r| r["measure"]["freshness"].is_object())
-                        .map(|r| json!([r["id"], r["observedAtMs"]]))
+                        .map(|r| {
+                            if r["measure"]["provenance"] == "publisher" {
+                                json!([r["id"], r["observedAtMs"], r["version"]])
+                            } else {
+                                json!([r["id"], r["observedAtMs"]])
+                            }
+                        })
                         .collect();
                     let current = format!(
                         "{:x}",
