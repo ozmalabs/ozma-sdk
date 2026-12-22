@@ -55,6 +55,9 @@ def _initialize(path):
         db.execute(
             "CREATE TABLE IF NOT EXISTS maintenance_requests (id TEXT PRIMARY KEY, descriptor TEXT NOT NULL, receipt TEXT NOT NULL)"
         )
+        db.execute(
+            "INSERT OR IGNORE INTO maintenance_metadata VALUES('installation',lower(hex(randomblob(32))))"
+        )
 
 
 def _credentials(path, handle, secret):
@@ -214,9 +217,13 @@ class _Handler(BaseHTTPRequestHandler):
                         "SELECT COUNT(*) FROM maintenance_requests"
                     ).fetchone()[0],
                 )
+                installation = db.execute(
+                    "SELECT value FROM maintenance_metadata WHERE key='installation'"
+                ).fetchone()[0]
             return self._respond(
                 200,
                 {
+                    "installation": installation,
                     "schema": "org.ozma.maintenance-provider/1",
                     "provider": "remote-ledger",
                     "operation": "record-service-request",

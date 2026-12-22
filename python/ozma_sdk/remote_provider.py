@@ -25,7 +25,7 @@ class RemoteLedger:
             config = json.loads(f.read(4097))
         if (
             not isinstance(config, dict)
-            or set(config) != {"pin", "origin", "secret"}
+            or set(config) - {"caPem"} != {"pin", "origin", "secret"}
             or not all(isinstance(v, str) for v in config.values())
             or config["pin"] != pin
             or not re.fullmatch("[0-9a-f]{64}", pin)
@@ -48,6 +48,13 @@ class RemoteLedger:
         ):
             raise ValueError("expected HTTPS origin or loopback")
         self.uri = uri
+        self.tls = {}
+        if "caPem" in config:
+            import ssl
+
+            if uri.scheme != "https":
+                raise ValueError("CA requires HTTPS")
+            self.tls["context"] = ssl.create_default_context(cadata=config["caPem"])
         self.origin = origin
         self._secret = config["secret"]
         self.pin = pin
@@ -63,7 +70,7 @@ class RemoteLedger:
             if self.uri.scheme == "https"
             else http.client.HTTPConnection
         )
-        conn = cls(self.uri.hostname, self.uri.port, timeout=5)
+        conn = cls(self.uri.hostname, self.uri.port, timeout=5, **self.tls)
         try:
             conn.request(
                 "POST",
@@ -101,6 +108,12 @@ class RemoteLedger:
 
     def capabilities(self):
         result = self._post("capabilities", {})
+        installation = result.pop("installation", None)
+        if not isinstance(installation, str) or not re.fullmatch(
+            "[0-9a-f]{64}", installation
+        ):
+            raise ValueError("invalid ledger identity")
+        self.installation = installation
         expected = dict(
             schema="org.ozma.maintenance-provider/1",
             provider="remote-ledger",

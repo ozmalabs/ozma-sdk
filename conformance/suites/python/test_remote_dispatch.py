@@ -84,7 +84,8 @@ def test_remote_python_and_native_share_receipt_ledger(tmp_path):
 
 
 @pytest.mark.parametrize("accepted", [True, False])
-def test_remote_stop_race(tmp_path, accepted):
+@pytest.mark.parametrize("native", [True, False])
+def test_remote_stop_race(tmp_path, accepted, native):
     from ozma_sdk.maintenance_dispatch import stop_remote
 
     scope, pin = prepare(tmp_path)
@@ -103,7 +104,36 @@ def test_remote_stop_race(tmp_path, accepted):
             grant(*scope, "control", True)
             with pytest.raises(ValueError):
                 stop_remote(*scope, config, pin, 3, 0)
-            receipt = stop_remote(*scope, config, pin, 3, 1)["receipt"]
+            if native:
+                binary = os.getenv("OZMA_NATIVE_DELIVERY") or pytest.skip(
+                    "native delivery required"
+                )
+                receipt = json.loads(
+                    subprocess.check_output(
+                        [
+                            binary,
+                            "dispatch",
+                            "stop-remote",
+                            scope[0],
+                            "--principal",
+                            scope[1],
+                            "--workspace",
+                            scope[2],
+                            "--binding",
+                            scope[3],
+                            "--remote",
+                            config,
+                            "--pin",
+                            pin,
+                            "--id",
+                            "3",
+                            "--revision",
+                            "1",
+                        ]
+                    )
+                )["receipt"]
+            else:
+                receipt = stop_remote(*scope, config, pin, 3, 1)["receipt"]
             assert receipt["status"] == ("accepted" if accepted else "cancelled")
             assert submit(d) == receipt
             return receipt
@@ -190,16 +220,67 @@ def test_https_provider(tmp_path, monkeypatch):
         check=True,
         capture_output=True,
     )
+    leaf = tmp_path / "leaf.pem"
+    csr = tmp_path / "leaf.csr"
+    ext = tmp_path / "ext"
+    ext.write_text(
+        "basicConstraints=critical,CA:FALSE\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"
+    )
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-new",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-subj",
+            "/CN=localhost",
+            "-keyout",
+            tmp_path / "leaf.key",
+            "-out",
+            csr,
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "openssl",
+            "x509",
+            "-req",
+            "-in",
+            csr,
+            "-CA",
+            cert,
+            "-CAkey",
+            key,
+            "-CAcreateserial",
+            "-out",
+            leaf,
+            "-days",
+            "1",
+            "-extfile",
+            ext,
+        ],
+        check=True,
+        capture_output=True,
+    )
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(cert, key)
+    ctx.load_cert_chain(leaf, tmp_path / "leaf.key")
     with Server(path, tls=ctx) as server:
         config = operator_file(tmp_path / "config", server.origin, secret, pin)
         with pytest.raises(subprocess.CalledProcessError):
             native_run(scope, config)
         with pytest.raises(ssl.SSLCertVerificationError):
             RemoteLedger(config, pin, 64).capabilities()
-        monkeypatch.setenv("SSL_CERT_FILE", str(cert))
-        assert run(*scope, RemoteLedger(config, pin, 64))[0]["state"] == "completed"
+        config.write_text(
+            json.dumps(dict(json.loads(config.read_text()), caPem=cert.read_text()))
+        )
+        assert (
+            RemoteLedger(config, pin, 64).capabilities()["provider"] == "remote-ledger"
+        )
+        assert native_run(scope, config)[0]["state"] == "completed"
 
 
 @pytest.mark.parametrize("native", [True, False])
@@ -248,7 +329,10 @@ def test_selection_and_full_ledger(tmp_path, native):
         assert sorted(j["state"] for j in jobs(*scope)) == ["completed", "pending"]
 
 
-@pytest.mark.parametrize("mode", ["session", "approval", "reconcile", "truncated"])
+@pytest.mark.parametrize(
+    "mode",
+    ["session", "approval", "reconcile", "truncated", "recover", "python-recover"],
+)
 def test_native_console(tmp_path, mode):
     from http.server import HTTPServer, BaseHTTPRequestHandler
 
@@ -287,6 +371,15 @@ def test_native_console(tmp_path, mode):
             assert json.loads(
                 self.rfile.read(int(self.headers["Content-Length"]))
             ) == dict(request=text, idempotency_key=op)
+            if self.path == "/api/runs/lookup":
+                return self.reply(
+                    dict(
+                        schema="ozagia.console.run_lookup.v1",
+                        accepted=True,
+                        session="b" * 32,
+                        acceptedAtMs=1234,
+                    )
+                )
             self.reply(
                 dict(
                     schema="ozagia.console.run_submit.v1",
@@ -313,6 +406,23 @@ def test_native_console(tmp_path, mode):
                 )
             )
             config.chmod(0o600)
+            if mode.endswith("recover"):
+                with sqlite3.connect(scope[0] / "host.sqlite") as db:
+                    db.execute(
+                        "UPDATE maintenance_jobs SET state='unknown',attempt=1,available=0"
+                    )
+                from ozma_sdk.maintenance_ozagia import OzagiaConsole
+
+                result = (
+                    run(*scope, OzagiaConsole(json.loads(config.read_text())))
+                    if mode == "python-recover"
+                    else native_run(scope, config, "--ozagia")
+                )[0]
+                assert (
+                    calls == ["/api/runs/lookup"]
+                    and result["receipt"]["reference"] == "b" * 32
+                )
+                return
             result = native_run(scope, config, "--ozagia")[0]
             assert result["state"] == (
                 "unknown" if mode == "truncated" else "completed"

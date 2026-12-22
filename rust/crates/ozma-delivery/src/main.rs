@@ -5,9 +5,12 @@ mod assets;
 mod dispatch;
 mod dispatch_cli;
 mod dispatch_remote;
+mod dispatch_stop;
 mod incidents;
 mod observations;
 mod pack;
+mod provider_server;
+mod provider_store;
 mod remote_worker;
 mod routes;
 mod service_ledger;
@@ -363,6 +366,20 @@ async fn process(
 }
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    let command = match args.get(1).map(String::as_str) {
+        Some("provider") => Some(provider_server::run(&args[2..])),
+        Some("dispatch") if args.get(2).is_some_and(|a| a == "stop-remote") => {
+            Some(dispatch_stop::run(&args[3..]))
+        }
+        _ => None,
+    };
+    if let Some(result) = command {
+        if let Err(e) = result {
+            eprintln!("{e}");
+            std::process::exit(2)
+        }
+        return;
+    }
     if args.get(1).is_some_and(|v| v == "dispatch")
         && args
             .get(2)

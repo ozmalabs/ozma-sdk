@@ -14,6 +14,7 @@ pub struct Remote {
     provider: String,
     pin: String,
     pub remaining: Option<u64>,
+    pub installation: String,
     origin: Option<String>,
     credential: Value,
 }
@@ -45,13 +46,21 @@ fn load(path: &Path) -> Result<Value, String> {
 }
 
 fn request(
+    ca: &Value,
     origin: &str,
     secret: &str,
     path: &str,
     body: &Value,
 ) -> Result<(u16, Option<Value>), String> {
     let raw = serde_json::to_vec(body).map_err(|_| "invalid request")?;
-    let a: ureq::Agent = ureq::Agent::config_builder()
+    let mut builder = ureq::Agent::config_builder();
+    if let Some(pem) = ca.as_str() {
+        use ureq::tls::{Certificate, RootCerts, TlsConfig};
+        let cert = Certificate::from_pem(pem.as_bytes()).map_err(|_| "invalid CA")?;
+        let roots = RootCerts::from([cert]);
+        builder = builder.tls_config(TlsConfig::builder().root_certs(roots).build());
+    }
+    let a: ureq::Agent = builder
         .proxy(None)
         .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(5)))
@@ -109,8 +118,16 @@ impl Remote {
         }
         let credential = load(config)?;
         let mut remaining = None;
+        let mut installation = String::new();
         let origin = if provider == "remote-ledger" {
-            if !exact(&credential, &["origin", "secret", "pin"]) || credential["pin"] != pin {
+            if !(exact(&credential, &["origin", "secret", "pin"])
+                || (exact(&credential, &["origin", "secret", "pin", "caPem"])
+                    && credential["caPem"].is_string()
+                    && credential["origin"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("https://"))))
+                || credential["pin"] != pin
+            {
                 return Err("invalid remote-ledger binding".into());
             }
             let o = credential["origin"].as_str().ok_or("invalid origin")?;
@@ -123,10 +140,17 @@ impl Remote {
             {
                 return Err("invalid secret".into());
             }
-            let (status, c) = request(o, s, "/provider/capabilities", &json!({}))?;
+            let (status, c) = request(
+                &credential["caPem"],
+                o,
+                s,
+                "/provider/capabilities",
+                &json!({}),
+            )?;
             if status != 200
                 || !c.as_ref().is_some_and(|v| {
-                    v.as_object().is_some_and(|m| m.len() == 7)
+                    v.as_object().is_some_and(|m| m.len() == 8)
+                        && v["installation"].as_str().is_some_and(valid_pin)
                         && v["schema"] == "org.ozma.maintenance-provider/1"
                         && v["provider"] == provider
                         && v["operation"] == "record-service-request"
@@ -138,6 +162,10 @@ impl Remote {
             {
                 return Err("remote provider capability mismatch".into());
             }
+            installation = c.as_ref().unwrap()["installation"]
+                .as_str()
+                .unwrap()
+                .to_owned();
             remaining = c.and_then(|v| v["remaining"].as_u64());
             if remaining > Some(capacity) {
                 return Err("invalid provider capacity".into());
@@ -169,30 +197,36 @@ impl Remote {
             provider: provider.into(),
             pin: pin.into(),
             remaining,
+            installation,
             origin,
             credential,
         })
     }
     pub fn lookup(&self, descriptor: &Value) -> Result<Option<Value>, String> {
-        self.call(descriptor, false)
+        self.call(descriptor, "lookup")
     }
     pub fn submit(&self, descriptor: &Value) -> Result<Value, String> {
-        self.call(descriptor, true)?
+        self.call(descriptor, "submit")?
             .ok_or_else(|| "missing provider receipt".into())
     }
-    fn call(&self, d: &Value, submit: bool) -> Result<Option<Value>, String> {
+    pub fn cancel(&self, d: &Value) -> Result<Value, String> {
+        if self.provider != "remote-ledger" {
+            return Err("unsupported cancellation".into());
+        }
+        self.call(d, "cancel")?
+            .ok_or_else(|| "missing decision".into())
+    }
+    fn call(&self, d: &Value, action: &str) -> Result<Option<Value>, String> {
+        let submit = action == "submit";
         if !valid_descriptor(d, &self.provider, &self.pin) {
             return Err("invalid maintenance descriptor".into());
         }
         if self.provider == "remote-ledger" {
             let (status, v) = request(
+                &self.credential["caPem"],
                 self.origin.as_deref().unwrap(),
                 self.credential["secret"].as_str().unwrap(),
-                if submit {
-                    "/provider/submit"
-                } else {
-                    "/provider/lookup"
-                },
+                &format!("/provider/{action}"),
                 d,
             )?;
             if status == 204 && !submit {
@@ -218,7 +252,15 @@ impl Remote {
             }
             return Ok(Some(v));
         }
-        ozagia_call(&self.credential, d, submit)
+        ozagia_call(&self.credential, d, submit, false)
+    }
+    pub fn recover(&self, d: &Value) -> Result<Option<Value>, String> {
+        match self.lookup(d)? {
+            None if self.provider == "ozagia-console" => {
+                ozagia_call(&self.credential, d, false, true)
+            }
+            other => Ok(other),
+        }
     }
 }
 
@@ -272,7 +314,7 @@ fn valid_receipt(v: &Value, d: &Value) -> bool {
         && v["acceptedAtMs"].as_u64().is_some_and(|n| n > 0)
 }
 
-fn ozagia_call(b: &Value, d: &Value, submit: bool) -> Result<Option<Value>, String> {
+fn ozagia_call(b: &Value, d: &Value, submit: bool, recover: bool) -> Result<Option<Value>, String> {
     // Deliberately use only loopback and the same cookie/origin contract as the Python bridge.
     let port = b["port"].as_u64().unwrap();
     let token = b["token"].as_str().unwrap();
@@ -282,7 +324,9 @@ fn ozagia_call(b: &Value, d: &Value, submit: bool) -> Result<Option<Value>, Stri
         .timeout_global(Some(Duration::from_secs(8)))
         .build()
         .into();
-    let path = if submit {
+    let path = if recover {
+        "/api/runs/lookup"
+    } else if submit {
         "/api/runs/submit"
     } else {
         "/api/runs/requests"
@@ -291,7 +335,7 @@ fn ozagia_call(b: &Value, d: &Value, submit: bool) -> Result<Option<Value>, Stri
     let body = json!({"request":text,"idempotency_key":d["id"]});
     let raw = serde_json::to_vec(&body).map_err(|_| "invalid request")?;
     let url = format!("http://127.0.0.1:{port}{path}");
-    let sent = if submit {
+    let sent = if submit || recover {
         agent
             .post(url)
             .header("Cookie", &format!("ozagia_console={token}"))
@@ -326,7 +370,12 @@ fn ozagia_call(b: &Value, d: &Value, submit: bool) -> Result<Option<Value>, Stri
     if v.to_string().contains(token) {
         return Err("secret reflected by Ozagia".into());
     }
-    let (reference, stamp) = if !submit {
+    let (reference, stamp) = if recover {
+        if v["schema"] != "ozagia.console.run_lookup.v1" || v["accepted"] != true {
+            return Ok(None);
+        }
+        (&v["session"], v["acceptedAtMs"].clone())
+    } else if !submit {
         if v["schema"] != "ozagia.console.run_requests.v1"
             || v["truncated"] != false
             || !v["project"].is_object()

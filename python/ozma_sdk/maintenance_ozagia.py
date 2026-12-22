@@ -59,6 +59,23 @@ class OzagiaConsole:
             raise OSError("uncertain or malformed Ozagia receipt")
         return value
 
+    def recover(self, descriptor):
+        receipt = self.lookup(descriptor["id"])
+        if receipt is not None:
+            return receipt
+        result = invoke(self.binding, "lookup", self._payload(descriptor))
+        body = result.get("body")
+        if (
+            result.get("status") != 200
+            or not isinstance(body, dict)
+            or body.get("schema") != "ozagia.console.run_lookup.v1"
+            or body.get("accepted") is not True
+        ):
+            return None
+        return self._accepted(
+            descriptor["id"], body.get("session"), body.get("acceptedAtMs")
+        )
+
     def lookup(self, operation_id):
         if (
             not isinstance(operation_id, str)
@@ -146,16 +163,20 @@ class OzagiaConsole:
             raise ValueError("invalid maintenance operation descriptor")
         if self.binding.get("execute") is not True:
             raise PermissionError("explicit execute=True required")
+        return self._submit_payload(descriptor)
+
+    def _payload(self, descriptor):
         request = (
             "Please review this service request and record it for human review. "
             "Do not perform, recommend, or initiate any repair. "
             f"Maintenance job {descriptor['job']}; operation {descriptor['id']}."
         )
-        result = invoke(
-            self.binding,
-            "submit",
-            {"request": request, "idempotency_key": descriptor["id"]},
-        )
+        return {"request": request, "idempotency_key": descriptor["id"]}
+
+    def _submit_payload(self, descriptor):
+        payload = self._payload(descriptor)
+        request = payload["request"]
+        result = invoke(self.binding, "submit", payload)
         if not isinstance(result, dict) or result.get("status") not in (200, 201):
             raise OSError("uncertain Ozagia submission")
         body = result.get("body")

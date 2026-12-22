@@ -12,6 +12,7 @@ ROUTES = {
     "requests": ("GET", "/api/runs/requests", set()),
     "run": ("GET", "/api/runs/session", {"id"}),
     "preview": ("POST", "/api/runs/preview", {"request", "idempotency_key"}),
+    "lookup": ("POST", "/api/runs/lookup", {"request", "idempotency_key"}),
     "submit": ("POST", "/api/runs/submit", {"request", "idempotency_key"}),
     "cancel": ("POST", "/api/runs/cancel", {"session"}),
 }
@@ -29,7 +30,7 @@ def invoke(binding, operation, args):
         ):
             raise ValueError
         path += "?id=" + args["id"]
-    if operation in ("preview", "submit"):
+    if operation in ("preview", "submit", "lookup"):
         request, key = args["request"], args["idempotency_key"]
         if not isinstance(request, str) or not 1 <= len(request) <= 8000:
             raise ValueError

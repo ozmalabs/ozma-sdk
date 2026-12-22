@@ -169,6 +169,15 @@
       const perms = new Set(data.permissions || []),
         can = (p) => perms.has(p);
       if (tab === "Queue") {
+        const overview = data.provider_overview;
+        if (overview) {
+          body.append(el("h2", "Provider queues"));
+          body.append(table(overview.queues || [], [["Workspace", x => x.workspace], ["Binding", x => x.binding], ["Provider", x => x.provider], ["State", x => x.state], ["Count", x => x.count]]));
+          body.append(el("h2", "Active scoped workers"));
+          body.append(table(overview.workers || [], [["Workspace", x => x.workspace], ["Binding", x => x.binding], ["Active", x => x.active]]));
+          body.append(el("h2", "Provider receipts"));
+          body.append(table(overview.receipts || [], [["Workspace", x => x.workspace], ["Binding", x => x.binding], ["Count", x => x.count]]));
+        }
         const items = data.items || [];
         if (items.length)
           body.append(

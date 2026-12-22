@@ -270,6 +270,28 @@ def _authority(db, scope):
     return row, json.loads(row["policy"])
 
 
+def _bind(db, key, provider):
+    db.execute("BEGIN IMMEDIATE")
+    current, _ = _authority(db, (key[0], key[1], key[3]))
+    if current["pin"] != key[2]:
+        raise PermissionError("changed authority")
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS dispatch_installations(name TEXT,workspace TEXT,pin TEXT,binding TEXT,installation TEXT NOT NULL,PRIMARY KEY(name,workspace,pin,binding)) WITHOUT ROWID"
+    )
+    db.execute(
+        "INSERT OR IGNORE INTO dispatch_installations VALUES(?,?,?,?,?)",
+        (*key, provider.installation),
+    )
+    if (
+        db.execute(
+            "SELECT installation FROM dispatch_installations WHERE " + KEY, key
+        ).fetchone()[0]
+        != provider.installation
+    ):
+        raise ValueError("provider installation changed")
+    db.commit()
+
+
 def run(root, principal, workspace, binding, provider):
     """One bounded pass. Unknown outcomes only permit lookup, never resubmission."""
     scope = (principal, workspace, binding)
@@ -288,6 +310,8 @@ def run(root, principal, workspace, binding, provider):
             raise ValueError("incompatible provider")
         if policy["provider"] == "remote-ledger" and provider.pin != key[2]:
             raise ValueError("provider pin mismatch")
+        if policy["provider"] == "remote-ledger":
+            _bind(db, key, provider)
         if (
             policy["provider"] == "ozagia-console"
             and provider.binding.get("execute") is not True
@@ -352,6 +376,8 @@ def run(root, principal, workspace, binding, provider):
             try:
                 if policy["provider"] in ("local-ledger", "remote-ledger"):
                     receipt = provider.lookup(desc["id"], descriptor=desc)
+                elif unknown and policy["provider"] == "ozagia-console":
+                    receipt = provider.recover(desc)
                 else:
                     receipt = provider.lookup(desc["id"])
                 if receipt is None and not unknown:
@@ -454,6 +480,7 @@ def stop_remote(root, principal, workspace, binding, config, pin, job, revision)
         )
         remote = RemoteLedger(config, pin, policy["receiptCapacity"])
         remote.capabilities()
+        _bind(db, target[:4], remote)
         check()
         receipt = remote.cancel(desc)
         db.execute("BEGIN IMMEDIATE")

@@ -31,6 +31,15 @@ struct Policy {
     batch: u64,
 }
 
+pub fn authorize(
+    db: &Connection,
+    scope: [&str; 3],
+    pin: &str,
+    role: &str,
+) -> Result<Value, String> {
+    let raw:String=db.query_row("SELECT policy FROM dispatch_allowed WHERE name=? AND workspace=? AND binding=? AND pin=? AND role=?",[scope[0],scope[1],scope[2],pin,role],|r|r.get(0)).map_err(|_|"dispatch denied")?;
+    serde_json::from_str(&raw).map_err(|_| "invalid policy".into())
+}
 fn authority(db: &Connection, scope: [&str; 3]) -> Result<Policy, String> {
     let (pin,lease,retry,raw):(String,u64,u64,String)=db.query_row(
         "SELECT pin,lease_ms,retry_ms,policy FROM dispatch_allowed WHERE role='execute' AND name=? AND workspace=? AND binding=?",scope,
@@ -77,6 +86,35 @@ fn valid(receipt: &Value, id: &str, provider: &str) -> bool {
         && receipt["acceptedAtMs"].as_i64().is_some_and(|t| t > 0)
 }
 
+pub fn bind(
+    db: &mut Connection,
+    scope: [&str; 3],
+    pin: &str,
+    remote: &crate::dispatch_remote::Remote,
+) -> Result<(), String> {
+    let tx = db.transaction_with_behavior(Immediate).map_err(storage)?;
+    if authority(&tx, scope)?.pin != pin {
+        return Err("changed authority".into());
+    }
+    tx.execute("CREATE TABLE IF NOT EXISTS dispatch_installations(name TEXT,workspace TEXT,pin TEXT,binding TEXT,installation TEXT NOT NULL,PRIMARY KEY(name,workspace,pin,binding)) WITHOUT ROWID",[]).map_err(storage)?;
+    tx.execute(
+        "INSERT OR IGNORE INTO dispatch_installations VALUES(?,?,?,?,?)",
+        [scope[0], scope[1], pin, scope[2], &remote.installation],
+    )
+    .map_err(storage)?;
+    let saved: String = tx
+        .query_row(
+            &format!("SELECT installation FROM dispatch_installations WHERE {KEY}"),
+            [scope[0], scope[1], pin, scope[2]],
+            |r| r.get(0),
+        )
+        .map_err(storage)?;
+    if saved != remote.installation {
+        return Err("provider installation changed".into());
+    }
+    tx.commit().map_err(storage)
+}
+
 fn pass(
     db: &mut Connection,
     scope: [&str; 3],
@@ -104,6 +142,12 @@ fn pass(
     let mut results = Vec::new();
     let mut previous = 0u64;
     let mut budget = remote.as_ref().and_then(|r| r.remaining);
+    if let Some(r) = remote
+        .as_ref()
+        .filter(|_| policy.provider == "remote-ledger")
+    {
+        bind(db, scope, pin, r)?;
+    }
     for _ in 0..policy.batch {
         let tx = db.transaction_with_behavior(Immediate).map_err(storage)?;
         if &authority(&tx, scope)? != policy {
@@ -135,6 +179,7 @@ fn pass(
         tx.commit().map_err(storage)?;
         let descriptor = json!({"schema":"org.ozma.maintenance-operation/1","operation":"record-service-request","provider":policy.provider,"evidence":"accepted","pin":pin,"job":id,"id":op});
         let lookup = match &remote {
+            Some(r) if unknown => r.recover(&descriptor),
             Some(r) => r.lookup(&descriptor),
             None => ledger.as_ref().unwrap().lookup(&descriptor),
         };

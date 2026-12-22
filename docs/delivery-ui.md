@@ -869,6 +869,64 @@ Neither command can stop an Ozagia session or undo an accepted maintenance reque
 Cancellation records consume capacity. When a provider advertises zero free
 slots the dispatcher still reconciles uncertain work and defers new submissions.
 
+### Native provider installation and recovery
+
+The native binary can own the same private remote ledger as the Python service.
+Use an operator-owned directory. Keep the issued secret outside application
+packages, web responses and logs. The command below creates a new credential;
+for rotation use a fresh output filename and revoke the old handle only after
+the replacement works.
+
+```bash
+umask 077
+ozma-delivery provider issue service.sqlite "$PIN" --ttl 3600 --capacity 64 > new-credential.json
+ozma-delivery provider status service.sqlite
+ozma-delivery provider serve service.sqlite --port 18771
+```
+
+The server prints its loopback origin on startup. Use port 0 for an ephemeral
+port. For cross-machine access terminate TLS at a trusted reverse proxy. The
+optional `caPem` field in the private HTTPS client configuration contains one
+PEM CA certificate and replaces the default trust roots for this binding.
+The client still checks the server name. The 4096-byte configuration limit
+includes this field. A native client can also initiate cancellation:
+
+```bash
+ozma-delivery dispatch stop-remote "$ROOT" --principal alice \
+  --workspace freezer-dispatch --binding excursion --remote site.json \
+  --pin "$PIN" --id 3 --revision 1
+ozma-delivery provider revoke service.sqlite "$OLD_HANDLE"
+```
+
+**Upgrade provider and dispatcher together.** Capabilities now include a
+random `installation` identifier persisted in the ledger. The first compatible
+dispatch binds the owner's principal, workspace, package pin and binding to
+that ID. Verify the original ledger before the first upgraded pass, including
+for existing queues. A changed address or credential can still reach the same
+ledger. A different installation fails before claiming work. This check assumes
+a trusted endpoint and cannot distinguish cloned or rolled-back databases.
+
+The native Administration application's Queue tab reports grouped states,
+worker credential counts and receipt counts. `provider status` reports storage,
+capacity and credential counts without revealing secrets. Credentials remain
+under local operator control. Copy evidence on demand with:
+
+```bash
+python -m ozma_sdk.provider_replica service.sqlite evidence.sqlite
+```
+
+This validates and copies accepted and cancelled decisions without credentials.
+Repeat against the same destination to append new decisions. Divergent history
+or a changed installation aborts the transaction. This offline copy is for
+inspection; keep a separate consistent backup of the authoritative database.
+No automatic promotion or live failover is supported.
+
+For unknown Ozagia operations, both clients check visible approvals and can
+then use `POST /api/runs/lookup` on a compatible Ozagia Console. The console
+checks actor, project, exact request and target, and verifies the turn with
+the agent service. Recovery depends on the retained idempotency window and
+current authority. Missing evidence leaves the operation unknown.
+
 ### Run a worker without Python
 
 After package admission and grant provisioning, the same release binary that

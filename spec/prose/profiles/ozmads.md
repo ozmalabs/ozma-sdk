@@ -314,7 +314,10 @@ expiring and revocable, scoped to the package pin. Protocol versions are carried
 in the capability, operation and evidence schemas.
 
 * `/provider/capabilities` takes `{}` and returns the provider advertisement
-  plus `pin`, `capacity` and `remaining`. Require exact scope and capacity;
+  plus `pin`, `capacity`, `remaining` and `installation` (persistent random
+  64-character lowercase hex ledger identifier). Persist this identity on first
+  authorized dispatch per principal, workspace, pin and binding. Reject changes
+  before claiming or cancelling work. Require exact scope and capacity;
   remaining is a snapshot, not a reservation.
 * `/provider/lookup`, `/provider/submit` and `/provider/cancel` take the full
   operation descriptor. Use the same canonical reference rule as local ledgers.

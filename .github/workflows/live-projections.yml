@@ -37,6 +37,9 @@ on:
       - 'conformance/suites/python/test_remote_dispatch.py'
       - 'conformance/suites/python/test_dispatch_admin.py'
       - 'python/ozma_sdk/provider_service.py'
+      - 'python/ozma_sdk/provider_replica.py'
+      - 'conformance/suites/python/test_native_provider.py'
+      - 'conformance/suites/python/test_provider_overview.py'
       - 'python/ozma_sdk/remote_provider.py'
       - 'python/ozma_sdk/maintenance_*.py'
       - 'examples/delivery/temperature-dispatch.json'
@@ -112,6 +115,9 @@ on:
       - 'conformance/suites/python/test_remote_dispatch.py'
       - 'conformance/suites/python/test_dispatch_admin.py'
       - 'python/ozma_sdk/provider_service.py'
+      - 'python/ozma_sdk/provider_replica.py'
+      - 'conformance/suites/python/test_native_provider.py'
+      - 'conformance/suites/python/test_provider_overview.py'
       - 'python/ozma_sdk/remote_provider.py'
       - 'python/ozma_sdk/maintenance_*.py'
       - 'examples/delivery/temperature-dispatch.json'
@@ -181,7 +187,7 @@ jobs:
         env:
           PYTHONPATH: python
           OZMA_NATIVE_DELIVERY: ${{ github.workspace }}/rust/target/release/ozma-delivery
-        run: python -m pytest -q conformance/suites/python/test_remote_dispatch.py conformance/suites/python/test_dispatch_admin.py
+        run: python -m pytest -q conformance/suites/python/test_remote_dispatch.py conformance/suites/python/test_dispatch_admin.py conformance/suites/python/test_native_provider.py conformance/suites/python/test_provider_overview.py
       - name: Run delivery tests
         env:
           PYTHONPATH: python

@@ -75,7 +75,10 @@ provider acceptance followed by owner rollback, and descriptor mismatches.
 `test_remote_dispatch.py` covers independent ledger credentials, interrupted
 acceptance and cancellation, retained controls and console-format native fixtures.
 Remote ledger cancellation prevents a future registration when it wins the race.
-Live Ozagia validation, direct-session receipt lookup, interruption of accepted
+`test_native_provider.py` covers independent native hosting, binding continuity,
+abrupt process restart and offline evidence replication. Direct-session lookup
+requires a compatible console and a retained, independently confirmed turn.
+Live Ozagia validation, interruption of accepted
 external work and constrained ARM storage endurance remain open. Timer-driven
 incidents, external dispatch, raw history queries and trends remain open.
 Timed quantities enforce declared age and quality
