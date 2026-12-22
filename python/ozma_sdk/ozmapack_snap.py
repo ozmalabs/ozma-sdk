@@ -103,18 +103,20 @@ def _capture(source, destination, verify):
         _run(['unsquashfs', '-s', str(image)], timeout=30)
         report = _inspect(image, None)
         doc = report['declarations']
-        commands = []
-        if (doc.get('confinement', 'strict') == 'strict' and not
-                any(field in doc for field in ('base', 'hooks', 'layout', 'plugs', 'slots', 'environment', 'assumes'))):
-            commands = sorted({app['command'] for app in doc['apps'].values()
-                               if set(app) == {'command'} and isinstance(app['command'], str)
-                               and re.fullmatch(r'bin/[a-zA-Z0-9][a-zA-Z0-9._-]*', app['command'])})
+        from .ozmapack_snap_base import validated_commands, validated_chains
+        commands = validated_commands(doc)
+        chains = validated_chains(doc)
         stage = Path(tmp) / 'snapshot'
         with Package.create(stage) as pack:
             with pack.workspace(expected=pack.head) as w, image.open('rb') as stream:
                 w.put(RESOURCE, stream, kind='org.ozma.snap/1', metadata={
-                    'guest_commands': commands if 'store' in provenance and
-                    set(doc['architecture']) & {'all', 'x86_64'} else []})
+                    'guest_commands': commands if ('store' in provenance and not doc.get('base') and
+                    set(doc['architecture']) & {'all', 'x86_64'}) else [],
+                    'guest_chains': chains if ('store' in provenance and
+                    set(doc['architecture']) & {'all', 'x86_64'}) else {},
+                    'guest_base': doc['base'] if ('store' in provenance and
+                    isinstance(doc.get('base'), str) and chains and
+                    set(doc['architecture']) & {'all', 'x86_64'}) else None})
             report['generation'] = pack.head
         report['source_sha256'] = digest.hexdigest()
         if 'store' in provenance and provenance['store']['name'] != report['source_name']:

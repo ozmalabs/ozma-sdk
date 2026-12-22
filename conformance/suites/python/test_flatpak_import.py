@@ -95,6 +95,10 @@ def test_signed_local_repository(tmp_path):
     extended_report = import_app(repo, extended, ref=ref, commit=commit, keyring=key,
                                  runtime_commit=pin, extension_commits={extension_ref: extension_pin})
     assert extended_report['extension_closure'][0]['commit'] == extension_pin
+    projected = tmp_path / 'with-extension'
+    stage(extended, extended_report['generation'], projected, 'flatpak', 'bin/viewer',
+          extensions=['org.example.Extension'])
+    assert (projected / 'app/extensions/example/data').read_bytes() == b'extension'
     with Package.open(extended) as pack:
         assert pack.head == extended_report['generation']
         item = pack.resolve('compat:flatpak-extension/org.example.Extension', at=pack.head)

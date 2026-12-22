@@ -60,7 +60,9 @@ alone cannot demonstrate how it was imported or whether it is still current.
   `files/` are projected into `app/` and `usr/`. The app and runtime together
   may contain up to 8192 projected entries and 64 MiB of payload. The nested
   runtime pack is separately limited to 64 MiB. Symlinks, special files and
-  unsupported names fail staging. Extensions remain inert.
+  unsupported names fail staging. `extensions=[NAME, ...]` selects up to eight
+  direct app extensions from the approved pack. Each must declare a fresh
+  directory under `extensions/`; the combined projection shares the limits.
 * `snap` stages a `compat:snap` image up to 64 MiB as `image.snap`. Only new
   Store imports can list eligible simple `bin/NAME` commands in the pinned
   resource metadata. The development subset excludes classic/devmode, base
@@ -68,7 +70,26 @@ alone cannot demonstrate how it was imported or whether it is still current.
   Older packs need a fresh authenticated import. Extraction belongs inside
   the disposable guest. The SDK does not mount or launch the image.
 
-The existing AppImage API remains separate:
+For strict Store snaps with a base and relative `bin/` chains, use
+`ozmapack_snap_base.stage_extended(pack, head, root, command, base=...)`.
+Supply `pack_path`, `generation`, `expected_name`, `expected_snap_id` and
+`assertions` for the base. The importer records the chain and declared base.
+Staging verifies the base against Store assertions and publishes both images
+(128 MiB each maximum) together. The returned argv is guest-only.
+
+### Signed graphical runtime
+
+Call `ozmapack_runtime.capture(pack, trusted_tree, version=..., profile=...,
+arch='x86_64', private_key=...)` on a stable operator-controlled source tree.
+Distribute the resulting OzmaPack and retain its **new** generation separately.
+The Ed25519 signature covers the prior generation, identity, file modes,
+sizes and payload digests. Consumers must check `pack.verify(expected=head)`
+and call `stage(pack, new_directory, at=head, public_key=..., version=...,
+profile=..., arch='x86_64')` using an independently provisioned key. No
+freshness or rollback policy is implied. The current implementation buffers
+the payload in memory (4096 files, 256 MiB per file, 1 GiB total).
+
+### AppImage staging
 
 `stage_guest_image(pack, destination, generation=..., sha256=...,
 architecture=..., max_bytes=...)` restores a non-executable copy into a
@@ -99,9 +120,10 @@ trusted policy. Its keyring digest identifies the authorized set of repository
 keys, not a specific upstream author. The report is not a signed credential.
 
 This path accepts neither bundle files nor remote URLs. It does not enforce
-repository freshness, retain OSTree signatures in the converted tree, fetch
-runtime or extension commits, or authorize execution. `closure_verified` stays
-false. Run `PYTHONPATH=python python3 -m pytest conformance/suites/python/test_flatpak_import.py`
+repository freshness, retain OSTree signatures in the converted tree,
+authorize execution or resolve recursive dependencies. Supply `runtime_commit`
+and optional `extension_commits` to pin direct dependencies. Without a runtime
+pin `closure_verified` remains false. Run `PYTHONPATH=python python3 -m pytest conformance/suites/python/test_flatpak_import.py`
 with `flatpak`, `ostree` and `gpg` installed for the signed repository fixture.
 
 ## Remaining verified import design

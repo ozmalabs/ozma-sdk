@@ -19,7 +19,7 @@ def _path(value):
     return value
 
 
-def stage(pack_path, generation, root, ecosystem, command):
+def stage(pack_path, generation, root, ecosystem, command, *, extensions=()):
     """Project an exact pack head into a new directory owned by the caller.
 
     The caller must independently approve the importer result and executable.
@@ -29,6 +29,10 @@ def stage(pack_path, generation, root, ecosystem, command):
     if ecosystem not in ('flatpak', 'snap') or not generation:
         raise ValueError('expected ecosystem and generation')
     command = _path(command)
+    if (not isinstance(extensions, (list, tuple)) or len(extensions) > 8 or
+            any(not isinstance(n, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+', n) for n in extensions)
+            or len(set(extensions)) != len(extensions) or (extensions and ecosystem != 'flatpak')):
+        raise ValueError('invalid extension selection')
     root = Path(root)
     if root.exists() or root.is_symlink():
         raise ValueError('expected a new empty guest root')
@@ -72,7 +76,8 @@ def stage(pack_path, generation, root, ecosystem, command):
             executable = '/tmp/snap/' + command
         else:
             project(pack, tree / 'app')
-            app = inspect(pack, generation, 'flatpak')['declarations']['Application']
+            declarations = inspect(pack, generation, 'flatpak')['declarations']
+            app = declarations['Application']
             if (command != 'bin/' + app.get('command', '') or
                     not re.fullmatch(r'[A-Za-z0-9_.-]+/x86_64/[A-Za-z0-9_.-]+', app.get('runtime', ''))):
                 raise ValueError('undeclared or incompatible Flatpak command')
@@ -84,6 +89,23 @@ def stage(pack_path, generation, root, ecosystem, command):
             with Package.open(path) as runtime:
                 runtime.verify(expected=runtime.head)
                 project(runtime, tree / 'usr')
+            # Each extension needs an explicit app-owned directory in the signed
+            # metadata. Never overlay existing files, libraries or launchers.
+            for index, name in enumerate(extensions):
+                section = declarations.get('Extension ' + name, {})
+                directory = _path(section.get('directory'))
+                if not directory.startswith('extensions/'):
+                    raise ValueError('unsupported extension destination')
+                destination = tree / 'app' / directory
+                destination.mkdir(parents=True, exist_ok=False)
+                item = pack.resolve('compat:flatpak-extension/' + name, at=generation)
+                if item.kind != 'org.ozma.ozmapack/1' or not 0 < item.size <= MAX_BYTES:
+                    raise ValueError('invalid guest extension')
+                extension = Path(work) / f'extension-{index}.pack'
+                item.restore(extension)
+                with Package.open(extension) as bundle:
+                    bundle.verify(expected=bundle.head)
+                    project(bundle, destination)
             executable = '/app/' + command
             entry = tree / executable[1:]
             if not entry.is_file() or not entry.stat().st_mode & 0o111 or not (tree / 'usr').is_dir():
