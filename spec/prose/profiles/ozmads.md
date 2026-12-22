@@ -45,7 +45,7 @@ Measurement profiles add quantity, unit identifier, axes, coordinate reference, 
 ### Committed decimal quantities
 
 `org.ozma.data.quantity/1` is a narrow, read-only workspace profile. The
-[descriptor](../../schemas/display/workspace-offers-v1.schema.json#/$defs/quantity)
+[descriptor](../../schemas/display/workspace-offers-v1.schema.json) (`$defs.quantity`)
 is embedded in a `quantity` binding and covered by its package pin. Author and
 consumer MUST agree on every descriptor field. The versioned `quantity` name
 defines meaning in the parties' agreed vocabulary. `unit` and `scope` are
