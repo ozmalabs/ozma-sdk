@@ -14,3 +14,9 @@ trust status. Operators are responsible for obtaining and pinning the key throug
 their own trusted process. Snap metadata and architecture are untrusted package
 declarations, not runtime validation. No execution or compatibility guarantee is
 made.
+
+`import_store_snap` accepts a local Store assertion stream and independently
+pinned name and Snap ID. It uses the [snapd helper](../../tools/snap-assertions/README.md)
+to check the assertion chain, revision digest, size and declaration before
+inspecting the same staged bytes. The `store` result identifies the verified
+revision and publisher account. This second path also produces an inert pack.

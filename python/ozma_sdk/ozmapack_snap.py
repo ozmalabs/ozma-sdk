@@ -65,7 +65,7 @@ def _inspect(image, generation):
         raise ValueError('missing or invalid snap architecture')
     aliases = {'amd64': 'x86_64', 'arm64': 'aarch64', 'i386': 'i686', 'armhf': 'armv7l'}
     normalized = sorted(set(aliases.get(x, x) for x in arches))
-    if not normalized or any(x not in {'x86_64', 'aarch64', 'i686', 'armv7l'} for x in normalized):
+    if normalized != ['all'] and (not normalized or any(x not in {'x86_64', 'aarch64', 'i686', 'armv7l'} for x in normalized)):
         raise ValueError('unsupported snap architecture')
     return dict(schema='org.ozma.compat-inventory/1', ecosystem='snap', source_name=name,
                 generation=generation, metadata_sha256=hashlib.sha256(raw).hexdigest(),
@@ -74,6 +74,21 @@ def _inspect(image, generation):
 
 def import_snap(source, signature, keyring, destination, *, fingerprint):
     """Authenticate and preserve a Snap byte-for-byte; never mount or execute it."""
+    def verify(image):
+        _verify_signature(image, Path(signature), Path(keyring), fingerprint)
+        return {'signature_fingerprint': fingerprint.upper()}
+    return _capture(source, destination, verify)
+
+
+def import_store_snap(source, assertions, destination, *, expected_name, expected_snap_id, helper=None):
+    from .ozmapack_assertions import verify_snap_assertions
+    def verify(image):
+        return {'store': verify_snap_assertions(image, assertions, expected_name=expected_name,
+                                               expected_snap_id=expected_snap_id, helper=helper)}
+    return _capture(source, destination, verify)
+
+
+def _capture(source, destination, verify):
     dest = Path(destination)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         image = Path(tmp).resolve() / 'snap'
@@ -84,7 +99,7 @@ def import_snap(source, signature, keyring, destination, *, fingerprint):
                     raise ValueError('Snap too large')
                 digest.update(chunk)
                 out.write(chunk)
-        _verify_signature(image, Path(signature), Path(keyring), fingerprint)
+        provenance = verify(image)
         _run(['unsquashfs', '-s', str(image)], timeout=30)
         stage = Path(tmp) / 'snapshot'
         with Package.create(stage) as pack:
@@ -92,7 +107,9 @@ def import_snap(source, signature, keyring, destination, *, fingerprint):
                 w.put(RESOURCE, stream, kind='org.ozma.snap/1')
             report = _inspect(image, pack.head)
         report['source_sha256'] = digest.hexdigest()
-        report['signature_fingerprint'] = fingerprint.upper()
+        if 'store' in provenance and provenance['store']['name'] != report['source_name']:
+            raise ValueError('Snap metadata disagrees with Store declaration')
+        report.update(provenance)
         os.link(stage, dest)
         return report
 

@@ -18,3 +18,12 @@ This is a single declared runtime closure, not recursive dependency resolution.
 It does not establish publisher trust beyond the host-provided keyring, prove
 that runtime code is safe, or provide Flatpak installation, sandboxing, updates
 or activation. Without `runtime_commit`, runtime closure remains unverified.
+
+Hosts may additionally pass `extension_commits`, a mapping from each full
+`runtime/NAME/ARCH/BRANCH` extension ref to its exact pinned OSTree commit. Each
+extension must be declared by an `[Extension NAME]` group in enrolled signed
+application or pinned runtime metadata, match the application's architecture,
+identify that owner in `[ExtensionOf] ref`, use the declared `version` or owner branch,
+and pass the same enrolled signature, ref and pin checks. The verified extension
+is stored as an inert nested OzmaPack snapshot. Undeclared extensions are rejected;
+an empty or omitted mapping opts out of extension resolution.

@@ -1,11 +1,28 @@
 import hashlib
+import os
+from pathlib import Path
 import shutil
 import subprocess
 
 import pytest
 
-from ozma_sdk.ozmapack_snap import import_snap
+from ozma_sdk.ozmapack_snap import import_snap, import_store_snap
 from ozma_sdk.ozmapack import Package
+
+
+@pytest.mark.skipif(not os.getenv('OZMA_STORE_FIXTURE'), reason='requires downloaded hello-world_29 and snapd helper')
+def test_store_import(tmp_path):
+    base = Path(os.environ['OZMA_STORE_FIXTURE'])
+    source, bundle = base.with_suffix('.snap'), base.with_suffix('.assert')
+    pins = dict(expected_name='hello-world', expected_snap_id='buPKUD3TKqCOgLEjjHx5kSiCpIs5cMuQ')
+    result = import_store_snap(source, bundle, tmp_path / 'good', **pins)
+    assert result['store']['revision'] == 29 and result['grants'] == []
+    changed = tmp_path / 'changed'
+    changed.write_bytes(source.read_bytes() + b'!')
+    for image, expected in [(changed, pins), (source, dict(pins, expected_name='other'))]:
+        with pytest.raises(ValueError):
+            import_store_snap(image, bundle, tmp_path / 'bad', **expected)
+        assert not (tmp_path / 'bad').exists()
 
 
 @pytest.mark.skipif(not all(shutil.which(x) for x in ('gpg', 'gpgv', 'mksquashfs', 'unsquashfs')),

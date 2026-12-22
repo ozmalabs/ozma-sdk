@@ -16,7 +16,7 @@ from .ozmapack_backup import backup
 
 
 def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None,
-               runtime_commit=None):
+               runtime_commit=None, extension_commits=None):
     """The host supplies the approved full ref, commit and enrolled public keys."""
     if not re.fullmatch(r'app/[A-Za-z0-9_.-]+/[A-Za-z0-9_]+/[A-Za-z0-9_][A-Za-z0-9_.-]*', ref):
         raise ValueError('expected full Flatpak application ref')
@@ -99,6 +99,65 @@ def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None
                 inventory['generation'] = app_pack.head
                 app_pack.verify(expected=app_pack.head)
             inventory['runtime_closure'] = dict(ref=runtime_ref, commit=runtime_commit, generation=generation)
+        if extension_commits is not None:
+            if not isinstance(extension_commits, dict):
+                raise ValueError('extension_commits must be a mapping')
+            declarations = {}
+            owners = [(ref, inventory['declarations'])]
+            if runtime_commit is not None:
+                owners.append((runtime_ref, cfg))
+            for owner, parser in owners:
+                for section in parser:
+                    match = re.fullmatch(r'Extension ([A-Za-z0-9_.-]+)', section)
+                    if match:
+                        branch = parser[section].get('version', owner.split('/')[-1])
+                        declarations.setdefault((match.group(1), branch), set()).add(owner)
+            resolved = []
+            names = set()
+            for extension_ref, extension_commit in extension_commits.items():
+                if not isinstance(extension_ref, str) or not isinstance(extension_commit, str):
+                    raise ValueError('invalid extension pin')
+                parts = extension_ref.split('/')
+                if (len(parts) != 4 or parts[0] != 'runtime' or parts[2] != arch or
+                        not re.fullmatch(r'[A-Za-z0-9_.-]+', parts[1]) or
+                        not re.fullmatch(r'[A-Za-z0-9_.-]+', parts[3]) or
+                        not re.fullmatch(r'[0-9a-f]{64}', extension_commit)):
+                    raise ValueError('invalid extension ref or pin')
+                ext_name = parts[1]
+                if ext_name in names or (ext_name, parts[3]) not in declarations:
+                    raise ValueError('extension not declared by enrolled metadata')
+                names.add(ext_name)
+                run('pull', '--untrusted', '--bareuseronly-files', '--disable-static-deltas', 'enrolled', extension_ref)
+                if run('rev-parse', f'enrolled:{extension_ref}') != extension_commit.encode():
+                    raise ValueError('unexpected OSTree extension commit')
+                if run('show', '--print-metadata-key=xa.ref', extension_commit) != repr(extension_ref).encode():
+                    raise ValueError('signed Flatpak extension ref mismatch')
+                ext_tree = work / ('extension-' + hashlib.sha256(extension_ref.encode()).hexdigest())
+                run('checkout', '--user-mode', '--force-copy', extension_commit, str(ext_tree))
+                if not (ext_tree / 'files').is_dir() or (ext_tree / 'files').is_symlink():
+                    raise ValueError('missing extension tree')
+                ext_snapshot = work / ('extension-' + hashlib.sha256(extension_ref.encode()).hexdigest() + '.pack')
+                backup(ext_tree, ext_snapshot)
+                with Package.open(ext_snapshot) as pack:
+                    pack.verify(expected=pack.head)
+                    meta = pack.resolve('entry:metadata', at=pack.head)
+                    if meta.kind != 'file' or not 0 < meta.size <= 262144:
+                        raise ValueError('invalid extension metadata')
+                    ext_cfg = configparser.ConfigParser(interpolation=None, delimiters=('=',), strict=True)
+                    ext_cfg.optionxform = str
+                    ext_cfg.read_string(meta.read(0, meta.size).decode('utf-8'))
+                    if (ext_cfg.defaults() or 'Application' in ext_cfg or 'Runtime' not in ext_cfg or
+                            ext_cfg['Runtime'].get('name') != ext_name or 'ExtensionOf' not in ext_cfg or
+                            ext_cfg['ExtensionOf'].get('ref') not in declarations[ext_name, parts[3]]):
+                        raise ValueError('extension runtime identity mismatch')
+                    generation = pack.head
+                with Package.open(snapshot, writable=True) as app_pack:
+                    with app_pack.workspace(expected=app_pack.head) as workspace, ext_snapshot.open('rb') as stream:
+                        workspace.put('compat:flatpak-extension/' + ext_name, stream, kind='org.ozma.ozmapack/1')
+                    app_pack.verify(expected=app_pack.head)
+                    inventory['generation'] = app_pack.head
+                resolved.append(dict(ref=extension_ref, commit=extension_commit, generation=generation))
+            inventory['extension_closure'] = resolved
         inventory['upstream'] = dict(ref=ref, commit=commit,
                                      keyring_sha256=identity,
                                      runtime=runtime, closure_verified=runtime_commit is not None)

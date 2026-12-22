@@ -24,7 +24,8 @@ def test_signed_local_repository(tmp_path):
     (build / 'files/bin').mkdir(parents=True)
     (build / 'export').mkdir()
     (build / 'metadata').write_text('[Application]\nname=org.example.Viewer\n'
-                                    'runtime=org.example.Runtime/x86_64/stable\ncommand=viewer\n')
+                                    'runtime=org.example.Runtime/x86_64/stable\ncommand=viewer\n'
+                                    '\n[Extension org.example.Extension]\ndirectory=extensions/example\n')
     (build / 'files/bin/viewer').write_bytes(b'fixture')
     repo = tmp_path / 'repo'
     ref = 'app/org.example.Viewer/x86_64/stable'
@@ -66,15 +67,43 @@ def test_signed_local_repository(tmp_path):
         nested.write_bytes(item.read(0, item.size))
     with Package.open(nested) as pack:
         assert pack.resolve('entry:files/bin/tool', at=report['runtime_closure']['generation']).read(0, 7) == b'runtime'
+    extension = tmp_path / 'extension'
+    (extension / 'files/extensions/example').mkdir(parents=True)
+    (extension / 'export').mkdir()
+    (extension / 'usr').mkdir()
+    (extension / 'files/data').write_bytes(b'extension')
+    (extension / 'metadata').write_text(f'[Runtime]\nname=org.example.Extension\n[ExtensionOf]\nref={ref}\n')
+    subprocess.run(['flatpak', 'build-export', '--runtime', '--arch=x86_64', '--gpg-sign=publisher',
+                    f'--gpg-homedir={home}', repo, extension, 'stable'], check=True)
+    extension_ref = 'runtime/org.example.Extension/x86_64/stable'
+    extension_pin = subprocess.check_output(['ostree', f'--repo={repo}', 'rev-parse', extension_ref], text=True).strip()
+    with pytest.raises(ValueError, match='not declared'):
+        import_app(repo, tmp_path / 'undeclared.pack', ref=ref, commit=commit, keyring=key,
+                   runtime_commit=pin, extension_commits={'runtime/org.unknown.Extension/x86_64/stable': extension_pin})
+    with pytest.raises(ValueError, match='unexpected OSTree extension'):
+        import_app(repo, tmp_path / 'wrong-extension.pack', ref=ref, commit=commit, keyring=key,
+                   runtime_commit=pin, extension_commits={extension_ref: '0' * 64})
+    extended = tmp_path / 'extended.pack'
+    extended_report = import_app(repo, extended, ref=ref, commit=commit, keyring=key,
+                                 runtime_commit=pin, extension_commits={extension_ref: extension_pin})
+    assert extended_report['extension_closure'][0]['commit'] == extension_pin
+    with Package.open(extended) as pack:
+        assert pack.head == extended_report['generation']
+        item = pack.resolve('compat:flatpak-extension/org.example.Extension', at=pack.head)
+        nested.write_bytes(item.read(0, item.size))
+    with Package.open(nested) as pack:
+        assert pack.resolve('entry:files/data', at=pack.head).read(0, 9) == b'extension'
     assert dest.exists()
     rejected = tmp_path / 'rejected.pack'
     for artifact in (repo / 'summary.sig',
                      repo / 'objects' / commit[:2] / (commit[2:] + '.commitmeta'),
                      repo / 'objects' / pin[:2] / (pin[2:] + '.commitmeta'),
+                     repo / 'objects' / extension_pin[:2] / (extension_pin[2:] + '.commitmeta'),
                      next((repo / 'objects').glob('*/*.filez'))):
         original = artifact.read_bytes()
         artifact.write_bytes(b'corrupt')
         with pytest.raises(subprocess.CalledProcessError):
-            import_app(repo, rejected, ref=ref, commit=commit, keyring=key, runtime_commit=pin)
+            import_app(repo, rejected, ref=ref, commit=commit, keyring=key, runtime_commit=pin,
+                       extension_commits={extension_ref: extension_pin})
         assert not rejected.exists()
         artifact.write_bytes(original)
