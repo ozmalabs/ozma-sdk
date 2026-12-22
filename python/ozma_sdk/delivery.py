@@ -558,6 +558,7 @@ class Handler(BaseHTTPRequestHandler):
         return user
 
     def handle_request(self):
+        self.remote_result = None
         self.user = "unknown"
         self.app = ""
         self.pin = ""
@@ -704,6 +705,16 @@ class Handler(BaseHTTPRequestHandler):
                         }
                         visible = {s["id"] for s in allowed}
                         query = parse_qs(url.query, keep_blank_values=True)
+                        route_key = (self.user, name, selected["id"])
+                        routes = self.server.reading_routes
+                        route = routes.routes.get(route_key)
+                        remote_id = route[0].binding if route else None
+                        # A delegated client cannot forward another owner's data.
+                        if route and self.headers.get("Authorization", "").startswith(
+                            "Bearer "
+                        ):
+                            if query.get("binding") == [remote_id]:
+                                raise Denied(403)
                         if any(
                             len(query.get(k, [])) > 1
                             for k in ("binding", "view", "since")
@@ -763,6 +774,31 @@ class Handler(BaseHTTPRequestHandler):
                             if not bindings:
                                 raise Denied(403)
                         cursor = None
+                        routed = next(
+                            (
+                                b
+                                for b in bindings
+                                if b["id"] == remote_id
+                                and selected["id"] in b["targets"]
+                                and b["source"] in visible
+                            ),
+                            None,
+                        )
+                        remote = None
+                        if routed:
+                            if self.remote_result is None:
+                                # Release the local snapshot before network I/O. Repeat
+                                # identity and grant resolution after the remote read.
+                                self.db.commit()
+                                self.remote_result = (
+                                    route_key,
+                                    self.pin,
+                                    routes.fetch(route_key, self.pin),
+                                )
+                                return self.dispatch()
+                            if self.remote_result[:2] != (route_key, self.pin):
+                                raise Denied(409)
+                            remote = self.remote_result[2]
                         if query.get("view") == ["readings"] and "since" in query:
                             # The same read transaction covers grants, ledger heads and values.
                             heads = {}
@@ -808,8 +844,14 @@ class Handler(BaseHTTPRequestHandler):
                                 identity.append(published)
                             if requested is not None:
                                 identity.append(requested)
+                            if routed:
+                                identity.append(
+                                    ["remote", remote_id, remote[1] if remote else None]
+                                )
                             cursor = hashlib.sha256(encode(identity)).hexdigest()
-                            if query["since"] == [cursor]:
+                            if query["since"] == [cursor] and not (
+                                routed and not remote
+                            ):
                                 self.db.commit()
                                 return self.reply(204, b"", "application/octet-stream")
                         if any(
@@ -832,6 +874,20 @@ class Handler(BaseHTTPRequestHandler):
                                 selected["id"] not in binding["targets"]
                                 or src not in visible
                             ):
+                                continue
+                            if binding["id"] == remote_id:
+                                readings.append(
+                                    dict(
+                                        id=remote_id,
+                                        label=binding["label"],
+                                        source=src,
+                                        type=binding["type"],
+                                        measure=binding.get("measure"),
+                                        provider="remote",
+                                        value=remote[0]["value"] if remote else None,
+                                        version=remote[0]["version"] if remote else 0,
+                                    )
+                                )
                                 continue
                             count = policy and binding["type"] == "integer"
                             if count:
@@ -1291,7 +1347,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Host(ThreadingHTTPServer):
-    def __init__(self, root, port, *, tls=None, ozagia=None, projection_provider=None):
+    def __init__(
+        self,
+        root,
+        port,
+        *,
+        tls=None,
+        ozagia=None,
+        projection_provider=None,
+        workspace_routes=None,
+    ):
+        from .workspace_routes import ReadingRoutes
+
+        self.reading_routes = ReadingRoutes(root, workspace_routes)
         Ledger(root / "host.sqlite")
         self.queue = OzmaQueue(root / "host.sqlite")
         with closing(connect(root)) as db:
@@ -1392,6 +1460,10 @@ class Host(ThreadingHTTPServer):
                 self.socket, server_side=True, do_handshake_on_connect=False
             )
 
+    def server_close(self):
+        self.reading_routes.close()
+        super().server_close()
+
     def process_request(self, request, address):
         request.settimeout(5)
         self.slots.acquire()
@@ -1418,6 +1490,7 @@ def main():
             p.add_argument("--key")
             p.add_argument("--ozagia-config", type=Path)
             p.add_argument("--projection-provider")
+            p.add_argument('--workspace-routes',type=Path)
         elif task == "revoke":
             p.add_argument("--user", required=True)
             p.add_argument("--app", required=True)
@@ -1574,6 +1647,7 @@ def main():
             tls=tls,
             ozagia=bindings,
             projection_provider=a.projection_provider,
+            workspace_routes=a.workspace_routes,
         ) as host:
             print(
                 json.dumps({"url": f"{host.scheme}127.0.0.1:{host.server_port}"}),

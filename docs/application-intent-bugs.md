@@ -15,8 +15,10 @@ and reads one binding across independent databases with matching packages.
 `test_independent_workspace_peer` covers cancellation, budgets, authority and
 conditional reads. `test_delegated_peer` covers expiring credentials limited
 to one binding, grant withdrawal and explicit revocation on both owners.
-Automatic remote routing in the presentation hosts and cross-package
-equivalence remain open.
+`test_routed_workspace` and `check_delivery_intent.py` cover an operator-selected
+remote reading in Python delivery plans, Chromium, GTK/WebKit and GTK labels.
+The native Rust owner can supply the reading. Native outbound resolution,
+multiple remote readings per target and cross-package equivalence remain open.
 The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify
 authority and cost, cancel subscriptions and resume from a scoped cursor after

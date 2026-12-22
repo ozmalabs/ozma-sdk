@@ -291,7 +291,7 @@
               el(
                 "small",
                 "",
-                `${follow ? "Linked" : "At open"} · v${reading.version}`,
+                `${reading.provider === "remote" ? "Remote" : follow ? "Linked" : "At open"} · v${reading.version}`,
               ),
             );
             strip.append(pair);

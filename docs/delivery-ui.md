@@ -196,6 +196,48 @@ Python owners offer immediate reads; Rust owners can also hold a request until
 a change or timeout. Callers schedule further reads; this API does not launch
 a background loop or automatically replace a local UI binding.
 
+### Route a workspace reading to another owner
+
+The **Python delivery host** accepts an operator-owned
+[routes file](../spec/schemas/display/workspace-routes-v1.schema.json). Both
+hosts must admit the same workspace package. Issue a delegated credential on
+the remote owner as described below. Put it in a private regular file outside
+the application package. Example `routes.json` (replace the pin and origin):
+
+```json
+{
+  "schema":"org.ozma.workspace-routes/1",
+  "routes":[{
+    "principal":"alice", "workspace":"project", "surface":"overview",
+    "binding":"slides", "pin":"REPLACE_WITH_ADMITTED_PIN",
+    "origin":"https://owner.example.org", "tokenFile":"slides.token",
+    "maxBytes":8192
+  }]
+}
+```
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.delivery serve "$ROOT" --workspace-routes routes.json
+```
+
+Paths are relative to the configuration file. Restart after rotating credentials.
+Keep configuration and its directory under operator control. The client still
+uses its existing workspace plan and refresh intent. The linked value is marked
+**Remote**. Editing the local Briefing deck does not modify the remote deck.
+Other principals and unconfigured bindings continue to read local state.
+If a remote request fails or the token expires, the display shows Unavailable
+on the next check. It never substitutes a local value. If local access is
+withdrawn, the binding is omitted. A delegated request cannot forward the
+remote reading to another host. Local grants are rechecked after network I/O.
+
+The host permits up to 64 configured targets, one remote binding per principal
+and target surface, and two concurrent outbound lookups. The peer uses a
+two-second socket timeout and the configured per-response byte limit. The host
+keeps a transient reading and cursor in memory for conditional refresh. The
+origin and token stay on the server. The Rust host can supply readings to this
+resolver; it does not consume a routes file. Remote changes are checked at the
+target's refresh interval. There is no background replication or write-back.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer
@@ -203,7 +245,7 @@ credential for one principal, package pin, workspace, target surface and binding
 
 ```sh
 PYTHONPATH=python python3 -m ozma_sdk.workspace_access issue "$ROOT" \
-  --principal alice --workspace project --surface overview --binding-id slides \
+  --principal alice --workspace project --surface overview --binding slides \
   --ttl 900 --output "$PRIVATE_DIR/slides.token"
 ```
 

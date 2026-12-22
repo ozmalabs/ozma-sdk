@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import threading
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
@@ -25,8 +26,10 @@ from gi.repository import GLib
 def desktop(url, creds, checks, out):
     from PIL import ImageGrab
 
-    gtk = Gtk.Application()
-    gtk.register(None)
+    gtk = Gtk.Application.get_default()
+    if gtk is None:
+        gtk = Gtk.Application()
+        gtk.register(None)
     view = window(gtk, url)
 
     def auth(_, req):
@@ -612,6 +615,98 @@ def check(root, url, peer_url, out):
         b.close()
 
 
+def check_routing(owner, origin, out):
+    from ozma_sdk.workspace_access import issue, revoke
+    from ozma_sdk.document_workspace import linked_values
+
+    consumer = owner.parent / "independent"
+    init(consumer, 10)
+    with sqlite3.connect(owner / "host.sqlite") as db:
+        pin = db.execute("SELECT pin FROM apps WHERE id='project'").fetchone()[0]
+    admit(
+        consumer,
+        owner / (pin + ".ozro"),
+        pin,
+        ["project"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    handle, token = issue(owner, "alice", "project", "overview", "slides", 120)
+    secret = consumer / "slides.token"
+    secret.touch(mode=0o600)
+    secret.write_text(token)
+    config = consumer / "routes.json"
+    config.write_text(
+        json.dumps(
+            dict(
+                schema="org.ozma.workspace-routes/1",
+                routes=[
+                    dict(
+                        principal="alice",
+                        workspace="project",
+                        surface="overview",
+                        binding="slides",
+                        origin=origin.rstrip("/"),
+                        tokenFile=secret.name,
+                        maxBytes=8192,
+                        pin=pin,
+                    )
+                ],
+            )
+        )
+    )
+    Draft202012Validator(json.loads((SDK/'spec/schemas/display/workspace-routes-v1.schema.json').read_text())).validate(json.loads(config.read_text()))
+    creds = json.loads((consumer / "accounts.json").read_text())
+    with Host(consumer, 0, workspace_routes=config) as host:
+        thread = threading.Thread(target=host.serve_forever)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{host.server_port}"
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+                page = browser.new_page(
+                    http_credentials={"username": "alice", "password": creds["alice"]}
+                )
+                page.goto(url + "/login")
+                page.locator("aside.oz-sidebar").get_by_text(
+                    "Project Workspace"
+                ).click()
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["Unavailable", "2"]
+                )
+                expect(page.locator(".oz-readings small").last).to_have_text(
+                    "Remote · v1"
+                )
+                plan = page.evaluate("async () => (await fetch('/plan?app=project')).json()")
+                assert (
+                    token not in json.dumps(plan)
+                    and linked_values(plan).get_last_child().get_text()
+                    == "Briefing slides: 2 · Remote · v1"
+                )
+                page.screenshot(path=out / "remote-web.png")
+                desktop(
+                    url + "/login",
+                    creds,
+                    [
+                        (
+                            "remote",
+                            "Project Workspace",
+                            "document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
+                            [],
+                        )
+                    ],
+                    out,
+                )
+                revoke(owner, handle)
+                expect(page.locator(".oz-readings dd").last).to_have_text(
+                    "Unavailable", timeout=16000
+                )
+                browser.close()
+        finally:
+            host.shutdown()
+            thread.join()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -629,12 +724,14 @@ if __name__ == "__main__":
 
         with server() as proc, server() as peer:
             try:
+                origin = json.loads(proc.stdout.readline())["url"]
                 check(
                     root,
-                    json.loads(proc.stdout.readline())["url"],
+                    origin,
                     json.loads(peer.stdout.readline())["url"],
                     args.output,
                 )
+                check_routing(root, origin, args.output)
             finally:
                 peer.terminate()
                 proc.terminate()

@@ -183,7 +183,7 @@ def linked_values(plan):
         text = reading["value"] if reading["value"] is not None else "Unavailable"
         root.append(
             Gtk.Label(
-                label=f"{reading['label']}: {text} · At open · v{reading['version']}",
+                label=f"{reading['label']}: {text} · {'Remote' if reading.get('provider') == 'remote' else 'At open'} · v{reading['version']}",
                 wrap=True,
             )
         )

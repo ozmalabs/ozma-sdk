@@ -86,6 +86,7 @@ class WorkspacePeer:
         *,
         max_bytes=8192,
         token=None,
+        timeout=16,
     ):
         endpoint = urlsplit(origin)
         if (
@@ -107,6 +108,9 @@ class WorkspacePeer:
             raise ValueError("invalid response budget")
         self.endpoint = endpoint
         self.max_bytes = max_bytes
+        if type(timeout) is not int or not 1 <= timeout <= 16:
+            raise ValueError("invalid peer timeout")
+        self.timeout = timeout
         if password is None and token is None:
             raise ValueError("credential required")
         if token is not None and (
@@ -171,7 +175,7 @@ class WorkspacePeer:
             if self.endpoint.scheme == "https"
             else http.client.HTTPConnection
         )
-        conn = cls(self.endpoint.hostname, self.endpoint.port, timeout=16)
+        conn = cls(self.endpoint.hostname, self.endpoint.port, timeout=self.timeout)
         with self._lock:
             if self._closed:
                 raise RuntimeError("closed subscription")

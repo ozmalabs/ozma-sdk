@@ -656,6 +656,102 @@ def test_delegated_peer(tmp_path, native):
         assert not revoke(remote, handle)
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_routed_workspace(tmp_path, native):
+    from ozma_sdk.workspace_access import issue, revoke
+
+    local, remote = tmp_path / "consumer", tmp_path / "owner"
+    image = tmp_path / "shared.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    for root in (local, remote):
+        init(root, 10)
+        admit(
+            root,
+            image,
+            pin,
+            ["project"],
+            ["alice", "bob"],
+            capabilities=["workspace", "document"],
+        )
+    handle, token = issue(remote, "alice", "project", "overview", "slides", 300)
+    secret = tmp_path / "token"
+    secret.write_text(token)
+    secret.chmod(0o600)
+    config = tmp_path / "routes.json"
+
+    def save(host, count, version=0):
+        source = call(host, "/plan?app=project&surface=briefing", "alice")
+        payload = dict(
+            principal="alice",
+            revision=source["revision"],
+            version=version,
+            value=json.dumps(
+                {"files": [dict(name="Deck", data={"slides": [{}] * count})]}
+            ),
+        )
+        call(host, "/state/" + source["app"]["id"], "alice", "PUT", payload)
+
+    with serve(remote, native) as owner:
+        origin = f"http://127.0.0.1:{owner.server_port}"
+        route = dict(
+            principal="alice",
+            workspace="project",
+            surface="overview",
+            binding="slides",
+            origin=origin,
+            tokenFile="token",
+            maxBytes=8192,
+            pin=pin,
+        )
+
+        def configure(routes):
+            config.write_text(
+                json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=routes))
+            )
+
+        for invalid in [
+            [route, route],
+            [dict(route, pin="old")],
+            [dict(route, origin="http://example.org")],
+        ]:
+            configure(invalid)
+            with pytest.raises(ValueError):
+                Host(local, 0, workspace_routes=config)
+        configure([route])
+        save(owner, 3)
+        with serve(local, False, workspace_routes=config) as consumer:
+            save(consumer, 1)
+            path = "/plan?app=project&surface=overview"
+            plan = call(consumer, path, "alice")
+            assert token not in json.dumps(plan) and origin not in json.dumps(plan)
+            assert (
+                plan["readings"][1]["value"] == 3
+                and plan["readings"][1]["provider"] == "remote"
+            )
+            assert call(consumer, path, "bob")["readings"][1]["value"] == 0
+            compact = path + "&view=readings&since="
+            first = call(consumer, compact + "initial", "alice")
+            assert (
+                call(consumer, compact + first["cursor"], "alice", expected=204) == b""
+            )
+            save(owner, 4, 1)
+            updated = call(consumer, compact + first["cursor"], "alice")
+            assert updated["readings"][1]["value"] == 4
+            _, local_token = issue(local, "alice", "project", "overview", "slides", 60)
+            call(
+                consumer,
+                path + "&view=readings&binding=slides",
+                Authorization="Bearer " + local_token,
+                expected=403,
+            )
+            revoke(remote, handle)
+            denied = call(consumer, compact + updated["cursor"], "alice")
+            assert denied["readings"][1]["value"] is None
+            assert denied["readings"][0]["source"] == "budget"
+        with serve(local, False) as consumer:
+            assert call(consumer, path, "alice")["readings"][1]["value"] == 1
+
+
 def test_owner_watch_capacity_and_revocation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     import base64
@@ -910,8 +1006,8 @@ def test_surface_contract(role):
 
 
 @contextmanager
-def serve(root, native):
-    with Host(root, 0) as h:
+def serve(root, native, **options):
+    with Host(root, 0, **options) as h:
         if not native:
             thread = threading.Thread(target=h.serve_forever)
             thread.start()
