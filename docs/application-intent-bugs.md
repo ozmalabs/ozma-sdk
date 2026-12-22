@@ -113,12 +113,13 @@ acceptance and cancellation, retained controls and console-format native fixture
 Remote ledger cancellation prevents a future registration when it wins the race.
 `test_provider_transfer.py` covers a planned source retirement, retry after
 copy failure and exact-base OzmaPack evidence deltas. Provider Capacity uses
-shared read-only quantity bindings. Disconnected promotion, graphical credential
-and migration controls, and native admission of privileged workspace packages
-remain open for arbitrary packages. Native provisioning supports five simple
-view-only profiles and two compiled workspace profiles. Native operator plans
-cover scoped lifecycle commands; the authority database requires a trusted
-local mount. Multiple independent sites cannot elect an owner while disconnected.
+shared read-only quantity bindings. Trusted build-time recipes extend native
+admission beyond the two compiled workspace profiles. Independent native
+validation of arbitrary intent remains open. The Queue tab exposes scoped
+controls and GTK reviews private operator plans. Graphical plan authoring and
+credential issuance remain open. The Python quorum provider supports manual
+promotion with an available etcd majority. Native quorum hosting, cross-site
+hardware qualification and automatic failover remain open.
 `test_native_provider.py` covers independent native hosting, binding continuity,
 abrupt process restart and offline evidence replication. Direct-session lookup
 requires a compatible console and a retained, independently confirmed turn.

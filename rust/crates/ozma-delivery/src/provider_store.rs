@@ -108,6 +108,12 @@ pub(crate) fn open(path: &Path) -> Result<Connection, String> {
     .map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(3))
         .map_err(|e| e.to_string())?;
+    if conn
+        .table_exists(None, "provider_quorum")
+        .map_err(|e| e.to_string())?
+    {
+        return Err("dedicated quorum ledger".into());
+    }
     conn.execute_batch("CREATE TABLE IF NOT EXISTS provider_credentials (handle TEXT PRIMARY KEY, digest TEXT NOT NULL, pin TEXT NOT NULL, expires INTEGER NOT NULL, capacity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS maintenance_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS maintenance_requests (id TEXT PRIMARY KEY, descriptor TEXT NOT NULL, receipt TEXT NOT NULL);") .map_err(|e| e.to_string())?;
     Ok(conn)
 }

@@ -1,0 +1,154 @@
+[
+  [
+    "trigger:revoke_workspace_children_DELETE",
+    "CREATE TRIGGER IF NOT EXISTS revoke_workspace_children_DELETE\n                            AFTER DELETE ON grants WHEN OLD.capability='workspace'\n                            BEGIN DELETE FROM grants WHERE name=OLD.name AND app IN\n                            (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.app||':')=1); END"
+  ],
+  [
+    "trigger:revoke_workspace_children_UPDATE",
+    "CREATE TRIGGER IF NOT EXISTS revoke_workspace_children_UPDATE\n                            AFTER UPDATE ON grants WHEN OLD.capability='workspace'\n                            BEGIN DELETE FROM grants WHERE name=OLD.name AND app IN\n                            (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.app||':')=1); END"
+  ],
+  [
+    "trigger:revoke_workspace_parent_delete",
+    "CREATE TRIGGER IF NOT EXISTS revoke_workspace_parent_delete\n                        AFTER DELETE ON apps WHEN OLD.kind='workspace'\n                        BEGIN DELETE FROM grants WHERE app IN\n                        (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.id||':')=1); END"
+  ],
+  [
+    "trigger:revoke_workspace_parent_update",
+    "CREATE TRIGGER IF NOT EXISTS revoke_workspace_parent_update\n                        AFTER UPDATE OF id,pin,kind,resource ON apps WHEN OLD.kind='workspace'\n                        BEGIN DELETE FROM grants WHERE app IN\n                        (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.id||':')=1); END"
+  ],
+  [
+    "table:incident_policy",
+    "CREATE TABLE IF NOT EXISTS incident_policy(\n      workspace TEXT, pin TEXT, binding TEXT, input TEXT, source_app TEXT, target_app TEXT,\n      definition TEXT, capacity INTEGER, PRIMARY KEY(workspace,pin,binding))"
+  ],
+  [
+    "table:incident_ack_grants",
+    "CREATE TABLE IF NOT EXISTS incident_ack_grants(\n      name TEXT, workspace TEXT, pin TEXT, binding TEXT,\n      PRIMARY KEY(name,workspace,pin,binding))"
+  ],
+  [
+    "table:incidents",
+    "CREATE TABLE IF NOT EXISTS incidents(\n      name TEXT, workspace TEXT, pin TEXT, binding TEXT, id INTEGER,\n      opened INTEGER, recovered INTEGER, recovered_version INTEGER, acknowledged INTEGER,\n      PRIMARY KEY(name,workspace,pin,binding,id)) WITHOUT ROWID"
+  ],
+  [
+    "view:incident_authority",
+    "CREATE VIEW IF NOT EXISTS incident_authority AS\n      SELECT p.workspace,p.pin,p.binding,g.name FROM incident_policy p\n      JOIN grants g ON g.app=p.workspace AND g.capability='workspace'\n      JOIN apps a ON a.id=g.app AND a.pin=p.pin AND a.kind='workspace'\n      WHERE (SELECT count(*) FROM grants c JOIN apps s ON s.id=c.app\n      WHERE c.name=g.name AND s.pin=p.pin AND c.capability='document' AND s.kind='document'\n      AND c.app IN (p.source_app,p.target_app))=2"
+  ],
+  [
+    "view:incident_ack_allowed",
+    "CREATE VIEW IF NOT EXISTS incident_ack_allowed AS\n      SELECT * FROM incident_ack_grants JOIN incident_authority USING(name,workspace,pin,binding)"
+  ],
+  [
+    "trigger:withdraw_ack_DELETE",
+    "CREATE TRIGGER IF NOT EXISTS withdraw_ack_DELETE AFTER DELETE ON grants BEGIN\n          DELETE FROM incident_ack_grants WHERE name=OLD.name AND EXISTS(\n          SELECT 1 FROM incident_policy p WHERE p.workspace=incident_ack_grants.workspace AND p.pin=incident_ack_grants.pin\n          AND p.binding=incident_ack_grants.binding AND OLD.app IN(p.workspace,p.source_app,p.target_app)); END"
+  ],
+  [
+    "trigger:withdraw_ack_UPDATE",
+    "CREATE TRIGGER IF NOT EXISTS withdraw_ack_UPDATE AFTER UPDATE ON grants BEGIN\n          DELETE FROM incident_ack_grants WHERE name=OLD.name AND EXISTS(\n          SELECT 1 FROM incident_policy p WHERE p.workspace=incident_ack_grants.workspace AND p.pin=incident_ack_grants.pin\n          AND p.binding=incident_ack_grants.binding AND OLD.app IN(p.workspace,p.source_app,p.target_app)); END"
+  ],
+  [
+    "trigger:bound_incidents",
+    "CREATE TRIGGER IF NOT EXISTS bound_incidents AFTER INSERT ON incidents BEGIN\n      DELETE FROM incidents WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding\n      AND id IN (SELECT id FROM incidents WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding\n      ORDER BY id DESC LIMIT -1 OFFSET (SELECT capacity FROM incident_policy WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)); END"
+  ],
+  [
+    "table:incident_response_grants",
+    "CREATE TABLE IF NOT EXISTS incident_response_grants(\n      name TEXT, workspace TEXT, pin TEXT, binding TEXT,\n      PRIMARY KEY(name,workspace,pin,binding)) WITHOUT ROWID"
+  ],
+  [
+    "table:maintenance_register",
+    "CREATE TABLE IF NOT EXISTS maintenance_register(\n      name TEXT, workspace TEXT, pin TEXT, binding TEXT, id INTEGER, requested INTEGER,\n      PRIMARY KEY(name,workspace,pin,binding,id)) WITHOUT ROWID"
+  ],
+  [
+    "view:maintenance_scope",
+    "CREATE VIEW IF NOT EXISTS maintenance_scope AS\n      SELECT name,workspace,pin,binding FROM incident_authority JOIN incident_policy\n      USING(workspace,pin,binding)\n      WHERE json_extract(definition,'$.incident.response.provider')='local-register'\n      AND json_extract(definition,'$.incident.response.operation')='request-maintenance'\n      AND json_extract(definition,'$.incident.response.on')='open'\n      AND json_extract(definition,'$.incident.response.schema')='org.ozma.incident-response/1'"
+  ],
+  [
+    "trigger:withdraw_response_DELETE",
+    "CREATE TRIGGER IF NOT EXISTS withdraw_response_DELETE AFTER DELETE ON grants BEGIN\n          DELETE FROM incident_response_grants WHERE name=OLD.name AND EXISTS(\n          SELECT 1 FROM incident_policy p WHERE p.workspace=incident_response_grants.workspace AND p.pin=incident_response_grants.pin\n          AND p.binding=incident_response_grants.binding AND OLD.app IN(p.workspace,p.source_app,p.target_app)); END"
+  ],
+  [
+    "trigger:withdraw_response_UPDATE",
+    "CREATE TRIGGER IF NOT EXISTS withdraw_response_UPDATE AFTER UPDATE ON grants BEGIN\n          DELETE FROM incident_response_grants WHERE name=OLD.name AND EXISTS(\n          SELECT 1 FROM incident_policy p WHERE p.workspace=incident_response_grants.workspace AND p.pin=incident_response_grants.pin\n          AND p.binding=incident_response_grants.binding AND OLD.app IN(p.workspace,p.source_app,p.target_app)); END"
+  ],
+  [
+    "trigger:register_maintenance",
+    "CREATE TRIGGER IF NOT EXISTS register_maintenance AFTER INSERT ON incidents\n      WHEN EXISTS(SELECT 1 FROM incident_policy WHERE workspace=NEW.workspace AND pin=NEW.pin\n        AND binding=NEW.binding AND json_type(definition,'$.incident.response')='object') BEGIN\n      INSERT INTO maintenance_register VALUES(NEW.name,NEW.workspace,NEW.pin,NEW.binding,NEW.id,\n        CASE WHEN EXISTS(SELECT 1 FROM incident_response_grants JOIN maintenance_scope USING(name,workspace,pin,binding)\n          WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)\n        THEN unixepoch()*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER) END); END"
+  ],
+  [
+    "trigger:prune_maintenance",
+    "CREATE TRIGGER IF NOT EXISTS prune_maintenance AFTER DELETE ON incidents BEGIN\n      DELETE FROM maintenance_register WHERE name=OLD.name AND workspace=OLD.workspace AND pin=OLD.pin\n      AND binding=OLD.binding AND id=OLD.id; END"
+  ],
+  [
+    "table:maintenance_jobs",
+    "CREATE TABLE IF NOT EXISTS maintenance_jobs(\n      name TEXT,workspace TEXT,pin TEXT,binding TEXT,id INTEGER,created INTEGER,\n      state TEXT,attempt INTEGER,token TEXT,deadline INTEGER,available INTEGER,finished INTEGER,\n      PRIMARY KEY(name,workspace,pin,binding,id)) WITHOUT ROWID"
+  ],
+  [
+    "view:maintenance_limits",
+    "CREATE VIEW IF NOT EXISTS maintenance_limits AS\n      SELECT workspace,pin,binding,\n        json_extract(definition,'$.incident.response.queue.capacity') AS capacity,\n        json_extract(definition,'$.incident.response.queue.leaseMs') AS lease_ms,\n        json_extract(definition,'$.incident.response.queue.maxAttempts') AS max_attempts,\n        json_extract(definition,'$.incident.response.queue.retryMs') AS retry_ms\n      FROM incident_policy WHERE json_extract(definition,'$.incident.response.queue.schema')='org.ozma.maintenance-queue/1'"
+  ],
+  [
+    "trigger:enqueue_maintenance_v2",
+    "CREATE TRIGGER IF NOT EXISTS enqueue_maintenance_v2 AFTER INSERT ON maintenance_register\n      WHEN NEW.requested IS NOT NULL AND (SELECT capacity FROM maintenance_limits WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding) IS NOT NULL BEGIN\n      DELETE FROM maintenance_jobs WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding AND (SELECT count(*) FROM maintenance_jobs WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)>=(SELECT capacity FROM maintenance_limits WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding) AND id=(\n        SELECT min(id) FROM maintenance_jobs WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding AND state IN ('completed','failed','cancelled'));\n      INSERT INTO maintenance_jobs(name,workspace,pin,binding,id,created,state,attempt,available)\n        SELECT NEW.name,NEW.workspace,NEW.pin,NEW.binding,NEW.id,NEW.requested,'pending',0,NEW.requested\n        WHERE (SELECT count(*) FROM maintenance_jobs WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)<(SELECT capacity FROM maintenance_limits WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding); END"
+  ],
+  [
+    "view:maintenance_progress",
+    "CREATE VIEW IF NOT EXISTS maintenance_progress AS\n      SELECT r.name,r.workspace,r.pin,r.binding,r.id,\n        CASE WHEN j.state='running' AND j.deadline<=unixepoch()*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER)\n          THEN 'unknown' ELSE coalesce(j.state,'full') END AS state,\n        coalesce(j.attempt,0) AS attempt,j.finished FROM maintenance_register r\n        JOIN maintenance_limits USING(workspace,pin,binding)\n        LEFT JOIN maintenance_jobs j USING(name,workspace,pin,binding,id)\n        WHERE r.requested IS NOT NULL"
+  ],
+  [
+    "table:dispatch_grants",
+    "CREATE TABLE IF NOT EXISTS dispatch_grants(name TEXT,workspace TEXT,pin TEXT,binding TEXT,role TEXT,\n        PRIMARY KEY(name,workspace,pin,binding,role)) WITHOUT ROWID"
+  ],
+  [
+    "table:dispatch_records",
+    "CREATE TABLE IF NOT EXISTS dispatch_records(name TEXT,workspace TEXT,pin TEXT,binding TEXT,id INTEGER,\n        operation_id TEXT UNIQUE, revision INTEGER DEFAULT 0,receipt TEXT,PRIMARY KEY(name,workspace,pin,binding,id)) WITHOUT ROWID"
+  ],
+  [
+    "view:dispatch_policy",
+    "CREATE VIEW IF NOT EXISTS dispatch_policy AS SELECT workspace,pin,binding,\n        json_extract(definition,'$.incident.response.queue.dispatch') policy FROM incident_policy\n        WHERE json_extract(definition,'$.incident.response.queue.dispatch.schema')='org.ozma.maintenance-dispatch/1'"
+  ],
+  [
+    "view:maintenance_allowed",
+    "CREATE VIEW IF NOT EXISTS maintenance_allowed AS SELECT name,workspace,pin,binding,lease_ms,max_attempts,retry_ms FROM maintenance_scope\n      JOIN incident_response_grants USING(name,workspace,pin,binding) JOIN maintenance_limits USING(workspace,pin,binding)\n      WHERE (workspace,pin,binding) NOT IN (SELECT workspace,pin,binding FROM dispatch_policy)"
+  ],
+  [
+    "view:dispatch_scope",
+    "CREATE VIEW IF NOT EXISTS dispatch_scope AS SELECT name,workspace,pin,binding,policy,lease_ms,max_attempts,retry_ms FROM maintenance_scope\n      JOIN incident_response_grants USING(name,workspace,pin,binding) JOIN maintenance_limits USING(workspace,pin,binding)\n      JOIN dispatch_policy USING(workspace,pin,binding)"
+  ],
+  [
+    "view:dispatch_allowed",
+    "CREATE VIEW IF NOT EXISTS dispatch_allowed AS SELECT * FROM dispatch_scope JOIN dispatch_grants USING(name,workspace,pin,binding)"
+  ],
+  [
+    "view:dispatch_info",
+    "CREATE VIEW IF NOT EXISTS dispatch_info AS SELECT name,workspace,pin,binding,id,operation_id,revision,receipt,\n        EXISTS(SELECT 1 FROM dispatch_allowed a WHERE a.name=r.name AND a.workspace=r.workspace AND a.pin=r.pin AND a.binding=r.binding AND role='control') can_control\n        FROM dispatch_records r"
+  ],
+  [
+    "trigger:dispatch_revoke_UPDATE",
+    "CREATE TRIGGER IF NOT EXISTS dispatch_revoke_UPDATE AFTER UPDATE ON incident_response_grants BEGIN\n          DELETE FROM dispatch_grants WHERE name=OLD.name AND workspace=OLD.workspace AND pin=OLD.pin AND binding=OLD.binding; END"
+  ],
+  [
+    "trigger:dispatch_revoke_DELETE",
+    "CREATE TRIGGER IF NOT EXISTS dispatch_revoke_DELETE AFTER DELETE ON incident_response_grants BEGIN\n          DELETE FROM dispatch_grants WHERE name=OLD.name AND workspace=OLD.workspace AND pin=OLD.pin AND binding=OLD.binding; END"
+  ],
+  [
+    "trigger:dispatch_create",
+    "CREATE TRIGGER IF NOT EXISTS dispatch_create AFTER INSERT ON maintenance_jobs WHEN EXISTS(\n        SELECT 1 FROM dispatch_policy WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding) BEGIN\n        INSERT INTO dispatch_records(name,workspace,pin,binding,id,operation_id) VALUES(NEW.name,NEW.workspace,NEW.pin,NEW.binding,NEW.id,lower(hex(randomblob(32)))); END"
+  ],
+  [
+    "trigger:dispatch_remove",
+    "CREATE TRIGGER IF NOT EXISTS dispatch_remove AFTER DELETE ON maintenance_jobs BEGIN\n        DELETE FROM dispatch_records WHERE name=OLD.name AND workspace=OLD.workspace AND pin=OLD.pin AND binding=OLD.binding AND id=OLD.id; END"
+  ],
+  [
+    "trigger:dispatch_revision",
+    "CREATE TRIGGER IF NOT EXISTS dispatch_revision AFTER UPDATE OF state ON maintenance_jobs WHEN OLD.state<>NEW.state BEGIN\n        UPDATE dispatch_records SET revision=revision+1 WHERE name=OLD.name AND workspace=OLD.workspace AND pin=OLD.pin AND binding=OLD.binding AND id=OLD.id; END"
+  ],
+  [
+    "table:count_worker",
+    "CREATE TABLE IF NOT EXISTS count_worker(\n            name TEXT, app TEXT, measure TEXT, pin TEXT, revision TEXT, version INTEGER, point TEXT, total INTEGER,\n            PRIMARY KEY(name,app,measure))"
+  ],
+  [
+    "table:count_sources",
+    "CREATE TABLE IF NOT EXISTS count_sources(\n        app TEXT, pin TEXT, measure TEXT, revision TEXT, PRIMARY KEY(app,pin,measure))"
+  ],
+  [
+    "table:count_summary",
+    "CREATE TABLE IF NOT EXISTS count_summary(\n        name TEXT, app TEXT, measure TEXT, pin TEXT, revision TEXT, version INTEGER, point TEXT, total INTEGER,\n        PRIMARY KEY(name,app,measure))"
+  ]
+]

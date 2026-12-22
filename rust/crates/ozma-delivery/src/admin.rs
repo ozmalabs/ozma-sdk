@@ -151,6 +151,9 @@ pub fn invoke(
     .into_iter()
     .flatten()
     .collect::<Vec<_>>());
+    // Only disclose dispatch jobs for the authenticated principal's control scope.
+    // The view additionally filters each record through dispatch_allowed.
+    snapshot["dispatch_jobs"] = crate::admin_view::dispatch_jobs(&tx, user)?;
     tx.commit().map_err(|_| 503u16)?;
     Ok(snapshot)
 }

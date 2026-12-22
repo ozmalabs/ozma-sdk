@@ -46,7 +46,10 @@ def _private_path(path):
 def _initialize(path):
     with closing(_db(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='provider_owner'").fetchone():raise ValueError('native witness required')
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='provider_owner'"
+        ).fetchone():
+            raise ValueError("native witness required")
         db.execute(
             "CREATE TABLE IF NOT EXISTS provider_credentials (handle TEXT PRIMARY KEY, digest TEXT NOT NULL, pin TEXT NOT NULL, expires INTEGER NOT NULL, capacity INTEGER NOT NULL)"
         )
@@ -140,9 +143,43 @@ def revoke(path: Path, handle: str) -> bool:
 class Server(HTTPServer):
     """HTTP server restricted to loopback, intended to sit behind an HTTPS proxy."""
 
-    def __init__(self, path: Path, port: int = 0):
+    def __init__(self, path: Path, port: int = 0, *, quorum=None):
         self.path = _private_path(path)
         _initialize(self.path)
+        self.quorum = quorum
+        with closing(_db(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if quorum is not None:
+                if (
+                    db.execute("SELECT count(*) FROM maintenance_requests").fetchone()[
+                        0
+                    ]
+                    or db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE name IN ('provider_handoff','provider_owner')"
+                    ).fetchone()
+                ):
+                    raise ValueError("fresh dedicated quorum ledger required")
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS provider_quorum(installation TEXT PRIMARY KEY,owner TEXT)"
+                )
+                db.execute(
+                    "INSERT OR IGNORE INTO maintenance_metadata VALUES('quorum','1')"
+                )
+                db.execute(
+                    "CREATE TRIGGER IF NOT EXISTS quorum_only BEFORE INSERT ON maintenance_requests BEGIN SELECT RAISE(ABORT,'quorum required');END"
+                )
+                db.execute(
+                    "INSERT INTO provider_quorum SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM provider_quorum)",
+                    (quorum.installation, quorum.owner),
+                )
+                if db.execute("SELECT * FROM provider_quorum").fetchall() != [
+                    (quorum.installation, quorum.owner)
+                ]:
+                    raise ValueError("wrong quorum binding")
+            elif db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='provider_quorum'"
+            ).fetchone():
+                raise ValueError("quorum required")
         super().__init__(("127.0.0.1", port), _Handler)
         self.server_port = self.server_address[1]
         self.origin = f"http://127.0.0.1:{self.server_port}"
@@ -221,6 +258,12 @@ class _Handler(BaseHTTPRequestHandler):
                 installation = db.execute(
                     "SELECT value FROM maintenance_metadata WHERE key='installation'"
                 ).fetchone()[0]
+            if self.server.quorum:
+                try:
+                    remaining = self.server.quorum.remaining(pin, capacity)
+                    installation = self.server.quorum.installation
+                except Exception:
+                    return self._respond(503)
             return self._respond(
                 200,
                 {
@@ -269,6 +312,18 @@ class _Handler(BaseHTTPRequestHandler):
             ).fetchone()
             if row is None or row[2] <= int(time.time()) or row[1] != pin:
                 return self._respond(403)
+            if self.server.quorum:
+                try:
+                    status, result = self.server.quorum.decide(
+                        value, self.path.rsplit("/", 1)[1], capacity
+                    )
+                except Exception:
+                    return self._respond(503)
+                return self._respond(status, result)
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name IN ('provider_owner','provider_quorum')"
+            ).fetchone():
+                return self._respond(503)
             existing = db.execute(
                 "SELECT descriptor,receipt FROM maintenance_requests WHERE id=?",
                 (value["id"],),

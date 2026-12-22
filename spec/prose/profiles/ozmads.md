@@ -449,6 +449,19 @@ Dispositions: `not-applied`, `pending`, `committed`, `unknown`. After reply loss
 
 An obligation records desired state, scope, accountable actor, admission, evidence freshness, observed state, remediation permissions, cost ceiling, expiry and cancellation effects. Report `pending`, `satisfied`, `degraded`, `unknown`, `expired` or `cancelled` separately from acceptance. Count verified replicas of the right point in the required failure domains. Expired evidence cannot establish satisfaction. Ending an obligation does not authorise deleting data.
 
+### Optional quorum-backed maintenance registration
+
+An installation in this mode binds one package pin, fixed capacity, owner ID and
+monotonic epoch. The initial epoch is 1. Promotion MUST compare the prior state
+revision, increment the epoch by one and preserve capacity, usage and decisions.
+Registration and cancellation MUST atomically compare the active state revision
+and absence of the operation ID, store the descriptor and receipt, and advance
+usage. Lookup uses linearizable reads. A matching retry returns the first
+decision, including cancellation; a different descriptor conflicts. A missing
+quorum cannot authorize local fallback. The per-site credential database is
+outside the decision history and MUST NOT be promoted as a replica. Acceptance
+confirms registration only. Actual maintenance requires separate evidence.
+
 ## 8. Interoperability gates
 
 Errors carry stable category, affected scope if disclosable, disposition, retry conditions and optional evidence reference. Categories: `unavailable` (including undisclosable targets), `denied` where permitted, `unsupported`, `unverified`, `stale-binding`, `conflict`, `incomplete`, `gap`, `budget`, `expired`, `cancelled`, `integrity`, `internal`. Hide diagnostic distinctions outside the caller's aperture. Retry guidance never overrides mutation disposition.

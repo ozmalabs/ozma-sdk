@@ -2,6 +2,33 @@ import json
 
 import pytest
 
+
+def test_desktop_plan_reapproval(tmp_path):
+    import os
+    from ozma_sdk.provider_desktop import invoke
+    from ozma_sdk.provider_service import issue
+
+    binary = os.getenv("OZMA_NATIVE_DELIVERY") or pytest.skip("native required")
+    ledger = tmp_path / "ledger"
+    issue(ledger, "a" * 64, 120, 8)
+    plan = tmp_path / "plan"
+    plan.touch(mode=0o600)
+    data = dict(
+        schema="org.ozma.provider-admin/1",
+        operation="replicate",
+        source=str(ledger),
+        replica=str(tmp_path / "copy"),
+    )
+    plan.write_text(json.dumps(data))
+    review = invoke(binary, plan)
+    assert not (tmp_path / "copy").exists()
+    plan.write_text(json.dumps(dict(data, replica=str(tmp_path / "other"))))
+    with pytest.raises(ValueError):
+        invoke(binary, plan, review["approval"])
+    assert not (tmp_path / "other").exists()
+    assert invoke(binary, plan, invoke(binary, plan)["approval"])["total"] == 0
+
+
 from ozma_sdk.maintenance_dispatch import admin_snapshot, grant, run
 from test_maintenance_dispatch import prepare
 
@@ -66,6 +93,23 @@ def test_native_provider_overview(tmp_path):
             body=dict(principal="alice", revision=rev, operation="overview", args={}),
         )
         overview = result["provider_overview"]
+        assert result["dispatch_jobs"] == []
+        grant(*scope, "control", True)
+
+        def jobs():
+            return call(
+                host,
+                "/invoke/admin",
+                user="alice",
+                method="POST",
+                body=dict(
+                    principal="alice", revision=rev, operation="overview", args={}
+                ),
+            )["dispatch_jobs"]
+
+        assert jobs()[0]["state"] == "completed"
+        grant(*scope, "control", False)
+        assert jobs() == []
         assert overview["queues"] == [
             dict(
                 workspace=scope[2],

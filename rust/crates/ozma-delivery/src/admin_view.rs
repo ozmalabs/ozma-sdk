@@ -91,6 +91,21 @@ fn build(db: &Connection) -> rusqlite::Result<Value> {
         value
     })
 }
+/// Metadata-only dispatch rows for scopes this principal can control.
+pub fn dispatch_jobs(db: &Connection, principal: &str) -> Result<Value, u16> {
+    if !table_exists(db, "maintenance_jobs").map_err(|_| 503u16)?
+        || !table_exists(db, "dispatch_records").map_err(|_| 503u16)?
+        || !table_exists(db, "dispatch_allowed").map_err(|_| 503u16)?
+        || !table_exists(db, "dispatch_policy").map_err(|_| 503u16)?
+    {
+        return Ok(json!([]));
+    }
+    let mut stmt = db.prepare("SELECT j.workspace,j.binding,j.pin,j.id,j.state,j.attempt,r.revision,(r.receipt IS NOT NULL),json_extract(p.policy,'$.provider') FROM maintenance_jobs j JOIN dispatch_records r USING(name,workspace,pin,binding,id) JOIN dispatch_policy p USING(workspace,pin,binding) WHERE j.name=?1 AND EXISTS(SELECT 1 FROM dispatch_allowed a WHERE a.name=j.name AND a.workspace=j.workspace AND a.pin=j.pin AND a.binding=j.binding AND a.role='control') ORDER BY j.id DESC LIMIT 100").map_err(|_| 503u16)?;
+    let rows = stmt.query_map([principal], |r| Ok(json!({"workspace":r.get::<_,String>(0)?,"binding":r.get::<_,String>(1)?,"pin":r.get::<_,String>(2)?,"id":r.get::<_,i64>(3)?,"state":r.get::<_,String>(4)?,"attempt":r.get::<_,i64>(5)?,"revision":r.get::<_,i64>(6)?,"receipt":r.get::<_,bool>(7)?,"provider":r.get::<_,Option<String>>(8)?}))).map_err(|_| 503u16)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map(Value::from)
+        .map_err(|_| 503u16)
+}
 fn table_exists(db: &Connection, name: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?1)",

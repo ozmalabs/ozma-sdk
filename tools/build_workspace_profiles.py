@@ -12,11 +12,18 @@ EXAMPLES = ROOT / "examples/delivery"
 DEST = ROOT / "rust/crates/ozma-delivery/src/workspace-profiles.json"
 
 profiles = {}
-for filename in ("provider-telemetry.json", "temperature-dispatch.json"):
+catalog = {}
+for filename in (
+    "provider-telemetry.json",
+    "temperature-dispatch.json",
+    "project.json",
+):
     documents = json.loads((EXAMPLES / filename).read_text())
     if len(documents) != 1:
         raise SystemExit(f"expected exactly one workspace in {filename}")
     app = documents[0]
+    if filename == "project.json":
+        app["countPolicy"]["providers"].insert(0, "worker")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "host"
         image = Path(tmp) / "bundle"
@@ -44,6 +51,16 @@ for filename in ("provider-telemetry.json", "temperature-dispatch.json"):
                 if name not in old
             ]
             resources = {}
+            features = [
+                kind + ":" + name
+                for kind, name in db.execute(
+                    "SELECT type,name FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid"
+                )
+                if name not in old
+            ]
+            catalog.update(zip(features, ddl, strict=True))
+            if filename == "project.json":
+                continue
             with Image(image, pin=pin) as pack:
                 for (key,) in db.execute(
                     "SELECT resource FROM apps WHERE pin=?", (pin,)
@@ -60,8 +77,11 @@ for filename in ("provider-telemetry.json", "temperature-dispatch.json"):
                 policy[0][1] = None
             profiles[app["id"]] = dict(resources=resources, ddl=ddl, policy=policy)
 rendered = json.dumps(profiles, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+schema = DEST.with_name("workspace-schema.json")
+expected = json.dumps(list(catalog.items()), indent=2) + "\n"
 if "--check" in sys.argv:
-    if DEST.read_text() != rendered:
+    if DEST.read_text() != rendered or schema.read_text() != expected:
         raise SystemExit("regenerate workspace profiles")
 else:
     DEST.write_text(rendered)
+    schema.write_text(expected)

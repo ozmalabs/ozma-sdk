@@ -48,7 +48,7 @@ def metrics(ledger):
             r[0]
             for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        if "provider_credentials" not in tables:
+        if "provider_credentials" not in tables or "provider_quorum" in tables:
             raise ValueError("not a provider ledger")
         capacity = db.execute(
             "SELECT value FROM maintenance_metadata WHERE key='remote_capacity'"

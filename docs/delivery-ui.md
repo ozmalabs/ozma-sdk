@@ -1040,7 +1040,7 @@ The runtime checks the workspace, Application IR, InterfaceIntent and both
 document resources against compiled digests. Schema setup comes from the
 compiled profile. Editing the example requires rebuilding the profile with
 `PYTHONPATH=python python3 tools/build_workspace_profiles.py` and recompiling.
-Use Python admission for arbitrary compositions. Measurement, incident response
+For other compositions use the trusted recipe workflow below. Measurement, incident response
 and dispatch grants are separate from workspace installation.
 
 The native collector supports the six ledger metrics above plus Linux
@@ -1049,6 +1049,29 @@ PID: the command checks the current user and executable, but cannot establish
 which ledger that process serves. Supply one matching token per desired metric.
 Counters are cumulative for this process. Publication commits each sample
 separately; check freshness after an interruption.
+
+### Install another workspace without rebuilding the native host
+
+On a trusted SDK build machine, validate the package and generate the recipe:
+
+```bash
+DIGEST=$(python3 -m ozma_sdk.workspace_recipe "$IMAGE" "$PIN" "$APP" recipe.json)
+```
+
+Deliver the image and recipe together. Authenticate **both** the package pin and
+the recipe digest independently of that delivery. On the native host run:
+
+```bash
+ozma-delivery provision workspace "$ROOT" "$IMAGE" "$PIN" "$APP" alice \
+  --recipe recipe.json --digest "$DIGEST"
+```
+
+The build machine runs admission in an isolated host. The recipient checks the
+resource hashes, child revisions, membership, incident definitions and count
+sources. Feature names select compiled schema statements. Unknown features fail
+admission. This supports 2–12 documents within the existing workspace contracts;
+the build machine remains trusted for general Application IR and InterfaceIntent
+validation. A digest supplied by an untrusted package author is insufficient.
 
 ### Native evidence exchange and transfer
 
@@ -1124,6 +1147,75 @@ Other operations: `guard`/`recover` (`ledger`, `authority`, `installation`,
 `epoch`), `move` (`source`, `target`, `replica`, `installation`, `nonce`),
 `sync` (`binding`, `pin`, `capacity`, `installation`, `archive`) and `revoke`
 (`ledger`, `handle`). No shell command is accepted.
+
+The native host's admin Queue tab lists up to 100 retained jobs subject to the
+current user's control grants. Suspend, resume and cancel use the same revision
+checks as workspace controls. To review an existing private plan locally in GTK4:
+
+```bash
+python3 -m ozma_sdk.provider_desktop --binary "$(command -v ozma-delivery)" /absolute/path/plan.json
+```
+
+Check the full paths and fields before enabling execution. An interrupted
+operation may have committed; inspect the provider before approving a retry.
+Plan creation and initial credential issuance still use operator tools.
+
+### Optional quorum provider (Python and etcd v3)
+
+For a new installation, use a trusted etcd cluster with a majority available.
+Protect its client API with mutual TLS and restrict the provider credentials to
+`/ozma/provider/v1/INSTALLATION/`. Only trusted operators and provider processes
+may write this prefix. Never point an existing installation at a fresh cluster,
+restore outdated state over a live cluster or clone an active owner identity.
+The dedicated local SQLite file stores credentials. Authoritative decisions live
+in etcd; local replication, migration and SQLite witness commands do not apply.
+
+Create a private configuration, substituting independent random 64-character
+lowercase hex identifiers for installation and owner, and the actual package pin:
+
+```json
+{
+  "endpoints": ["https://etcd-a.example:2379", "https://etcd-b.example:2379"],
+  "ca": "/etc/ozma/ca.pem", "cert": "/etc/ozma/site.pem", "key": "/etc/ozma/site.key",
+  "installation": "INSTALLATION", "owner": "OWNER", "epoch": 1,
+  "pin": "PIN", "capacity": 64, "ledger": "/srv/ozma/site.sqlite"
+}
+```
+
+```bash
+umask 077
+python3 -m ozma_sdk.provider_service issue /srv/ozma/site.sqlite "$PIN" --ttl 3600 --capacity 64 > credential.json
+python3 -m ozma_sdk.provider_quorum activate site.json
+python3 -m ozma_sdk.provider_quorum serve site.json --port 18771
+```
+
+Use the normal HTTPS reverse proxy for the loopback service. Plain HTTP etcd
+endpoints are for isolated IPv4 loopback tests only. Reads can try alternate
+gateways; put a healthy gateway first for writes. If a write times out, inspect
+ownership or look up the original operation before retrying.
+
+To promote another site, keep the same cluster, installation, pin and capacity,
+use a fresh owner ID and credential file, and increment the epoch by exactly one.
+Run `activate`, then `serve` at that site. Concurrent promotions compare the same
+state revision; only one can commit. Changing owner fences older writers. During
+elections or loss of quorum, operations may return 503. Promotion is manual.
+
+### Linux device qualification
+
+Use an existing private test directory on the device's target filesystem:
+
+```bash
+PYTHONPATH=python python3 tools/qualify_provider_device.py --binary "$BINARY" \
+  --directory "$TESTDIR" --passes 4 --phase prepare
+# After an operator-controlled reboot:
+PYTHONPATH=python python3 tools/qualify_provider_device.py --binary "$BINARY" \
+  --directory "$TESTDIR" --passes 4 --phase verify
+```
+
+The harness creates an isolated subdirectory and never initiates a reboot.
+Verification checks the installation and both original receipts by lookup.
+`same-boot` leaves the evidence available for later verification. Use `run` in
+a separate empty location for workload and process restart measurements alone.
 
 ### Run a worker without Python
 

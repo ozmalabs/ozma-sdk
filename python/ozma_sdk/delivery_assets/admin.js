@@ -117,6 +117,26 @@
       if (confirmText && !window.confirm(confirmText)) return;
       call(op, args);
     }
+    function dispatchControl(x, action) {
+      if (busy) return;
+      busy = true;
+      refresh.disabled = true;
+      say("Working");
+      Promise.resolve().then(() => request("/maintenance/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Ozma-Action":"1" },
+        body: JSON.stringify({ principal: plan.principal, workspace: x.workspace,
+          pin: x.pin, binding: x.binding, id: x.id, revision: x.revision, action }),
+      })).then(r => r && typeof r.json === "function" ? r.json() : r).then(v => {
+        if (v && v.error) throw Error(typeof v.error === "string" ? v.error : JSON.stringify(v.error));
+        busy=false;
+        return load(false);
+      }).catch(e => {
+        const message = e && e.message ? e.message : "Request failed";
+        busy=false;
+        return load(false).then(()=>say(/409|conflict|stale/i.test(message) ? "Job changed since this snapshot; check its current state." : message));
+      });
+    }
     function render() {
       if (!data) return;
       cards.replaceChildren();
@@ -169,6 +189,21 @@
       const perms = new Set(data.permissions || []),
         can = (p) => perms.has(p);
       if (tab === "Queue") {
+        const dispatchJobs = data.dispatch_jobs || [];
+        body.append(el("h2", "Retained delivery jobs"));
+        if (dispatchJobs.length) body.append(table(dispatchJobs.map(x => ({ ...x,
+          ops: controls([
+            ...(x.state === "pending" ? [btn("Suspend", () => dispatchControl(x, "suspend"))] : []),
+            ...(x.state === "suspended" ? [btn("Resume", () => dispatchControl(x, "resume"))] : []),
+            ...(["pending", "suspended"].includes(x.state) ? [btn("Cancel", () => {
+              if (window.confirm("Cancel this delivery job?")) dispatchControl(x, "cancel");
+            })] : []),
+          ]),
+        })), [["Workspace", x => x.workspace], ["Binding", x => x.binding], ["Pin", x => x.pin.slice(0,12)],
+          ["ID", x => x.id], ["State", x => x.state], ["Attempt", x => x.attempt],
+          ["Revision", x => x.revision], ["Receipt", x => x.receipt ? "Present" : "None"],
+          ["Provider", x => x.provider], ["Controls", x => x.ops]]));
+        else body.append(el("p", "No retained delivery jobs in your control scope.", "oa-note"));
         if (data.provider_installations?.length) {
           body.append(el('h2','Bound provider installations'));
           body.append(table(data.provider_installations,[['Workspace',x=>x.workspace],['Binding',x=>x.binding],['Installation',x=>x.installation.slice(0,16)],['Package',x=>x.pin.slice(0,16)],['Scopes',x=>x.scopes]]));
