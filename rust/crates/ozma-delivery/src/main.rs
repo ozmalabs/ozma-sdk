@@ -5,10 +5,12 @@ mod assets;
 mod incidents;
 mod observations;
 mod pack;
+mod remote_worker;
 mod routes;
 mod state;
 mod worker;
 mod worker_cli;
+mod worker_transport;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use bytes::Bytes;
@@ -357,6 +359,18 @@ async fn process(
 }
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|s| s == "remote-maintenance")
+        && args.get(2).is_none_or(|s| s.starts_with("--"))
+    {
+        match remote_worker::run(&args[2..]) {
+            Ok(value) => println!("{value}"),
+            Err(message) => {
+                eprintln!("{message}");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
     if args.get(1).is_some_and(|a| a == "maintenance")
         && args.get(2).is_none_or(|a| a.starts_with("--"))
     {

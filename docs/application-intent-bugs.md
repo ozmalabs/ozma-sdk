@@ -63,7 +63,10 @@ eviction, lease fencing, delayed retry and explicit reconciliation.
 `test_native_maintenance.py` checks Rust/Python lease and completion handoff,
 independent owner isolation and expired attempt reconciliation.
 `test_worker_access.py` covers named HTTP workers, revocation and claim
-ownership across delivery hosts. Timer-driven
+ownership across delivery hosts. `test_remote_maintenance.py` exercises the
+native client against both hosts, including private state, dropped replies,
+replay and uncertain-claim blocking. Automatic recovery of an unidentified
+claim requires an owner-side request identity and remains open. Timer-driven
 incidents, external dispatch, raw history queries and trends remain open.
 Timed quantities enforce declared age and quality
 at lookup, expire in open views and recover on refresh. Verified sensor provenance,
