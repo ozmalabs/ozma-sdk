@@ -429,6 +429,7 @@ class Handler(BaseHTTPRequestHandler):
                         {
                             "schema": SCHEMA,
                             "app": app,
+                            **({'legacyCommands': delivery_intent.COMMANDS} if app['kind'] in delivery_intent.DOCUMENTS and not app.get('intent',{}).get('groups') else {}),
                             "apps": apps[:100],
                             "more": len(apps) > 100,
                             "offset": offset,
@@ -851,6 +852,7 @@ class Host(ThreadingHTTPServer):
                 "proposals.js",
                 "live.js",
                 "projections.js",
+                "command_bar.js",
                 "office.js",
                 "ozagia.js",
                 "admin.js",

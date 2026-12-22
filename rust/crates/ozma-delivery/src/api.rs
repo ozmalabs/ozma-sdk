@@ -80,10 +80,18 @@ pub fn dispatch(
             })
             .map_err(|_| 503u16)?;
         let apps: Vec<Value> = rows.collect::<Result<_, _>>().map_err(|_| 503u16)?;
-        return Ok(json_reply(
-            200,
-            json!({"schema":"org.ozma.delivery/1","app":app,"apps":apps.iter().take(100).cloned().collect::<Vec<_>>(),"more":apps.len()>100,"offset":offset,"principal":user,"revision":revision,"generation":generation,"pin":pin}),
-        ));
+        let mut plan = json!({"schema":"org.ozma.delivery/1","app":app,"apps":apps.iter().take(100).cloned().collect::<Vec<_>>(),"more":apps.len()>100,"offset":offset,"principal":user,"revision":revision,"generation":generation,"pin":pin});
+        if matches!(
+            kind.as_str(),
+            "writer" | "sheets" | "slides" | "canvas" | "draw"
+        ) && app["intent"]["groups"].as_array().is_none_or(Vec::is_empty)
+        {
+            plan["legacyCommands"] = serde_json::from_str(include_str!(
+                "../../../../python/ozma_sdk/contracts/document-commands.json"
+            ))
+            .map_err(|_| 503u16)?;
+        }
+        return Ok(json_reply(200, plan));
     }
     let pieces: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     if pieces.len() < 2

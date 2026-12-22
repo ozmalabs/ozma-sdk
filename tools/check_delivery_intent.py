@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 from jsonschema import Draft202012Validator
 from playwright.sync_api import sync_playwright, expect
 from ozma_sdk.delivery import init, Host, admit, bundle
-from ozma_sdk.delivery_intent import ROLES, verify
+from ozma_sdk.delivery_intent import ROLES, verify, resolve_commands, DOCUMENTS
+from ozma_sdk.command_bar import build
 from ozma_sdk.delivery_desktop import window, Gtk, WebKit
 from gi.repository import GLib
 
@@ -77,7 +78,7 @@ def desktop(url, creds, checks, out):
             raise RuntimeError(script)
         GLib.source_remove(timer)
 
-    for name, title, probe in checks:
+    for name, title, probe, commands in checks:
         until(
             f"""(()=>{{const b=[...document.querySelectorAll('.oz-sidebar button')].find(b=>b.textContent==={json.dumps(title)});if(!b||b.closest('[inert]'))return false;b.click();return true}})()"""
         )
@@ -86,6 +87,10 @@ def desktop(url, creds, checks, out):
                 "(()=>{let b=document.querySelector('.oa-tabs button:nth-child(4)');if(!b)return false;b.click();return true})()"
             )
         until(probe)
+        if commands:
+            until(
+                f"""JSON.stringify([...document.querySelectorAll('[data-command]')].map(b=>[b.dataset.command,b.textContent]))===JSON.stringify({json.dumps(commands)})"""
+            )
         loop = GLib.MainLoop()
         GLib.timeout_add(160, loop.quit)
         loop.run()
@@ -277,7 +282,35 @@ def check(root, url, out):
             probe = f"""(()=>{{const el=document.querySelector('[data-intent="delivery-inspect"]'),marker={json.dumps(marker)};return !!el && (el.innerText.includes(marker)||[...el.querySelectorAll('input,textarea,select')].some(e=>e.value===marker||e.selectedOptions?.[0]?.text===marker))}})()"""
             page.wait_for_function(probe, timeout=5000)
             page.screenshot(path=out / f"{name}-web.png")
-            checks.append((name, app["title"], probe))
+            commands = []
+            if name in DOCUMENTS:
+                groups = resolve_commands(app)
+                commands = [
+                    [c["id"], c["label"]] for g in groups for c in g["commands"]
+                ]
+                assert (
+                    commands
+                    and page.locator("[data-command]").evaluate_all(
+                        "bs=>bs.map(b=>[b.dataset.command,b.textContent])"
+                    )
+                    == commands
+                )
+                # GTK buttons consume exactly the same records without a WebView.
+                events = []
+                pending = []
+                handlers = {k: lambda key=k: events.append(key) for k, _ in commands}
+                bar, buttons = build(
+                    groups, handlers, lambda cmd, accept: pending.append(accept)
+                )
+                assert [[k, b.get_label()] for k, b in buttons.items()] == commands
+                for key, button in buttons.items():
+                    button.emit("clicked")
+                    if key == "delete":
+                        assert key not in events
+                        pending[0]()
+                        pending[0]()
+                assert events == list(buttons)
+            checks.append((name, app["title"], probe, commands))
             if name == "notes":
                 with page.expect_response(
                     lambda r: (

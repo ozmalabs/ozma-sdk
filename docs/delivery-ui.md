@@ -16,7 +16,24 @@ semantic content roles to editors and checks the service read/save bindings.
 The service controls authorization. Administration declares overview only.
 The other nine declare state read and save. Older packages remain supported.
 
-This is partial intent coverage. Formatting, geometry, formulas, application
+### Document commands
+
+Edit `python/ozma_sdk/contracts/document-commands.json` to change command labels,
+ordering and grouping for the five document surfaces. `delivery_intent.py`
+includes the resolved controls in the revision and emits Application tasks,
+InterfaceIntent controls and affinity groups. Labels live in the
+`org.ozma.command-bar/1` extension. Save references the existing service task;
+the other commands resolve to fixed local handlers. Package data cannot supply
+code. Delete requires consent. Rebuild packages after changing the profile;
+admission accepts only the exact current profile and the original read/save
+profile. For old packages the host supplies the same catalogue separately.
+
+`delivery_assets/command_bar.js` and `command_bar.py` implement web and GTK
+controls. The paired check compares button identities, labels and ordering in
+Chromium, WebKit and GTK and exercises GTK callbacks with a recording handler.
+The GTK control is tested independently; the desktop editor still uses WebKit.
+
+This is partial intent coverage. Formatting execution, geometry, formulas, application
 commands, offline sync, live projections and administrative mutations still
 use the shared JS implementation. The GTK shell embeds WebKit and deliberately
 has no app code. This verifies reuse across engines, not independent native

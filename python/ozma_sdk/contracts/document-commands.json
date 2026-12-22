@@ -1,0 +1,15 @@
+{
+  "groups": [
+    {"id":"primary","label":"Document","members":["new","commit"]},
+    {"id":"secondary","label":"More","members":["import","rename","export-json","export-markdown","print","delete"]},
+    {"id":"editing","label":"Editing tools","members":["bold","italic","heading","list","undo","redo"]}
+  ],
+  "labels": {
+    "new":"New", "commit":"Save", "import":"Import", "rename":"Rename",
+    "export-json":"Export JSON", "export-markdown":"Export Markdown",
+    "print":"Print (unmanaged)", "delete":"Delete", "bold":"Bold", "italic":"Italic",
+    "heading":"Heading", "list":"List", "undo":"Undo", "redo":"Redo"
+  },
+  "richTextOnly":["bold","italic","heading","list","export-markdown","print"],
+  "confirmation":["delete"]
+}

@@ -80,8 +80,9 @@ def test_native_delivery(tmp_path):
         assert "<html" in html.lower()
         import re
 
-        assets = re.findall(r"(/static/[a-f0-9]{64}/[a-z.]+)", html)
-        assert assets
+        assets = re.findall(r'(?:src|href)="(/static/[a-f0-9]{64}/[a-z0-9_.-]+)"', html)
+        assert len(assets) == html.count('/static/') > 0
+        assert any(asset.endswith('/command_bar.js') for asset in assets)
         for asset in assets:
             request("GET", asset)
 

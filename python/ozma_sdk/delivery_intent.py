@@ -2,6 +2,76 @@
 
 import hashlib
 import json
+from pathlib import Path
+
+DOCUMENTS = frozenset(("writer", "sheets", "slides", "canvas", "draw"))
+COMMANDS = json.loads(
+    (Path(__file__).parent / "contracts/document-commands.json").read_text()
+)
+
+
+def document_commands(kind):
+    excluded = set() if kind == "writer" else set(COMMANDS["richTextOnly"])
+    return [
+        dict(
+            id=g["id"],
+            label=g["label"],
+            commands=[
+                dict(
+                    id=k,
+                    label=COMMANDS["labels"][k],
+                    confirmation=k in COMMANDS["confirmation"],
+                )
+                for k in g["members"]
+                if k not in excluded
+            ],
+        )
+        for g in COMMANDS["groups"]
+    ]
+
+
+def bind_commands(application, intent, groups):
+    labels = {}
+    for group in groups:
+        labels[group["id"]] = group["label"]
+        members = []
+        for command in group["commands"]:
+            key = command["id"]
+            members.append(key)
+            labels[key] = command["label"]
+            if key == "commit":
+                continue  # The existing service-owned save task.
+            task = "document." + key
+            application["tasks"][task] = {
+                "contract": "org.ozma.document",
+                "revision": "1",
+                "operation": key,
+                "permissions": [],
+                "confirmation": command["confirmation"],
+            }
+            intent["tasks"].append(
+                {
+                    "id": task,
+                    "application_task": task,
+                    "phase": "editing",
+                    "mode": "edit",
+                    "role": "primary" if group["id"] == "primary" else "supporting",
+                }
+            )
+            intent["controls"].append(
+                {
+                    "id": key,
+                    "target": task,
+                    "activation": "discrete",
+                    "cadence": "one-shot",
+                    "feedback": {"source": "local", "kind": "preview"},
+                }
+            )
+        intent["groups"].append(
+            {"id": group["id"], "members": members, "relations": ["affinity"]}
+        )
+    intent["extensions"] = {"org.ozma.command-bar/1": {"labels": labels}}
+
 
 ROLES = {
     "writer": "rich-text",
@@ -17,11 +87,14 @@ ROLES = {
 }
 
 
-def records(app):
+def records(app, *, legacy=False):
     role, name = app["kind"], app["id"]
     if role not in ROLES:
         raise ValueError("unsupported presentation")
     base = {k: v for k, v in app.items() if k not in ("application", "intent")}
+    groups = document_commands(role) if role in DOCUMENTS and not legacy else []
+    if groups:
+        base = {"manifest": base, "commands": groups}
     revision = hashlib.sha256(
         json.dumps(
             base, sort_keys=True, separators=(",", ":"), allow_nan=False
@@ -117,11 +190,15 @@ def records(app):
                 "feedback": {"source": "service", "kind": "confirmed"},
             }
         )
+    if groups:
+        bind_commands(application, intent, groups)
     return {"application": application, "intent": intent}
 
 
 def verify(app):
-    expected = records(app)
+    if not isinstance(app.get("intent"), dict):
+        raise ValueError("invalid intent")
+    expected = records(app, legacy=not (app.get("intent") or {}).get("groups"))
     for key, record in expected.items():
         if json.dumps(app.get(key), sort_keys=True) != json.dumps(
             record, sort_keys=True
@@ -129,4 +206,30 @@ def verify(app):
             raise ValueError(f"missing or unsupported {key} binding for {app['id']}")
     return app["intent"]["content"][0]["role"], app["application"]["tasks"]["inspect"][
         "operation"
+    ]
+
+
+def resolve_commands(app):
+    """Resolve the admitted package to controls for any command-bar adapter."""
+    verify(app)
+    intent = app["intent"]
+    if not intent["groups"]:
+        return []
+    labels = intent["extensions"]["org.ozma.command-bar/1"]["labels"]
+    controls = {c["id"]: c["target"] for c in intent["controls"]}
+    tasks = app["application"]["tasks"]
+    return [
+        dict(
+            id=g["id"],
+            label=labels[g["id"]],
+            commands=[
+                dict(
+                    id=k,
+                    label=labels[k],
+                    confirmation=tasks[controls[k]]["confirmation"],
+                )
+                for k in g["members"]
+            ],
+        )
+        for g in intent["groups"]
     ]

@@ -75,11 +75,19 @@
       files = E("select"),
       status = E("span", "Loading…", "oz-office-status"),
       area = E("div", undefined, "oz-office-workspace");
-    const { panel, commands } = disclosure("More");
+    let groups;
+    try {
+      groups = window.ozmaCommandBar.resolve(api.plan);
+    } catch {
+      host.textContent = "Unsupported document controls.";
+      return;
+    }
+    const { panel, commands } = disclosure(
+      groups.find((g) => g.id === "secondary")?.label,
+    );
     files.setAttribute("aria-label", "Switch document");
     status.setAttribute("role", "status");
     tools.setAttribute("role", "group");
-    tools.setAttribute("aria-label", "Editing tools");
     bar.append(files, status);
     wrap.append(bar, area);
     wrap.inert = true;
@@ -104,13 +112,8 @@
       status.textContent = "Unsaved changes";
       if (api.dirty) api.dirty();
     };
-    const action = (label, fn, group = commands) => {
-      const b = E("button", label);
-      b.type = "button";
-      b.addEventListener("click", fn);
-      group.append(b);
-      return b;
-    };
+    const handlers = new Map();
+    const action = (id, fn) => handlers.set(id, fn);
     const refresh = () => {
       files.replaceChildren();
       docs.forEach((d, i) => {
@@ -239,46 +242,35 @@
       }
     });
     wrap.append(importer);
-    action(
-      "New",
-      () => {
-        clearHistory();
-        const names = new Set(docs.map((d) => d.name));
-        let name = "Untitled";
-        for (let i = 2; names.has(name); i++) name = `Untitled ${i}`;
-        docs.push({ name, data: null });
-        current = docs.length - 1;
-        mark();
-        refresh();
-        paint();
-        area.querySelector(".oz-paper")?.focus();
-      },
-      bar,
-    );
-    action("Import", () => importer.click());
-    const save = action(
-      "Save",
-      async () => {
-        if (!ready || failed) return;
-        status.classList.remove("oz-bad");
-        const ok = await api.save(JSON.stringify({ files: docs }));
-        if (ok) {
-          dirty = false;
-          status.textContent = "Saved";
-        } else
-          status.textContent = "Save failed or conflict — changes retained";
-      },
-      bar,
-    );
-    save.className = "oz-office-save";
-    bar.append(panel, tools);
+    action("new", () => {
+      clearHistory();
+      const names = new Set(docs.map((d) => d.name));
+      let name = "Untitled";
+      for (let i = 2; names.has(name); i++) name = `Untitled ${i}`;
+      docs.push({ name, data: null });
+      current = docs.length - 1;
+      mark();
+      refresh();
+      paint();
+      area.querySelector(".oz-paper")?.focus();
+    });
+    action("import", () => importer.click());
+    action("commit", async () => {
+      if (!ready || failed) return;
+      status.classList.remove("oz-bad");
+      const ok = await api.save(JSON.stringify({ files: docs }));
+      if (ok) {
+        dirty = false;
+        status.textContent = "Saved";
+      } else status.textContent = "Save failed or conflict — changes retained";
+    });
     wrap.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         save.click();
       }
     });
-    action("Rename", () => {
+    action("rename", () => {
       if (current < 0) return;
       const n = prompt("Document name", docs[current].name);
       if (n && n.trim()) {
@@ -287,8 +279,8 @@
         refresh();
       }
     });
-    const remove = action("Delete", () => {
-      if (current < 0 || !confirm(`Delete “${docs[current].name}”?`)) return;
+    action("delete", () => {
+      if (current < 0) return;
       clearHistory();
       docs.splice(current, 1);
       current = docs.length ? Math.min(current, docs.length - 1) : -1;
@@ -304,7 +296,7 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
-    action("Export JSON", () => {
+    action("export-json", () => {
       if (current < 0) return;
       download(
         JSON.stringify(docs[current].data ?? {}, null, 2),
@@ -313,7 +305,7 @@
       );
     });
     if (kind === "writer")
-      action("Export Markdown", () => {
+      action("export-markdown", () => {
         if (current < 0) return;
         const render = (x) => {
           if (typeof x?.text === "string") return x.text;
@@ -352,49 +344,56 @@
         download(text, "text/markdown", ".md");
       });
     if (kind === "writer") {
-      for (const [label, command, value] of [
-        ["Bold", "bold"],
-        ["Italic", "italic"],
-        ["Heading", "formatBlock", "h2"],
-        ["List", "insertUnorderedList"],
+      for (const [id, command, value] of [
+        ["bold", "bold"],
+        ["italic", "italic"],
+        ["heading", "formatBlock", "h2"],
+        ["list", "insertUnorderedList"],
       ]) {
-        const control = action(
-          label,
-          () => {
-            const paper = area.querySelector(".oz-paper");
-            if (!paper) return;
-            paper.focus();
-            document.execCommand(command, false, value);
-          },
-          tools,
-        );
-        control.addEventListener("mousedown", (e) => e.preventDefault());
+        action(id, () => {
+          const paper = area.querySelector(".oz-paper");
+          if (!paper) return;
+          paper.focus();
+          document.execCommand(command, false, value);
+        });
       }
-      action("Print (unmanaged)", () => window.print());
+      action("print", () => window.print());
     }
-    commands.append(remove);
-    action(
-      "Undo",
-      () => {
-        if (current < 0 || !undo.length) return;
-        redo.push(JSON.stringify(docs[current].data));
-        docs[current].data = JSON.parse(undo.pop());
-        mark();
-        paint();
-      },
-      tools,
-    );
-    action(
-      "Redo",
-      () => {
-        if (current < 0 || !redo.length) return;
-        undo.push(JSON.stringify(docs[current].data));
-        docs[current].data = JSON.parse(redo.pop());
-        mark();
-        paint();
-      },
-      tools,
-    );
+    action("undo", () => {
+      if (current < 0 || !undo.length) return;
+      redo.push(JSON.stringify(docs[current].data));
+      docs[current].data = JSON.parse(undo.pop());
+      mark();
+      paint();
+    });
+    action("redo", () => {
+      if (current < 0 || !redo.length) return;
+      undo.push(JSON.stringify(docs[current].data));
+      docs[current].data = JSON.parse(redo.pop());
+      mark();
+      paint();
+    });
+    let buttons;
+    try {
+      buttons = window.ozmaCommandBar.mount(
+        groups,
+        new Map([
+          ["primary", bar],
+          ["secondary", commands],
+          ["editing", tools],
+        ]),
+        handlers,
+        (cmd) =>
+          current >= 0 && confirm(`${cmd.label} “${docs[current].name}”?`),
+      );
+    } catch {
+      host.textContent = "Unsupported document controls.";
+      return;
+    }
+    const save = buttons.get("commit");
+    save.className = "oz-office-save";
+    tools.addEventListener("mousedown", (e) => e.preventDefault());
+    bar.append(panel, tools);
     let raw = null;
     try {
       raw = await api.load();

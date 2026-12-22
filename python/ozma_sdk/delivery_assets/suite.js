@@ -206,7 +206,8 @@
       if (i?.schema !== "org.ozma.interface-intent/1" || i.profile_revision !== "draft-1" ||
           app?.schema !== "org.ozma.application/1" || app.app_id !== a.id ||
           i.application?.id !== a.id || !app.revision || i.application.revision !== app.revision ||
-          i.revision !== app.revision || i.rules?.length !== 0 || i.groups?.length !== 0 ||
+          i.revision !== app.revision || i.rules?.length !== 0 || !Array.isArray(i.groups) ||
+          (i.groups.length && !['writer','sheets','slides','draw','canvas'].includes(adapter)) ||
           i.controls?.[0]?.target !== "inspect" || i.tasks?.[0]?.application_task !== "inspect" ||
           task?.contract !== "org.ozma.delivery" || task.revision !== "1" || task.confirmation !== false ||
           task.operation !== (adapter === "admin" ? "overview" : "state.read") || adapter !== kind)
@@ -222,6 +223,7 @@
     if (["writer", "sheets", "slides", "canvas"].includes(kind)) {
       const generation = state.generation;
       return window.ozmaOffice(host, kind, {
+        plan: state.plan,
         async load() {
           await loadState();
           if (generation !== state.generation || state.loadError)
@@ -294,6 +296,7 @@
     const editorHost = el("div", "oz-draw-editor");
     const pane = el("div", "oz-draw-pane");
     const editor = window.ozmaOffice(editorHost, "draw", {
+      plan: state.plan,
       async load() {
         await loadState();
         if (generation !== state.generation || state.loadError)
