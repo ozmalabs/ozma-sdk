@@ -1,0 +1,143 @@
+[
+  {
+    "schema": "org.ozma.workspace/1",
+    "id": "freezer-queue",
+    "title": "Freezer Queue",
+    "dataContract": "org.ozma.data.workspace/1",
+    "refreshMs": 5000,
+    "watchReadings": "prefer-owner",
+    "surfaces": [
+      {
+        "id": "overview",
+        "title": "Overview",
+        "role": "rich-text"
+      },
+      {
+        "id": "log",
+        "title": "Log",
+        "role": "spreadsheet"
+      }
+    ],
+    "bindings": [
+      {
+        "id": "air",
+        "label": "Current",
+        "source": "log",
+        "targets": [
+          "overview"
+        ],
+        "access": "read",
+        "type": "quantity",
+        "measure": {
+          "schema": "org.ozma.data.quantity/1",
+          "quantity": "example.air-temperature/1",
+          "unit": "Cel",
+          "scope": "warehouse-7.freezer-3",
+          "precision": 5,
+          "scale": 2,
+          "signed": true,
+          "freshness": {
+            "maxAgeMs": 60000,
+            "quality": "good"
+          },
+          "provenance": "publisher",
+          "publisher": "freezer-3-probe",
+          "retention": 64
+        }
+      },
+      {
+        "id": "exceptions",
+        "label": "Outside −20 to −16 Cel",
+        "input": "air",
+        "source": "log",
+        "targets": [
+          "overview"
+        ],
+        "access": "read",
+        "type": "quantity",
+        "measure": {
+          "schema": "org.ozma.data.quantity/1",
+          "quantity": "example.air-temperature/1",
+          "unit": "Cel",
+          "scope": "warehouse-7.freezer-3",
+          "precision": 5,
+          "scale": 2,
+          "signed": true,
+          "freshness": {
+            "maxAgeMs": 60000,
+            "quality": "good"
+          },
+          "provenance": "publisher",
+          "publisher": "freezer-3-probe",
+          "retention": 64,
+          "statistic": "outside-count",
+          "range": {
+            "lower": "-20.00",
+            "upper": "-16.00"
+          },
+          "window": {
+            "durationMs": 60000,
+            "minSamples": 3,
+            "maxGapMs": 25000
+          }
+        }
+      },
+      {
+        "id": "excursion",
+        "label": "Excursion · 1 min",
+        "input": "air",
+        "source": "log",
+        "targets": [
+          "overview"
+        ],
+        "access": "read",
+        "type": "quantity",
+        "incident": {
+          "schema": "org.ozma.incident/1",
+          "trigger": "publication",
+          "retention": 8,
+          "acknowledgement": "explicit",
+          "response": {
+            "schema": "org.ozma.incident-response/1",
+            "on": "open",
+            "operation": "request-maintenance",
+            "provider": "local-register",
+            "queue": {
+              "schema": "org.ozma.maintenance-queue/1",
+              "capacity": 8,
+              "leaseMs": 30000,
+              "maxAttempts": 3,
+              "retryMs": 5000
+            }
+          }
+        },
+        "measure": {
+          "schema": "org.ozma.data.quantity/1",
+          "quantity": "example.air-temperature/1",
+          "unit": "Cel",
+          "scope": "warehouse-7.freezer-3",
+          "precision": 5,
+          "scale": 2,
+          "signed": true,
+          "freshness": {
+            "maxAgeMs": 60000,
+            "quality": "good"
+          },
+          "provenance": "publisher",
+          "publisher": "freezer-3-probe",
+          "retention": 64,
+          "statistic": "sustained-outside",
+          "range": {
+            "lower": "-20.00",
+            "upper": "-16.00"
+          },
+          "window": {
+            "durationMs": 60000,
+            "minSamples": 3,
+            "maxGapMs": 25000
+          }
+        }
+      }
+    ]
+  }
+]

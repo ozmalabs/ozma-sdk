@@ -14,16 +14,17 @@ pub fn put(
     body: &[u8],
 ) -> Result<Value, u16> {
     const KINDS: &[&str] = &[
-        "notes", "markdown", "contacts", "calendar", "writer", "sheets", "slides", "canvas", "draw",
+        "notes", "markdown", "contacts", "calendar", "writer", "sheets", "slides", "canvas",
+        "draw", "document",
     ];
     if !KINDS.contains(&kind) {
         return Err(403);
     }
-    let limit = if matches!(kind, "writer" | "sheets" | "slides" | "canvas" | "draw") {
-        1_048_576
-    } else {
-        65_536
-    };
+    let collection = matches!(
+        kind,
+        "writer" | "sheets" | "slides" | "canvas" | "draw" | "document"
+    );
+    let limit = if collection { 1_048_576 } else { 65_536 };
     if body.len()
         > if limit == 1_048_576 {
             2 * limit + 4096
@@ -34,6 +35,11 @@ pub fn put(
         return Err(413);
     }
     let request: Value = serde_json::from_slice(body).map_err(|_| 400u16)?;
+    if kind == "document"
+        && (request.get("principal").is_none() || request.get("revision").is_none())
+    {
+        return Err(400);
+    }
     let value = request.get("value").and_then(Value::as_str).ok_or(400u16)?;
     let base = request
         .get("version")
@@ -68,7 +74,8 @@ pub fn put(
             return Err(400);
         }
     }
-    if matches!(kind, "writer" | "sheets" | "slides" | "canvas" | "draw") {
+    let mut document = None;
+    if collection {
         let office: Value = serde_json::from_str(value).map_err(|_| 400u16)?;
         if !office.is_object()
             || !office
@@ -85,6 +92,9 @@ pub fn put(
                 })
         {
             return Err(400);
+        }
+        if kind == "document" {
+            document = Some(office);
         }
     }
     let tx = db
@@ -124,6 +134,26 @@ pub fn put(
         .try_into()
         .map_err(|_| 503u16)?;
     ozma_queue::enqueue(&tx, "delivery.state", &point, &bytes, now_ns)?;
+    if let Some(office) = document {
+        use crate::api::{collection_count, DATA};
+        if tx.table_exists(None, "count_sources").map_err(|_| 503u16)? {
+            let mut stmt = tx
+                .prepare("SELECT measure FROM count_sources WHERE app=? AND pin=? AND revision=?")
+                .map_err(|_| 503u16)?;
+            let measures = stmt
+                .query_map((app, pin, &DATA.1), |r| r.get::<_, String>(0))
+                .map_err(|_| 503u16)?;
+            for measure in measures {
+                let measure = measure.map_err(|_| 503u16)?;
+                let total = collection_count(&office, &DATA.0["providers"][&measure], version);
+                tx.execute(
+                    "INSERT OR REPLACE INTO count_summary VALUES(?,?,?,?,?,?,?,?)",
+                    (user, app, measure, pin, &DATA.1, version, &point, total),
+                )
+                .map_err(|_| 503u16)?;
+            }
+        }
+    }
     let changed = tx.execute("INSERT INTO state(name,app,version,value) VALUES(?1,?2,?3,?4) ON CONFLICT(name,app) DO UPDATE SET version=excluded.version,value=excluded.value", (user,app,version,value)).map_err(|_| 503u16)?;
     if changed != 1 {
         return Err(503);

@@ -42,6 +42,220 @@ Describe physical encoding, logical type and semantic meaning separately. Preser
 
 Measurement profiles add quantity, unit identifier, axes, coordinate reference, sampling interval, uncertainty, quality flags, calibration reference and missing-value convention as applicable. A query requiring any of these fails if unavailable. A Celsius-to-Kelvin mapping distinguishes absolute values from differences; compatible units do not make ambient and junction sensors interchangeable. An array slice preserves dimension identity, order, bounds and coordinate mapping. Bulk payloads MAY reference one shared descriptor per batch or relationship.
 
+### Committed decimal quantities
+
+`org.ozma.data.quantity/1` is a narrow, read-only workspace profile. The
+[descriptor](../../schemas/display/workspace-offers-v1.schema.json) (`$defs.quantity`)
+is embedded in a `quantity` binding and covered by its package pin. Author and
+consumer MUST agree on every descriptor field. The versioned `quantity` name
+defines meaning in the parties' agreed vocabulary. `unit` and `scope` are
+case-sensitive identifiers. Changing the revision, quantity, unit, scope,
+precision, scale, signedness, freshness or provenance requires a new match.
+An operator explicitly selects the provider and grants remain independently
+enforced. Identical descriptors do not establish shared resource identity.
+
+The value is a canonical decimal string or null. Precision is 1–38 total
+digits. Scale is an integer from zero through precision minus one. The whole
+part MUST have 1 through precision minus scale ASCII digits without redundant
+leading zeroes. A positive scale requires a point and exactly that many
+fractional digits. Scale zero forbids a point. Only a signed, nonzero value
+may start with `-`. No whitespace, exponent, formula, rounding, binary float
+conversion or implied unit conversion is permitted. Null means unavailable.
+
+`current` reads the latest committed version at lookup. `committed-cell`
+identifies a literal from the primary spreadsheet document; the owner selects
+its coordinates. A quantity MAY instead require a `freshness` object containing
+an integer `maxAgeMs` (1000–86400000) and exact `quality` (`good` or `verified`).
+For timed `committed-cell` readings the binding MUST declare `timestampColumn` and `qualityColumn`
+distinct from each other and the value column. All three cells are literals
+from the same primary document, row and committed version. Coordinates are
+local; the freshness policy is part of the cross-package identity.
+
+The timestamp is a positive canonical decimal Unix millisecond string. A
+non-null reading MUST carry integer `observedAtMs`, integer `expiresAtMs`
+and the matching quality. The deadline equals `observedAtMs + maxAgeMs`.
+Owners and consumers MUST independently require `observedAtMs <= now <
+expiresAtMs`. An unavailable observation returns null. The conditional cursor
+includes each timed binding's ID and visible timestamp or null, so a deadline
+can change the response without an edit. Timed readings use periodic conditional
+refresh and local display expiry. A 204 response MUST NOT reset the deadline.
+Timestamps and quality are owner assertions. This profile assumes synchronized
+clocks and supplies neither calibration evidence nor independent sensor verification.
+
+### Published observations and bounded statistics
+
+`provenance: "publisher"` requires a `publisher` identifier, `retention` (`"latest"` or an integer from 2 through 256)
+and a bounded freshness object. The binding has one target and no cell or
+document coordinates. Its source and target identify required local grants.
+An authorized route may supply an exactly matching descriptor. The two
+provenance modes are distinct; neither silently substitutes for the other.
+
+The owner accepts a publish-only credential for one principal, package pin,
+workspace and binding. The submitted fields are `publisher`, `value`,
+`observedAtMs` and `quality`. Authorization, freshness, canonical decimal
+validation and strictly increasing timestamp checks precede replacement in
+one write transaction. The owner increments a binding-local version and
+retains the latest sample across credential changes. The observation version
+is independent of document versions. Conditional cursors cover this version
+and the currently visible timestamp. A native owner may wait for a change up
+to the earliest applicable observation, credential or request deadline.
+
+Integer retention N additionally preserves the last N accepted samples per
+principal, package pin, workspace and input binding in publication order.
+Replacement, insertion and eviction MUST be atomic. Rejected publications
+and credential rotation do not advance the window. A derived binding names
+its raw publisher binding in `input` and MUST match its source, target and
+measure except for the extra `statistic` field. That field is part of the
+offer and MUST be `minimum`, `maximum`, `mean`, `outside-count` or
+`sustained-outside`. Derived bindings are read-only.
+By default they return null until N samples exist and whenever the newest sample is
+unavailable. Their version, observation time, quality and expiry follow the
+newest sample. The arithmetic mean weights samples equally and rounds once
+to the declared scale, ties to even. Default membership has no time cutoff. A remote
+input requires separately authorized owner-side statistics; a consumer MUST
+NOT substitute local history or infer samples from polling.
+
+### Elapsed observation windows
+
+A statistic MAY specify `window: {durationMs, minSamples}`. Both fields are
+integers. Duration D is 1000–86400000 milliseconds and the minimum is 1–N.
+The window is part of the offered measure and MUST match exactly. The raw
+input omits `window` and `statistic`. At evaluation time T, include accepted
+observations with timestamps in `(T-D, T]`, equally weighted. Return null if
+the newest sample fails freshness, fewer than `minSamples` remain, or any
+evicted sample belongs to the interval. Since accepted timestamps strictly
+increase, the most recent eviction timestamp suffices to detect truncation.
+This policy asserts a sample count, not continuity or sampling cadence.
+
+For a valid result, `sampleCount` gives cardinality, `firstObservedAtMs` is
+the earliest included timestamp and `observedAtMs` is the latest. The deadline
+is the earlier of newest-sample expiry and `firstObservedAtMs + D`. Consumers
+MUST check the declared count bounds, timestamp ordering and deadline. Cursor
+identity covers window membership as well as publication version. A deadline
+can change the result without a write; a native watch can also wake when a
+discarded sample leaves the interval. No discarded values need to be stored.
+
+### Sampling gaps, exception counts and sustained excursions
+
+An elapsed window MAY additionally require integer `maxGapMs` G from 1 through
+D. The first timestamp MUST be within G of the left boundary. Successive
+timestamps MUST differ by at most G. The newest observation expires at its
+timestamp plus G, even if its ordinary freshness deadline is later. The
+earliest applicable deadline wins. Missing coverage yields null. The owner
+checks every interval; the consumer checks the visible endpoints and deadline.
+This requirement concerns accepted observations, not sensor availability
+between them.
+
+`outside-count` and `sustained-outside` require a `range` with exactly `lower` and `upper`, canonical
+decimals in the input representation with lower ≤ upper. The raw binding
+omits `range`. For `outside-count` only samples strictly below or above those bounds count.
+The result MUST be a canonical unsigned integer string no greater than the
+number of contributing samples. A valid zero is distinct from null. The
+measure describes the inputs; the result unit is samples. Both range and
+gap policy participate in exact offer matching. No alarm or write action is
+implied by a nonzero result.
+
+`sustained-outside` MUST have an elapsed `window` with `maxGapMs` and
+`minSamples` of at least two. Apply freshness, retention and coverage checks
+first. Insufficient evidence yields JSON null. Otherwise return JSON true if
+every qualifying observation is strictly below `lower` or every observation
+is strictly above `upper`; return JSON false in all other cases, including a
+mixture of opposite excursions. Strings and numeric substitutes for booleans
+MUST be rejected. The source unit applies to the bounds, not to the boolean.
+The result is recomputed from the current window and has no latched state or
+external effect. A transition to false does not establish equipment safety.
+
+### Owner-local publication incidents
+
+A local publisher `sustained-outside` binding MAY include an `incident`
+object with `schema: org.ozma.incident/1`, `trigger: publication`,
+`acknowledgement: explicit`, integer `retention` in 1..64 and optionally
+`response` as defined below. No other keys are permitted. This policy
+belongs to the pinned composition and MUST NOT enter a delegated offer.
+Neither the input nor this derived binding can be routed to another owner.
+
+For each principal, workspace, package pin and binding, the owner MUST
+evaluate the post-publication window atomically with acceptance. True opens
+one incident if none is open; false recovers the open incident; null preserves
+state. Reads and clock changes produce no transitions. Opening and recovery
+use the triggering observation's timestamp and input version. The opening
+version is the incident ID within this scope. Keep the newest `retention`
+records, regardless of acknowledgement, and expose only the latest in the
+local reading. Delegated readings and their cursors MUST omit incident state.
+
+Acknowledgement requires the current workspace and both document grants plus
+an explicit principal, pin, workspace and binding grant. Only the latest ID
+may be acknowledged, open or recovered. Record the first acknowledgement
+using owner time and preserve it on retries and recovery. A new incident
+starts unacknowledged. Local conditional reads MUST reflect incident changes
+and acknowledge permission. No external operation is authorized by this policy.
+
+### Local maintenance register
+
+The optional incident `response` MUST contain exactly these fields, plus
+the optional `queue` policy defined below:
+
+```json
+{"schema":"org.ozma.incident-response/1","on":"open",
+ "operation":"request-maintenance","provider":"local-register"}
+```
+
+Opening an incident is the only trigger. The owner MUST check a distinct
+response grant for the principal, workspace, package pin and condition binding
+and current workspace and document authority. With authority, append exactly
+one request to the local register. The scoped incident ID identifies the
+request. The local incident's `maintenance` receipt contains `status` equal
+to `requested`, integer `id` and `requestedAtMs` from the owner clock. Without
+authority, record only `{"status":"withheld"}` and create no request. Without
+the declaration, omit `maintenance` entirely.
+
+Publication, incident creation and the register decision MUST commit or roll
+back together. Later publications for the same incident, acknowledgement,
+recovery, reads, restarts and changes of permission MUST NOT repeat or revise
+the decision. A recurrence gets its own ID and authority check. Remove the
+register entry when its incident is evicted. The register is bounded evidence
+of local recording; it provides no durable external dispatch, assignment,
+execution, repair approval or completion guarantee. Delegation MUST omit both
+decisions and requests.
+
+### Local maintenance queue
+
+`response.queue` opts into durable work in the current owner installation.
+Require exactly `schema: org.ozma.maintenance-queue/1` and four integers:
+`capacity` (1..256), `leaseMs` (1000..300000), `maxAttempts` (1..10) and
+`retryMs` (1000..86400000). A granted registration creates one pending job
+in the publication transaction. Its identity is the principal, workspace,
+package pin, condition binding and opening version. A withheld response creates
+no job. Incident eviction, recovery and acknowledgement MUST NOT delete work.
+
+Capacity includes terminal receipts. At capacity, replace only the oldest
+terminal job by opening version. If none is terminal, preserve all work, accept
+the registration and expose `full` for that incident. There is no deferred
+enqueue for overflow. The latest local incident exposes `job` with `state`,
+`attempt` and nullable `finishedAtMs`. Delegated readers MUST receive no job
+information. Lease credentials MUST NOT appear in readings or job listings.
+
+Only trusted local workers with current response authority may claim or
+finish. Atomically claim the earliest eligible pending job (tie by ID),
+increment its attempt and issue a fresh private token. Only that attempt's
+token can finish a running lease before its deadline. Repeating a completed
+receipt with the matching token is idempotent while retained. Explicit retry
+returns to pending after the declared delay, or fails at the attempt limit.
+At the deadline assume an unknown outcome. Never automatically reclaim such
+work. A trusted operator must reconcile before choosing completed, failed or
+retry. Unknown jobs count toward capacity. Completion is an operator or
+worker assertion; this contract never authorizes a physical intervention.
+
+An operator MAY delegate claim and finish on a single queue using a named,
+expiring bearer credential scoped to principal, workspace, pin and binding.
+The owner MUST derive scope from the credential, recheck live authority and
+bind the lease to that issuance inside the queue transaction. The lease token
+alone MUST NOT authorize completion of delegated work. A replacement credential
+for the same name cannot complete a previous attempt. A new claim after a
+retry replaces the association. Scope withdrawal invalidates credentials;
+credential loss never implicitly retries an operation. Listing and unknown
+outcome resolution remain local. See the [worker protocol](../../../docs/delivery-ui.md#delegate-maintenance-to-a-named-worker).
+
 ## 3. Contract surface
 
 Register exact declarations in existing Contract IR. A conforming binding MUST provide authorised description, intent admission, at least one data operation, cancellation and terminal status. It MAY inline admission and release for a single operation. Persistent relationships additionally implement renew and close. Discovery can be local or through Fabric; knowing an identifier is sufficient to request resolution. No operation is implicitly granted by another.

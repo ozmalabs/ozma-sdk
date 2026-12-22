@@ -104,6 +104,30 @@ textarea {
   padding: 0 clamp(10px, 2vw, 28px);
   scrollbar-width: thin;
 }
+.oz-readings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+  padding: 10px 16px;
+  color: var(--blue-dark);
+  background: var(--mint);
+}
+.oz-readings > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.oz-readings dd {
+  margin: 0;
+  font-weight: 650;
+}
+.oz-readings small {
+  color: #47616a;
+}
 .oz-nav-label,
 .oz-eyebrow {
   font-size: 10px;

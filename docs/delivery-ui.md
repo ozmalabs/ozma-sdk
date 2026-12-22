@@ -16,6 +16,970 @@ semantic content roles to editors and checks the service read/save bindings.
 The service controls authorization. Administration declares overview only.
 The other nine declare state read and save. Older packages remain supported.
 
+### Author a document application
+
+For an independent collection, declare a stable application ID, title and one
+content role. See [two examples](../examples/delivery/documents.json) and the
+[source schema](../spec/schemas/display/delivery-document-v1.schema.json).
+
+```json
+{"schema":"org.ozma.document/1","id":"field-journal","title":"Field Journal","role":"rich-text"}
+```
+
+Supported roles: `rich-text`, `spreadsheet`, `presentation`, `vector-canvas`.
+Optional `save` replaces the complete default policy. The compiler checks the
+timing relationships, emits revision-bound tasks and controls, and rejects
+unsupported roles or extra fields. No source field grants access. The owner
+checks the principal, application ID, document capability, package pin, revision
+and state version. Selection is local. Each application has separate storage.
+
+From the SDK root, with `ROOT` set to an initialized test host:
+
+```sh
+export PYTHONPATH=python
+python3 -m ozma_sdk.delivery bundle documents.ozro examples/delivery/documents.json
+# Verify the returned pin and set PIN before admission.
+python3 -m ozma_sdk.delivery admit "$ROOT" documents.ozro --pin "$PIN" \
+  --app field-journal --app briefs --user alice --capability document
+```
+
+Both examples use the same rich-text controls. This profile does not admit
+privileged routes, multiple surfaces or custom code. The independent GTK host
+supports collection operations; content editing in the desktop shell uses WebKit.
+
+### Compose several document surfaces
+
+The [Project Workspace example](../examples/delivery/project.json) uses the
+[workspace source schema](../spec/schemas/display/delivery-workspace-v1.schema.json).
+Declare 2–12 ordered surfaces. Each surface has its own ID, title, supported
+document role and optional save policy. The compiler binds a local selection
+task to the parent and creates a pinned document manifest per surface. The
+storage identity depends on the parent and surface IDs. Keep those IDs stable
+across renames and reordering. Do not reuse one for incompatible data.
+
+```sh
+python3 -m ozma_sdk.delivery bundle project.ozro examples/delivery/project.json
+# Verify the package and set PIN to its pin. Both capabilities are required.
+python3 -m ozma_sdk.delivery admit "$ROOT" project.ozro --pin "$PIN" \
+  --app project --user alice --capability workspace --capability document
+python3 -m ozma_sdk.delivery revoke "$ROOT" --app project --surface budget --user alice
+```
+
+`/plan?app=project` selects the first allowed surface. Add `&surface=budget`
+to request a particular one. Plans contain only authorized choices. Switching
+flushes outstanding edits before loading the next surface. Selection alone
+does not write data. All surfaces are granted at initial admission. Revoking
+the parent removes the user's grants to all its surfaces. Existing private
+copies on a device remain readable offline. Switching to another surface
+requires connectivity. The native GTK selector emits the same stable choice
+IDs; the full desktop workspace still uses WebKit.
+
+### Resolve workspace measurements
+
+Set `"dataContract":"org.ozma.data.workspace/1"` on a workspace to use the
+[local measurement contract](../python/ozma_sdk/contracts/workspace-data-v1.json).
+Each entry maps a requested measure to eligible source roles, an integer result
+and a trusted counting operation. For example, Project Workspace asks for the
+number of objects saved across its Design documents:
+
+```json
+{"id":"objects","label":"Design objects","source":"design",
+ "measure":"object-count","type":"integer","access":"read","targets":["briefing"]}
+```
+
+The count includes hidden objects. A malformed object list makes the count
+unavailable. Applications cannot supply a field path, executable operation or
+provider URL. The compiler checks source roles and pins the contract bytes in
+the workspace revision. Admission repeats that check. Both hosts reject a
+different contract revision with HTTP 409 before returning readings. Keep
+published contract files immutable; introduce a new version for changes.
+Existing workspaces without `dataContract` retain their original measurements.
+This local profile covers committed document collections only. It does not
+implement external OzmaDS provider discovery or substitution.
+
+### Choose how the host supplies counts
+
+Project Workspace opts into two local providers in preference order:
+
+```json
+{
+  "dataContract": "org.ozma.data.workspace/1",
+  "countPolicy": {
+    "providers": ["summary", "collection"],
+    "freshness": "current",
+    "maxCollectionBytes": 1048576
+  }
+}
+```
+
+These fields go alongside `bindings` and `surfaces`. The compiler requires
+at least one integer measure. List each of `summary`, `worker`, `collection`
+at most once in preference order. Both hosts check availability inside the
+authorized read transaction. Only current results qualify. `maxCollectionBytes`
+limits the size of each source's UTF-8 JSON eligible for direct count evaluation
+(0–1048576 bytes). It does not limit separate literal reads, background work
+or SQLite page traffic. If no provider qualifies, `provider` is `unavailable`
+and the result is null. A qualifying provider with malformed data also returns
+null. Omitting the policy preserves direct computation. The earlier
+`countProviders: ["summary", "collection"]` shorthand remains valid alone.
+
+When `summary` is listed, admission registers the requested measures for each source.
+On each successful source save, Python and Rust compute those measures from
+the validated document collection and store one row per principal, source and
+measure in the same SQLite transaction as state, the ledger point and queue
+message. This adds work on save and avoids loading the document JSON for
+subsequent count reads. The summary contains a count or null and identity
+metadata. It does not contain document names or content.
+
+After checking grants, the resolver accepts a summary only for the current
+principal, source, measure, package pin, data contract revision, state version
+and latest scoped OzmaDelta point. A missing or stale summary selects the
+next permitted provider. With the example policy existing collections work immediately and
+acquire summaries on their next save. Reads do not populate summaries.
+An unavailable count remains null. Revocation blocks access through either
+provider. With this option enabled, integer readings report `provider` as
+the selected provider. The cursor tracks source changes and worker publication.
+Literal spreadsheet readings always come from the collection.
+
+### Offload a count to a local process
+
+For example, set `providers` to `["worker", "collection"]` and
+`maxCollectionBytes` to `0` in a test copy of Project Workspace before bundling
+and admission. Save a Briefing deck. From the trusted host account, run:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_worker "$ROOT" \
+  --user alice --workspace project --binding-id slides
+```
+
+The one-shot process verifies the package binding and source grants, computes
+the measure outside the write transaction, then rechecks authority, version
+and ledger point before publication. It needs local host database access.
+Neither an executable nor a URL is accepted from a package. Subsequent saves
+invalidate the result; rerun the command to publish the new count. The shipped
+example uses no worker and requires no scheduler.
+
+### Read one binding from an independent host
+
+`WorkspacePeer` reads from an independent database. By default it requires the
+same admitted OzmaPack pin. An operator selects the remote origin and supplies
+a credential outside the package. Prefer a scoped token. The older password
+option retains the account's normal permissions. Only use trusted origins.
+HTTPS certificate checks
+are enabled; plain HTTP is limited to numeric loopback addresses for tests.
+Redirects are not followed. This does not alter an application's local state.
+
+```python
+from ozma_sdk.workspace_peer import WorkspacePeer
+
+peer = WorkspacePeer(root, origin, principal, None, 'project', 'overview', 'slides',
+                     token=secret_path.read_text().strip())
+try:
+    current = peer.refresh()
+    if peer.watch:
+        current = peer.refresh(wait=True)  # one bounded conditional read
+finally:
+    peer.close()
+```
+
+`root` is a local host directory (`Path`). The remote source is authoritative
+for this read. Both hosts must grant the principal the workspace, source and
+target. `view=offers` returns [authorized metadata](../spec/schemas/display/workspace-offers-v1.schema.json)
+without values. The client checks the exact offer and target revision before
+requesting `view=readings&binding=slides`. The response budget defaults to
+8192 bytes per JSON body, capped at 65536. The cursor includes the binding ID.
+Only an unchanged response reuses the in-memory reading. Failure, denial or
+close clears the client's reading and cursor. After interruption call `refresh`
+again for a fresh snapshot. Callers must clear their own displayed copies on
+failure. No credential, cursor or remote value is written to local state.
+Python owners offer immediate reads; Rust owners can also hold a request until
+a change or timeout. Callers schedule further reads; this API does not launch
+a background loop or automatically replace a local UI binding.
+
+### Route a workspace reading to another owner
+
+The Python and native Rust delivery hosts accept the same operator-owned
+[routes file](../spec/schemas/display/workspace-routes-v1.schema.json). Without
+a `provider` mapping both hosts must admit the same workspace package. Issue a delegated credential for
+each binding on its owner as described below. Put each token in a private
+regular file outside the application package. Example `routes.json` (replace
+the pins and origins):
+
+```json
+{
+  "schema":"org.ozma.workspace-routes/1",
+  "routes":[{
+    "principal":"alice", "workspace":"project", "surface":"overview",
+    "binding":"slides", "pin":"REPLACE_WITH_ADMITTED_PIN",
+    "origin":"https://briefing.example.org", "tokenFile":"slides.token",
+    "maxBytes":8192
+  },{
+    "principal":"alice", "workspace":"project", "surface":"overview",
+    "binding":"budget-total", "pin":"REPLACE_WITH_ADMITTED_PIN",
+    "origin":"https://finance.example.org", "tokenFile":"budget.token",
+    "maxBytes":8192
+  }]
+}
+```
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.delivery serve "$ROOT" --workspace-routes routes.json
+# Or use the native executable with an initialized host:
+ozma-delivery "$ROOT" 8080 --workspace-routes routes.json
+```
+
+Paths are relative to the configuration file. Restart after rotating credentials.
+Keep configuration and its directory under operator control. The client still
+uses its existing workspace plan and refresh intent. The linked value is marked
+**Remote**. Editing the local Briefing deck does not modify the remote deck.
+Other principals and unconfigured bindings continue to read local state.
+If a remote request fails or the token expires, the display shows Unavailable
+on the next check. It never substitutes a local value. If local access is
+withdrawn, the binding is omitted. A delegated request cannot forward the
+remote reading to another host. Local grants are rechecked after network I/O.
+
+The host permits up to 64 routes and two remote bindings per principal,
+workspace and target surface. It rejects duplicate binding IDs within that
+group. The two lookups run concurrently with a host-wide limit of two outbound
+lookups. Each has its own authorization, response limit and cursor. Readings
+follow package order regardless of route order. A scoped read requests only
+its binding. If one owner fails, other readings remain independently usable.
+The combined cursor can return HTTP 204 only when every requested remote
+lookup succeeds and nothing changed. Python uses a
+two-second socket timeout. Rust uses a 1.5-second deadline per outbound request,
+disables proxies and redirects, and verifies HTTPS using rustls and WebPKI
+roots. The first lookup requests an offer followed by a scoped reading.
+Both clients enforce the configured per-response byte limit. The host
+keeps a transient reading and cursor in memory for conditional refresh. The
+origin and token stay on the server. Either host can supply or consume a
+reading without a Python sidecar on the native host. For a routed target the
+native consumer returns immediate conditional responses instead of waiting
+on local-only change notifications. Remote changes are checked at the
+target's refresh interval. There is no background replication or write-back.
+
+### Map a count from another package
+
+For example, [Presentation Studio](../examples/delivery/studio.json) publishes
+`published-slides` on `review`. Project Workspace calls the same measurement
+`slides` on `overview`. To connect them, admit Studio on the owner and issue
+its credential using `--workspace studio --surface review --binding published-slides`.
+Transfer that token privately. Obtain the Studio package and its trusted pin
+separately. On the consumer, verify and stage the package before starting delivery:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.delivery stage-provider "$ROOT" studio.ozro \
+  --pin "$STUDIO_PIN" --workspace studio
+```
+
+Staging stores the verified image under its pin without creating applications,
+grants or document state. Keep Project's pin on the outer route. Set the origin
+and token file to Studio's and add this `provider` object to the `slides` route,
+substituting the real Studio pin:
+
+```json
+{"provider":{"workspace":"studio","surface":"review",
+             "binding":"published-slides","pin":"REPLACE_WITH_STUDIO_PIN"}}
+```
+
+Both hosts require a read-only integer count with matching data contract
+revision, measure and source document role. The operator chooses which
+collection is relevant. Matching spreadsheet coordinates alone cannot establish
+that two cells mean the same thing, so literal cells require the original package.
+The peer checks the owner's pin, target revision, principal and scoped offer.
+The consumer presents the local label and binding and marks the value as remote.
+After a provider package change, stage the new image, update the pin and
+credential, and restart the consumer.
+
+### Share an approved budget
+
+[Finance](../examples/delivery/finance.json) publishes its primary ledger's B2
+as `allocation`. [Funded Project](../examples/delivery/funded-project.json)
+uses A1 for its local `budget-total`. The two packages independently declare
+the same `type: money` and `measure`:
+
+```json
+{
+  "schema":"org.ozma.approved-budget/1", "currency":"AUD", "scale":2,
+  "scope":"project-17", "period":"2026-Q4", "freshness":"current"
+}
+```
+
+The owner designates the cell as the approved allocation. The SDK checks the
+declaration and amount; approval workflows and audit evidence remain the
+owner's responsibility. `current` means the latest committed document version
+at lookup time. It does not impose a maximum age on the underlying budget.
+The reporting period is a calendar quarter. Agree on a case-sensitive scope ID
+and three uppercase currency letters in advance. The SDK checks the code's
+syntax and exact equality, without consulting a currency registry.
+
+Use the staging instructions above with `--workspace finance`. Issue the
+owner token for `--workspace finance --surface report --binding allocation`.
+On Funded Project's `budget-total` route, use the Funded Project pin, the
+Finance origin and token file, and set `provider` to:
+
+```json
+{"workspace":"finance","surface":"report","binding":"allocation","pin":"REPLACE_WITH_FINANCE_PIN"}
+```
+
+Both hosts require all six measure fields to match. Cell coordinates stay
+local to each application. Store a nonnegative decimal string with 1–18
+whole digits, no redundant leading zeroes and exactly `scale` fractional digits
+(0–4; omit the decimal point at zero scale). For example, `7300.50` displays
+as `AUD 7300.50 · 2026-Q4`. Values remain strings throughout delivery, without
+floating-point conversion, rounding or currency conversion. Missing cells,
+formulas, malformed amounts and revoked access yield an unavailable reading.
+`0.00` is a valid amount at scale 2.
+
+### Define a decimal quantity
+
+[Operations](../examples/delivery/operations.json) shows the local stock count
+alongside a temperature supplied by [Cold Store](../examples/delivery/cold-store.json).
+Both packages use the [OzmaDS quantity profile](../spec/prose/profiles/ozmads.md#committed-decimal-quantities).
+Declare a `quantity` binding on a primary spreadsheet document with `access: read`
+and the following `measure`:
+
+```json
+{
+  "schema":"org.ozma.data.quantity/1", "quantity":"example.air-temperature/1",
+  "unit":"Cel", "scope":"warehouse-7.freezer-3", "precision":5, "scale":2,
+  "signed":true, "freshness":{"maxAgeMs":30000,"quality":"good"},
+  "provenance":"committed-cell"
+}
+```
+
+Stage Cold Store on the Operations host with `--workspace cold-store`. Issue
+the owner token for `--workspace cold-store --surface report --binding air`.
+Map `operations/overview` binding `temperature` to the following provider:
+
+```json
+{"workspace":"cold-store","surface":"report","binding":"air","pin":"REPLACE_WITH_COLD_STORE_PIN"}
+```
+
+Enter `125` in Operations' Inventory B1. Cold Store's binding specifies
+`column: 2`, `timestampColumn: 3` and `qualityColumn: 4` on row 2. Enter
+`-18.50` in Log B2, the observation time as Unix milliseconds in C2 and
+`good` in D2. For a demonstration, obtain a current timestamp with
+`python3 -c 'import time; print(time.time_ns() // 1000000)'`. Commit the row
+and open Overview within 30 seconds of that timestamp. Overview displays
+`-18.50 Cel` and `125 cases`. Only the temperature is remote.
+A different unit, scope, age limit or required quality prevents the mapping.
+With no route, the local temperature comes from Inventory A1. A configured
+route that fails clears the temperature without reading A1 as a substitute.
+
+### Expiry and recovery
+
+The value, timestamp and quality must occupy three distinct columns of the
+same row. Only the selected measurement and its sample metadata are shared.
+`maxAgeMs` accepts 1,000–86,400,000 milliseconds. `quality` requires an exact
+match to `good` or `verified`, as asserted by the publisher. Neither label
+proves calibration or device identity. Keep host and display clocks synchronized.
+
+The owner and consumer check age independently. An expired, future-dated,
+malformed or wrong-quality sample displays as unavailable. The browser, WebKit
+and independent GTK label use the absolute expiry time, so refreshing the
+same version cannot extend the deadline. Timers run when the UI event loop
+can process them. The browser and WebKit fetch new samples at the declared
+visible refresh interval. A standalone GTK label needs a new plan to show a
+replacement. The deadline can precede the next refresh; choose an interval
+shorter than the sample lifetime to reduce gaps. Saving unrelated data does
+not renew a sample. Quantities using `freshness: "current"` keep the original
+committed-value behavior and omit both metadata columns.
+
+For another quantity, agree on the versioned meaning, unit, scope and decimal
+rules, then change the package declarations. For example, `example.meter-total/1`
+with unit `kW.h`, precision 38, scale 6 and `signed: false` uses the same controls.
+
+### Publish directly to native observation storage
+
+[Published Operations](../examples/delivery/published-operations.json) contains
+two alternative workspace definitions for the example above. Use fresh roots
+since the examples share application IDs. The paired check packages each
+definition separately. For a single owner you can also bundle the file as-is
+and admit `cold-store` for Alice with workspace and document capabilities.
+The `log` surface supplies the source permission. Its document contents are
+never consulted for the published value. The report still has read-only access.
+
+On the **owner**, issue a dedicated publisher credential:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_access issue "$ROOT" \
+  --principal alice --workspace cold-store --surface report --binding air \
+  --publish --ttl 900 --output "$PRIVATE_DIR/probe.token"
+```
+
+Save the printed revocation handle and securely transfer the private token
+file to the publishing worker. The operator provisions the SQLite table on
+first issuance. Both delivery hosts can ingest observations. This example
+uses a simulated sample and the loopback owner on port 8080:
+
+```sh
+python3 - "$PRIVATE_DIR/probe.token" <<'PY'
+import http.client, json, pathlib, sys, time
+token = pathlib.Path(sys.argv[1]).read_text().strip()
+sample = dict(publisher='freezer-3-probe', observedAtMs=time.time_ns() // 1_000_000,
+              quality='good', value='-18.50')
+conn = http.client.HTTPConnection('127.0.0.1', 8080, timeout=5)
+conn.request('POST', '/observations', json.dumps(sample), {
+    'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json',
+    'X-Ozma-Action': '1'})
+response = conn.getresponse()
+print(response.status, response.read())
+conn.close()
+PY
+```
+
+Use verified HTTPS off-host. Send the original observation timestamp. The
+request body is limited to 1024 bytes. Success returns HTTP 200 and the new
+version. Malformed or stale samples return 400, invalid publisher grants 403,
+and repeated or older otherwise-valid timestamps 409. A rejected publication
+leaves the previous sample unchanged. Each accepted write replaces one row
+per principal, workspace, binding and package pin. Expired values are hidden;
+the last sample remains stored, including its timestamp for replay checks.
+`retention: "latest"` keeps no history. Retired package rows require explicit cleanup.
+
+Use `workspace_access revoke` with the handle before rotating an active token.
+Revocation stops new writes. An accepted reading remains visible to authorized
+readers until its own deadline. To connect Operations, stage the owner package
+and configure the route as above using a **separate** token issued without
+`--publish`. The consumer cannot publish with that token. The native owner
+supports bounded `watch=1` waits for publication and expiry. Python owners and
+routed plans continue to refresh periodically. The publisher name is an
+operator-authorized identity; it provides no hardware attestation.
+
+### Retain a bounded sample window
+
+[Temperature Monitor](../examples/delivery/temperature-history.json) uses
+`retention: 4` for the `air` publisher and three read-only statistics. Bundle
+and admit `temperature-history` with workspace and document capabilities.
+Issue the publisher token as above using `--workspace temperature-history
+--surface overview --binding air --publish`. Submit four samples with strictly
+increasing timestamps. For example:
+
+| Accepted values (Cel) | Current | Minimum | Maximum | Mean |
+|---|---:|---:|---:|---:|
+| -18.00, -17.00, -19.00 | -19.00 | unavailable | unavailable | unavailable |
+| add -16.00 | -16.00 | -19.00 | -16.00 | -17.50 |
+| add -20.00 | -20.00 | -20.00 | -16.00 | -18.00 |
+
+Choose an integer retention of 2–256 accepted samples. On each publication
+SQLite inserts the sample and evicts older rows in the same transaction as
+the latest observation. The limit applies per principal, pinned workspace
+and input binding. The history table uses SQLite JSON functions. It is
+created at publisher provisioning, so use the updated SDK to issue the token.
+
+To declare a statistic, copy the input binding, give it its own ID and label,
+set `input` to the publisher binding ID and add `statistic` to the copied
+measure. Supported operations are `minimum`, `maximum` and `mean`. The other
+measurement fields, source and target must match. A statistic cannot be an
+input or receive publications. A mean uses the declared decimal scale and
+rounds halfway cases to the even last digit.
+
+Without a `window` the statistic counts observations regardless of elapsed time. Freshness applies
+to the newest sample. If it expires, all statistics clear until a new sample
+arrives. Earlier retained samples can still contribute after a gap. Use this
+only when the last N readings are meaningful regardless of their spacing.
+
+To share only the mean, issue a **read** credential for `average` and route
+that binding. The owner computes it; retained rows never travel in the plan.
+Routing `air` alone leaves its local statistics unavailable. Each remote
+statistic needs its own route and credential. Consider what successive
+results can reveal about the underlying values before sharing.
+
+### Limit statistics to recent observations
+
+[Cold Room](../examples/delivery/temperature-window.json) retains 64 samples
+and computes the low, high and arithmetic mean over the last minute. Bundle
+and admit `temperature-window` as above and publish to `overview` binding
+`air`. Each derived binding adds these fields to its measure (shown for the mean):
+
+```json
+{
+  "statistic": "mean",
+  "window": {"durationMs": 60000, "minSamples": 3}
+}
+```
+
+Choose a duration from one second to 24 hours and a minimum from one up to
+the input retention limit. Use the latest SDK for publisher provisioning.
+Size retention for the highest number of accepted samples in the interval.
+If more samples arrive than fit, the service withholds the statistic until
+the last discarded observation leaves the window. A single timestamp per
+input tracks this boundary. The current value remains independently available.
+
+For example, four observations `-18.00`, `-17.00`, `-19.00`, `-16.00` produce
+`-17.50`. When the first ages out the mean becomes `-17.33`. When the next
+ages out there are only two samples, so the mean clears. This example assumes
+the newest observation is still fresh. Cold Room requires a sample within
+30 seconds even though its statistics cover 60 seconds. The minimum count
+does not guarantee evenly spaced samples or continuous monitoring.
+
+Successful windowed readings expose the sample count and the oldest and
+newest contributing timestamps. A scoped statistic grant shares these details
+with the result. The native owner can wake waiting readers at the next window
+change. Routed and Python plans use periodic refresh, so the displayed value
+can clear at its deadline before its replacement arrives.
+
+### Count exceptions and enforce sampling gaps
+
+[Freezer Checks](../examples/delivery/temperature-conditions.json) uses the
+same publisher workflow with workspace `temperature-conditions`, target
+`overview` and input `air`. It requests a mean and an exception count. Both
+require at least three samples in the last minute and a maximum gap of 25
+seconds. The example adds these fields to the exception binding's measure:
+
+```json
+{
+  "statistic": "outside-count",
+  "range": {"lower": "-20.00", "upper": "-16.00"},
+  "window": {"durationMs": 60000, "minSamples": 3, "maxGapMs": 25000}
+}
+```
+
+The endpoints are allowed. For example, at ages 45, 25 and 5 seconds,
+`-20.00`, `-16.00` and `-18.00` produce **0 samples** outside the range.
+A subsequent `-14.00` adds one exception. The count is per observation;
+consecutive exceptions each count. It does not measure time spent outside
+the range. Keep the source unit and precision in the descriptor so a peer
+can check the exact thresholds. The count itself is an unsigned integer
+string. Use `exceptions` when issuing a read credential for just the count.
+
+`maxGapMs` is optional on elapsed statistics. It applies from the start of
+the window to the first sample, between samples, and from the newest sample
+to now. If any gap is too large, the statistic is **Unavailable**, even if
+the minimum count is satisfied. The current reading has its own freshness
+deadline and can remain available. Consumers trust the owner to check gaps
+between samples, since individual timestamps stay on the owner.
+
+### Detect sustained excursions
+
+[Freezer Watch](../examples/delivery/temperature-sustained.json) shows the
+current observation, a count of exceptions and whether all qualifying samples
+are on the same side of the allowed interval. Bundle and admit
+`temperature-sustained`, then issue the publisher token for `overview` binding
+`air`. Use `excursion` for a delegated read of the condition alone.
+
+The condition's measure adds the following to the input descriptor:
+
+```json
+{
+  "statistic": "sustained-outside",
+  "range": {"lower": "-20.00", "upper": "-16.00"},
+  "window": {"durationMs": 60000, "minSamples": 3, "maxGapMs": 25000}
+}
+```
+
+| Observations in the last minute | Result |
+|---|---|
+| Three readings of −15.00 at ages 45, 25 and 5 seconds | Sustained |
+| Those readings plus a new reading of −16.00 | Not sustained |
+| Readings of −21.00, −15.00 and −21.00 at the same three ages | Not sustained |
+| All readings above the upper bound, but a 30-second gap | Unavailable |
+
+The endpoints are inside the allowed interval. A result of **Not sustained**
+can include an unsafe current temperature. Check the current reading and
+exception count separately. **Unavailable** means the owner cannot establish
+the result. The sampling policy cannot establish what happened between
+observations. This read-only evaluation neither records incidents nor sends
+notifications or control commands.
+
+### Record and acknowledge incidents
+
+Bundle and admit [Freezer Incidents](../examples/delivery/temperature-incidents.json)
+as `freezer-incidents` with workspace and document grants. Issue a publisher
+credential for `overview` / `air` as above. The `excursion` binding opts into
+local recording with this field alongside `measure`:
+
+```json
+"incident": {
+  "schema": "org.ozma.incident/1",
+  "trigger": "publication",
+  "retention": 8,
+  "acknowledgement": "explicit"
+}
+```
+
+Each accepted publication evaluates the condition in the same transaction.
+Three high readings aged 45, 25 and 5 seconds open incident 3. Another high
+reading leaves it open. A new reading of −16.00 makes the condition false and
+marks the incident recovered. A gap giving an unavailable result preserves
+the incident. Time alone can change the displayed condition but never updates
+the incident. Recovery means the sampled condition stopped qualifying; check
+the current temperature separately before drawing safety conclusions.
+
+The owner shows the latest incident even after recovery. A local operator
+can grant or withdraw permission to acknowledge it independently of reading
+and publishing permissions. Run the first command to allow the button, and
+the second to revoke access:
+
+```sh
+python -m ozma_sdk.incidents grant "$ROOT" --principal alice --workspace freezer-incidents --binding excursion
+python -m ozma_sdk.incidents revoke "$ROOT" --principal alice --workspace freezer-incidents --binding excursion
+```
+
+The control sends authenticated `POST /incidents/ack` with the usual
+`X-Ozma-Action: 1` header and a JSON object (at most 1024 bytes) containing
+`principal`, `workspace`, `binding`, package `pin` and integer incident `id`.
+On success the owner returns the incident receipt. Retrying the same latest ID
+preserves the original acknowledgement timestamp. On 409 refresh the reading
+and review the new incident. On 403 check grants and package identity.
+Acknowledgement does not clear the condition or send any external command.
+The owner retains up to eight incidents here, including unacknowledged ones;
+older records are evicted. Only the latest can be acknowledged. Delegated
+readers see the condition alone. Keep the input and condition local.
+
+### Register maintenance requests on opening
+
+Bundle and admit [Freezer Maintenance](../examples/delivery/temperature-maintenance.json)
+as `freezer-maintenance`. Its `excursion` binding adds this `response` inside
+`incident`:
+
+```json
+{
+  "schema": "org.ozma.incident-response/1",
+  "on": "open",
+  "operation": "request-maintenance",
+  "provider": "local-register"
+}
+```
+
+Grant permission **before** publishing the readings that will open an incident:
+
+```sh
+python -m ozma_sdk.incidents grant-response "$ROOT" --principal alice --workspace freezer-maintenance --binding excursion
+```
+
+Use a publisher credential for `overview` / `air`. Three readings of −15.00
+at ages 45, 25 and 5 seconds on a fresh installation should display
+**Maintenance request 3 recorded locally**. Without the separate grant, the
+same observations open incident 3 and show **Maintenance request withheld**.
+A grant issued later applies only to future openings. Acknowledgement permission
+is independent. Inspect retained requests or withdraw permission with:
+
+```sh
+python -m ozma_sdk.incidents requests "$ROOT" --principal alice --workspace freezer-maintenance --binding excursion
+python -m ozma_sdk.incidents revoke-response "$ROOT" --principal alice --workspace freezer-maintenance --binding excursion
+```
+
+The operator command reads the local installation and lists requests newest
+first for the current authorized pin. Withheld decisions are excluded. A
+request survives recovery until incident eviction (eight incidents here,
+including withheld openings). No technician is contacted and no equipment
+command is sent. Use a separate archival system if permanent evidence is
+required. Do not use this bounded register as a work queue.
+
+### Queue local maintenance work
+
+[Freezer Queue](../examples/delivery/temperature-queue.json) adds the following
+field inside `incident.response`. Its work survives incident and register
+eviction. The queue shares the installation's SQLite database.
+
+```json
+"queue": {
+  "schema": "org.ozma.maintenance-queue/1",
+  "capacity": 8,
+  "leaseMs": 30000,
+  "maxAttempts": 3,
+  "retryMs": 5000
+}
+```
+
+Admit `freezer-queue`, issue a publisher token for `overview` / `air` and
+grant the response before opening incidents. Run these commands only from a
+trusted local account with access to the installation:
+
+```sh
+python -m ozma_sdk.incidents grant-response "$ROOT" --principal alice --workspace freezer-queue --binding excursion
+python -m ozma_sdk.maintenance --root "$ROOT" --principal alice --workspace freezer-queue --binding excursion jobs
+```
+
+With the same options, `claim` returns JSON null when there is no eligible
+work, or a private lease containing `pin`, `id`, `attempt`, `deadline` and
+`token`. Keep the output out of logs. Pass the token on standard input to
+`finish PIN ID completed`, `finish PIN ID failed` or `finish PIN ID retry`.
+The Python API in `ozma_sdk.maintenance` offers the same operations. Use
+`retry` only for a known retryable failure. Claims and results require the
+current response grant. Revocation stops new claims and finishes; authorized
+readers can still inspect job status.
+
+If the deadline passes without a confirmed outcome, inspect the original
+operation independently. Use `resolve PIN ID completed` or `resolve PIN ID failed`
+when verified. Choose `resolve PIN ID retry` only when repeating is safe.
+The owner never assumes that an expired lease means the operation failed.
+Expired leases appear as `unknown` on refresh; worker commands persist that
+transition. The local CLI trusts the person with installation access.
+
+When all slots hold unresolved jobs, the latest incident shows **Queue full ·
+Not queued**. Its maintenance request remains in the bounded register. Review
+it manually: freeing a slot will not dispatch it later. A future opening can
+reuse the oldest completed or failed slot. There is no automatic background
+worker, remote execution or notification in this profile.
+
+### Run a worker without Python
+
+After package admission and grant provisioning, the same release binary that
+serves the application can manage work locally. These one-shot commands open
+the existing `host.sqlite` directly. They start no HTTP listener and require
+no running delivery service. Use the installation owner's account; the
+`--principal` option selects a grant scope and does not authenticate the caller.
+
+```sh
+worker() {
+  ozma-delivery maintenance --root "$ROOT" --principal alice \
+    --workspace freezer-queue --binding excursion "$@"
+}
+worker jobs
+```
+
+| Command | Standard input | JSON result |
+|---|---|---|
+| `worker jobs` | None | Current jobs ordered by ID, with no lease secrets |
+| `worker claim` | None | Private lease, or `null` when no work is eligible |
+| `worker finish PIN ID OUTCOME` | Lease token on one line | Updated job receipt |
+| `worker resolve PIN ID OUTCOME` | None | Reconciled job receipt for an unknown attempt |
+
+Capture `claim` output privately and use its exact `pin` and `id`. Never log
+the lease or put its token on the command line. Supply the token on standard
+input (maximum 128 bytes including the newline). Outcomes are `completed`,
+`failed` or `retry`. Command errors return a nonzero exit status. If the
+receipt is lost, inspect `jobs` before repeating any work. Replaying a
+successful `finish` with the original token and `completed` returns the same
+retained receipt. A worker can claim in Rust and report through Python, or
+vice versa, against the **same installation**. A matching package on a
+different owner has its own leases.
+
+### Delegate maintenance to a named worker
+
+Use this procedure for workers without filesystem access to the owner. After
+enabling the queue's response grant, provision a credential locally. Capture
+stdout privately: it contains the revocation handle and the bearer secret.
+
+```sh
+python -m ozma_sdk.worker_access issue "$ROOT" --principal alice \
+  --workspace freezer-queue --binding excursion --worker shift-one --ttl 3600
+```
+
+Give only the secret to the worker through a secure channel. Keep credentials
+out of packages, URLs, logs and shell arguments. Use HTTPS outside loopback.
+Worker IDs start with a lowercase letter and contain up to 48 lowercase ASCII
+letters, digits and hyphens. Each queue scope allows 16 live credentials, one
+per worker ID. TTL is 1–86400 seconds. Allow enough time for the full lease.
+
+Use `Authorization: Bearer <secret>`, `Content-Type: application/json`,
+`X-Ozma-Action: 1` and a fixed content length of 1–1024 bytes. Use these
+exact POST paths without query parameters:
+
+* `/maintenance/claim` accepts `{}`. A 200 reply contains `worker`, `pin`,
+  `id`, `attempt`, `deadline` and a private `token`. A 204 has no body.
+  Claiming again can reserve a different job. A lost claim expires into
+  `unknown`; do not assume another claim retrieves it.
+* `/maintenance/finish` accepts exactly `pin`, integer `id`, `token` from
+  the lease and `outcome` (`completed`, `failed` or `retry`). Use the same
+  bearer credential that claimed the job. A 200 receipt includes the worker
+  ID and job fields without the lease token. A repeated matching completion
+  returns the retained receipt. A 409 signals stale or mismatched work; stop
+  and reconcile locally. A 403 requires checking the credential and authority.
+
+The worker cannot list jobs, resolve unknown outcomes, publish samples, read
+documents or acknowledge incidents with this credential. To withdraw access:
+
+```sh
+python -m ozma_sdk.worker_access revoke "$ROOT" --handle="$HANDLE"
+```
+
+Revocation blocks subsequent finishes. A replacement with the same worker ID
+cannot inherit a previous lease. An abandoned attempt remains running until
+its deadline, then requires local reconciliation. Removing the response grant
+invalidates its worker credentials even if the grant is later restored.
+The service authenticates possession of the bearer secret. It does not attest
+to a device or independently verify the reported operation.
+
+### Delegate one reading
+
+On the remote owner, an operator with host database access can issue a bearer
+credential for one principal, package pin, workspace, target surface and binding:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_access issue "$ROOT" \
+  --principal alice --workspace project --surface overview --binding slides \
+  --ttl 900 --output "$PRIVATE_DIR/slides.token"
+```
+
+The CLI prints a revocation handle. It writes the secret to a new file with
+mode 0600 and refuses to overwrite existing paths. Transfer the secret through
+a protected channel. Keep it outside packages, source control, logs and URLs.
+Anyone holding it can read that binding until expiry or revocation. The host
+stores a digest and scope metadata. Lifetimes are in seconds, from 1 to 86400.
+To invalidate the token before expiry use the handle printed at issuance:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_access revoke "$ROOT" "$HANDLE"
+```
+
+Both hosts accept `Authorization: Bearer …` only for scoped `GET /plan`
+requests with `app`, `surface`, `binding` and `view=offers` or `view=readings`.
+They check the parent and both surface grants. Removing or updating any of
+those grants invalidates the token, even if the grant is later restored.
+The native host rechecks expiry and authority on wake. The caller must clear
+displayed values on failure; revocation cannot erase copies already received.
+
+### Respond to saves in another tab
+
+`"notifyOnSave":"same-origin"` alongside `refreshMs` requests an immediate
+authorized refresh after a source save is acknowledged. Browser contexts
+sharing a BroadcastChannel partition use a channel scoped to principal, pin,
+workspace and source. The signal contains no reading. Periodic checks cover
+missed signals, worker results, other devices and hosts without BroadcastChannel.
+
+### Follow saves from another client
+
+Set `"watchReadings":"prefer-owner"` alongside `refreshMs` to request
+long polling from the authenticated delivery host. Project Workspace enables
+this option. Open Overview and Budget in separate browser profiles signed in
+as the same principal on the same host. A committed Budget change wakes a
+waiting Overview without replacing the document editor.
+
+The browser adds `watch=1` to conditional reading requests. The Rust host
+subscribes before comparing the cursor. If unchanged, it can wait for a save
+by this principal on an authorized source, for at most the shorter of the
+declared interval and ten seconds. Waiting holds neither a database transaction
+nor a blocking worker. On a matching save, timeout or notification overflow,
+the host reauthenticates and resolves the plan again. Only authorized reading
+responses carry data. `X-Ozma-Watch: resume` requests another conditional
+read using the latest cursor. Without that header the browser schedules the
+normal refresh interval. The Python host uses this fallback.
+
+At most three of the native host's eight connections can wait. Additional
+unchanged requests receive an immediate 204 without the resume header. Hidden
+or offline views cancel their requests and discard readings. Reopening fetches
+the current snapshot. Intermediate changes can coalesce.
+
+Native readers also detect commits by other processes using the **same local
+host database**, including Python delivery, a second Rust server, the count
+worker and operator grant changes. Each admitted wait keeps one SQLite
+connection in autocommit mode. It samples `PRAGMA data_version` before the
+cursor check and compares it on the same connection every 500 ms. A changed
+database causes a fresh authorization and scoped cursor check. Unrelated
+commits do not end the HTTP wait or extend its original deadline. Local saves
+also signal the existing in-memory channel immediately. This mechanism does
+not replicate databases or require a network filesystem.
+
+### Show counts from another surface
+
+Declare a read-only `integer` binding with a `measure` in the workspace's
+`bindings` array. For example, Project Workspace displays this count beside
+the budget reading in Overview:
+
+```json
+{"id":"slides","label":"Briefing slides","source":"briefing",
+ "measure":"slide-count","type":"integer","access":"read","targets":["overview"]}
+```
+
+`slide-count` totals saved slides across all documents on a presentation
+surface. `document-count` counts saved documents on any supported document
+surface. Both include the measure and integer type in the response. A new
+collection returns zero. A saved blank document with null data counts as one
+document and contributes no slides. Invalid slide lists return an unavailable
+slide count. Editor defaults are excluded until committed. No document names,
+slide text or other source content accompany these counts.
+
+Counts and literals share the 16-binding limit, refresh policy, authorization
+and cursor protocol below. Removing access to one source leaves other allowed
+readings in place. Measures are a fixed vocabulary; expressions are rejected.
+
+### Read a spreadsheet value from another surface
+
+The optional workspace `bindings` array declares up to 16 read-only snapshots.
+For example, [Project Workspace](../examples/delivery/project.json) includes:
+
+```json
+{"id":"budget-total","label":"Budget · A1","source":"budget",
+ "document":"primary","row":1,"column":1,"type":"literal-text",
+ "access":"read","targets":["overview","briefing"]}
+```
+
+Enter a literal in Budget A1 and open Overview or Briefing. The host reads
+the committed value and source version when it resolves the target plan.
+By default the value is a snapshot taken at open. Set `refreshMs` alongside
+`bindings` to request periodic updates while visible (5,000–300,000 ms).
+Project Workspace requests 10,000 ms. Open Overview in one window and edit
+Budget in another to see the saved value change without disturbing the editor.
+
+The browser and WebKit host use one request per visible target per interval,
+scheduled after the previous response. `/plan?app=project&surface=overview&view=readings`
+returns only principal, pin, target ID, revision and authorized readings. Both
+grants are checked again. The host clears linked values on failure, when hidden
+or offline, and on identity or package mismatch. Returning to the view or
+reconnecting requests fresh values. Revocation takes effect on the next check;
+this is polling, not an immediate invalidation channel. The separate GTK label
+helper renders a snapshot supplied by its caller and has no refresh scheduler.
+
+For conditional refresh, append `&since=initial` to the readings URL. The
+response includes an opaque `cursor`. Send that value as `since` on the next
+check while the displayed readings are still available. Both hosts recheck
+grants and compare the latest scoped OzmaDelta points in the same read
+transaction. The cursor covers the principal, package pin, target resource
+and ordered authorized sources. An unchanged cursor returns HTTP 204 before
+loading any spreadsheet payload. An unrelated surface write does not invalidate
+it. Any source save, even to another cell, can trigger a full reading response.
+An empty `readings` array replaces previous values after source revocation.
+Discard the cursor when clearing the display, including on network failure.
+The cursor is a cache validator and confers no authority. Writers must commit
+state and its ledger point together through the delivery API.
+
+The `org.ozma.workspace-cell/1` intent requires transient display. The target
+document and its device copy omit the reading.
+
+Rows and columns are one-based (up to 500 × 100). Only the initial document
+of a new bound spreadsheet is marked `primary`. Renaming it preserves that
+marker. Deletion, duplicate markers, legacy unmarked collections, empty cells,
+formulas and values above 512 UTF-8 bytes show as unavailable. Other documents
+never inherit the marker by position. The source writer controls the stored
+collection, including this marker. This profile has no formula evaluation,
+push subscription or write-back.
+
+### Document workspace
+
+`org.ozma.document-workspace/1` binds the selector to a local `document.select`
+task. Selection never writes the collection. IDs are stable within a mounted
+workspace, including after rename and deletion of adjacent documents. Reopening
+the workspace starts a fresh selection. Storage remains `{files:[{name,data}]}`.
+
+Both hosts use the same trusted `delivery_assets/workspace.js` state machine.
+The browser runs it directly; `document_workspace.py` uses JavaScriptCore with
+JSON input and native GTK widgets. No document or package supplies executable
+code. The caller provides storage, confirmation and content rendering. The GTK
+adapter handles selection, new, delete, undo, redo and save. The main desktop
+editor still uses WebKit. The paired check also saves through GTK controls to
+Rust and reopens the collection in Chromium for each of the five surfaces.
+
+History covers content edits per document, with a shared bound of 50 entries
+and 4,194,304 UTF-16 code units. Collection deletion has no undo. A save ticket
+identifies an immutable payload; only a matching successful receipt marks that
+generation saved. Later edits stay dirty. Conflicts preserve local changes.
+Tickets and selection IDs are local bookkeeping, never authorization tokens.
+
+`org.ozma.document-save/1` binds the commit control to the service save task.
+Notes and Markdown share the Office save driver, preserving their plain string
+payloads. A previous offline Notes/Markdown copy opens read-only until synced or
+cleared; revision mismatches cannot sync. New device copies use the shared
+recovery controls and reconnect automatically under the default policy.
+The [default intent](../python/ozma_sdk/contracts/document-save.json) requests
+600 ms idle, a five-second deadline during continuous editing, and flush on
+departure, hiding, reconnect, close or shortcut. Retry events are separate;
+conflicts suspend automatic writes. To author another policy use
+`records(app, save_intent=policy)` and include both returned records in the
+bundle. Earlier packages use the host's compatibility intent. The SDK rejects
+unsupported effects, unsafe timings and automatic device retention.
+
+**Keep offline** (under **More** in Office) opts the current browser profile into unencrypted local
+storage of the whole application collection, including the plan. Anyone with
+access to that profile can read it offline. The most recently checkpointed
+collection opens on offline navigation. Remove the device copy before sharing
+a profile. Without consent, unsent edits live only in memory. Conflicts offer
+a JSON download and confirmed discard. The independent GTK adapter consumes
+the timing policy; device storage and browser lifecycle events are browser-only.
+See [known limitations](application-intent-bugs.md).
+
 ### Document commands
 
 Edit `python/ozma_sdk/contracts/document-commands.json` to change command labels,
@@ -25,8 +989,9 @@ InterfaceIntent controls and affinity groups. Labels live in the
 `org.ozma.command-bar/1` extension. Save references the existing service task;
 the other commands resolve to fixed local handlers. Package data cannot supply
 code. Delete requires consent. Rebuild packages after changing the profile;
-admission accepts only the exact current profile and the original read/save
-profile. For old packages the host supplies the same catalogue separately.
+admission accepts the exact current profile, the previous command profile and
+the original read/save profile. For old packages without command groups the
+host supplies the same catalogue separately.
 
 `delivery_assets/command_bar.js` and `command_bar.py` implement web and GTK
 controls. The paired check compares button identities, labels and ordering in
@@ -61,11 +1026,11 @@ PYTHONPATH=python OZMA_NATIVE_DELIVERY="$PWD/rust/target/release/ozma-delivery" 
 
 The [Nextcloud navigation guide](https://docs.nextcloud.com/server/latest/user_manual/en/webinterface.html#navigating-the-interface) separates persistent app shortcuts and identity from app-specific actions. The [ownCloud web interface](https://doc.owncloud.com/webui/next/classic_ui/webinterface.html) also uses a shared app switcher. Adopt that separation. Take the document title and page canvas from Google Docs and the compact command grouping of the Microsoft 365 simplified ribbon. Keep Ozma's admitted plan as the sole source of destinations. A shortcut must never imply access to search, sharing, or sync services the host doesn't provide.
 
-At fd4c7f2, `suite.js` rebuilds navigation per plan; the permanent 220px column, repeated kind/title and revision consume substantial editor space. `office.js` puts an OS picker, document selector, destructive commands, exports and formatting together. All five editors already share one versioned `{files: [{name, data}]}` value. Switching documents preserves edits in memory; Save commits the collection. Preserve those semantics, including explicit save and conflict feedback. Leave the separate admitted Files and Gallery resource views available.
+All five editors share one versioned `{files: [{name, data}]}` value. Switching documents preserves edits in memory; autosave commits the collection. Leave the separate admitted Files and Gallery resource views available.
 
 ## Design and SDK gaps
 
 - Put identity, app title and navigation in compact shared chrome. Keep app names visible and the active app programmatically identifiable. Let long navigation scroll independently on phones.
-- Enter directly into work. Use the document name as a switcher, keep creation, save state, Save and editing tools close at hand. Move imports, downloads and destructive actions into a keyboard-accessible disclosure. Give Writer a readable paper width and leave room for wide grids and drawing surfaces.
+- Enter directly into work. Use the document name as a switcher, keep creation, save state and editing tools close at hand. Move imports, downloads and destructive actions into a keyboard-accessible disclosure. Give Writer a readable paper width and leave room for wide grids and drawing surfaces.
 - The delivery SDK has DOM helpers local to each script and inconsistent button, focus, spacing and status styles. Share CSS tokens and small native controls across editors. A new framework or public widget ABI would add packaging and offline-cache work without improving the current five mount functions. Future SDK work: consolidate lifecycle cleanup, dirty state and selection history behind a common editor contract before exposing third-party widgets.
 - Qualify with Chromium: switch apps and documents, save/reload, export, keyboard dismissal, narrow viewport and load/conflict handling. Preserve generation checks, the existing payload and the host's asset allowlist.

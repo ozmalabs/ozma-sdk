@@ -86,16 +86,16 @@ def check(host):
             select("Notes")
             p.on("dialog", lambda d: d.accept())
             p.get_by_text("Keep offline").click()
-            expect(p.get_by_text("Sync draft")).to_be_visible()
+            expect(p.get_by_text("Remove device copy")).to_be_visible()
+            p.wait_for_function('!!navigator.serviceWorker.controller')
             p.context.set_offline(True)
             p.reload()
             expect(p.locator("textarea")).to_have_value("remember")
             p.locator("textarea").fill("draft")
-            expect(p.locator(".oz-save-status")).to_have_text("Local draft")
+            expect(p.locator(".oz-save-status")).to_contain_text("Saved on this device")
             p.reload()
             expect(p.locator("textarea")).to_have_value("draft")
             p.context.set_offline(False)
-            p.get_by_text("Sync draft").click()
             expect(p.locator(".oz-save-status")).to_have_text("Saved")
             assert (
                 p.evaluate("fetch('/state/notes').then(r=>r.json()).then(r=>r.value)")
@@ -103,13 +103,12 @@ def check(host):
             )
             p.context.set_offline(True)
             p.locator("textarea").fill("conflicting")
-            expect(p.locator(".oz-save-status")).to_have_text("Local draft")
+            expect(p.locator(".oz-save-status")).to_contain_text("Saved on this device")
+            import sqlite3
+            with sqlite3.connect(host.root/'host.sqlite') as db:
+                db.execute("UPDATE state SET value='remote',version=version+1 WHERE name='alice' AND app='notes'")
             p.context.set_offline(False)
-            p.evaluate(
-                "async()=>{const s=await fetch('/state/notes').then(r=>r.json());await fetch('/state/notes',{method:'PUT',headers:{'X-Ozma-Action':'1','Content-Type':'application/json'},body:JSON.stringify({version:s.version,value:'remote'})})}"
-            )
-            p.get_by_text("Sync draft").click()
-            expect(p.locator(".oz-save-status")).to_contain_text("Draft retained")
+            expect(p.locator(".oz-save-status")).to_contain_text("Conflict")
             expect(p.locator("textarea")).to_have_value("conflicting")
         browser.close()
         assert not errors, errors

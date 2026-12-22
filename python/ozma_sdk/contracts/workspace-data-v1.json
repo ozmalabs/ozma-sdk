@@ -1,0 +1,23 @@
+{
+  "schema": "org.ozma.data.workspace/1",
+  "access": "read",
+  "providers": {
+    "document-count": {
+      "roles": ["rich-text", "spreadsheet", "presentation", "vector-canvas"],
+      "type": "integer",
+      "operation": "count-documents"
+    },
+    "slide-count": {
+      "roles": ["presentation"],
+      "type": "integer",
+      "operation": "count-objects",
+      "field": "slides"
+    },
+    "object-count": {
+      "roles": ["vector-canvas"],
+      "type": "integer",
+      "operation": "count-objects",
+      "field": "items"
+    }
+  }
+}

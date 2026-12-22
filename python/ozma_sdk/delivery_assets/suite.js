@@ -1,6 +1,8 @@
 (() => {
   "use strict";
   const root = document.getElementById("app");
+  if (location.pathname === "/login" && location.search === "?reauth=1")
+    history.replaceState(null, "", "/login");
   if (!root) return;
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -18,10 +20,9 @@
     plan: null,
     appId: null,
     saving: false,
-    pending: null,
     generation: 0,
   };
-  const request = async (url, options = {}) => {
+  const request = async (url, options = {}, observeHeaders) => {
     const response = await fetch(url, {
       credentials: "same-origin",
       ...options,
@@ -36,6 +37,7 @@
       err.status = response.status;
       throw err;
     }
+    observeHeaders?.(response.headers);
     if (response.status === 204) return null;
     const type = response.headers.get("content-type") || "";
     return type.includes("json") ? response.json() : response.blob();
@@ -47,10 +49,12 @@
   const offline = window.ozmaOffline;
   const localKey = "ozma-device-workspace";
   async function activate(plan) {
+    state.stopReadings?.();
+    state.stopReadings = null;
     state.plan = plan;
     state.appId = plan.app.id;
     state.generation++;
-    state.pending = null;
+    state.documentFlush = null;
     state.loadError = null;
     state.value = "";
     state.version = 0;
@@ -60,9 +64,118 @@
       JSON.stringify([plan.principal, plan.app.id])
     ) {
       const local = await offline.restore(plan.principal, plan.app.id);
-      if (local?.plan.revision === plan.revision) state.local = local;
+      if (local?.dirty || local?.plan.revision === plan.revision)
+        state.local = local;
     }
     shell();
+  }
+  function followReadings(plan, interval, draw) {
+    const { workspace } = plan;
+    const watch =
+      workspace.intent.extensions["org.ozma.workspace-cell/1"].watchReadings ===
+      "prefer-owner";
+    const channels = new Map();
+    function subscribe(readings) {
+      const sources = new Set(readings.map((r) => r.source));
+      for (const [source, channel] of channels)
+        if (!sources.has(source)) {
+          channel.close();
+          channels.delete(source);
+        }
+      for (const source of sources) {
+        if (channels.has(source)) continue;
+        const channel = saveChannel(plan, source);
+        if (!channel) continue;
+        channels.set(source, channel);
+        channel.onmessage = () => {
+          if (!document.hidden && navigator.onLine) refresh();
+        };
+      }
+    }
+    subscribe(plan.readings);
+    const url = new URL("/plan", location.origin);
+    url.search = new URLSearchParams({
+      app: workspace.id,
+      surface: workspace.selected,
+      view: "readings",
+      ...(watch ? { watch: "1" } : {}),
+    });
+    let timer, active, cursor;
+    function clearReadings() {
+      cursor = null;
+      draw([]);
+    }
+    function pause() {
+      clearTimeout(timer);
+      active?.abort();
+      active = null;
+    }
+    async function refresh() {
+      pause();
+      if (document.hidden || !navigator.onLine) {
+        clearReadings();
+        return;
+      }
+      const controller = (active = new AbortController());
+      let resume = false;
+      const deadline = setTimeout(
+        () => controller.abort(),
+        Math.min(interval, 10000) + (watch ? 5000 : 0),
+      );
+      try {
+        url.searchParams.set("since", cursor || "initial");
+        const next = await request(
+          url,
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          },
+          (headers) => {
+            resume = watch && headers.get("X-Ozma-Watch") === "resume";
+          },
+        );
+        if (active !== controller) return;
+        if (next === null && cursor) return;
+        if (
+          next.principal !== plan.principal ||
+          next.pin !== plan.pin ||
+          next.app !== plan.app.id ||
+          next.revision !== plan.revision ||
+          !Array.isArray(next.readings)
+        ) {
+          draw([]);
+          stop();
+          return;
+        }
+        draw(next.readings);
+        subscribe(next.readings);
+        cursor = /^[a-f0-9]{64}$/.test(next.cursor) ? next.cursor : null;
+      } catch (e) {
+        if (active !== controller) return;
+        resume = false;
+        clearReadings();
+        if ([401, 403, 404].includes(e.status)) stop();
+      } finally {
+        clearTimeout(deadline);
+        if (active === controller) {
+          active = null;
+          timer = setTimeout(refresh, resume ? 0 : interval);
+        }
+      }
+    }
+    function stop() {
+      subscribe([]);
+      pause();
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+    }
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    if (document.hidden || !navigator.onLine) draw([]);
+    else timer = setTimeout(refresh, watch ? 0 : interval);
+    return stop;
   }
   function shell() {
     root.replaceChildren();
@@ -78,8 +191,10 @@
       state.plan.principal || "Trusted session",
     );
     const app = state.plan.app;
+    const workspace = state.plan.workspace;
+    const destination = workspace?.id ?? state.appId;
     const top = el("div", "oz-page-head");
-    const title = el("h1", "", app.title || app.id);
+    const title = el("h1", "", workspace?.title || app.title || app.id);
     title.title = `Revision ${state.plan.revision.slice(0, 12)}`;
     top.append(title);
     header.append(brand, top, identity);
@@ -97,7 +212,7 @@
         () => openApp(app.id),
         "oz-nav-item",
       );
-      if (app.id === state.appId) {
+      if (app.id === destination) {
         item.classList.add("active");
         item.setAttribute("aria-current", "page");
       }
@@ -107,15 +222,144 @@
       if (state.plan.offset)
         aside.append(
           button("Previous", () =>
-            openApp(state.appId, state.plan.offset - 100),
+            openApp(destination, state.plan.offset - 100, workspace?.selected),
           ),
         );
       if (state.plan.more)
         aside.append(
-          button("Next", () => openApp(state.appId, state.plan.offset + 100)),
+          button("Next", () =>
+            openApp(destination, state.plan.offset + 100, workspace?.selected),
+          ),
         );
     }
     const main = el("main", "oz-main");
+    if (workspace) {
+      const binding = workspace.intent?.extensions?.["org.ozma.workspace/1"];
+      if (
+        binding?.selection !== "local-exclusive" ||
+        workspace.intent.rules?.length !== 0 ||
+        workspace.application?.app_id !== workspace.id ||
+        workspace.intent.application?.revision !==
+          workspace.application.revision ||
+        workspace.application.tasks?.select?.operation !== "select" ||
+        !workspace.intent.controls?.some(
+          (c) => c.id === binding.control && c.target === "select",
+        )
+      )
+        return showFatal(new Error("Unsupported workspace intent"));
+      const switcher = el("nav", "oz-sidebar oz-surfaces");
+      switcher.setAttribute("aria-label", workspace.title);
+      for (const surface of workspace.surfaces) {
+        const item = button(
+          surface.title,
+          () => {
+            if (surface.id !== workspace.selected)
+              openApp(destination, state.plan.offset, surface.id);
+          },
+          "oz-nav-item",
+        );
+        if (surface.id === workspace.selected) {
+          item.classList.add("active");
+          item.setAttribute("aria-current", "page");
+        }
+        switcher.append(item);
+      }
+      main.append(switcher);
+      const policy = workspace.intent.extensions["org.ozma.workspace-cell/1"];
+      const follow =
+        policy?.when === "visible" &&
+        policy.onFailure === "clear" &&
+        Number.isInteger(policy.intervalMs) &&
+        policy.intervalMs >= 5000 &&
+        policy.intervalMs <= 300000;
+      if (
+        policy?.access === "read" &&
+        policy.storage === "transient" &&
+        (policy.when === "open" || follow) &&
+        state.plan.readings?.length
+      ) {
+        const strip = el("dl", "oz-readings");
+        strip.setAttribute("aria-label", "Linked values");
+        const deadlines = [];
+        function cancelExpiry() {
+          for (const timer of deadlines) clearTimeout(timer);
+          deadlines.length = 0;
+        }
+        const draw = (readings) => {
+          cancelExpiry();
+          strip.replaceChildren();
+          strip.hidden = !readings.length;
+          for (const reading of readings) {
+            const pair = el("div");
+            const value = el("dd", "", displayReading(reading));
+            if (reading.expiresAtMs != null) {
+              const remaining = reading.expiresAtMs - Date.now();
+              const expire = () => { value.textContent = "Unavailable"; };
+              if (remaining <= 0) expire();
+              else deadlines.push(setTimeout(expire, remaining));
+            }
+            pair.append(
+              el("dt", "", reading.label),
+              value,
+              el(
+                "small",
+                "",
+                `${reading.provider === "remote" ? "Remote" : follow ? "Linked" : "At open"} · v${reading.version}`,
+              ),
+            );
+            if (reading.incident) {
+              const incident = reading.incident;
+              if (incident.job) {
+                const job = incident.job;
+                pair.append(el("span", "oz-job", job.state === "full"
+                  ? "Queue full · Not queued"
+                  : `Job ${incident.id} · ${job.state} · Attempt ${job.attempt}`));
+              }
+              if (incident.maintenance) {
+                const receipt = incident.maintenance;
+                pair.append(el("span", "oz-maintenance", receipt.status === "requested"
+                  ? `Maintenance request ${receipt.id} recorded locally`
+                  : "Maintenance request withheld"));
+              }
+              const label = `Incident ${incident.id} · ${incident.status}`;
+              const status = el("span", "oz-incident", label + (incident.acknowledged ? " · Acknowledged" : " · Unacknowledged"));
+              status.setAttribute("role", "status");
+              pair.append(status);
+              if (incident.canAcknowledge) {
+                const body = JSON.stringify({principal: state.plan.principal, workspace: workspace.id,
+                  pin: state.plan.pin, binding: reading.id, id: incident.id});
+                const ack = button("Acknowledge", async () => {
+                  ack.disabled = true;
+                  try {
+                    const receipt = await request("/incidents/ack", {method: "POST", headers: actionHeaders, body});
+                    if (receipt.id !== incident.id || !receipt.acknowledged) throw new Error();
+                    status.textContent = `Incident ${receipt.id} · ${receipt.status} · Acknowledged`;
+                    ack.remove();
+                  } catch (error) {
+                    status.textContent = label + (error.status === 403 ? " · Permission denied" : " · Acknowledgement unconfirmed");
+                    ack.disabled = [403,409].includes(error.status);
+                  }
+                });
+                pair.append(ack);
+              }
+            }
+            strip.append(pair);
+          }
+        };
+        draw(state.plan.readings);
+        state.stopReadings = cancelExpiry;
+        if (follow) {
+          const stop = followReadings(
+            state.plan,
+            policy.intervalMs,
+            draw,
+          );
+          state.stopReadings = () => { stop(); cancelExpiry(); };
+          delete state.plan.readings;
+        }
+        main.append(strip);
+      }
+    }
     const content = el("section", "oz-content");
     main.append(content);
     layout.append(aside, main);
@@ -125,22 +369,54 @@
       ?.scrollIntoView({ inline: "nearest", block: "nearest" });
     renderApp(content);
   }
-  async function openApp(id, offset = state.plan?.offset || 0) {
-    if (state.loading || state.saving) return;
+  function displayReading({ value, type, measure }) {
+    if (value == null) return "Unavailable";
+    if (measure?.statistic === "sustained-outside")
+      return value === true ? "Sustained" : value === false ? "Not sustained" : "Unavailable";
+    if (measure?.statistic === "outside-count")
+      return `${value} ${value === "1" ? "sample" : "samples"}`;
+    if (type === "quantity") return `${value} ${measure.unit}`;
+    if (type === "money") return `${measure.currency} ${value} · ${measure.period}`;
+    return value;
+  }
+  async function openApp(id, offset = state.plan?.offset || 0, surface) {
+    if (state.loading || (state.saving && !state.documentFlush)) return;
     const pane = document.querySelector(".oz-draw-pane");
     if (typeof pane?.canLeave === "function" && !(await pane.canLeave()))
       return;
-    if (state.pending && !(await state.pending())) return;
+    if (state.documentFlush) {
+      state.loading = true;
+      root.inert = true;
+      try {
+        if (!(await state.documentFlush("leave"))) return;
+      } finally {
+        state.loading = false;
+        root.inert = false;
+      }
+    }
     state.loading = true;
     root.inert = true;
     const url = new URL("/plan", location.origin);
     if (id) url.searchParams.set("app", id);
+    if (surface) url.searchParams.set("surface", surface);
     url.searchParams.set("offset", offset);
     try {
       const plan = await request(url);
       await activate(plan);
     } catch (e) {
-      if (!navigator.onLine && localStorage.getItem(localKey)) {
+      if (surface && !e.status && !navigator.onLine) {
+        notice(
+          root.querySelector(".oz-main"),
+          "Reconnect to switch surfaces.",
+          "error",
+        );
+        return;
+      }
+      if (!e.status && !navigator.onLine && !id) {
+        const cached = await offline.lastCollection().catch(() => null);
+        if (cached) return activate(cached);
+      }
+      if (!e.status && !navigator.onLine && localStorage.getItem(localKey)) {
         const local = await offline.restore(
           ...JSON.parse(localStorage.getItem(localKey)),
         );
@@ -154,6 +430,7 @@
     }
   }
   function showFatal(error) {
+    state.stopReadings?.();
     root.replaceChildren();
     root.className = "oz-suite";
     const box = el("div", "oz-error-panel");
@@ -182,11 +459,18 @@
     if (a.intent || a.application) {
       const id = write ? "save" : "inspect";
       const task = a.application?.tasks?.[id];
-      if (task?.contract !== "org.ozma.delivery" || task.revision !== "1" ||
-          task.confirmation !== false || task.operation !== (write ? "state.put" : "state.read") ||
-          task.permissions?.length !== 1 || task.permissions[0] !== a.kind ||
-          !a.intent?.controls?.some(c => c.target === id && c.activation === "discrete") ||
-          !a.intent.tasks?.some(t => t.id === id && t.application_task === id))
+      if (
+        task?.contract !== "org.ozma.delivery" ||
+        task.revision !== "1" ||
+        task.confirmation !== false ||
+        task.operation !== (write ? "state.put" : "state.read") ||
+        task.permissions?.length !== 1 ||
+        task.permissions[0] !== a.kind ||
+        !a.intent?.controls?.some(
+          (c) => c.target === id && c.activation === "discrete",
+        ) ||
+        !a.intent.tasks?.some((t) => t.id === id && t.application_task === id)
+      )
         throw new Error("Unsupported document task");
     }
     return `/state/${encodeURIComponent(a.id)}`;
@@ -195,22 +479,50 @@
     const a = state.plan.app;
     let kind = String(a.kind || "").toLowerCase();
     if ("intent" in a || "application" in a) {
-      const i = a.intent, app = a.application, role = i?.content?.[0]?.role;
+      const i = a.intent,
+        app = a.application,
+        role = i?.content?.[0]?.role;
       const task = app?.tasks?.inspect;
       const adapter = new Map([
-        ['rich-text','writer'], ['spreadsheet','sheets'], ['presentation','slides'],
-        ['vector-canvas','canvas'], ['semantic-diagram','draw'], ['plain-text','notes'],
-        ['markdown-text','markdown'], ['address-book','contacts'], ['dated-events','calendar'],
-        ['operations-overview','admin'],
+        ["rich-text", "writer"],
+        ["spreadsheet", "sheets"],
+        ["presentation", "slides"],
+        ["vector-canvas", "canvas"],
+        ["semantic-diagram", "draw"],
+        ["plain-text", "notes"],
+        ["markdown-text", "markdown"],
+        ["address-book", "contacts"],
+        ["dated-events", "calendar"],
+        ["operations-overview", "admin"],
       ]).get(role);
-      if (i?.schema !== "org.ozma.interface-intent/1" || i.profile_revision !== "draft-1" ||
-          app?.schema !== "org.ozma.application/1" || app.app_id !== a.id ||
-          i.application?.id !== a.id || !app.revision || i.application.revision !== app.revision ||
-          i.revision !== app.revision || i.rules?.length !== 0 || !Array.isArray(i.groups) ||
-          (i.groups.length && !['writer','sheets','slides','draw','canvas'].includes(adapter)) ||
-          i.controls?.[0]?.target !== "inspect" || i.tasks?.[0]?.application_task !== "inspect" ||
-          task?.contract !== "org.ozma.delivery" || task.revision !== "1" || task.confirmation !== false ||
-          task.operation !== (adapter === "admin" ? "overview" : "state.read") || adapter !== kind)
+      if (
+        i?.schema !== "org.ozma.interface-intent/1" ||
+        i.profile_revision !== "draft-1" ||
+        app?.schema !== "org.ozma.application/1" ||
+        app.app_id !== a.id ||
+        i.application?.id !== a.id ||
+        !app.revision ||
+        i.application.revision !== app.revision ||
+        i.revision !== app.revision ||
+        i.rules?.length !== 0 ||
+        !Array.isArray(i.groups) ||
+        (i.groups.length &&
+          !["writer", "sheets", "slides", "draw", "canvas"].includes(
+            adapter,
+          )) ||
+        i.controls?.[0]?.target !== "inspect" ||
+        i.tasks?.[0]?.application_task !== "inspect" ||
+        task?.contract !== "org.ozma.delivery" ||
+        task.revision !== "1" ||
+        task.confirmation !== false ||
+        task.operation !== (adapter === "admin" ? "overview" : "state.read") ||
+        (kind === "document"
+          ? a.surface !== role ||
+            !["writer", "sheets", "slides", "canvas"].includes(adapter) ||
+            !i.extensions?.["org.ozma.document-workspace/1"] ||
+            !i.extensions?.["org.ozma.document-save/1"]
+          : adapter !== kind)
+      )
         return notice(host, "Unsupported inspection intent.", "error");
       kind = adapter;
       host.dataset.intent = i.document_id;
@@ -221,27 +533,7 @@
     }
     if (kind === "draw") return drawWorkspace(host);
     if (["writer", "sheets", "slides", "canvas"].includes(kind)) {
-      const generation = state.generation;
-      return window.ozmaOffice(host, kind, {
-        plan: state.plan,
-        async load() {
-          await loadState();
-          if (generation !== state.generation || state.loadError)
-            throw new Error(state.loadError || "State unavailable");
-          return state.value || "";
-        },
-        async dirty() {
-          if (generation !== state.generation) return false;
-          state.pending = async () => confirm("Discard unsaved changes?");
-        },
-        async save(value) {
-          if (generation !== state.generation || state.saving) return false;
-          return save(
-            value,
-            host.querySelector(".oz-office-status") || el("span"),
-          );
-        },
-      });
+      return window.ozmaOffice(host, kind, documentOwner());
     }
     if (kind === "ozagia") {
       if (window.ozagiaWorkspace)
@@ -270,7 +562,19 @@
         },
       });
     }
-    if (kind === "notes" || kind === "markdown") return editor(host, kind);
+    if (kind === "notes" || kind === "markdown") {
+      const api = documentOwner();
+      // Existing private device drafts retain their explicit sync path.
+      if (state.local) return legacyDraft(host, kind);
+      const cardHost = card(
+        host,
+        a.title,
+        "Your changes are saved to this application",
+      );
+      return window.ozmaOffice(cardHost, kind, api, (preview, value) =>
+        renderMarkdown(preview, value, kind === "notes"),
+      );
+    }
     if (kind === "contacts" || kind === "calendar")
       return records(host, a, kind);
     if (kind === "files" || kind === "gallery") return resources(host, a, kind);
@@ -289,32 +593,120 @@
     const c = card(host, a.title || "Application");
     notice(c, "This application has no supported view.", "info");
   }
+  function documentOwner() {
+    const generation = state.generation;
+    const plan = state.plan;
+    const saveIntent =
+      plan.app.intent?.extensions?.["org.ozma.document-save/1"] ??
+      plan.legacySave;
+    const cache =
+      saveIntent?.recovery?.storage === "device-opt-in" &&
+      window.isSecureContext &&
+      "serviceWorker" in navigator &&
+      "indexedDB" in window
+        ? offline.collection(plan)
+        : null;
+    let local,
+      unavailable = false;
+    return {
+      plan,
+      saveIntent,
+      get enabled() {
+        return !!local;
+      },
+      get available() {
+        return !!cache && !unavailable;
+      },
+      async enable(value, dirty) {
+        await cache.enable(state.version, value, dirty);
+        local = {};
+      },
+      async remove() {
+        await cache.remove();
+        local = null;
+      },
+      checkpoint(value, dirty, conflict) {
+        if (generation !== state.generation) throw new Error("Stale workspace");
+        return cache.write(state.version, value, dirty, conflict);
+      },
+      async load() {
+        if (cache) {
+          try {
+            local = await cache.open();
+          } catch {
+            unavailable = true;
+          }
+        }
+        if (generation !== state.generation) throw new Error("Stale workspace");
+        const incompatible =
+          local &&
+          (local.plan.pin !== plan.pin ||
+            local.plan.revision !== plan.revision);
+        if (!navigator.onLine && local && !incompatible) {
+          state.version = local.version;
+          return {
+            raw: local.value,
+            dirty: local.dirty,
+            conflict: local.conflict,
+          };
+        }
+        await loadState();
+        if (generation !== state.generation || state.loadError)
+          throw new Error(state.loadError || "State unavailable");
+        if (local?.dirty && local.value !== state.value) {
+          return {
+            raw: local.value,
+            dirty: true,
+            conflict:
+              local.conflict || incompatible || local.version !== state.version,
+          };
+        }
+        if (
+          local &&
+          (local.dirty || incompatible || local.version !== state.version)
+        ) {
+          try {
+            await cache.write(state.version, state.value, false);
+          } catch {
+            unavailable = true;
+          }
+        }
+        return { raw: state.value || "" };
+      },
+      reload() {
+        if (generation === state.generation)
+          openApp(
+            plan.workspace?.id ?? state.appId,
+            plan.offset,
+            plan.workspace?.selected,
+          );
+      },
+      pending(flush) {
+        if (generation !== state.generation) return;
+        state.documentFlush = flush;
+      },
+      async save(value) {
+        if (generation !== state.generation || state.saving)
+          return { ok: false };
+        state.saving = true;
+        try {
+          await putState(value);
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, conflict: e.status === 409 };
+        } finally {
+          state.saving = false;
+        }
+      },
+    };
+  }
   function drawWorkspace(host) {
     const generation = state.generation;
     const tabs = el("nav", "oz-draw-tabs");
     tabs.setAttribute("aria-label", "Drawing views");
     const editorHost = el("div", "oz-draw-editor");
     const pane = el("div", "oz-draw-pane");
-    const editor = window.ozmaOffice(editorHost, "draw", {
-      plan: state.plan,
-      async load() {
-        await loadState();
-        if (generation !== state.generation || state.loadError)
-          throw new Error(state.loadError || "State unavailable");
-        return state.value || "";
-      },
-      async dirty() {
-        if (generation === state.generation)
-          state.pending = async () => confirm("Discard unsaved changes?");
-      },
-      async save(value) {
-        if (generation !== state.generation || state.saving) return false;
-        return save(
-          value,
-          editorHost.querySelector(".oz-office-status") || el("span"),
-        );
-      },
-    });
+    const editor = window.ozmaOffice(editorHost, "draw", documentOwner());
     let active = "editor";
     let mounted = null;
     const api = async (operation, args = {}) => {
@@ -456,17 +848,18 @@
       if (gen === state.generation) state.loadError = e.message;
     }
   }
-  async function editor(host, kind) {
+  async function legacyDraft(host, kind) {
     const c = card(
       host,
       kind === "notes" ? "Notes" : "Markdown",
-      "Your changes are saved to this application",
+      "Previous offline copy. Sync or clear this copy to resume editing.",
     );
     const status = el("span", "oz-save-status", "Loading…");
     c.querySelector(".oz-card-head").append(status);
     await loadState();
     if (!c.isConnected) return;
     const area = el("textarea", "oz-editor");
+    area.readOnly = true;
     area.setAttribute("aria-label", "Document text");
     area.placeholder =
       kind === "notes" ? "Write a note…" : "# Write in Markdown…";
@@ -484,94 +877,76 @@
     status.textContent = "Saved";
     if ("serviceWorker" in navigator && window.isSecureContext) {
       const plan = state.plan;
-      if (!state.local) {
-        const enable = button("Keep offline", async () => {
-          if (
-            state.pending ||
-            state.saving ||
-            !confirm(
-              "Store this document unencrypted in this browser profile? Anyone using this profile can access it offline.",
-            )
-          )
-            return;
-          const previous = localStorage.getItem(localKey);
-          if (
-            previous &&
-            previous !== JSON.stringify([plan.principal, plan.app.id])
-          ) {
-            notice(c, "Clear the existing offline workspace first.");
-            return;
-          }
-          await navigator.serviceWorker.register("/sw.js");
-          await navigator.serviceWorker.ready;
-          await offline.remember(plan, state.version, area.value);
-          localStorage.setItem(
-            localKey,
-            JSON.stringify([plan.principal, plan.app.id]),
-          );
-          await activate(plan);
-        });
-        c.append(enable);
-      } else {
-        if (state.local.dirty) status.textContent = "Local draft";
-        c.append(
-          button("Sync draft", async () => {
-            if (state.pending && !(await state.pending())) return;
-            if (await offline.sync(plan)) await activate(plan);
-            else
-              status.textContent =
-                "No sync. Check connection, access or version. Draft retained.";
-          }),
-          button("Clear offline copy", async () => {
-            if (!confirm("Discard local drafts and remove the offline copy?"))
-              return;
-            clearTimeout(state.timer);
-            state.pending = null;
-            await offline.clear();
+      if (state.local.dirty) status.textContent = "Local draft";
+      c.append(
+        button("Sync draft", async () => {
+          if (await offline.sync(plan)) {
             localStorage.removeItem(localKey);
-            location.reload();
-          }),
-        );
-      }
+            await activate(plan);
+          } else
+            status.textContent =
+              "No sync. Check connection, access or version. Draft retained.";
+        }),
+        button("Clear offline copy", async () => {
+          if (!confirm("Discard local drafts and remove the offline copy?"))
+            return;
+          await offline.clear(plan);
+          localStorage.removeItem(localKey);
+          location.reload();
+        }),
+      );
     }
     renderMarkdown(preview, area.value, kind === "notes");
-    area.addEventListener("input", () => {
-      renderMarkdown(preview, area.value, kind === "notes");
-      status.textContent = "Unsaved changes";
-      clearTimeout(state.timer);
-      state.pending = () => save(area.value, status);
-      state.timer = setTimeout(state.pending, 500);
+  }
+  function saveChannel(plan, source) {
+    if (
+      plan.workspace?.intent.extensions["org.ozma.workspace-cell/1"]
+        ?.notifyOnSave !== "same-origin"
+    )
+      return;
+    try {
+      return new BroadcastChannel(
+        JSON.stringify([
+          "ozma-save",
+          plan.principal,
+          plan.pin,
+          plan.workspace.id,
+          source,
+        ]),
+      );
+    } catch {
+      return;
+    }
+  }
+  async function putState(value) {
+    const result = await request(stateEndpoint(state.plan, true), {
+      method: "PUT",
+      headers: actionHeaders,
+      body: JSON.stringify({
+        version: state.version,
+        value,
+        principal: state.plan.principal,
+        revision: state.plan.revision,
+      }),
     });
+    state.version = result.version;
+    const channel = saveChannel(state.plan, state.plan.workspace?.selected);
+    if (channel) {
+      try {
+        channel.postMessage(null);
+      } catch {
+      } finally {
+        channel.close();
+      }
+    }
   }
   async function save(value, status) {
     if (state.saving) return false;
-    clearTimeout(state.timer);
     state.saving = true;
     root.inert = true;
     status.textContent = "Saving…";
     try {
-      if (state.local) {
-        await offline.draft(state.plan, state.version, value);
-        state.pending = null;
-        state.local = await offline.restore(state.plan.principal, state.appId);
-        status.textContent = "Local draft";
-        return true;
-      }
-      const result = await request(
-        stateEndpoint(state.plan, true),
-        {
-          method: "PUT",
-          headers: actionHeaders,
-          body: JSON.stringify({
-            version: state.version,
-            value,
-            principal: state.plan.principal,
-            revision: state.plan.revision,
-          }),
-        },
-      );
-      state.version = result.version;
-      state.pending = null;
+      await putState(value);
       status.textContent = "Saved";
       return true;
     } catch (e) {
@@ -732,8 +1107,13 @@
       out,
     );
   }
+  window.addEventListener("online", () => state.documentFlush?.("reconnect"));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) state.documentFlush?.("hidden");
+  });
   window.addEventListener("beforeunload", (e) => {
-    if (state.pending || state.saving) {
+    if (state.documentFlush || state.saving) {
+      state.documentFlush?.("close");
       e.preventDefault();
       e.returnValue = "";
     }

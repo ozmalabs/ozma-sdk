@@ -1,0 +1,126 @@
+# Application intent SDK bugs
+
+## Inference model setup and selection — Python binding
+
+Graph-only inference v1 forbids calls. Hosts previously repeated profile
+validation and model selection. `ozma_sdk.inference_routing` resolves
+identifiers without calling providers. No configuration means no named
+route. Missing, conflicting or stale routes fail before any external effect.
+Hosts supply trusted configuration, check admission and cancellation and own
+transport and credentials. This is a Python API, not a service grant.
+
+`profiles(bytes)` accepts `org.ozma.inference-profiles/1` with `profiles`
+containing `id`, `label`, `model` rows. A null model delegates to host defaults.
+`setup(default=..., roles=..., routes=...)` produces a revision-bound
+`org.ozma.inference-routes/1` snapshot. `resolve(snapshot, role, revision=...,
+route=..., available=...)` validates pins and optional model inventory. Roles
+are planner, reviewer and worker. A named route cannot override a role pin.
+See `conformance/suites/python/test_inference_routing.py`.
+
+## INTENT-006 — Remote provider discovery and change subscriptions — partially resolved
+
+Workspace `countPolicy` resolves bounded local providers and supports a separate
+operator-run measurement process. `notifyOnSave` signals same-origin tabs.
+`watchReadings: prefer-owner` adds bounded cursor-based long polling between
+clients using native delivery. `test_peer_watch` covers two delivery processes
+sharing a local host database, including Python writers, worker publications,
+unrelated changes and direct grant withdrawal. `test_document_composition.py` and
+`check_delivery_intent.py` cover the worker, read budget, stale results,
+revocation, capacity fallback and independent browser contexts on separate
+origins. `WorkspacePeer` discovers a single operator-selected owner's offers
+and reads one binding across independent databases with matching packages.
+`test_independent_workspace_peer` covers cancellation, budgets, authority and
+conditional reads. `test_delegated_peer` covers expiring credentials limited
+to one binding, grant withdrawal and explicit revocation on both owners.
+`test_routed_workspace` and `check_delivery_intent.py` cover an operator-selected
+remote reading in Python delivery plans, Chromium, GTK/WebKit and GTK labels.
+Rust and Python can each act as owner or consumer. The paired presentation
+test runs a native consumer with two independent native owners for one target.
+`test_independent_routes_on_one_target` checks mixed Python and Rust owners,
+partial revocation and subsequent updates. `test_cross_package_measure` covers
+explicitly mapped counts from a separately pinned workspace, mismatch rejection
+and revocation. `test_cross_package_decimal` covers a typed approved budget
+with exact decimal scale, currency, quarter, scope and current-version checks.
+The owner declares approval; the SDK does not verify an approval process.
+The same test covers `org.ozma.data.quantity/1` for versioned decimal quantities
+from committed cells. `test_package_defined_energy` adds a meter total entirely
+through a package declaration. `test_observation_publisher` checks scoped direct
+ingestion, latest-only SQLite retention, replay rejection and cross-runtime
+restart. `test_publisher_watch_and_expiry` covers native owner notifications.
+`test_observation_history` and `test_remote_observation_mean` cover retained
+sample counts, exact decimal statistics and delegated aggregate reads. Elapsed
+windows enforce minimum counts and withhold truncated results; see
+`test_window_retention_boundary`. Freezer Checks adds maximum sampling gaps
+and counts out-of-range observations. Freezer Watch and
+`test_sustained_conditions.py` cover sampled same-side excursions, while
+`test_remote_condition_count` checks scoped boolean results across hosts.
+Freezer Incidents and `test_incidents.py` cover durable incident state and
+explicit acknowledgement for local publications. Freezer Maintenance and
+`test_incident_response.py` cover one explicitly granted local maintenance
+request per opening, with atomic rollback and bounded receipts. Freezer Queue
+and `test_maintenance_queue.py` exercise bounded pending work across incident
+eviction, lease fencing, delayed retry and explicit reconciliation.
+`test_native_maintenance.py` checks Rust/Python lease and completion handoff,
+independent owner isolation and expired attempt reconciliation.
+`test_worker_access.py` covers named HTTP workers, revocation and claim
+ownership across delivery hosts. Timer-driven
+incidents, external dispatch, raw history queries and trends remain open.
+Timed quantities enforce declared age and quality
+at lookup, expire in open views and recover on refresh. Verified sensor provenance,
+more than two remote bindings per target, remote wakeups through
+the consumer and cross-package mappings for arbitrary values remain open.
+The Python host retains periodic refresh.
+Close when two independent hosts can discover qualified remote offers, verify
+authority and cost, cancel subscriptions and resume from a scoped cursor after
+interruption without disclosing a revoked source.
+
+Use the [agent instructions and issue template](../AGENTS.md). These are local
+SDK bug records. No external tracker ticket is implied.
+
+## INTENT-001 — Document admission depends on editor kinds — fixed for single document surfaces
+
+`org.ozma.document/1` admits an application by role without registering its
+name. `test_document_composition.py` checks Python and Rust grants, isolation
+and revocation. `check_delivery_intent.py` uses Field Journal and Briefs in
+Chromium, GTK/WebKit and native GTK collection controls. Selection has no
+owner effects. Earlier editor kinds remain compatible.
+
+## INTENT-005 — Multiple surfaces and provider-bound roles — partially resolved
+
+`org.ozma.workspace/1` supports multiple independent document surfaces and
+per-surface revocation. **Remaining reproduction:** request a rich-text
+document and a linked semantic diagram in one source. Keep the diagram rejected
+until the resolver can negotiate both roles, scope the diagram provider to the
+right instance, and prove independent selection, grants and writes in both hosts.
+
+## INTENT-002 — Save policy coverage and negotiation — open
+
+Notes and Markdown now use `org.ozma.document-save/1` with the five Office
+editors. `test_document_workspace.py` exercises custom timing and raw text.
+**Remaining reproduction:** request a custom save policy on a Contacts or
+Calendar record. Those surfaces still commit from explicit actions, and the
+SDK lacks a general negotiated lifecycle profile. Close when a shared
+schema and resolver cover all editable surfaces, unsupported requirements are
+refused, and changing just the intent changes the write trace on both hosts.
+One settled edit should produce one acknowledged write, with zero overwrites
+after a conflict.
+
+## INTENT-003 — Native surface support is incomplete — open
+
+**Reproduction:** mount Writer using `document_controls` without WebKit. The
+collection controls work, but the native adapter cannot resolve rich-text editing
+and formatting from intent alone. The desktop shell currently uses WebKit.
+Report that limitation and withhold unsupported native actions. Close with
+equivalent selection, formatting, undo and save traces on independent renderers,
+including one owner write for a committed edit and none for selection.
+
+## INTENT-004 — Reauthentication on offline-shell restart — fixed in Chromium
+
+**Reproduction:** enable device storage, reload offline, close the persistent
+Chromium profile and reopen `/login` with Playwright `http_credentials`. The
+navigation previously returned 401 on restart. `sw.js` now hands the challenge
+back to browser navigation once. `tools/check_office_recovery.py` verifies
+that Bob sees an empty collection, Alice recovers her own draft, and an owner
+conflict preserves both versions. No Authorization header is injected by the
+test. The opted-in browser profile is still a shared offline trust boundary;
+this check covers online application behavior, not local disk isolation.

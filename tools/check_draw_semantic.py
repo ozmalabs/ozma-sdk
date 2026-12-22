@@ -41,7 +41,6 @@ def check(host):
         expect(workspace.locator("option")).to_have_count(12)
         workspace.select_option(value="network")
         a.get_by_role("button", name="Insert template").click()
-        a.get_by_role("button", name="Save", exact=True).click()
         expect(a.get_by_text("Saved", exact=True)).to_be_visible()
         a.reload()
         a.locator("aside").get_by_text("OzmaDraw", exact=True).click()

@@ -1,0 +1,4 @@
+[
+  {"schema":"org.ozma.document/1","id":"field-journal","title":"Field Journal","role":"rich-text"},
+  {"schema":"org.ozma.document/1","id":"briefs","title":"Briefs","role":"rich-text"}
+]

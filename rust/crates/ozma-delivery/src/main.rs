@@ -2,8 +2,13 @@ mod admin;
 mod admin_view;
 mod api;
 mod assets;
+mod incidents;
+mod observations;
 mod pack;
+mod routes;
 mod state;
+mod worker;
+mod worker_cli;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use bytes::Bytes;
@@ -17,6 +22,32 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
 
 type Resp = Response<Full<Bytes>>;
+// Register before the cursor check so a commit cannot fall between check and wait.
+// Only scope identities travel over this bounded, process-local channel.
+static SAVES: std::sync::LazyLock<tokio::sync::broadcast::Sender<(String, String)>> =
+    std::sync::LazyLock::new(|| tokio::sync::broadcast::channel(64).0);
+static WATCHES: Semaphore = Semaphore::const_new(3);
+
+// data_version is connection-local. Sample before the authorized cursor check
+// and keep this same connection in autocommit mode until the next check.
+fn data_version(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("PRAGMA data_version", [], |r| r.get(0))
+}
+
+async fn peer_commit(mut db: Connection, baseline: i64) {
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        match tokio::task::spawn_blocking(move || {
+            let unchanged = data_version(&db).is_ok_and(|v| v == baseline);
+            (db, unchanged)
+        })
+        .await
+        {
+            Ok((connection, true)) => db = connection,
+            _ => return,
+        }
+    }
+}
 fn response(status: u16, mime: &'static str, body: Vec<u8>, extra: Vec<(String, String)>) -> Resp {
     let mut r=Response::builder().status(status).header(header::CONTENT_TYPE,mime)
       .header("Content-Security-Policy","default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
@@ -52,11 +83,13 @@ fn one(req: &Request<Incoming>, key: header::HeaderName) -> Option<String> {
     }
     Some(a)
 }
-async fn process(req: Request<Incoming>, root: PathBuf, port: u16, slots: Arc<Semaphore>) -> Resp {
-    let _slot = match timeout(Duration::from_secs(5), slots.clone().acquire_owned()).await {
-        Ok(Ok(s)) => s,
-        _ => return error(503),
-    };
+async fn process(
+    req: Request<Incoming>,
+    root: PathBuf,
+    port: u16,
+    slots: Arc<Semaphore>,
+    waiting: Arc<tokio::sync::Notify>,
+) -> Resp {
     let method = req.method().as_str().to_owned();
     if !["GET", "POST", "PUT"].contains(&method.as_str()) {
         return error(405);
@@ -115,87 +148,231 @@ async fn process(req: Request<Incoming>, root: PathBuf, port: u16, slots: Arc<Se
         Some(x) => x,
         None => return error(401),
     };
-    if !scheme.eq_ignore_ascii_case("basic") {
-        return error(401);
+    let delegated = scheme == "Bearer";
+    let publish = delegated && method == "POST" && target == "/observations";
+    let worker = method == "POST"
+        && matches!(
+            target.as_str(),
+            "/maintenance/claim" | "/maintenance/finish"
+        );
+    if worker {
+        if !delegated {
+            return error(403);
+        }
+        if req.headers().contains_key(header::TRANSFER_ENCODING)
+            || one(&req, header::CONTENT_LENGTH).is_none()
+        {
+            return error(400);
+        }
     }
-    let decoded = match STANDARD.decode(data) {
-        Ok(v) => v,
-        Err(_) => return error(401),
+    let (user, password) = if delegated {
+        if !publish && !worker && (method != "GET" || path != "/plan") {
+            return error(403);
+        }
+        (String::new(), data.to_owned())
+    } else {
+        if !scheme.eq_ignore_ascii_case("basic") {
+            return error(401);
+        }
+        let decoded = match STANDARD.decode(data) {
+            Ok(v) => v,
+            Err(_) => return error(401),
+        };
+        let creds = match String::from_utf8(decoded) {
+            Ok(v) => v,
+            Err(_) => return error(401),
+        };
+        let (user, password) = match creds.split_once(':') {
+            Some(x) => x,
+            None => return error(401),
+        };
+        if user == "guest" {
+            return error(401);
+        }
+        (user.to_owned(), password.to_owned())
     };
-    let creds = match String::from_utf8(decoded) {
-        Ok(v) => v,
-        Err(_) => return error(401),
-    };
-    let (user, password) = match creds.split_once(':') {
-        Some(x) => x,
-        None => return error(401),
-    };
-    if user == "guest" {
-        return error(401);
-    }
-    let body = match Limited::new(req.into_body(), 2_101_248).collect().await {
+    let body = match Limited::new(
+        req.into_body(),
+        if publish || worker { 1024 } else { 2_101_248 },
+    )
+    .collect()
+    .await
+    {
         Ok(c) => c.to_bytes(),
         Err(_) => return error(413),
     };
-    let root2 = root.clone();
-    let user = user.to_owned();
-    let password = password.to_owned();
-    let meth = method.clone();
-    let target = target.clone();
     let shell = method == "GET"
         && (path == "/" || path == "/login")
         && !accept
             .as_ref()
             .is_some_and(|v| v.contains("application/json"));
-    match timeout(
-        Duration::from_secs(4),
-        tokio::task::spawn_blocking(move || {
-            let _permit = _slot;
-            let mut db = Connection::open_with_flags(
-                root2.join("host.sqlite"),
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-            )
-            .map_err(|_| 401u16)?;
-            db.busy_timeout(Duration::from_secs(2))
-                .map_err(|_| 500u16)?;
-            let digest: String = db
-                .query_row("SELECT digest FROM users WHERE name=?1", [&user], |r| {
-                    r.get(0)
-                })
+    let mut receiver =
+        if method == "GET" && path == "/plan" && target.split(['?', '&']).any(|s| s == "watch=1") {
+            Some(SAVES.subscribe())
+        } else {
+            None
+        };
+    let mut watch = None;
+    loop {
+        let _slot = match timeout(Duration::from_secs(2), slots.clone().acquire_owned()).await {
+            Ok(Ok(s)) => s,
+            _ => return error(503),
+        };
+        let root2 = root.clone();
+        let meth = method.clone();
+        let target = target.clone();
+        let range = range.clone();
+        let body = body.clone();
+        let actor = user.clone();
+        let password = password.clone();
+        let observe = receiver.is_some();
+        let (reply, sources, wait_ms, monitor, watch_user) = match timeout(
+            Duration::from_secs(4),
+            tokio::task::spawn_blocking(move || {
+                let user = actor;
+                let _permit = _slot;
+                let mut db = Connection::open_with_flags(
+                    root2.join("host.sqlite"),
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+                )
                 .map_err(|_| 401u16)?;
-            let computed = format!("{:x}", sha2::Sha256::digest(password.as_bytes()));
-            use subtle::ConstantTimeEq;
-            if digest.as_bytes().ct_eq(computed.as_bytes()).unwrap_u8() != 1 {
-                return Err(401);
+                db.busy_timeout(Duration::from_secs(2))
+                    .map_err(|_| 500u16)?;
+                let computed = format!("{:x}", sha2::Sha256::digest(password.as_bytes()));
+                if worker {
+                    let reply = worker::delegated(&mut db, &computed, &target, &body)?;
+                    return Ok((reply, vec![], 0, None, user));
+                }
+                if publish {
+                    let reply = observations::publish(&mut db, &computed, &body)?;
+                    return Ok((reply, vec![], 0, None, user));
+                }
+                let user = if delegated {
+                    db.query_row(
+                        "SELECT name FROM reading_tokens WHERE digest=? AND expires>unixepoch()",
+                        [&computed],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .map_err(|_| 403u16)?
+                } else {
+                    let digest: String = db
+                        .query_row("SELECT digest FROM users WHERE name=?1", [&user], |r| {
+                            r.get(0)
+                        })
+                        .map_err(|_| 401u16)?;
+                    use subtle::ConstantTimeEq;
+                    if digest.as_bytes().ct_eq(computed.as_bytes()).unwrap_u8() != 1 {
+                        return Err(401);
+                    }
+                    user
+                };
+                if shell {
+                    return assets::get("/")
+                        .map(|(m, b)| ((200, m, b, vec![]), vec![], 0, None, user))
+                        .ok_or(500u16);
+                }
+                let mut observation = api::Observation {
+                    range: range.as_deref(),
+                    delegation: delegated.then_some(computed.as_str()),
+                    ..Default::default()
+                };
+                let baseline = if observe {
+                    Some(data_version(&db).map_err(|_| 503u16)?)
+                } else {
+                    None
+                };
+                let reply = api::dispatch(
+                    &mut db,
+                    &root2,
+                    &user,
+                    &meth,
+                    &target,
+                    &mut observation,
+                    &body,
+                )?;
+                if meth == "PUT" && reply.0 == 200 {
+                    if let Some(app) = target
+                        .split('?')
+                        .next()
+                        .and_then(|p| p.strip_prefix("/state/"))
+                    {
+                        let _ = SAVES.send((user.clone(), app.to_owned()));
+                    }
+                }
+                Ok((
+                    reply,
+                    observation.sources,
+                    observation.wait_ms,
+                    baseline.map(|v| (db, v)),
+                    user,
+                ))
+            }),
+        )
+        .await
+        {
+            Ok(Ok(Ok(result))) => result,
+            Ok(Ok(Err(c))) => return error(c),
+            _ => return error(500),
+        };
+        let (s, m, b, mut h) = reply;
+        if wait_ms > 0 && !sources.is_empty() {
+            if s == 204 {
+                if watch.is_none() {
+                    let Ok(permit) = WATCHES.try_acquire() else {
+                        return response(s, m, b, h);
+                    };
+                    watch = Some((
+                        permit,
+                        tokio::time::Instant::now() + Duration::from_millis(wait_ms),
+                    ));
+                    waiting.notify_one();
+                }
+                if let (Some(rx), Some((db, baseline)), Some((_, deadline))) =
+                    (receiver.as_mut(), monitor, watch.as_ref())
+                {
+                    if tokio::time::Instant::now() < *deadline {
+                        // An unrelated database commit may wake this loop, but
+                        // only a changed scoped cursor can complete it early.
+                        tokio::select! {
+                            _ = tokio::time::sleep_until(*deadline) => (),
+                            _ = peer_commit(db, baseline) => (),
+                            _ = async {
+                                while let Ok((actor, app)) = rx.recv().await {
+                                    if actor == watch_user && sources.contains(&app) {
+                                        break;
+                                    }
+                                }
+                            } => (),
+                        }
+                        continue;
+                    }
+                }
             }
-            if shell {
-                return assets::get("/")
-                    .map(|(m, b)| (200, m, b, vec![]))
-                    .ok_or(500u16);
+            if matches!(s, 200 | 204) {
+                h.push(("X-Ozma-Watch".into(), "resume".into()));
             }
-            api::dispatch(
-                &mut db,
-                &root2,
-                &user,
-                &meth,
-                &target,
-                range.as_deref(),
-                &body,
-            )
-        }),
-    )
-    .await
-    {
-        Ok(Ok(Ok((s, m, b, h)))) => response(s, m, b, h),
-        Ok(Ok(Err(c))) => error(c),
-        _ => error(500),
+        }
+        return response(s, m, b, h);
     }
 }
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() {
+fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() != 3 {
-        eprintln!("usage: ozma-delivery ROOT PORT");
+    if args.get(1).is_some_and(|a| a == "maintenance")
+        && args.get(2).is_none_or(|a| a.starts_with("--"))
+    {
+        if let Err(message) = worker_cli::run(&args[2..]) {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    serve(args);
+}
+
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn serve(args: Vec<String>) {
+    if args.len() != 3 && !(args.len() == 5 && args[3] == "--workspace-routes") {
+        eprintln!("usage: ozma-delivery ROOT PORT [--workspace-routes FILE]");
         std::process::exit(2)
     }
     let root = PathBuf::from(&args[1]);
@@ -224,6 +401,12 @@ async fn main() {
     {
         eprintln!("database not migrated");
         std::process::exit(1)
+    }
+    if let Some(path) = args.get(4) {
+        if routes::load(std::path::Path::new(path), &root, &db).is_none() {
+            eprintln!("invalid workspace routes");
+            std::process::exit(2);
+        }
     }
     drop(db);
     let listener = match TcpListener::bind(("127.0.0.1", port)).await {
@@ -255,18 +438,27 @@ async fn main() {
         let slots = slots.clone();
         tokio::spawn(async move {
             let _permit = permit;
+            let waiting = Arc::new(tokio::sync::Notify::new());
+            let watcher = waiting.clone();
             let service = service_fn(move |r| {
                 let root = root.clone();
                 let slots = slots.clone();
-                async move { Ok::<_, std::convert::Infallible>(process(r, root, actual, slots).await) }
+                let watcher = watcher.clone();
+                async move {
+                    Ok::<_, std::convert::Infallible>(
+                        process(r, root, actual, slots, watcher).await,
+                    )
+                }
             });
             let mut builder = hyper::server::conn::http1::Builder::new();
             builder.max_buf_size(32768).keep_alive(false);
-            let _ = timeout(
-                Duration::from_secs(5),
-                builder.serve_connection(TokioIo::new(stream), service),
-            )
-            .await;
+            let connection = builder.serve_connection(TokioIo::new(stream), service);
+            tokio::pin!(connection);
+            // Extend the normal deadline only after an authenticated watch is admitted.
+            tokio::select! {
+                _ = timeout(Duration::from_secs(5), &mut connection) => (),
+                _ = waiting.notified() => {let _=timeout(Duration::from_secs(16), &mut connection).await;}
+            }
         });
     }
 }

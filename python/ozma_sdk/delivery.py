@@ -22,6 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .ozmapack import Package
+from .ozmads_quantity import timed, checked_observation
+from . import observations
 from .ozmapack_ro import Image, export
 from . import ozmapack_widget
 from . import delivery_records
@@ -50,6 +52,8 @@ KINDS = (
     "draw",
     "ozagia",
     "admin",
+    "document",
+    "workspace",
 )
 SCHEMA = "org.ozma.delivery/1"
 MAX = 65536
@@ -86,7 +90,16 @@ def identifier(value):
 
 def validate(app):
     identifier(app["id"])
-    if 'application' in app or 'intent' in app:
+    if (
+        app.get("kind") == "workspace"
+        and app.get("composition", {}).get("schema") != delivery_intent.COMPOSITION
+    ):
+        raise ValueError("missing composition")
+    if (
+        app.get("kind") in ("document", "workspace")
+        or "application" in app
+        or "intent" in app
+    ):
         delivery_intent.verify(app)
     if app["kind"] == "records":
         delivery_records.schema(app)
@@ -100,6 +113,164 @@ def validate(app):
     for f in app.get("files", []):
         if not all(identifier(part) for part in f["path"].split("/")):
             raise ValueError("invalid resource")
+
+
+def workspace_children(pack, app):
+    parts = []
+    children = []
+    members = app["composition"].get("members")
+    if not isinstance(members, list) or not 2 <= len(members) <= 12:
+        raise ValueError("invalid workspace size")
+    for member in members:
+        key = "surface:" + app["id"] + ":" + identifier(member["id"])
+        resource = pack.resolve(key)
+        if resource.kind != SCHEMA or resource.size > MAX:
+            raise ValueError("invalid surface manifest")
+        child = json.loads(resource.read(0, resource.size))
+        validate(child)
+        parts.append(
+            dict(
+                id=member["id"],
+                title=child["title"],
+                role=child["surface"],
+                save=child["intent"]["extensions"][delivery_intent.SAVE_INTENT],
+            )
+        )
+        children.append((key, child))
+    expected = delivery_intent.compose_workspace(
+        dict(
+            schema=delivery_intent.COMPOSITION,
+            id=app["id"],
+            title=app["title"],
+            surfaces=parts,
+            **{
+                k: app["composition"][k]
+                for k in ("countPolicy", "notifyOnSave", "watchReadings")
+                if k in app["composition"]
+            },
+            **(
+                {"countProviders": app["composition"]["countProviders"]}
+                if "countProviders" in app["composition"]
+                else {}
+            ),
+            **(
+                {"dataContract": app["composition"]["dataContract"]}
+                if "dataContract" in app["composition"]
+                else {}
+            ),
+            **(
+                {"refreshMs": app["composition"]["refreshMs"]}
+                if "refreshMs" in app["composition"]
+                else {}
+            ),
+            **(
+                {"bindings": app["composition"]["bindings"]}
+                if "bindings" in app["composition"]
+                else {}
+            ),
+        )
+    )
+    if expected != (app, [child for _, child in children]):
+        raise ValueError("workspace binding mismatch")
+    return children
+
+
+def configure_summaries(db, app, pin):
+    composition = app["composition"]
+    providers = composition.get("countPolicy", {}).get(
+        "providers", composition.get("countProviders", [])
+    )
+    if not providers:
+        return
+    if "worker" in providers:
+        db.execute("""CREATE TABLE IF NOT EXISTS count_worker(
+            name TEXT, app TEXT, measure TEXT, pin TEXT, revision TEXT, version INTEGER, point TEXT, total INTEGER,
+            PRIMARY KEY(name,app,measure))""")
+    if "summary" not in providers:
+        return
+    db.execute("""CREATE TABLE IF NOT EXISTS count_sources(
+        app TEXT, pin TEXT, measure TEXT, revision TEXT, PRIMARY KEY(app,pin,measure))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS count_summary(
+        name TEXT, app TEXT, measure TEXT, pin TEXT, revision TEXT, version INTEGER, point TEXT, total INTEGER,
+        PRIMARY KEY(name,app,measure))""")
+    sources = {m["id"]: m["target"] for m in composition["members"]}
+    db.executemany(
+        "INSERT OR IGNORE INTO count_sources VALUES(?,?,?,?)",
+        [
+            (sources[b["source"]], pin, b["measure"], composition["dataRevision"])
+            for b in composition["bindings"]
+            if b["type"] == "integer"
+        ],
+    )
+
+
+def resolve_count(db, user, target, pin, binding, policy):
+    """Discover only approved local providers, in declared order, inside the plan transaction."""
+    for provider in policy["providers"]:
+        if provider == "collection":
+            size = db.execute(
+                "SELECT length(CAST(value AS BLOB)) FROM state WHERE name=? AND app=?",
+                (user, target),
+            ).fetchone()
+            if not size or size[0] <= policy["maxCollectionBytes"]:
+                return None
+            continue
+        table = {"worker": "count_worker", "summary": "count_summary"}[provider]
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone():
+            continue
+        row = db.execute(
+            f"""SELECT c.version,c.total FROM {table} c
+            JOIN state s ON s.name=c.name AND s.app=c.app AND s.version=c.version
+            WHERE c.name=? AND c.app=? AND c.measure=? AND c.pin=? AND c.revision=?
+            AND c.point=(SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1)""",
+            (
+                user,
+                target,
+                binding["measure"],
+                pin,
+                delivery_intent.DATA_REVISION,
+                encode([user, target]).decode(),
+            ),
+        ).fetchone()
+        if row:
+            return provider, *row
+    version = db.execute(
+        "SELECT version FROM state WHERE name=? AND app=?", (user, target)
+    ).fetchone()
+    return 'unavailable',version[0] if version else 0,None
+
+
+def stage_provider(root, image, pin, workspace):
+    """Verify an operator-selected provider image without installing apps or grants."""
+    if not re.fullmatch("[0-9a-f]{64}", pin):
+        raise ValueError("invalid provider pin")
+    key = "app:" + identifier(workspace)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        staged = Path(tmp) / "provider"
+        shutil.copyfile(image, staged)
+        with Image(staged, pin=pin) as pack:
+            pack.verify()
+            manifest = pack.resolve(key)
+            if manifest.kind != SCHEMA or manifest.size > MAX:
+                raise ValueError("invalid provider manifest")
+            app = json.loads(manifest.read(0, manifest.size))
+            validate(app)
+            if (
+                app["id"] != workspace
+                or app["kind"] != "workspace"
+                or app["composition"].get("dataRevision")
+                != delivery_intent.DATA_REVISION
+            ):
+                raise ValueError("invalid provider workspace")
+            workspace_children(pack, app)
+        dest = Path(root) / (pin + ".ozro")
+        try:
+            os.link(staged, dest)
+        except FileExistsError:
+            with Image(dest, pin=pin) as existing:
+                existing.verify()
 
 
 def admit(root, image, pin, ids, users, *, capabilities=()):
@@ -136,6 +307,38 @@ def admit(root, image, pin, ids, users, *, capabilities=()):
                     "INSERT INTO grants VALUES(?,?,?)",
                     [(u, name, capability) for u in users],
                 )
+                if app["kind"] == "workspace":
+                    if (
+                        "workspace" not in capabilities
+                        or "document" not in capabilities
+                        or "guest" in users
+                    ):
+                        raise ValueError("workspace and document permissions required")
+                    for event in ("DELETE", "UPDATE"):
+                        db.execute(f"""CREATE TRIGGER IF NOT EXISTS revoke_workspace_children_{event}
+                            AFTER {event} ON grants WHEN OLD.capability='workspace'
+                            BEGIN DELETE FROM grants WHERE name=OLD.name AND app IN
+                            (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.app||':')=1); END""")
+                    db.execute("""CREATE TRIGGER IF NOT EXISTS revoke_workspace_parent_delete
+                        AFTER DELETE ON apps WHEN OLD.kind='workspace'
+                        BEGIN DELETE FROM grants WHERE app IN
+                        (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.id||':')=1); END""")
+                    db.execute("""CREATE TRIGGER IF NOT EXISTS revoke_workspace_parent_update
+                        AFTER UPDATE OF id,pin,kind,resource ON apps WHEN OLD.kind='workspace'
+                        BEGIN DELETE FROM grants WHERE app IN
+                        (SELECT id FROM apps WHERE instr(resource,'surface:'||OLD.id||':')=1); END""")
+                    for resource, child in workspace_children(pack, app):
+                        db.execute(
+                            "INSERT INTO apps VALUES(?,?,?,?,?)",
+                            (child["id"], child["title"], "document", pin, resource),
+                        )
+                        db.executemany(
+                            "INSERT INTO grants VALUES(?,?,'document')",
+                            [(u, child["id"]) for u in users],
+                        )
+                    configure_summaries(db,app,pin)
+                    from .incidents import configure
+                    configure(db,app,pin)
             dest = root / (pin + ".ozro")
             if not dest.exists():
                 os.link(staged, dest)
@@ -148,10 +351,28 @@ def bundle(path, apps, files=()):
         Package.create(Path(tmp) / "suite") as pack,
     ):
         with pack.workspace(expected=pack.head) as w:
+            seen = set()
             for app in apps:
+                if app["id"] in seen:
+                    raise ValueError("duplicate application")
+                seen.add(app["id"])
+                if app.get("schema") == delivery_intent.COMPOSITION:
+                    app, children = delivery_intent.compose_workspace(app)
+                    for member, child in zip(app["composition"]["members"], children):
+                        validate(child)
+                        w.put(
+                            "surface:" + app["id"] + ":" + member["id"],
+                            encode(child),
+                            kind=SCHEMA,
+                        )
+                elif app.get("kind") == "workspace":
+                    raise ValueError("use workspace source")
+                if app.get("schema") == delivery_intent.DOCUMENT_PROFILE:
+                    app = delivery_intent.compose(app)
                 validate(app)
                 if app['kind'] in delivery_intent.ROLES:
-                    app = {**app, **delivery_intent.records(app)}
+                    policy=app.get('intent',{}).get('extensions',{}).get(delivery_intent.SAVE_INTENT,delivery_intent.DEFAULT_SAVE)
+                    app = {**app, **delivery_intent.records(app,save_intent=policy)}
                     validate(app)
                 w.put("app:" + app["id"], encode(app), kind=SCHEMA)
             for name, rel, data in files:
@@ -292,7 +513,8 @@ class Handler(BaseHTTPRequestHandler):
             self.db.execute("DELETE FROM events WHERE id<=?", (event - 10000,))
         self.send_response(status)
         self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
+        if status != 204:
+            self.send_header("Content-Length", str(len(body)))
         self.send_header(
             "Cache-Control",
             "public, max-age=31536000, immutable" if public else "private, no-store",
@@ -315,6 +537,40 @@ class Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization")
         if auth is None:
             return "guest"
+        if auth.startswith("Bearer "):
+            if len(self.headers.get_all("Authorization")) != 1:
+                raise Denied(401)
+            url = urlsplit(self.path)
+            query = parse_qs(url.query, keep_blank_values=True)
+            if (
+                self.command != "GET"
+                or url.path != "/plan"
+                or query.get("view") not in (["offers"], ["readings"])
+                or any(
+                    len(query.get(k, [])) != 1 or not query[k][0]
+                    for k in ("app", "surface", "binding")
+                )
+            ):
+                raise Denied(403)
+            self.db.execute("BEGIN")
+            if not self.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_tokens'"
+            ).fetchone():
+                raise Denied(401)
+            row = self.db.execute(
+                """SELECT t.name FROM reading_tokens t JOIN users u ON u.name=t.name
+                JOIN apps a ON t.workspace=a.id AND t.pin=a.pin AND a.kind='workspace'
+                WHERE t.digest=? AND t.workspace=? AND t.surface=? AND t.binding=? AND t.expires>unixepoch()""",
+                (
+                    hashlib.sha256(auth[7:].encode()).hexdigest(),
+                    query["app"][0],
+                    query["surface"][0],
+                    query["binding"][0],
+                ),
+            ).fetchone()
+            if not row:
+                raise Denied(403)
+            return row[0]
         try:
             scheme, text = auth.split(" ", 1)
             user, password = (
@@ -337,6 +593,7 @@ class Handler(BaseHTTPRequestHandler):
         return user
 
     def handle_request(self):
+        self.remote_result = None
         self.user = "unknown"
         self.app = ""
         self.pin = ""
@@ -344,13 +601,15 @@ class Handler(BaseHTTPRequestHandler):
         with closing(connect(self.server.root)) as self.db:
             try:
                 self.dispatch()
-            except Denied as e:
+            except (Denied, observations.PublicationError) as e:
+                self.db.rollback()
                 code = e.args[0]
                 headers = (
                     {"WWW-Authenticate": 'Basic realm="Ozma"'} if code == 401 else {}
                 )
                 self.reply(code, {"error": code}, **headers)
             except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+                self.db.rollback()
                 self.reply(400, {"error": "invalid input"})
 
     do_GET = do_POST = do_PUT = handle_request
@@ -379,7 +638,67 @@ class Handler(BaseHTTPRequestHandler):
         if get and path in self.server.assets:
             body, mime = self.server.assets[path]
             return self.reply(200, body, mime, True)
+        if self.command == "POST" and self.path in (
+            "/observations",
+            "/maintenance/claim",
+            "/maintenance/finish",
+        ):
+            if (
+                self.headers.get("Transfer-Encoding")
+                or len(self.headers.get_all("Content-Length", [])) != 1
+            ):
+                raise Denied(400)
+            auth = self.headers.get("Authorization", "")
+            if len(
+                self.headers.get_all("Authorization", [])
+            ) != 1 or not auth.startswith("Bearer "):
+                raise Denied(403)
+            length = int(self.headers.get("Content-Length", "-1"))
+            if not 1 <= length <= 1024:
+                raise Denied(413)
+            if self.path.startswith("/maintenance/"):
+                from .maintenance import delegated
+
+                command = self.path.rsplit("/", 1)[1]
+                self.op = "maintenance." + command
+                self.user, self.app, self.pin, result = delegated(
+                    self.server.root,
+                    auth[7:],
+                    command,
+                    json.loads(self.rfile.read(length)),
+                )
+                return (
+                    self.reply(204, b"", "application/octet-stream")
+                    if result is None
+                    else self.reply(200, result)
+                )
+            self.op = "publish"
+            self.user, self.app, self.pin, version = observations.publish(
+                self.db, auth[7:], json.loads(self.rfile.read(length))
+            )
+            return self.reply(200, dict(version=version))
         self.user = self.identity()
+        if self.command == "POST" and self.path == "/incidents/ack":
+            from .incidents import acknowledge
+
+            if (
+                self.user == "guest"
+                or len(self.headers.get_all("Authorization", [])) != 1
+            ):
+                raise Denied(403)
+            if (
+                self.headers.get("Transfer-Encoding")
+                or len(self.headers.get_all("Content-Length", [])) != 1
+            ):
+                raise Denied(400)
+            length = int(self.headers["Content-Length"])
+            if not 1 <= length <= 1024:
+                raise Denied(413)
+            self.op = "incident.ack"
+            return self.reply(
+                200,
+                acknowledge(self.db, self.user, json.loads(self.rfile.read(length))),
+            )
         if path == "/login" and self.user == "guest":
             raise Denied(401)
         if (
@@ -402,6 +721,9 @@ class Handler(BaseHTTPRequestHandler):
             raise Denied(404)
         self.op = op
         self.app = identifier(name)
+        if op == "plan" and not self.db.in_transaction:
+            # Freeze grants and source versions together for projected values.
+            self.db.execute('BEGIN')
         row = self.db.execute(
             "SELECT kind,pin,resource,capability FROM apps JOIN grants ON id=app WHERE name=? AND id=?",
             (self.user, name),
@@ -420,15 +742,435 @@ class Handler(BaseHTTPRequestHandler):
                     apps = [
                         {"id": i, "title": t}
                         for i, t in self.db.execute(
-                            "SELECT id,title FROM grants JOIN apps ON id=app WHERE name=? ORDER BY app LIMIT 101 OFFSET ?",
+                            "SELECT id,title FROM grants JOIN apps ON id=app WHERE name=? AND resource NOT LIKE 'surface:%' ORDER BY app LIMIT 101 OFFSET ?",
                             (self.user, offset),
                         )
                     ]
+                    workspace = {}
+                    if kind == "workspace":
+                        if capability != "workspace" or self.user == "guest":
+                            raise Denied(403)
+                        allowed = []
+                        for m in app["composition"]["members"]:
+                            resource = "surface:" + name + ":" + m["id"]
+                            row = self.db.execute(
+                                "SELECT title FROM apps JOIN grants ON app=id WHERE name=? AND id=? AND resource=? AND pin=? AND kind='document' AND capability='document'",
+                                (self.user, m["target"], resource, self.pin),
+                            ).fetchone()
+                            if row:
+                                allowed.append(
+                                    dict(id=m["id"], title=row[0], resource=resource)
+                                )
+                        choices = parse_qs(url.query, keep_blank_values=True).get(
+                            "surface", [None]
+                        )
+                        if len(choices) != 1:
+                            raise Denied(400)
+                        chosen = choices[0]
+                        selected = next(
+                            (s for s in allowed if chosen is None or s["id"] == chosen),
+                            None,
+                        )
+                        if not selected:
+                            raise Denied(403)
+                        workspace = {
+                            "workspace": dict(
+                                id=name,
+                                title=app["title"],
+                                revision=r.revision,
+                                application=app["application"],
+                                intent=app["intent"],
+                                selected=selected["id"],
+                                surfaces=[
+                                    dict(id=s["id"], title=s["title"]) for s in allowed
+                                ],
+                            )
+                        }
+                        composition = app["composition"]
+                        if "dataContract" in composition and (
+                            composition["dataContract"]
+                            != delivery_intent.DATA_CONTRACT["schema"]
+                            or composition.get("dataRevision")
+                            != delivery_intent.DATA_REVISION
+                        ):
+                            raise Denied(409)
+                        bindings = composition.get("bindings", [])
+                        sources = {
+                            m["id"]: m["target"] for m in app["composition"]["members"]
+                        }
+                        visible = {s["id"] for s in allowed}
+                        query = parse_qs(url.query, keep_blank_values=True)
+                        route_key = (self.user, name, selected["id"])
+                        routes = self.server.reading_routes
+                        group = routes.routes.get(route_key, {})
+                        # A delegated client cannot forward another owner's data.
+                        if group and self.headers.get("Authorization", "").startswith(
+                            "Bearer "
+                        ):
+                            if query.get("binding", [None])[0] in group:
+                                raise Denied(403)
+                        if any(
+                            len(query.get(k, [])) > 1
+                            for k in ("binding", "view", "since")
+                        ):
+                            raise Denied(400)
+                        if "binding" in query and query.get("view") not in (
+                            ["readings"],
+                            ["offers"],
+                        ):
+                            raise Denied(400)
+                        if query.get("view") == ["offers"]:
+                            offers = [
+                                dict(
+                                    id=b["id"],
+                                    source=b["source"],
+                                    type=b["type"],
+                                    measure=b.get("measure"),
+                                )
+                                for b in bindings
+                                if selected["id"] in b["targets"]
+                                and b["source"] in visible
+                                and (
+                                    "binding" not in query
+                                    or query["binding"] == [b["id"]]
+                                )
+                            ]
+                            if "binding" in query and not offers:
+                                raise Denied(403)
+                            child = image.resolve(selected["resource"])
+                            self.db.commit()
+                            return self.reply(
+                                200,
+                                dict(
+                                    schema="org.ozma.workspace-offers/1",
+                                    principal=self.user,
+                                    pin=self.pin,
+                                    workspace=name,
+                                    surface=selected["id"],
+                                    revision=child.revision,
+                                    app=sources[selected["id"]],
+                                    access="read",
+                                    storage="transient",
+                                    watch=False,
+                                    offers=offers,
+                                ),
+                            )
+                        requested = query.get("binding", [None])[0]
+                        if requested is not None and query.get("view") == ["readings"]:
+                            identifier(requested)
+                            bindings = [
+                                b
+                                for b in bindings
+                                if b["id"] == requested
+                                and selected["id"] in b["targets"]
+                                and b["source"] in visible
+                            ]
+                            if not bindings:
+                                raise Denied(403)
+                        cursor = None
+                        routed = [
+                            b["id"]
+                            for b in bindings
+                            if b["id"] in group
+                            and selected["id"] in b["targets"]
+                            and b["source"] in visible
+                        ]
+                        results = {}
+                        if routed:
+                            if self.remote_result is None:
+                                # Release the local snapshot before network I/O. Repeat
+                                # identity and grant resolution after the remote read.
+                                self.db.commit()
+                                self.remote_result = (
+                                    route_key,
+                                    self.pin,
+                                    routes.fetch(route_key, self.pin, routed),
+                                )
+                                return self.dispatch()
+                            if self.remote_result[:2] != (route_key, self.pin):
+                                raise Denied(409)
+                            results = self.remote_result[2]
+                        if query.get("view") == ["readings"] and "since" in query:
+                            # The same read transaction covers grants, ledger heads and values.
+                            heads = {}
+                            for binding in bindings:
+                                src = binding["source"]
+                                if (
+                                    selected["id"] not in binding["targets"]
+                                    or src not in visible
+                                    or src in heads
+                                ):
+                                    continue
+                                scope = encode([self.user, sources[src]]).decode()
+                                head = self.db.execute(
+                                    "SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",
+                                    (scope,),
+                                ).fetchone()
+                                heads[src] = head[0] if head else None
+                            identity = [
+                                self.user,
+                                self.pin,
+                                selected["resource"],
+                                list(heads.items()),
+                            ]
+                            if "worker" in composition.get("countPolicy", {}).get(
+                                "providers", []
+                            ):
+                                published = []
+                                if self.db.execute(
+                                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='count_worker'"
+                                ).fetchone():
+                                    for src in heads:
+                                        published.extend(
+                                            self.db.execute(
+                                                "SELECT app,measure,point FROM count_worker WHERE name=? AND app=? AND pin=? AND revision=? ORDER BY measure",
+                                                (
+                                                    self.user,
+                                                    sources[src],
+                                                    self.pin,
+                                                    delivery_intent.DATA_REVISION,
+                                                ),
+                                            )
+                                        )
+                                identity.append(published)
+                            if requested is not None:
+                                identity.append(requested)
+                            for remote_id in routed:
+                                remote = results.get(remote_id)
+                                identity.append(
+                                    ["remote", remote_id, remote[1] if remote else None]
+                                )
+                            cursor = hashlib.sha256(encode(identity)).hexdigest()
+                            conditional = all(results.get(k) for k in routed)
+                            has_samples = any(
+                                timed(b.get("measure"))
+                                and b["source"] in visible
+                                and selected["id"] in b["targets"]
+                                for b in bindings
+                            )
+                            if (
+                                not has_samples
+                                and query["since"] == [cursor]
+                                and conditional
+                            ):
+                                self.db.commit()
+                                return self.reply(204, b"", "application/octet-stream")
+                        if any(
+                            b["source"] == selected["id"]
+                            and b.get("document") == "primary"
+                            for b in bindings
+                        ):
+                            workspace["workspace"]["documentSlot"] = "primary"
+                        snapshots = {}
+                        readings = []
+                        policy = composition.get("countPolicy")
+                        if "countProviders" in composition:
+                            policy = dict(
+                                providers=composition["countProviders"],
+                                maxCollectionBytes=1048576,
+                            )
+                        for binding in bindings:
+                            src = binding["source"]
+                            if (
+                                selected["id"] not in binding["targets"]
+                                or src not in visible
+                            ):
+                                continue
+                            if binding["id"] in group:
+                                remote_id = binding["id"]
+                                remote = results.get(remote_id)
+                                readings.append(
+                                    dict(
+                                        id=remote_id,
+                                        label=binding["label"],
+                                        source=src,
+                                        type=binding["type"],
+                                        measure=binding.get("measure"),
+                                        provider="remote",
+                                        value=remote[0]["value"] if remote else None,
+                                        version=remote[0]["version"] if remote else 0,
+                                    )
+                                )
+                                if remote and timed(binding.get("measure")):
+                                    sample = checked_observation(
+                                        binding["measure"], remote[0]
+                                    )
+                                    if sample:
+                                        readings[-1].update(sample)
+                                    else:
+                                        readings[-1]["value"] = None
+                                continue
+                            if (
+                                binding["type"] == "quantity"
+                                and binding["measure"]["provenance"] == "publisher"
+                            ):
+                                if binding.get("input") in group:
+                                    # A remote input needs its own separately authorized remote statistic.
+                                    readings.append(
+                                        dict(
+                                            id=binding["id"],
+                                            label=binding["label"],
+                                            source=src,
+                                            type="quantity",
+                                            measure=binding["measure"],
+                                            provider="unavailable",
+                                            value=None,
+                                            version=0,
+                                        )
+                                    )
+                                else:
+                                    readings.append(
+                                        observations.read(
+                                            self.db, self.user, name, self.pin, binding
+                                        )
+                                    )
+                                    if "incident" in binding and not self.headers.get(
+                                        "Authorization", ""
+                                    ).startswith("Bearer "):
+                                        from .incidents import latest
+
+                                        incident = latest(
+                                            self.db,
+                                            (self.user, name, self.pin, binding["id"]),
+                                        )
+                                        if incident:
+                                            readings[-1]["incident"] = incident
+                                continue
+                            count = policy and binding["type"] == "integer"
+                            if count:
+                                row = resolve_count(
+                                    self.db,
+                                    self.user,
+                                    sources[src],
+                                    self.pin,
+                                    binding,
+                                    policy,
+                                )
+                                if row:
+                                    readings.append(
+                                        dict(
+                                            id=binding["id"],
+                                            label=binding["label"],
+                                            source=src,
+                                            version=row[1],
+                                            value=row[2],
+                                            type="integer",
+                                            measure=binding["measure"],
+                                            provider=row[0],
+                                        )
+                                    )
+                                    continue
+                            if src not in snapshots:
+                                version, raw = self.db.execute(
+                                    "SELECT version,value FROM state WHERE name=? AND app=?",
+                                    (self.user, sources[src]),
+                                ).fetchone() or (0, "")
+                                snapshots[src] = (
+                                    version,
+                                    json.loads(raw) if raw else None,
+                                )
+                            version, collection = snapshots[src]
+                            readings.append(
+                                dict(
+                                    id=binding["id"],
+                                    label=binding["label"],
+                                    source=src,
+                                    **({"provider": "collection"} if count else {}),
+                                    version=version,
+                                    value=delivery_intent.workspace_snapshot(
+                                        collection, binding, version
+                                    ),
+                                    **(
+                                        {
+                                            "type": binding["type"],
+                                            "measure": binding["measure"],
+                                        }
+                                        if binding["type"]
+                                        in ("integer", "money", "quantity")
+                                        else {}
+                                    ),
+                                )
+                            )
+                            if (
+                                timed(binding.get("measure"))
+                                and readings[-1]["value"] is not None
+                            ):
+                                sample = delivery_intent.cell_observation(
+                                    collection, binding
+                                )
+                                if sample:
+                                    readings[-1].update(sample)
+                                else:
+                                    readings[-1]["value"] = None
+                        if cursor and has_samples:
+                            stamps = [
+                                [r["id"], r.get("observedAtMs")]
+                                + (
+                                    [
+                                        [
+                                            r["incident"][k]
+                                            for k in (
+                                                "id",
+                                                "recoveredVersion",
+                                                "acknowledgedAtMs",
+                                                "canAcknowledge",
+                                            )
+                                        ] + [r['incident'].get('job')]
+                                    ]
+                                    if "incident" in r
+                                    else []
+                                )
+                                + (
+                                    [r.get("firstObservedAtMs"), r.get("sampleCount")]
+                                    if "window" in r["measure"]
+                                    else []
+                                )
+                                + (
+                                    [r["version"]]
+                                    if r["measure"]["provenance"] == "publisher"
+                                    else []
+                                )
+                                for r in readings
+                                if timed(r.get("measure"))
+                            ]
+                            cursor = hashlib.sha256(
+                                encode([cursor, stamps])
+                            ).hexdigest()
+                            if query["since"] == [cursor] and conditional:
+                                self.db.commit()
+                                return self.reply(204, b"", "application/octet-stream")
+                        if readings:
+                            workspace["readings"] = readings
+                        r = image.resolve(selected["resource"])
+                        app = json.loads(r.read(0, r.size))
+                    elif (
+                        key.startswith("surface:")
+                        or "surface" in parse_qs(url.query)
+                        or parse_qs(url.query).get("view") == ["offers"]
+                    ):
+                        raise Denied(403)
+                    self.db.commit()
+                    if parse_qs(url.query).get("view") == ["readings"]:
+                        if not workspace:
+                            raise Denied(403)
+                        return self.reply(
+                            200,
+                            dict(
+                                principal=self.user,
+                                pin=self.pin,
+                                revision=r.revision,
+                                app=app["id"],
+                                readings=workspace.get("readings", []),
+                                **({"cursor": cursor} if cursor else {}),
+                            ),
+                        )
                     return self.reply(
                         200,
                         {
                             "schema": SCHEMA,
                             "app": app,
+                            **workspace,
+                            **({'legacySave':delivery_intent.DEFAULT_SAVE} if app['kind'] in delivery_intent.DOCUMENTS | delivery_intent.TEXT_DOCUMENTS and delivery_intent.SAVE_INTENT not in app.get('intent',{}).get('extensions',{}) else {}),
                             **({'legacyCommands': delivery_intent.COMMANDS} if app['kind'] in delivery_intent.DOCUMENTS and not app.get('intent',{}).get('groups') else {}),
                             "apps": apps[:100],
                             "more": len(apps) > 100,
@@ -658,6 +1400,7 @@ class Handler(BaseHTTPRequestHandler):
                 "calendar",
                 "markdown",
                 "records",
+                "document",
                 "writer",
                 "sheets",
                 "slides",
@@ -669,7 +1412,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Denied(403)
         if not get:
             length = int(self.headers.get("Content-Length", "-1"))
-            office_state = kind in ("writer", "sheets", "slides", "canvas", "draw")
+            office_state = kind in delivery_intent.DOCUMENTS or kind == 'document'
             state_limit = 1048576 if office_state else MAX
             request_limit = 2 * state_limit + 4096 if office_state else MAX
             if not 0 <= length <= request_limit:
@@ -679,7 +1422,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(value, str) or type(body["version"]) != int:
                 raise Denied(400)
             if (
-                kind in ("writer", "sheets", "slides", "canvas", "draw")
+                office_state
                 and len(value.encode("utf-8")) > 1048576
             ):
                 raise Denied(413)
@@ -708,6 +1451,8 @@ class Handler(BaseHTTPRequestHandler):
                     for item in items
                 ):
                     raise Denied(400)
+            if kind=='document' and not {'principal','revision'} <= body.keys():
+                raise Denied(400)
             if body.get("principal", self.user) != self.user:
                 raise Denied(403)
             if kind == "records" or "revision" in body:
@@ -720,8 +1465,8 @@ class Handler(BaseHTTPRequestHandler):
                     app = json.loads(manifest.read(0, manifest.size))
             self.db.execute("BEGIN IMMEDIATE")
             if not self.db.execute(
-                "SELECT 1 FROM grants WHERE name=? AND app=? AND capability=?",
-                (self.user, name, kind),
+                "SELECT 1 FROM grants JOIN apps ON id=app WHERE name=? AND app=? AND capability=? AND pin=?",
+                (self.user, name, kind, self.pin),
             ).fetchone():
                 self.db.rollback()
                 raise Denied(403)
@@ -763,6 +1508,32 @@ class Handler(BaseHTTPRequestHandler):
             )
             version += 1
             current = value
+            if (
+                kind == "document"
+                and self.db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='count_sources'"
+                ).fetchone()
+            ):
+                for (measure,) in self.db.execute(
+                    "SELECT measure FROM count_sources WHERE app=? AND pin=? AND revision=?",
+                    (name, self.pin, delivery_intent.DATA_REVISION),
+                ):
+                    total = delivery_intent.workspace_snapshot(
+                        office, dict(type="integer", measure=measure), version
+                    )
+                    self.db.execute(
+                        "INSERT OR REPLACE INTO count_summary VALUES(?,?,?,?,?,?,?,?)",
+                        (
+                            self.user,
+                            name,
+                            measure,
+                            self.pin,
+                            delivery_intent.DATA_REVISION,
+                            version,
+                            point,
+                            total,
+                        ),
+                    )
             self.db.execute(
                 "INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
                 (self.user, name, version, value),
@@ -772,7 +1543,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Host(ThreadingHTTPServer):
-    def __init__(self, root, port, *, tls=None, ozagia=None, projection_provider=None):
+    def __init__(
+        self,
+        root,
+        port,
+        *,
+        tls=None,
+        ozagia=None,
+        projection_provider=None,
+        workspace_routes=None,
+    ):
+        from .workspace_routes import ReadingRoutes
+
+        self.reading_routes = ReadingRoutes(root, workspace_routes)
         Ledger(root / "host.sqlite")
         self.queue = OzmaQueue(root / "host.sqlite")
         with closing(connect(root)) as db:
@@ -853,6 +1636,7 @@ class Host(ThreadingHTTPServer):
                 "live.js",
                 "projections.js",
                 "command_bar.js",
+                "workspace.js",
                 "office.js",
                 "ozagia.js",
                 "admin.js",
@@ -872,6 +1656,10 @@ class Host(ThreadingHTTPServer):
                 self.socket, server_side=True, do_handshake_on_connect=False
             )
 
+    def server_close(self):
+        self.reading_routes.close()
+        super().server_close()
+
     def process_request(self, request, address):
         request.settimeout(5)
         self.slots.acquire()
@@ -887,7 +1675,16 @@ class Host(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True, dest="action")
-    for task in ("init", "serve", "admit", "revoke", "bundle", "projection-policy", "admin-policy"):
+    for task in (
+        "init",
+        "serve",
+        "admit",
+        "revoke",
+        "bundle",
+        "projection-policy",
+        "admin-policy",
+        "stage-provider",
+    ):
         p = sub.add_parser(task)
         p.add_argument("root", type=Path)
         if task == "init":
@@ -898,9 +1695,15 @@ def main():
             p.add_argument("--key")
             p.add_argument("--ozagia-config", type=Path)
             p.add_argument("--projection-provider")
+            p.add_argument("--workspace-routes", type=Path)
         elif task == "revoke":
             p.add_argument("--user", required=True)
             p.add_argument("--app", required=True)
+            p.add_argument("--surface")
+        elif task == "stage-provider":
+            p.add_argument("image", type=Path)
+            p.add_argument("--pin", required=True)
+            p.add_argument("--workspace", required=True)
         elif task == "bundle":
             p.add_argument("manifest", type=Path)
         elif task == "projection-policy":
@@ -923,6 +1726,8 @@ def main():
         print(json.dumps(init(a.root, a.count)))
     elif a.action == "admit":
         admit(a.root, a.image, a.pin, a.app, a.user, capabilities=a.capability)
+    elif a.action == "stage-provider":
+        stage_provider(a.root, a.image, a.pin, a.workspace)
     elif a.action == "bundle":
         print(json.dumps(bundle(a.root, json.loads(a.manifest.read_text()))))
     elif a.action == "projection-policy":
@@ -1019,9 +1824,17 @@ def main():
     elif a.action == "revoke":
         with closing(connect(a.root)) as db:
             db.execute("BEGIN IMMEDIATE")
+            if a.surface:
+                row = db.execute(
+                    "SELECT id FROM apps WHERE resource=?",
+                    ("surface:" + identifier(a.app) + ":" + identifier(a.surface),),
+                ).fetchone()
+                if not row:
+                    parser.error("unknown workspace surface")
+                a.app = row[0]
             db.execute("DELETE FROM grants WHERE name=? AND app=?", (a.user, a.app))
             db.execute(
-                "UPDATE users SET home=coalesce((SELECT min(app) FROM grants WHERE name=?),home) WHERE name=? AND home=?",
+                "UPDATE users SET home=coalesce((SELECT min(app) FROM grants JOIN apps ON id=app WHERE name=? AND resource NOT LIKE 'surface:%'),home) WHERE name=? AND home=?",
                 (a.user, a.user, a.app),
             )
             db.commit()
@@ -1045,6 +1858,7 @@ def main():
             tls=tls,
             ozagia=bindings,
             projection_provider=a.projection_provider,
+            workspace_routes=a.workspace_routes,
         ) as host:
             print(
                 json.dumps({"url": f"{host.scheme}127.0.0.1:{host.server_port}"}),

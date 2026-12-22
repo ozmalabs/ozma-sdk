@@ -36,7 +36,22 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
-    event.respondWith(fetch(request).catch(() => caches.match(OFFLINE)));
+    // Let the browser handle the Basic challenge on a fresh navigation. A
+    // service-worker fetch cannot prompt. Never serve offline data on denial.
+    if (url.pathname === "/login" && url.search === "?reauth=1") return;
+    event.respondWith(
+      fetch(request).then(
+        (response) => {
+          if (url.pathname === "/login" && response.status === 401)
+            return Response.redirect(
+              new URL("/login?reauth=1", self.location.origin),
+              303,
+            );
+          return response;
+        },
+        () => caches.match(OFFLINE),
+      ),
+    );
     return;
   }
   if (!contentAddressed(url)) return;

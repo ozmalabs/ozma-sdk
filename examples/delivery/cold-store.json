@@ -1,0 +1,18 @@
+[
+  {
+    "schema":"org.ozma.workspace/1", "id":"cold-store", "title":"Cold Store",
+    "dataContract":"org.ozma.data.workspace/1",
+    "surfaces":[
+      {"id":"log","title":"Log","role":"spreadsheet"},
+      {"id":"report","title":"Report","role":"rich-text"}
+    ],
+    "bindings":[{
+      "id":"air","label":"Air temperature","source":"log","targets":["report"],
+      "access":"read","type":"quantity","document":"primary","row":2,"column":2,
+      "timestampColumn":3,"qualityColumn":4,
+      "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1",
+        "unit":"Cel","scope":"warehouse-7.freezer-3","precision":5,"scale":2,"signed":true,
+        "freshness":{"maxAgeMs":30000,"quality":"good"},"provenance":"committed-cell"}
+    }]
+  }
+]

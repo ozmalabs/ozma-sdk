@@ -37,6 +37,7 @@ const SCRIPTS: &[&str] = &[
     "live.js",
     "projections.js",
     "command_bar.js",
+    "workspace.js",
     "office.js",
     "ozagia.js",
     "admin.js",
@@ -62,6 +63,7 @@ fn registry() -> &'static HashMap<String, (&'static str, Vec<u8>)> {
             let body: &'static [u8] = match name {
                 "admin.js" => embedded!("admin.js"), "admin.css" => embedded!("admin.css"),
                 "command_bar.js" => embedded!("command_bar.js"),
+                "workspace.js" => embedded!("workspace.js"),
                 "suite.css" => embedded!("suite.css"), "forms.css" => embedded!("forms.css"),
                 "office.css" => embedded!("office.css"), "sheets.css" => embedded!("sheets.css"),
                 "design.css" => embedded!("design.css"), "draw.css" => embedded!("draw.css"),

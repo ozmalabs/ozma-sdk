@@ -58,7 +58,7 @@ def check(host):
                 page.keyboard.press("Escape")
             else:
                 page.get_by_role("button", name="Rectangle", exact=True).click()
-            page.get_by_role("button", name="Save", exact=True).click()
+            expect(page.get_by_role('button', name='Save',exact=True)).to_have_count(0)
             expect(page.locator(".oz-office-status")).to_have_text("Saved")
             page.reload()
             select(title)
@@ -98,7 +98,37 @@ def check(host):
         expect(editor).to_contain_text("qualification note")
         switcher.select_option(index=1)
         expect(editor).to_contain_text("second document")
-        editor.press("Control+s")
+        page.locator('[data-command="undo"]').click()
+        expect(editor).not_to_contain_text('second document')
+        switcher.select_option(index=0)
+        expect(editor).to_contain_text('qualification note')
+        switcher.select_option(index=1)
+        page.locator('[data-command="redo"]').click()
+        expect(editor).to_contain_text('second document')
+        # Inject a newer edit after dispatch but before the owner's reply.
+        page.evaluate('''() => {
+          const original=window.fetch;
+          window.fetch=async (...args)=>{
+            const response=await original(...args);
+            if(args[1]?.method==='PUT') {
+              window.fetch=original;
+              await new Promise(resolve=>window.releaseSave=resolve);
+            }
+            return response;
+          };
+        }''')
+        with page.expect_response(lambda r:r.url.endswith('/state/writer')):
+            editor.fill('first save')
+        page.wait_for_function('!!window.releaseSave')
+        editor.fill('edit during save')
+        page.evaluate('window.releaseSave()')
+        expect(page.locator('.oz-office-status')).to_have_text('Saved')
+        expect(editor).to_contain_text('edit during save')
+        assert 'edit during save' in page.evaluate("async()=> (await (await fetch('/state/writer')).json()).value")
+        page.locator('[data-command="undo"]').click()
+        expect(editor).to_contain_text('first save')
+        page.locator('[data-command="undo"]').click()
+        expect(editor).to_contain_text('second document')
         expect(page.locator(".oz-office-status")).to_have_text("Saved")
         page.reload()
         select("Writer")
@@ -109,11 +139,26 @@ def check(host):
             page.get_by_text("Export Markdown", exact=True).click()
         text = exported.value.path().read_text().strip()
         assert text == "second document", repr(text)
+        editor.fill('leave immediately')
+        select('Sheets')
+        select('Writer')
+        switcher.select_option(index=1)
+        expect(editor).to_contain_text('leave immediately')
+        page.context.set_offline(True)
+        editor.fill('offline edit')
+        expect(page.locator('.oz-office-status')).to_contain_text('changes retained')
+        page.context.set_offline(False)
+        expect(page.locator('.oz-office-status')).to_have_text('Saved')
+        assert 'offline edit' in page.evaluate("async()=> (await (await fetch('/state/writer')).json()).value")
         page.route("**/state/writer", lambda route: route.fulfill(status=409))
         editor.fill("retain this edit")
-        editor.press("Control+s")
         expect(page.locator(".oz-office-status")).to_contain_text("changes retained")
         expect(editor).to_contain_text("retain this edit")
+        page.locator('.oz-sidebar').get_by_text('Sheets',exact=True).click()
+        expect(editor).to_contain_text('retain this edit')
+        with page.expect_download() as recovery:
+            page.get_by_role('button',name='Download unsaved documents').click()
+        assert 'retain this edit' in recovery.value.path().read_text()
         page.reload()
         select("Writer")
         expect(page.locator(".oz-office-status")).to_contain_text("Load failed")
