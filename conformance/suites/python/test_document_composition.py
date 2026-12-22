@@ -349,6 +349,112 @@ def test_worker_budget_and_revocation(tmp_path, native):
         assert len(call(host, path + "initial", "alice")["readings"]) == 1
 
 
+@pytest.mark.parametrize("native_writer", [False, True])
+def test_peer_watch(tmp_path, native_writer):
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+
+    root = tmp_path / "host"
+    init(root, 10)
+    image = tmp_path / "peer.ozro"
+    policy = dict(PROJECT["countPolicy"], providers=["worker"], maxCollectionBytes=0)
+    pin = bundle(image, [dict(PROJECT, countPolicy=policy)])["pin"]
+    admit(
+        root,
+        image,
+        pin,
+        ["project"],
+        ["alice", "bob"],
+        capabilities=["workspace", "document"],
+    )
+    with (
+        serve(root, True) as reader,
+        serve(root, native_writer) as writer,
+        ThreadPoolExecutor(max_workers=4) as pool,
+    ):
+        path = "/plan?app=project&surface=overview&view=readings&watch=1&since="
+
+        def subscribe(snapshot):
+            # One excess request returns immediately, proving three requests
+            # are already waiting before the other process performs its write.
+            def request():
+                import http.client, base64
+
+                password = json.loads((root / "accounts.json").read_text())["alice"]
+                auth = base64.b64encode(("alice:" + password).encode()).decode()
+                conn = http.client.HTTPConnection(
+                    "127.0.0.1", reader.server_port, timeout=6
+                )
+                try:
+                    conn.request(
+                        "GET",
+                        path + snapshot["cursor"],
+                        headers={"Authorization": "Basic " + auth},
+                    )
+                    response = conn.getresponse()
+                    return response.status, response.read()
+                finally:
+                    conn.close()
+
+            done, pending = wait(
+                [pool.submit(request) for _ in range(4)],
+                timeout=3,
+                return_when=FIRST_COMPLETED,
+            )
+            assert len(done) == 1 and done.pop().result() == (204, b"")
+            return pending
+
+        def receive(pending):
+            replies = [f.result(timeout=3) for f in pending]
+            assert len(replies) == 3 and all(s == 200 for s, _ in replies)
+            snapshots = [json.loads(body) for _, body in replies]
+            assert snapshots[0] == snapshots[1] == snapshots[2]
+            return snapshots[0]
+
+        def save(user, surface):
+            source = call(writer, "/plan?app=project&surface=" + surface, user)
+            payload = dict(
+                principal=user,
+                revision=source["revision"],
+                version=0,
+                value=json.dumps(
+                    {"files": [dict(name="Deck", data={"slides": [{}, {}]})]}
+                ),
+            )
+            call(writer, "/state/" + source["app"]["id"], user, "PUT", payload)
+
+        pending = subscribe(call(reader, path + "initial", "alice"))
+        save("bob", "briefing")
+        save("alice", "design")
+        assert not wait(pending, timeout=0.8, return_when=FIRST_COMPLETED).done
+        save("alice", "briefing")
+        changed = receive(pending)
+        assert changed["readings"][1]["provider"] == "unavailable"
+        pending = subscribe(changed)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "ozma_sdk.workspace_worker",
+                root,
+                "--user",
+                "alice",
+                "--workspace",
+                "project",
+                "--binding-id",
+                "slides",
+            ],
+            check=True,
+        )
+        published = receive(pending)
+        assert published["readings"][1]["value"] == 2
+        pending = subscribe(published)
+        with sqlite3.connect(root / "host.sqlite") as db:
+            db.execute(
+                "DELETE FROM grants WHERE name='alice' AND app IN (SELECT id FROM apps WHERE resource='surface:project:briefing')"
+            )
+        assert [r["source"] for r in receive(pending)["readings"]] == ["budget"]
+
+
 def test_owner_watch_capacity_and_revocation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     import base64

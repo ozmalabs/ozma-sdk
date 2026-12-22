@@ -22,6 +22,27 @@ type Resp = Response<Full<Bytes>>;
 static SAVES: std::sync::LazyLock<tokio::sync::broadcast::Sender<(String, String)>> =
     std::sync::LazyLock::new(|| tokio::sync::broadcast::channel(64).0);
 static WATCHES: Semaphore = Semaphore::const_new(3);
+
+// data_version is connection-local. Sample before the authorized cursor check
+// and keep this same connection in autocommit mode until the next check.
+fn data_version(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("PRAGMA data_version", [], |r| r.get(0))
+}
+
+async fn peer_commit(mut db: Connection, baseline: i64) {
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        match tokio::task::spawn_blocking(move || {
+            let unchanged = data_version(&db).is_ok_and(|v| v == baseline);
+            (db, unchanged)
+        })
+        .await
+        {
+            Ok((connection, true)) => db = connection,
+            _ => return,
+        }
+    }
+}
 fn response(status: u16, mime: &'static str, body: Vec<u8>, extra: Vec<(String, String)>) -> Resp {
     let mut r=Response::builder().status(status).header(header::CONTENT_TYPE,mime)
       .header("Content-Security-Policy","default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
@@ -157,7 +178,7 @@ async fn process(
         } else {
             None
         };
-    let mut resumed = false;
+    let mut watch = None;
     loop {
         let _slot = match timeout(Duration::from_secs(2), slots.clone().acquire_owned()).await {
             Ok(Ok(s)) => s,
@@ -170,7 +191,8 @@ async fn process(
         let body = body.clone();
         let actor = user.clone();
         let password = password.clone();
-        let (reply, sources, wait_ms) = match timeout(
+        let observe = receiver.is_some();
+        let (reply, sources, wait_ms, monitor) = match timeout(
             Duration::from_secs(4),
             tokio::task::spawn_blocking(move || {
                 let user = actor;
@@ -194,12 +216,17 @@ async fn process(
                 }
                 if shell {
                     return assets::get("/")
-                        .map(|(m, b)| ((200, m, b, vec![]), vec![], 0))
+                        .map(|(m, b)| ((200, m, b, vec![]), vec![], 0, None))
                         .ok_or(500u16);
                 }
                 let mut observation = api::Observation {
                     range: range.as_deref(),
                     ..Default::default()
+                };
+                let baseline = if observe {
+                    Some(data_version(&db).map_err(|_| 503u16)?)
+                } else {
+                    None
                 };
                 let reply = api::dispatch(
                     &mut db,
@@ -219,7 +246,12 @@ async fn process(
                         let _ = SAVES.send((user, app.to_owned()));
                     }
                 }
-                Ok((reply, observation.sources, observation.wait_ms))
+                Ok((
+                    reply,
+                    observation.sources,
+                    observation.wait_ms,
+                    baseline.map(|v| (db, v)),
+                ))
             }),
         )
         .await
@@ -230,22 +262,39 @@ async fn process(
         };
         let (s, m, b, mut h) = reply;
         if wait_ms > 0 && !sources.is_empty() {
-            if !resumed && s == 204 {
-                if let (Some(mut rx), Ok(_watch)) = (receiver.take(), WATCHES.try_acquire()) {
+            if s == 204 {
+                if watch.is_none() {
+                    let Ok(permit) = WATCHES.try_acquire() else {
+                        return response(s, m, b, h);
+                    };
+                    watch = Some((
+                        permit,
+                        tokio::time::Instant::now() + Duration::from_millis(wait_ms),
+                    ));
                     waiting.notify_one();
-                    // No database transaction or blocking worker is held while idle.
-                    let _ = timeout(Duration::from_millis(wait_ms), async {
-                        while let Ok((actor, app)) = rx.recv().await {
-                            if actor == user && sources.contains(&app) {
-                                break;
-                            }
-                        }
-                    })
-                    .await;
-                    resumed = true;
-                    continue;
                 }
-            } else if matches!(s, 200 | 204) {
+                if let (Some(rx), Some((db, baseline)), Some((_, deadline))) =
+                    (receiver.as_mut(), monitor, watch.as_ref())
+                {
+                    if tokio::time::Instant::now() < *deadline {
+                        // An unrelated database commit may wake this loop, but
+                        // only a changed scoped cursor can complete it early.
+                        tokio::select! {
+                            _ = tokio::time::sleep_until(*deadline) => (),
+                            _ = peer_commit(db, baseline) => (),
+                            _ = async {
+                                while let Ok((actor, app)) = rx.recv().await {
+                                    if actor == user && sources.contains(&app) {
+                                        break;
+                                    }
+                                }
+                            } => (),
+                        }
+                        continue;
+                    }
+                }
+            }
+            if matches!(s, 200 | 204) {
                 h.push(("X-Ozma-Watch".into(), "resume".into()));
             }
         }

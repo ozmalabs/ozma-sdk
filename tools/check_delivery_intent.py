@@ -227,7 +227,7 @@ def fixture(root):
             )
 
 
-def check(root, url, out):
+def check(root, url, peer_url, out):
     creds = json.loads((root / "accounts.json").read_text())
     port = urlsplit(url).port
 
@@ -427,7 +427,9 @@ def check(root, url, out):
         second = b.new_page(
             http_credentials={"username": "alice", "password": creds["alice"]}
         )
-        second.goto(f"http://127.0.0.1:{port}/login")
+        # Separate process and origin: neither BroadcastChannel nor the
+        # delivery process's in-memory channel can wake the first client.
+        second.goto(peer_url.rstrip("/") + "/login")
         second.locator("aside.oz-sidebar").get_by_text("Project Workspace").click()
         second.locator(".oz-surfaces").get_by_text("Budget").click()
         other_cell = second.get_by_label("Cell A1", exact=True)
@@ -606,12 +608,22 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         root = Path(tmp) / "host"
         fixture(root)
-        with subprocess.Popen(
-            [os.environ["OZMA_NATIVE_DELIVERY"], root, "0"],
-            stdout=subprocess.PIPE,
-            text=True,
-        ) as proc:
+
+        def server():
+            return subprocess.Popen(
+                [os.environ["OZMA_NATIVE_DELIVERY"], root, "0"],
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+
+        with server() as proc, server() as peer:
             try:
-                check(root, json.loads(proc.stdout.readline())["url"], args.output)
+                check(
+                    root,
+                    json.loads(proc.stdout.readline())["url"],
+                    json.loads(peer.stdout.readline())["url"],
+                    args.output,
+                )
             finally:
+                peer.terminate()
                 proc.terminate()

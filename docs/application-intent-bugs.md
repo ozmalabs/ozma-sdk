@@ -5,10 +5,13 @@
 Workspace `countPolicy` resolves bounded local providers and supports a separate
 operator-run measurement process. `notifyOnSave` signals same-origin tabs.
 `watchReadings: prefer-owner` adds bounded cursor-based long polling between
-clients using one native delivery process. `test_document_composition.py` and
+clients using native delivery. `test_peer_watch` covers two delivery processes
+sharing a local host database, including Python writers, worker publications,
+unrelated changes and direct grant withdrawal. `test_document_composition.py` and
 `check_delivery_intent.py` cover the worker, read budget, stale results,
-revocation, capacity fallback and independent browser contexts. Independent
-servers cannot yet discover remote offers or signal one another's subscribers.
+revocation, capacity fallback and independent browser contexts on separate
+origins. Servers with independent databases cannot yet discover remote offers
+or signal one another's subscribers.
 The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify
 authority and cost, cancel subscriptions and resume from a scoped cursor after

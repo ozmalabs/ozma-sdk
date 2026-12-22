@@ -188,9 +188,17 @@ normal refresh interval. The Python host uses this fallback.
 At most three of the native host's eight connections can wait. Additional
 unchanged requests receive an immediate 204 without the resume header. Hidden
 or offline views cancel their requests and discard readings. Reopening fetches
-the current snapshot. Intermediate changes can coalesce. Writes by another
-server process, operator grant changes and worker publications are checked at
-the next wake or timeout; the in-memory signal is scoped to one server process.
+the current snapshot. Intermediate changes can coalesce.
+
+Native readers also detect commits by other processes using the **same local
+host database**, including Python delivery, a second Rust server, the count
+worker and operator grant changes. Each admitted wait keeps one SQLite
+connection in autocommit mode. It samples `PRAGMA data_version` before the
+cursor check and compares it on the same connection every 500 ms. A changed
+database causes a fresh authorization and scoped cursor check. Unrelated
+commits do not end the HTTP wait or extend its original deadline. Local saves
+also signal the existing in-memory channel immediately. This mechanism does
+not replicate databases or require a network filesystem.
 
 ### Show counts from another surface
 
