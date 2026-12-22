@@ -455,6 +455,117 @@ def test_peer_watch(tmp_path, native_writer):
         assert [r["source"] for r in receive(pending)["readings"]] == ["budget"]
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_independent_workspace_peer(tmp_path, native):
+    from ozma_sdk.workspace_peer import WorkspacePeer
+    from concurrent.futures import ThreadPoolExecutor
+
+    local, remote = tmp_path / "consumer", tmp_path / "owner"
+    image = tmp_path / "shared.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    for root in [local, remote]:
+        init(root, 10)
+        admit(
+            root,
+            image,
+            pin,
+            ["project"],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+    password = json.loads((remote / "accounts.json").read_text())["alice"]
+    with serve(remote, native) as host:
+        origin = f"http://127.0.0.1:{host.server_port}"
+
+        def client(binding="slides", url=origin, **kwargs):
+            return WorkspacePeer(
+                local, url, "alice", password, "project", "overview", binding, **kwargs
+            )
+
+        for url in (
+            "http://other.invalid",
+            "https://user@example.org",
+            "https://example.org/path",
+        ):
+            with pytest.raises(ValueError):
+                client(url=url)
+        with pytest.raises(ValueError):
+            client(max_bytes=32).refresh()
+        peer = client()
+        assert peer.refresh()["value"] == 0 and peer.watch == native
+        first = peer.cursor
+        assert peer.refresh()["value"] == 0 and peer.cursor == first
+        source = call(host, "/plan?app=project&surface=briefing", "alice")
+        payload = dict(
+            principal="alice",
+            revision=source["revision"],
+            version=0,
+            value=json.dumps(
+                {"files": [dict(name="private", data={"slides": [{}, {}]})]}
+            ),
+        )
+        with ThreadPoolExecutor() as pool:
+            if native:
+                future = pool.submit(peer.refresh, wait=True)
+            call(host, "/state/" + source["app"]["id"], "alice", "PUT", payload)
+            changed = future.result(timeout=3) if native else peer.refresh()
+        assert changed["value"] == 2 and first != peer.cursor
+        assert "private" not in json.dumps(changed)
+        path = "/plan?app=project&surface=overview&view=readings&binding=slides&since=initial"
+        assert len(call(host, path, "alice")["readings"]) == 1
+        call(host, path.replace("slides", "unknown"), "alice", expected=403)
+        call(host, path + "&binding=budget-total", "alice", expected=400)
+        call(host, path.replace("binding=slides", "binding="), "alice", expected=400)
+        if native:
+            import http.client
+
+            sent = threading.Event()
+            original = http.client.HTTPConnection.request
+
+            def signal(conn, *args, **kwargs):
+                original(conn, *args, **kwargs)
+                sent.set()
+
+            from unittest.mock import patch
+
+            cancelled = client()
+            cancelled.refresh()
+            with (
+                patch.object(http.client.HTTPConnection, "request", signal),
+                ThreadPoolExecutor() as pool,
+            ):
+                pending = pool.submit(cancelled.refresh, wait=True)
+                assert sent.wait(2)
+                cancelled.close()
+                with pytest.raises((OSError, http.client.HTTPException, RuntimeError)):
+                    pending.result(timeout=3)
+                assert cancelled.reading is None and cancelled.cursor is None
+        with sqlite3.connect(local / "host.sqlite") as db:
+            assert not db.execute(
+                "SELECT 1 FROM state WHERE app=?", (source["app"]["id"],)
+            ).fetchone()
+        with sqlite3.connect(remote / "host.sqlite") as db:
+            db.execute(
+                "DELETE FROM grants WHERE name=? AND app=?",
+                ("alice", source["app"]["id"]),
+            )
+        with pytest.raises(PermissionError):
+            peer.refresh()
+        assert peer.reading is None and peer.cursor is None
+        offers = call(host, "/plan?app=project&surface=overview&view=offers", "alice")
+        assert [o["source"] for o in offers["offers"]] == ["budget"]
+        other = client("budget-total")
+        assert other.refresh()["source"] == "budget"
+        other.close()
+        assert other.reading is None
+        with pytest.raises(RuntimeError):
+            other.refresh()
+        with sqlite3.connect(local / "host.sqlite") as db:
+            db.execute("DELETE FROM grants WHERE name='alice' AND app='project'")
+        with pytest.raises(PermissionError):
+            client()
+
+
 def test_owner_watch_capacity_and_revocation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     import base64

@@ -193,14 +193,51 @@ pub fn dispatch(
             {
                 return Err(409);
             }
-            if let Some(bindings) = composition["bindings"].as_array() {
+            let mut bindings: Vec<_> = composition["bindings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .collect();
+            let requested = param("binding").filter(|_| param("view") == Some("readings"));
+            if ["binding", "view", "since"].iter().any(|key| {
+                query
+                    .split('&')
+                    .filter(|p| p.split('=').next() == Some(*key))
+                    .count()
+                    > 1
+            }) || (param("binding").is_some() && !requested.is_some_and(ident))
+            {
+                return Err(400);
+            }
+            if param("view") == Some("offers") || requested.is_some() {
+                bindings.retain(|b| {
+                    b["source"]
+                        .as_str()
+                        .is_some_and(|src| authorized.contains_key(src))
+                        && b["targets"]
+                            .as_array()
+                            .is_some_and(|ts| ts.iter().any(|t| t == id))
+                        && requested.is_none_or(|key| b["id"] == key)
+                });
+                if param("view") == Some("offers") {
+                    let offers:Vec<_>=bindings.iter().map(|b|json!({"id":b["id"],"source":b["source"],"type":b["type"],"measure":b["measure"]})).collect();
+                    return Ok(json_reply(
+                        200,
+                        json!({"schema":"org.ozma.workspace-offers/1","principal":user,"pin":pin,"workspace":appid,"surface":id,"revision":rev,"app":target,"access":"read","storage":"transient","watch":composition["watchReadings"]=="prefer-owner","offers":offers}),
+                    ));
+                }
+                if bindings.is_empty() {
+                    return Err(403);
+                }
+            }
+            if composition["bindings"].is_array() {
                 if bindings.len() > 16 {
                     return Err(502);
                 }
                 if let (Some("readings"), Some(since)) = (param("view"), param("since")) {
                     // Preserve binding order for identical cursors on both hosts.
                     let mut heads: Vec<(&str, Option<String>)> = Vec::new();
-                    for b in bindings {
+                    for b in &bindings {
                         let source = b["source"].as_str().ok_or(502u16)?;
                         let Some(source_id) = authorized.get(source) else {
                             continue;
@@ -248,6 +285,9 @@ pub fn dispatch(
                             .as_array_mut()
                             .ok_or(502u16)?
                             .push(json!(published));
+                    }
+                    if let Some(key) = requested {
+                        identity.as_array_mut().ok_or(502u16)?.push(json!(key));
                     }
                     let current = format!("{:x}", Sha256::digest(identity.to_string().as_bytes()));
                     if since == current {
@@ -374,7 +414,7 @@ pub fn dispatch(
             revision = rev;
         } else if key.starts_with("surface:")
             || param("surface").is_some()
-            || param("view") == Some("readings")
+            || matches!(param("view"), Some("readings" | "offers"))
         {
             return Err(403);
         }

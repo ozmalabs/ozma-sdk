@@ -1,0 +1,21 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://ozma.dev/schemas/display/workspace-offers-v1.schema.json",
+  "type":"object", "additionalProperties":false,
+  "required":["schema","principal","pin","workspace","surface","revision","app","access","storage","watch","offers"],
+  "$defs":{"id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"}},
+  "properties":{
+    "schema":{"const":"org.ozma.workspace-offers/1"},
+    "principal":{"$ref":"#/$defs/id"}, "workspace":{"$ref":"#/$defs/id"},
+    "surface":{"$ref":"#/$defs/id"}, "app":{"$ref":"#/$defs/id"},
+    "pin":{"type":"string","minLength":1}, "revision":{"type":"string","minLength":1},
+    "access":{"const":"read"}, "storage":{"const":"transient"}, "watch":{"type":"boolean"},
+    "offers":{"type":"array","maxItems":16,"uniqueItems":true,"items":{
+      "type":"object","additionalProperties":false,"required":["id","source","type","measure"],
+      "properties":{"id":{"$ref":"#/$defs/id"},"source":{"$ref":"#/$defs/id"},
+        "type":{"enum":["integer","literal-text"]},"measure":{"enum":[null,"document-count","slide-count","object-count"]}},
+      "if":{"properties":{"type":{"const":"literal-text"}}},"then":{"properties":{"measure":{"type":"null"}}},
+      "else":{"properties":{"measure":{"type":"string"}}}
+    }}
+  }
+}

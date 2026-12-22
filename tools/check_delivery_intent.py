@@ -354,6 +354,17 @@ def check(root, url, peer_url, out):
                 expect(page.locator(".oz-save-status")).to_have_text("Saved")
             print(name, operation, plan["pin"][:12], flush=True)
         project = api("/plan?app=project")
+        offer_schema = Draft202012Validator(
+            json.loads(
+                (
+                    SDK / "spec/schemas/display/workspace-offers-v1.schema.json"
+                ).read_text()
+            )
+        )
+        for surface in project["workspace"]["surfaces"]:
+            offer_schema.validate(
+                api("/plan?app=project&surface=" + surface["id"] + "&view=offers")
+            )
         from ozma_sdk.document_workspace import surface_selector
 
         selections = []

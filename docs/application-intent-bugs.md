@@ -10,8 +10,11 @@ sharing a local host database, including Python writers, worker publications,
 unrelated changes and direct grant withdrawal. `test_document_composition.py` and
 `check_delivery_intent.py` cover the worker, read budget, stale results,
 revocation, capacity fallback and independent browser contexts on separate
-origins. Servers with independent databases cannot yet discover remote offers
-or signal one another's subscribers.
+origins. `WorkspacePeer` discovers a single operator-selected owner's offers
+and reads one binding across independent databases with matching packages.
+`test_independent_workspace_peer` covers cancellation, budgets, authority and
+conditional reads. Automatic remote routing in the presentation hosts,
+cross-package equivalence and delegated credentials remain open.
 The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify
 authority and cost, cancel subscriptions and resume from a scoped cursor after

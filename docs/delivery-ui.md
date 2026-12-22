@@ -159,6 +159,41 @@ Neither an executable nor a URL is accepted from a package. Subsequent saves
 invalidate the result; rerun the command to publish the new count. The shipped
 example uses no worker and requires no scheduler.
 
+### Read one binding from an independent host
+
+`WorkspacePeer` is an opt-in Python SDK reader for two databases with the
+same admitted OzmaPack pin. An operator selects the remote origin and supplies
+the remote account credential outside the package. Only use trusted origins:
+the credential has the account's normal permissions. HTTPS certificate checks
+are enabled; plain HTTP is limited to numeric loopback addresses for tests.
+Redirects are not followed. This does not alter an application's local state.
+
+```python
+from ozma_sdk.workspace_peer import WorkspacePeer
+
+peer = WorkspacePeer(root, origin, principal, password, 'project', 'overview', 'slides')
+try:
+    current = peer.refresh()
+    if peer.watch:
+        current = peer.refresh(wait=True)  # one bounded conditional read
+finally:
+    peer.close()
+```
+
+`root` is a local host directory (`Path`). The remote source is authoritative
+for this read. Both hosts must grant the principal the workspace, source and
+target. `view=offers` returns [authorized metadata](../spec/schemas/display/workspace-offers-v1.schema.json)
+without values. The client checks the exact offer and target revision before
+requesting `view=readings&binding=slides`. The response budget defaults to
+8192 bytes per JSON body, capped at 65536. The cursor includes the binding ID.
+Only an unchanged response reuses the in-memory reading. Failure, denial or
+close clears the client's reading and cursor. After interruption call `refresh`
+again for a fresh snapshot. Callers must clear their own displayed copies on
+failure. No credential, cursor or remote value is written to local state.
+Python owners offer immediate reads; Rust owners can also hold a request until
+a change or timeout. Callers schedule further reads; this API does not launch
+a background loop or automatically replace a local UI binding.
+
 ### Respond to saves in another tab
 
 `"notifyOnSave":"same-origin"` alongside `refreshMs` requests an immediate

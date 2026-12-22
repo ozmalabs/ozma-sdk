@@ -669,7 +669,56 @@ class Handler(BaseHTTPRequestHandler):
                             m["id"]: m["target"] for m in app["composition"]["members"]
                         }
                         visible = {s["id"] for s in allowed}
-                        query = parse_qs(url.query)
+                        query = parse_qs(url.query, keep_blank_values=True)
+                        if any(
+                            len(query.get(k, [])) > 1
+                            for k in ("binding", "view", "since")
+                        ):
+                            raise Denied(400)
+                        if "binding" in query and query.get("view") != ["readings"]:
+                            raise Denied(400)
+                        if query.get("view") == ["offers"]:
+                            offers = [
+                                dict(
+                                    id=b["id"],
+                                    source=b["source"],
+                                    type=b["type"],
+                                    measure=b.get("measure"),
+                                )
+                                for b in bindings
+                                if selected["id"] in b["targets"]
+                                and b["source"] in visible
+                            ]
+                            child = image.resolve(selected["resource"])
+                            self.db.commit()
+                            return self.reply(
+                                200,
+                                dict(
+                                    schema="org.ozma.workspace-offers/1",
+                                    principal=self.user,
+                                    pin=self.pin,
+                                    workspace=name,
+                                    surface=selected["id"],
+                                    revision=child.revision,
+                                    app=sources[selected["id"]],
+                                    access="read",
+                                    storage="transient",
+                                    watch=False,
+                                    offers=offers,
+                                ),
+                            )
+                        requested = query.get("binding", [None])[0]
+                        if requested is not None and query.get("view") == ["readings"]:
+                            identifier(requested)
+                            bindings = [
+                                b
+                                for b in bindings
+                                if b["id"] == requested
+                                and selected["id"] in b["targets"]
+                                and b["source"] in visible
+                            ]
+                            if not bindings:
+                                raise Denied(403)
                         cursor = None
                         if query.get("view") == ["readings"] and "since" in query:
                             # The same read transaction covers grants, ledger heads and values.
@@ -714,6 +763,8 @@ class Handler(BaseHTTPRequestHandler):
                                             )
                                         )
                                 identity.append(published)
+                            if requested is not None:
+                                identity.append(requested)
                             cursor = hashlib.sha256(encode(identity)).hexdigest()
                             if query["since"] == [cursor]:
                                 self.db.commit()
@@ -797,7 +848,11 @@ class Handler(BaseHTTPRequestHandler):
                             workspace["readings"] = readings
                         r = image.resolve(selected["resource"])
                         app = json.loads(r.read(0, r.size))
-                    elif key.startswith("surface:") or "surface" in parse_qs(url.query):
+                    elif (
+                        key.startswith("surface:")
+                        or "surface" in parse_qs(url.query)
+                        or parse_qs(url.query).get("view") == ["offers"]
+                    ):
                         raise Denied(403)
                     self.db.commit()
                     if parse_qs(url.query).get("view") == ["readings"]:
