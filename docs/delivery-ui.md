@@ -474,7 +474,7 @@ measurement fields, source and target must match. A statistic cannot be an
 input or receive publications. A mean uses the declared decimal scale and
 rounds halfway cases to the even last digit.
 
-The window counts observations regardless of elapsed time. Freshness applies
+Without a `window` the statistic counts observations regardless of elapsed time. Freshness applies
 to the newest sample. If it expires, all statistics clear until a new sample
 arrives. Earlier retained samples can still contribute after a gap. Use this
 only when the last N readings are meaningful regardless of their spacing.
@@ -484,6 +484,40 @@ that binding. The owner computes it; retained rows never travel in the plan.
 Routing `air` alone leaves its local statistics unavailable. Each remote
 statistic needs its own route and credential. Consider what successive
 results can reveal about the underlying values before sharing.
+
+### Limit statistics to recent observations
+
+[Cold Room](../examples/delivery/temperature-window.json) retains 64 samples
+and computes the low, high and arithmetic mean over the last minute. Bundle
+and admit `temperature-window` as above and publish to `overview` binding
+`air`. Each derived binding adds these fields to its measure (shown for the mean):
+
+```json
+{
+  "statistic": "mean",
+  "window": {"durationMs": 60000, "minSamples": 3}
+}
+```
+
+Choose a duration from one second to 24 hours and a minimum from one up to
+the input retention limit. Use the latest SDK for publisher provisioning.
+Size retention for the highest number of accepted samples in the interval.
+If more samples arrive than fit, the service withholds the statistic until
+the last discarded observation leaves the window. A single timestamp per
+input tracks this boundary. The current value remains independently available.
+
+For example, four observations `-18.00`, `-17.00`, `-19.00`, `-16.00` produce
+`-17.50`. When the first ages out the mean becomes `-17.33`. When the next
+ages out there are only two samples, so the mean clears. This example assumes
+the newest observation is still fresh. Cold Room requires a sample within
+30 seconds even though its statistics cover 60 seconds. The minimum count
+does not guarantee evenly spaced samples or continuous monitoring.
+
+Successful windowed readings expose the sample count and the oldest and
+newest contributing timestamps. A scoped statistic grant shares these details
+with the result. The native owner can wake waiting readers at the next window
+change. Routed and Python plans use periodic refresh, so the displayed value
+can clear at its deadline before its replacement arrives.
 
 ### Delegate one reading
 

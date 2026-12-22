@@ -1,0 +1,24 @@
+[
+  {
+    "schema":"org.ozma.workspace/1", "id":"temperature-window", "title":"Cold Room",
+    "dataContract":"org.ozma.data.workspace/1", "refreshMs":5000, "watchReadings":"prefer-owner",
+    "surfaces":[
+      {"id":"overview","title":"Overview","role":"rich-text"},
+      {"id":"log","title":"Log","role":"spreadsheet"}
+    ],
+    "bindings":[
+      {"id":"air","label":"Current","source":"log","targets":["overview"],"access":"read","type":"quantity",
+       "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1","unit":"Cel","scope":"warehouse-7.freezer-3",
+        "precision":5,"scale":2,"signed":true,"freshness":{"maxAgeMs":30000,"quality":"good"},"provenance":"publisher","publisher":"freezer-3-probe","retention":64}},
+      {"id":"low","label":"Low · 1 min","input":"air","source":"log","targets":["overview"],"access":"read","type":"quantity",
+       "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1","unit":"Cel","scope":"warehouse-7.freezer-3",
+        "precision":5,"scale":2,"signed":true,"freshness":{"maxAgeMs":30000,"quality":"good"},"provenance":"publisher","publisher":"freezer-3-probe","retention":64,"statistic":"minimum","window":{"durationMs":60000,"minSamples":3}}},
+      {"id":"high","label":"High · 1 min","input":"air","source":"log","targets":["overview"],"access":"read","type":"quantity",
+       "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1","unit":"Cel","scope":"warehouse-7.freezer-3",
+        "precision":5,"scale":2,"signed":true,"freshness":{"maxAgeMs":30000,"quality":"good"},"provenance":"publisher","publisher":"freezer-3-probe","retention":64,"statistic":"maximum","window":{"durationMs":60000,"minSamples":3}}},
+      {"id":"average","label":"Mean · 1 min","input":"air","source":"log","targets":["overview"],"access":"read","type":"quantity",
+       "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1","unit":"Cel","scope":"warehouse-7.freezer-3",
+        "precision":5,"scale":2,"signed":true,"freshness":{"maxAgeMs":30000,"quality":"good"},"provenance":"publisher","publisher":"freezer-3-probe","retention":64,"statistic":"mean","window":{"durationMs":60000,"minSamples":3}}}
+    ]
+  }
+]

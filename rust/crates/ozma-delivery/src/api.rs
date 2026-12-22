@@ -486,10 +486,14 @@ pub fn dispatch(
                         let result = remote(key).ok_or(409u16)?;
                         let mut reading = json!({"id":b["id"],"label":b["label"],"source":source,"type":b["type"],"measure":b["measure"],"provider":"remote","value":result["value"],"version":result["version"]});
                         if b["measure"]["freshness"].is_object() && !result["value"].is_null() {
-                            if let Some(end) = result["observedAtMs"]
-                                .as_u64()
-                                .and_then(|s| expiry(&b["measure"], s, &result["quality"]))
+                            if let Some(end) =
+                                crate::observations::checked_expiry(&b["measure"], result)
                             {
+                                if b["measure"].get("window").is_some() {
+                                    reading["firstObservedAtMs"] =
+                                        result["firstObservedAtMs"].clone();
+                                    reading["sampleCount"] = result["sampleCount"].clone();
+                                }
                                 reading["observedAtMs"] = result["observedAtMs"].clone();
                                 reading["quality"] = result["quality"].clone();
                                 reading["expiresAtMs"] = json!(end);
@@ -616,10 +620,15 @@ pub fn dispatch(
                     }
                     readings.push(reading);
                 }
+                let retry = readings
+                    .iter_mut()
+                    .filter_map(|r| r.as_object_mut()?.remove("retryAtMs")?.as_u64())
+                    .min();
                 if let Some(base) = cursor.as_ref().filter(|_| timed) {
                     if let Some(end) = readings
                         .iter()
                         .filter_map(|r| r["expiresAtMs"].as_u64())
+                        .chain(retry)
                         .min()
                     {
                         let now = std::time::SystemTime::now()
@@ -633,7 +642,15 @@ pub fn dispatch(
                         .iter()
                         .filter(|r| r["measure"]["freshness"].is_object())
                         .map(|r| {
-                            if r["measure"]["provenance"] == "publisher" {
+                            if r["measure"].get("window").is_some() {
+                                json!([
+                                    r["id"],
+                                    r["observedAtMs"],
+                                    r["firstObservedAtMs"],
+                                    r["sampleCount"],
+                                    r["version"]
+                                ])
+                            } else if r["measure"]["provenance"] == "publisher" {
                                 json!([r["id"], r["observedAtMs"], r["version"]])
                             } else {
                                 json!([r["id"], r["observedAtMs"]])

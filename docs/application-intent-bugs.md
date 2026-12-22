@@ -31,8 +31,10 @@ through a package declaration. `test_observation_publisher` checks scoped direct
 ingestion, latest-only SQLite retention, replay rejection and cross-runtime
 restart. `test_publisher_watch_and_expiry` covers native owner notifications.
 `test_observation_history` and `test_remote_observation_mean` cover retained
-sample counts, exact decimal statistics and delegated aggregate reads. Time
-windows, raw history queries and trends remain open.
+sample counts, exact decimal statistics and delegated aggregate reads. Elapsed
+windows enforce minimum counts and withhold truncated results; see
+`test_window_retention_boundary`. Sampling cadence guarantees, raw history
+queries and trends remain open.
 Timed quantities enforce declared age and quality
 at lookup, expire in open views and recover on refresh. Verified sensor provenance,
 more than two remote bindings per target, remote wakeups through

@@ -6,6 +6,20 @@ import time
 SCHEMA = "org.ozma.data.quantity/1"
 
 
+def valid_window(m):
+    w = m.get("window")
+    return (
+        isinstance(w, dict)
+        and set(w) == {"durationMs", "minSamples"}
+        and "statistic" in m
+        and type(w["durationMs"]) is int
+        and 1000 <= w["durationMs"] <= 86400000
+        and type(w["minSamples"]) is int
+        and type(m.get("retention")) is int
+        and 1 <= w["minSamples"] <= m["retention"]
+    )
+
+
 def valid_quantity(m):
     return (
         isinstance(m, dict)
@@ -25,6 +39,7 @@ def valid_quantity(m):
             | (
                 {"publisher", "retention"}
                 | ({"statistic"} if "statistic" in m else set())
+                | ({"window"} if "window" in m and valid_window(m) else set())
                 if m.get("provenance") == "publisher"
                 else set()
             )
@@ -87,6 +102,32 @@ def observation(measure, timestamp, quality):
     if not timestamp <= time.time_ns() // 1_000_000 < expires:
         return None
     return dict(observedAtMs=timestamp, quality=quality, expiresAtMs=expires)
+
+
+def checked_observation(measure, reading):
+    meta = observation(measure, reading.get("observedAtMs"), reading.get("quality"))
+    if not meta:
+        return None
+    if "window" in measure:
+        w = measure["window"]
+        first = reading.get("firstObservedAtMs")
+        count = reading.get("sampleCount")
+        if (
+            type(first) is not int
+            or type(count) is not int
+            or not w["minSamples"] <= count <= measure["retention"]
+            or not 0 < first <= meta["observedAtMs"]
+            or (first == meta["observedAtMs"]) != (count == 1)
+        ):
+            return None
+        meta.update(
+            firstObservedAtMs=first,
+            sampleCount=count,
+            expiresAtMs=min(meta["expiresAtMs"], first + w["durationMs"]),
+        )
+        if meta["expiresAtMs"] <= time.time_ns() // 1000000:
+            return None
+    return meta if reading.get("expiresAtMs") == meta["expiresAtMs"] else None
 
 
 def valid_decimal(value, *, precision, scale, signed):

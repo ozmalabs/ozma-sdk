@@ -72,6 +72,34 @@ fn aggregate(values: &[i128], m: &Value) -> Option<String> {
     Some(digits)
 }
 
+fn now() -> Option<u64> {
+    Some(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_millis() as u64,
+    )
+}
+
+pub fn checked_expiry(m: &Value, reading: &Value) -> Option<u64> {
+    let stamp = reading["observedAtMs"].as_u64()?;
+    let mut end = expiry(m, stamp, &reading["quality"])?;
+    if let Some(w) = m.get("window") {
+        let first = reading["firstObservedAtMs"].as_u64()?;
+        let count = reading["sampleCount"].as_u64()?;
+        if first == 0
+            || first > stamp
+            || (first == stamp) != (count == 1)
+            || count < w["minSamples"].as_u64()?
+            || count > m["retention"].as_u64()?
+        {
+            return None;
+        }
+        end = end.min(first.checked_add(w["durationMs"].as_u64()?)?);
+    }
+    (end > now()? && reading["expiresAtMs"] == end).then_some(end)
+}
+
 pub fn read(db: &Connection, user: &str, app: &str, pin: &str, b: &Value) -> Result<Value, u16> {
     let mut result = json!({"id":b["id"],"label":b["label"],"source":b["source"],"type":"quantity","measure":b["measure"],"provider":"publisher","version":0,"value":null});
     if db.table_exists(None, "observations").map_err(|_| 503u16)? {
@@ -79,25 +107,54 @@ pub fn read(db: &Connection, user: &str, app: &str, pin: &str, b: &Value) -> Res
         let row=db.query_row("SELECT version,value,stamp,quality FROM observations WHERE name=? AND workspace=? AND binding=? AND pin=? AND version>0",(user,app,input,pin),|r|Ok((r.get::<_,u64>(0)?,r.get::<_,String>(1)?,r.get::<_,u64>(2)?,r.get::<_,String>(3)?))).optional().map_err(|_|503u16)?;
         if let Some((version, value, stamp, quality)) = row {
             result["version"] = json!(version);
-            if let Some(end) = expiry(&b["measure"], stamp, &json!(quality)) {
+            if let Some(mut end) = expiry(&b["measure"], stamp, &json!(quality)) {
                 let value = if b.get("input").is_some() {
                     let Some(limit @ 2..=256) = b["measure"]["retention"].as_u64() else {
                         return Err(502);
                     };
-                    let mut stmt=db.prepare("SELECT value FROM observation_history WHERE name=? AND workspace=? AND binding=? AND pin=? ORDER BY version DESC LIMIT ?").map_err(|_|503u16)?;
+                    let mut minimum = limit;
+                    let mut cutoff = 0;
+                    let mut duration = 0;
+                    if let Some(w) = b["measure"].get("window") {
+                        duration = w["durationMs"].as_u64().ok_or(502u16)?;
+                        minimum = w["minSamples"].as_u64().ok_or(502u16)?;
+                        cutoff = now().ok_or(503u16)?.saturating_sub(duration);
+                        if version > limit {
+                            let lost=db.query_row("SELECT stamp FROM observation_boundary WHERE name=? AND workspace=? AND binding=? AND pin=?",(user,app,input,pin),|r|r.get::<_,u64>(0)).optional().map_err(|_|503u16)?;
+                            if lost.is_none_or(|s| s > cutoff) {
+                                if let Some(s) = lost {
+                                    result["retryAtMs"] = json!(s.saturating_add(duration));
+                                }
+                                return Ok(result);
+                            }
+                        }
+                    }
+                    let mut stmt=db.prepare("SELECT value,stamp FROM observation_history WHERE name=? AND workspace=? AND binding=? AND pin=? ORDER BY version DESC LIMIT ?").map_err(|_|503u16)?;
                     let rows = stmt
-                        .query_map((user, app, input, pin, limit), |r| r.get::<_, String>(0))
+                        .query_map((user, app, input, pin, limit), |r| {
+                            Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?))
+                        })
                         .map_err(|_| 503u16)?;
                     let mut values = Vec::with_capacity(limit as usize);
+                    let mut first = stamp;
                     for row in rows {
-                        let text = row.map_err(|_| 503u16)?;
+                        let (text, time) = row.map_err(|_| 503u16)?;
+                        if time <= cutoff {
+                            break;
+                        }
+                        first = time;
                         if !valid_amount(&text, &b["measure"]) {
                             return Err(502);
                         }
                         values.push(text.replace('.', "").parse::<i128>().map_err(|_| 502u16)?);
                     }
-                    if values.len() != limit as usize {
+                    if values.len() < minimum as usize {
                         return Ok(result);
+                    }
+                    if duration > 0 {
+                        end = end.min(first.saturating_add(duration));
+                        result["firstObservedAtMs"] = json!(first);
+                        result["sampleCount"] = json!(values.len());
                     }
                     aggregate(&values, &b["measure"]).ok_or(502u16)?
                 } else {

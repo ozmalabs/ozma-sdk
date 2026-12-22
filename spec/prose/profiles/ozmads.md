@@ -107,12 +107,32 @@ and credential rotation do not advance the window. A derived binding names
 its raw publisher binding in `input` and MUST match its source, target and
 measure except for the extra `statistic` field. That field is part of the
 offer and MUST be `minimum`, `maximum` or `mean`. Derived bindings are read-only.
-They return null until N samples exist and whenever the newest sample is
+By default they return null until N samples exist and whenever the newest sample is
 unavailable. Their version, observation time, quality and expiry follow the
 newest sample. The arithmetic mean weights samples equally and rounds once
-to the declared scale, ties to even. Membership has no time cutoff. A remote
+to the declared scale, ties to even. Default membership has no time cutoff. A remote
 input requires separately authorized owner-side statistics; a consumer MUST
 NOT substitute local history or infer samples from polling.
+
+### Elapsed observation windows
+
+A statistic MAY specify `window: {durationMs, minSamples}`. Both fields are
+integers. Duration D is 1000–86400000 milliseconds and the minimum is 1–N.
+The window is part of the offered measure and MUST match exactly. The raw
+input omits `window` and `statistic`. At evaluation time T, include accepted
+observations with timestamps in `(T-D, T]`, equally weighted. Return null if
+the newest sample fails freshness, fewer than `minSamples` remain, or any
+evicted sample belongs to the interval. Since accepted timestamps strictly
+increase, the most recent eviction timestamp suffices to detect truncation.
+This policy asserts a sample count, not continuity or sampling cadence.
+
+For a valid result, `sampleCount` gives cardinality, `firstObservedAtMs` is
+the earliest included timestamp and `observedAtMs` is the latest. The deadline
+is the earlier of newest-sample expiry and `firstObservedAtMs + D`. Consumers
+MUST check the declared count bounds, timestamp ordering and deadline. Cursor
+identity covers window membership as well as publication version. A deadline
+can change the result without a write; a native watch can also wake when a
+discarded sample leaves the interval. No discarded values need to be stored.
 
 ## 3. Contract surface
 

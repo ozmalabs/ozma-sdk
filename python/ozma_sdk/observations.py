@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import time
 
 from .delivery_intent import valid_amount
 from .ozmads_quantity import observation
@@ -25,6 +26,12 @@ def provision(db, scope, digest, handle, ttl):
         db.execute("""CREATE TABLE IF NOT EXISTS observation_history(
           name TEXT, workspace TEXT, binding TEXT, pin TEXT, version INTEGER, stamp INTEGER, value TEXT,
           PRIMARY KEY(name,workspace,binding,pin,version)) WITHOUT ROWID""")
+        db.execute("""CREATE TABLE IF NOT EXISTS observation_boundary(
+          name TEXT,workspace TEXT,binding TEXT,pin TEXT,stamp INTEGER,
+          PRIMARY KEY(name,workspace,binding,pin)) WITHOUT ROWID""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS remember_eviction AFTER DELETE ON observation_history BEGIN
+          INSERT INTO observation_boundary VALUES(OLD.name,OLD.workspace,OLD.binding,OLD.pin,OLD.stamp)
+          ON CONFLICT(name,workspace,binding,pin) DO UPDATE SET stamp=max(stamp,excluded.stamp); END""")
         db.execute("""CREATE TRIGGER IF NOT EXISTS retain_observations AFTER UPDATE OF version ON observations
           WHEN json_type(NEW.measure,'$.retention')='integer' BEGIN
           INSERT INTO observation_history VALUES(NEW.name,NEW.workspace,NEW.binding,NEW.pin,NEW.version,NEW.stamp,NEW.value);
@@ -133,15 +140,34 @@ def read(db, user, app, pin, binding):
     )
     if metadata and "input" in binding:
         m = binding["measure"]
-        values = [
-            r[0]
-            for r in db.execute(
-                "SELECT value FROM observation_history WHERE name=? AND workspace=? AND binding=? AND pin=? ORDER BY version DESC LIMIT ?",
+        rows = list(
+            db.execute(
+                "SELECT value,stamp FROM observation_history WHERE name=? AND workspace=? AND binding=? AND pin=? ORDER BY version DESC LIMIT ?",
                 (*key, m["retention"]),
             )
-        ]
-        if len(values) == m["retention"]:
-            value = aggregate(values, m)
+        )
+        minimum = m["retention"]
+        if "window" in m:
+            w = m["window"]
+            cutoff = time.time_ns() // 1000000 - w["durationMs"]
+            minimum = w["minSamples"]
+            if version > m["retention"]:
+                lost = db.execute(
+                    "SELECT stamp FROM observation_boundary WHERE name=? AND workspace=? AND binding=? AND pin=?",
+                    key,
+                ).fetchone()
+                if not lost or lost[0] > cutoff:
+                    rows = []
+            rows = [r for r in rows if r[1] > cutoff]
+            if rows:
+                first = rows[-1][1]
+                metadata.update(
+                    firstObservedAtMs=first,
+                    sampleCount=len(rows),
+                    expiresAtMs=min(metadata["expiresAtMs"], first + w["durationMs"]),
+                )
+        if len(rows) >= minimum:
+            value = aggregate([r[0] for r in rows], m)
         else:
             metadata = None
     return dict(

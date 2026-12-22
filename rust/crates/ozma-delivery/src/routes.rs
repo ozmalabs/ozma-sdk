@@ -352,9 +352,11 @@ impl Route {
             json!({"cursor":cursor,"value":value,"version":reading["version"].as_u64()?});
         if self.offer["measure"]["freshness"].is_object() && !value.is_null() {
             let stamp = reading["observedAtMs"].as_u64()?;
-            let end = crate::api::expiry(&self.offer["measure"], stamp, &reading["quality"])?;
-            if reading["expiresAtMs"] != end {
-                return None;
+            let end = crate::observations::checked_expiry(&self.offer["measure"], reading)?;
+            result["expiresAtMs"] = json!(end);
+            if self.offer["measure"].get("window").is_some() {
+                result["firstObservedAtMs"] = reading["firstObservedAtMs"].clone();
+                result["sampleCount"] = reading["sampleCount"].clone();
             }
             result["observedAtMs"] = json!(stamp);
             result["quality"] = reading["quality"].clone();

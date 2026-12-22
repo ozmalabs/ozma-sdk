@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .ozmapack import Package
-from .ozmads_quantity import timed, observation
+from .ozmads_quantity import timed, checked_observation
 from . import observations
 from .ozmapack_ro import Image, export
 from . import ozmapack_widget
@@ -949,10 +949,8 @@ class Handler(BaseHTTPRequestHandler):
                                     )
                                 )
                                 if remote and timed(binding.get("measure")):
-                                    sample = observation(
-                                        binding["measure"],
-                                        remote[0].get("observedAtMs"),
-                                        remote[0].get("quality"),
+                                    sample = checked_observation(
+                                        binding["measure"], remote[0]
                                     )
                                     if sample:
                                         readings[-1].update(sample)
@@ -1053,6 +1051,11 @@ class Handler(BaseHTTPRequestHandler):
                         if cursor and has_samples:
                             stamps = [
                                 [r["id"], r.get("observedAtMs")]
+                                + (
+                                    [r.get("firstObservedAtMs"), r.get("sampleCount")]
+                                    if "window" in r["measure"]
+                                    else []
+                                )
                                 + (
                                     [r["version"]]
                                     if r["measure"]["provenance"] == "publisher"

@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urlsplit
 
 from .delivery import Image, connect, identifier, workspace_children
 from .delivery_intent import valid_amount, valid_measure
-from .ozmads_quantity import observation, timed
+from .ozmads_quantity import checked_observation, timed
 
 
 class BindingScope:
@@ -367,25 +367,14 @@ class WorkspacePeer:
                     }
                     self.cursor = data["cursor"]
                     if timed(self.offer["measure"]) and value is not None:
-                        stamp = observation(
-                            self.offer["measure"],
-                            reading.get("observedAtMs"),
-                            reading.get("quality"),
-                        )
-                        if (
-                            not stamp
-                            or reading.get("expiresAtMs") != stamp["expiresAtMs"]
-                        ):
+                        stamp = checked_observation(self.offer["measure"], reading)
+                        if not stamp:
                             raise ValueError("invalid observation")
                         self.reading.update(stamp)
                 if (
                     timed(self.offer["measure"])
                     and self.reading["value"] is not None
-                    and not observation(
-                        self.offer["measure"],
-                        self.reading.get("observedAtMs"),
-                        self.reading.get("quality"),
-                    )
+                    and not checked_observation(self.offer["measure"], self.reading)
                 ):
                     raise ValueError("expired observation")
                 return self.reading.copy()

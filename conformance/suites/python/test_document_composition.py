@@ -1076,6 +1076,12 @@ def test_decimal_schemas():
         (s["$id"], Resource.from_contents(s)) for s in schemas
     )
     validator = Draft202012Validator(schemas[0], registry=registry)
+    window = json.loads(
+        (sdk / "examples/delivery/temperature-window.json").read_text()
+    )[0]
+    validator.validate(window)
+    window["bindings"][1]["measure"]["window"]["minSamples"] = 0
+    assert not validator.is_valid(window)
     history = json.loads(
         (sdk / "examples/delivery/temperature-history.json").read_text()
     )[0]
@@ -1221,7 +1227,8 @@ def test_observation_history(tmp_path, native):
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_remote_observation_mean(tmp_path, native):
+@pytest.mark.parametrize("elapsed", [False, True])
+def test_remote_observation_mean(tmp_path, native, elapsed):
     from ozma_sdk.workspace_access import issue
     from ozma_sdk.delivery import stage_provider
 
@@ -1232,7 +1239,9 @@ def test_remote_observation_mean(tmp_path, native):
         ).read_text()
     )[0]
     for binding in app["bindings"]:
-        binding["measure"]["freshness"]["maxAgeMs"] = 2000
+        binding["measure"]["freshness"]["maxAgeMs"] = 10000 if elapsed else 2000
+        if elapsed and "input" in binding:
+            binding["measure"]["window"] = dict(durationMs=4000, minSamples=3)
     owner, consumer = tmp_path / "owner", tmp_path / "consumer"
 
     def install(root, workspace):
@@ -1293,7 +1302,7 @@ def test_remote_observation_mean(tmp_path, native):
 
             stamp = time.time_ns() // 1000000 - 100
             for i, value in enumerate(["-18.00", "-17.00", "-19.00", "-16.00"]):
-                send(value, stamp + i)
+                send(value, stamp + i - (2600 if elapsed and i == 0 else 0))
             path = "/plan?app=site&surface=overview&view=readings&since="
             result = call(local, path + "initial", "alice")
             assert [r["value"] for r in result["readings"]] == [
@@ -1309,8 +1318,31 @@ def test_remote_observation_mean(tmp_path, native):
                 max(0, (reading["expiresAtMs"] - time.time_ns() // 1000000 + 10) / 1000)
             )
             expired = call(local, path + result["cursor"], "alice")
+            if elapsed:
+                changed = expired["readings"][-1]
+                assert changed["value"] == "-17.33" and changed["sampleCount"] == 3
+                assert (
+                    changed["version"] == reading["version"]
+                    and changed["firstObservedAtMs"] == stamp + 1
+                )
+                assert changed["expiresAtMs"] == stamp + 4001
+                assert (
+                    call(local, path + expired["cursor"], "alice", expected=204) == b""
+                )
+                time.sleep(
+                    max(
+                        0,
+                        (changed["expiresAtMs"] - time.time_ns() // 1000000 + 30)
+                        / 1000,
+                    )
+                )
+                expired = call(local, path + expired["cursor"], "alice")
             assert expired["readings"][-1]["value"] is None
-            send("-20.00", time.time_ns() // 1000000)
+            now = time.time_ns() // 1000000
+            if elapsed:
+                send("-15.00", now - 2)
+                send("-19.00", now - 1)
+            send("-20.00", now)
             assert (
                 call(local, path + expired["cursor"], "alice")["readings"][-1]["value"]
                 == "-18.00"
@@ -1319,6 +1351,91 @@ def test_remote_observation_mean(tmp_path, native):
                 assert not db.execute(
                     "SELECT 1 FROM sqlite_master WHERE name='observation_history'"
                 ).fetchone()
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_window_retention_boundary(tmp_path, native):
+    from ozma_sdk.delivery_intent import compose_workspace
+    from ozma_sdk.workspace_access import issue
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-window.json"
+        ).read_text()
+    )[0]
+    for b in app["bindings"]:
+        b["measure"]["retention"] = 3
+        if "input" in b:
+            b["measure"]["window"] = dict(durationMs=5000, minSamples=3)
+    window = app["bindings"][-1]["measure"]["window"]
+    for bad in [
+        dict(minSamples=0),
+        dict(minSamples=4),
+        dict(durationMs=999),
+        dict(durationMs=86400001),
+        dict(minSamples=True),
+        dict(extra=1),
+    ]:
+        app["bindings"][-1]["measure"]["window"] = dict(window, **bad)
+        with pytest.raises(ValueError):
+            compose_workspace(app)
+    app["bindings"][-1]["measure"]["window"] = window
+    root = tmp_path / "host"
+    image = tmp_path / "window.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root, image, pin, [app["id"]], ["alice"], capabilities=["workspace", "document"]
+    )
+    _, token = issue(root, "alice", app["id"], "overview", "air", 120, publish=True)
+    path = "/plan?app=temperature-window&surface=overview&view=readings&since="
+    with serve(root, native) as host:
+        now = time.time_ns() // 1000000
+        for offset, value in [
+            (3000, "-25.00"),
+            (300, "-17.00"),
+            (200, "-19.00"),
+            (100, "-18.00"),
+        ]:
+            call(
+                host,
+                "/observations",
+                method="POST",
+                body=dict(
+                    publisher="freezer-3-probe",
+                    value=value,
+                    quality="good",
+                    observedAtMs=now - offset,
+                ),
+                Authorization="Bearer " + token,
+            )
+        truncated = call(host, path + "initial", "alice")
+        assert [r["value"] for r in truncated["readings"]] == [
+            "-18.00",
+            None,
+            None,
+            None,
+        ]
+        assert "retryAtMs" not in json.dumps(truncated)
+        if not native:
+            time.sleep(max(0, (now + 2020 - time.time_ns() // 1000000) / 1000))
+        full = call(host, path + truncated["cursor"] + "&watch=1", "alice")
+        assert [r["value"] for r in full["readings"]] == [
+            "-18.00",
+            "-19.00",
+            "-17.00",
+            "-18.00",
+        ]
+        assert full["readings"][-1]["sampleCount"] == 3
+        assert full["readings"][-1]["expiresAtMs"] == now + 4700
+        with sqlite3.connect(root / "host.sqlite") as db:
+            assert db.execute("SELECT stamp FROM observation_boundary").fetchall() == [
+                (now - 3000,)
+            ]
+            assert db.execute(
+                "SELECT count(*) FROM observation_history"
+            ).fetchone() == (3,)
 
 
 def test_publisher_watch_and_expiry(tmp_path):

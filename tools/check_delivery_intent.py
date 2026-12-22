@@ -675,20 +675,22 @@ def check_routing(owner, origin, budget, budget_url, out):
 
     _, operations_pin = install(consumer, "operations")
     monitor = owner.parent / "monitor.ozro"
-    monitor_pin = bundle(
-        monitor,
-        json.loads((SDK / "examples/delivery/temperature-history.json").read_text()),
-    )["pin"]
+    definition = json.loads(
+        (SDK / "examples/delivery/temperature-window.json").read_text()
+    )
+    for b in definition[0]["bindings"]:
+        b["measure"]["freshness"]["maxAgeMs"] = 90000
+    monitor_pin = bundle(monitor, definition)["pin"]
     admit(
         consumer,
         monitor,
         monitor_pin,
-        ["temperature-history"],
+        ["temperature-window"],
         ["alice"],
         capabilities=["workspace", "document"],
     )
     _, monitor_token = issue(
-        consumer, "alice", "temperature-history", "overview", "air", 180, publish=True
+        consumer, "alice", "temperature-window", "overview", "air", 180, publish=True
     )
     cold, cold_pin = install(owner, "cold-store")
     stage_provider(consumer, cold, cold_pin, "cold-store")
@@ -926,9 +928,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                     == "Briefing slides: 2 · Remote · v1"
                 )
                 page.screenshot(path=out / "remote-web.png")
-                page.locator("aside.oz-sidebar").get_by_text(
-                    "Temperature Monitor"
-                ).click()
+                page.locator("aside.oz-sidebar").get_by_text("Cold Room").click()
                 expect(page.locator(".oz-readings dd")).to_have_text(
                     ["Unavailable"] * 4
                 )
@@ -939,7 +939,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                         "/observations",
                         dict(
                             publisher="freezer-3-probe",
-                            observedAtMs=stamp + i,
+                            observedAtMs=stamp + i - (56000 if i == 0 else 0),
                             quality="good",
                             value=value,
                         ),
@@ -950,12 +950,17 @@ def check_routing(owner, origin, budget, budget_url, out):
                     ["-16.00 Cel", "-19.00 Cel", "-16.00 Cel", "-17.50 Cel"]
                 )
                 summary = page.evaluate(
-                    "async () => (await fetch('/plan?app=temperature-history')).json()"
+                    "async () => (await fetch('/plan?app=temperature-window')).json()"
                 )
                 assert (
                     "-17.50 Cel" in linked_values(summary).get_last_child().get_text()
                 )
                 page.screenshot(path=out / "history-web.png")
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-16.00 Cel", "-19.00 Cel", "-16.00 Cel", "-17.33 Cel"],
+                    timeout=8500,
+                )
+                page.screenshot(path=out / "window-web.png")
                 publish(0, "-18.50")
                 page.locator("aside.oz-sidebar").get_by_text(
                     "Operations", exact=True
@@ -991,8 +996,8 @@ def check_routing(owner, origin, budget, budget_url, out):
                         ),
                         (
                             "history",
-                            "Temperature Monitor",
-                            "Array.from(document.querySelectorAll('.oz-readings dd'),el=>el.textContent).join(',')==='-16.00 Cel,-19.00 Cel,-16.00 Cel,-17.50 Cel'",
+                            "Cold Room",
+                            "Array.from(document.querySelectorAll('.oz-readings dd'),el=>el.textContent).join(',')==='-16.00 Cel,-19.00 Cel,-16.00 Cel,-17.33 Cel'",
                             [],
                         ),
                     ],
