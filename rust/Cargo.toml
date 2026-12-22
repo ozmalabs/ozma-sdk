@@ -3,6 +3,7 @@
 resolver = "2"
 members = [
     "crates/ozmapack-boot",
+    "crates/ozmapack-update",
     "crates/ozmapack",
     "crates/ozma-broker-contracts",
     "crates/ozma-peer-credentials",
