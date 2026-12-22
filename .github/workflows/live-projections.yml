@@ -56,6 +56,10 @@ on:
       - 'native/widget-intent/**'
       - 'rust/crates/ozma-widget-intent/**'
       - 'python/ozma_sdk/widget_*.py'
+      - 'python/ozma_sdk/document_operations.py'
+      - 'conformance/suites/python/test_*document_operations.py'
+      - 'conformance/suites/python/test_widget_*.py'
+      - 'tools/check_grid_ops.cjs'
       - 'conformance/suites/python/test_widget_stream.py'
       - 'conformance/suites/python/test_widget_models.py'
       - 'conformance/suites/python/test_widget_recovery.py'
@@ -162,6 +166,10 @@ on:
       - 'native/widget-intent/**'
       - 'rust/crates/ozma-widget-intent/**'
       - 'python/ozma_sdk/widget_*.py'
+      - 'python/ozma_sdk/document_operations.py'
+      - 'conformance/suites/python/test_*document_operations.py'
+      - 'conformance/suites/python/test_widget_*.py'
+      - 'tools/check_grid_ops.cjs'
       - 'conformance/suites/python/test_widget_stream.py'
       - 'conformance/suites/python/test_widget_models.py'
       - 'conformance/suites/python/test_widget_recovery.py'
@@ -232,7 +240,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-gi gir1.2-gtk-4.0 python3-pyqt5 python3-jsonschema python3-pytest xvfb xauth
-          sudo apt-get install -y libgtk-4-dev libjson-c-dev qtbase5-dev
+          sudo apt-get install -y libgtk-4-dev libjson-c-dev qtbase5-dev gir1.2-javascriptcoregtk-6.0
           apt-get download etcd-server
           dpkg-deb -x etcd-server_*.deb "$RUNNER_TEMP/etcd"
           echo "OZMA_ETCD=$RUNNER_TEMP/etcd/usr/bin/etcd" >> "$GITHUB_ENV"
@@ -245,6 +253,7 @@ jobs:
           cargo build --locked --release --manifest-path rust/Cargo.toml -p ozma-widget-intent
           make -C native/widget-intent check
           xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_widget_*.py
+          xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_native_document_operations.py
       - name: Test Rust crates
         run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue -p ozma-delivery
       - name: Build projections provider
@@ -258,6 +267,7 @@ jobs:
           python -m playwright install --with-deps chromium
           export OZMA_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           node tools/check_review.cjs
+          node --max-old-space-size=64 tools/check_grid_ops.cjs
           python -m pytest -q conformance/suites/python/test_document_operations.py
           python tools/check_office_browser.py
           python tools/check_office_recovery.py

@@ -1629,6 +1629,7 @@ class Host(ThreadingHTTPServer):
             for name in (
                 "offline.js",
                 "forms.js",
+                "grid_ops.js",
                 "sheets.js",
                 "design.js",
                 "drawio.js",

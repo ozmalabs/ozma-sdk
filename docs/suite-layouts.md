@@ -81,6 +81,61 @@ preference after reload, narrow-screen overflow, Ctrl+F1 ribbon collapse and
 expand, and Alt+/ command search followed by an actual download. The native
 baseline also covers offline recovery, version conflicts, cycles and SVG export.
 
+### Edition 3: selected ranges, formatting and review
+
+New packages add fourteen semantic operations. The Chromium test runs these
+fourteen additional outcomes in each layout (44 per layout including the
+earlier baseline, 132 total). The independent GTK and Qt checks cover a
+smaller subset. A user preference cannot supply missing package operations.
+
+| Outcomes | Office ribbon | Docs-style | Ozma native | Observable result |
+|---|---|---|---|---|
+| 1–2 | Home | Format | Editing tools | Georgia and 24 px are retained on the selected text after save and reload. |
+| 3–7 | Home | Format | Editing tools | Center, right and left alignment, indent and outdent update the active paragraph. |
+| 8–9 | Review / History | Review / History | Editing tools | A reply with the current principal label survives reload; Compare shows changed text against a named version. |
+| 10–14 | Grid | Grid | Sheet tools | Sum A1:A2 into A3, insert a row and column, delete the inserted column and row. The result moves with its references and stays 51. |
+
+Enter an inclusive range such as `A1:B3` in **Cell range**, or focus a cell
+for a single-cell selection. Insertion adds one row above or column to the
+left. Deletion covers the selected rows or columns and requires confirmation.
+Removing a referenced cell produces `#REF!`; removing part of a range shrinks
+its endpoints. Sum requires an empty destination below the range. The shared
+`grid_ops.js` reducer takes zero-based, ordered `row`, `column`, `endRow` and
+`endColumn` coordinates. It supports the suite's bounded A1 formula grammar,
+not absolute references, named ranges or references across worksheets.
+
+`document_operations.GridOperations` runs that same reducer in JavaScriptCore
+without a browser. Use `wire_grid_buttons` to connect GTK4 or PyQt5 controls.
+Supply an authorization callback `(event, application_revision)`, a separate
+confirmation callback for deletion and an owner callback accepting the new
+grid. Only an explicit `True` from the owner advances local state. The owner
+must check the current stored document version and permissions at commit.
+
+Writer formatting supports individual text selections and single blocks.
+The allowed font families are Arial, Georgia and monospace; sizes are 12,
+16, 24 and 32 px. A reply's author is a display label in editable data, not
+an authenticated signature. Compare trims the common Unicode prefix and suffix
+and displays the changed interval. It does not compare style or track edits.
+
+### SDK-only interchange and merge
+
+`widget_odf.export_odf(model, 'odt'|'ods', authorized=True)` returns bytes.
+`import_odf(data, authorized=True)` accepts the SDK's restricted ODF 1.2 ZIP
+profile and resets the model revision to zero. Use a separate authorization
+decision for each direction. ODT supports literal runs with bold and italic;
+ODS uses a header row and literal strings, including strings starting with `=`.
+The importer requires the emitted manifest, stored entries and known styles.
+General LibreOffice files, spreadsheet formulas, review metadata and Office XML
+formats require separate adapters. No browser file menu is implied by this API.
+
+`widget_merge.preview` compares two scoped `DocumentStore` peers with an
+explicit common snapshot and exact version maps. Both branches must directly
+follow that snapshot. Independent cell or run edits can merge. Structural
+changes and competing edits to a slot remain conflicts. `apply` recomputes the
+preview, checks authorization against the proposed model, then transactionally
+writes only the left store. The other store remains a separate branch. Exchange
+and retention remain operator-managed. See `test_widget_merge.py` for examples.
+
 ## Reference behavior and gaps
 
 * [Word Home and Font](https://support.microsoft.com/en-us/word/word-for-new-users)

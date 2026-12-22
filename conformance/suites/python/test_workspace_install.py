@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
-@pytest.mark.parametrize("operations", [False, "v1", True])
+@pytest.mark.parametrize("operations", [False, "v1", "v2", True])
 def test_independent_document_admission(tmp_path, operations):
     from ozma_sdk.delivery import Package, export, encode, SCHEMA, delivery_intent
 

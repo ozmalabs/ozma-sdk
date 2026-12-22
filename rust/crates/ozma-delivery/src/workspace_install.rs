@@ -87,13 +87,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .as_object()
             .ok_or("invalid profile")?;
         // Choose one complete approved resource set; never mix generations.
-        let previous: [Value; 2];
+        let previous: [Value; 3];
         if tail.is_empty()
             && !resources.iter().all(|(key, digest)| {
                 crate::pack::inspect_checked(&stage, pin, key, digest.as_str()).is_ok()
             })
         {
             previous = [
+                include_str!("workspace-resources-v3.json"),
                 include_str!("workspace-resources-v2.json"),
                 include_str!("workspace-resources-v1.json"),
             ]

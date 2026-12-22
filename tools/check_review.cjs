@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-const context = vm.createContext({ TextEncoder });
+const context = vm.createContext({});
 vm.runInContext(
   fs.readFileSync(
     require("node:path").join(
@@ -14,6 +14,7 @@ vm.runInContext(
   context,
 );
 const review = context.ozmaReview;
+const compare = context.ozmaCompare;
 const source = { runs: [{ id: "r1", value: 1 }], other: { keep: true } };
 const commented = review(source, {
   type: "comment",
@@ -57,6 +58,42 @@ rejects(source, { type: "comment", quote: "q".repeat(4097), text: "x" });
 rejects(source, { type: "resolve", id: 999 });
 rejects(source, { type: "restore", id: 999 });
 rejects(source, { type: "unknown" });
+const authored = review(source, {
+  type: "comment",
+  quote: "q",
+  text: "first",
+  author: "Ada",
+});
+assert.equal(authored.review.comments[0].author, "Ada");
+const replied = review(authored, {
+  type: "reply",
+  id: 1,
+  text: "response",
+  author: "Lin",
+});
+assert.deepEqual(
+  JSON.parse(JSON.stringify(replied.review.comments[0].replies)),
+  [{ text: "response", author: "Lin" }],
+);
+rejects(resolved, { type: "reply", id: 1, text: "late", author: "Lin" });
+const diffData = review(
+  { runs: [{ value: "A😀oldZ" }] },
+  { type: "checkpoint", name: "old" },
+);
+diffData.runs = [{ value: "A😀newZ" }];
+assert.deepEqual(JSON.parse(JSON.stringify(compare(diffData, 1))), {
+  before: "old",
+  after: "new",
+});
+const unicode = review(
+  { runs: [{ value: "😀" }] },
+  { type: "checkpoint", name: "unicode" },
+);
+unicode.runs = [{ value: "😃" }];
+assert.deepEqual(JSON.parse(JSON.stringify(compare(unicode, 1))), {
+  before: "😀",
+  after: "😃",
+});
 let versions = source;
 for (let i = 0; i < 10; i++)
   versions = review(versions, { type: "checkpoint", name: `v${i}` });

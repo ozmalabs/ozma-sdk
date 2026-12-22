@@ -25,12 +25,12 @@
       : [];
     let rows = Math.min(
         MAX_ROWS,
-        Math.max(20, Number(data?.rows) || source.length || 20),
+        Math.max(1, Number(data?.rows) || source.length || 20),
       ),
       cols = Math.min(
         MAX_COLS,
         Math.max(
-          12,
+          1,
           Number(data?.cols) || Math.max(12, ...source.map((r) => r.length)),
         ),
       );
@@ -46,11 +46,11 @@
     container.replaceChildren(root);
     const toolbar = document.createElement("div");
     toolbar.className = "ozs-toolbar";
-    const btn = (text, fn, id) => {
+    const btn = (text, fn, id, selection) => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = text;
-      b.addEventListener("click", id ? bind(id, fn) : fn);
+      b.addEventListener("click", bind(id, fn, selection));
       toolbar.append(b);
     };
     const address = document.createElement("span");
@@ -84,6 +84,7 @@
       if (++steps > MAX_STEPS || depth > MAX_DEPTH) return "#ERROR!";
       const text = raw(r, c);
       if (!text.startsWith("=")) return text;
+      if (text.includes("#REF!")) return "#REF!";
       if (text.length > MAX_FORMULA) return "#ERROR!";
       if (stack.has(key)) return "#CYCLE!";
       stack.add(key);
@@ -240,6 +241,7 @@
           if (selected[0] === r && selected[1] === c)
             input.classList.add("selected");
           input.addEventListener("focus", () => {
+            range.value = "";
             selected = [r, c];
             address.textContent = ref(r, c);
             formula.value = raw(r, c);
@@ -281,6 +283,62 @@
     formula.addEventListener("change", () =>
       commit(...selected, formula.value),
     );
+    const range = document.createElement("input");
+    range.setAttribute("aria-label", "Cell range");
+    range.placeholder = "A1:B3";
+    range.size = 10;
+    range.maxLength = 20;
+    if (bind.supports("sum-range")) toolbar.append(range);
+    const gridCommands = [
+      ["insert-row", "Insert row above"],
+      ["insert-column", "Insert column left"],
+      ["delete-row", "Delete rows"],
+      ["delete-column", "Delete columns"],
+      ["sum-range", "Sum selected range"],
+    ];
+    function readSelection() {
+      try {
+        const parts = range.value.trim().split(":");
+        if (parts.length > 2) throw Error();
+        const [row, column] = range.value.trim()
+          ? parseRef(parts[0])
+          : selected;
+        const [endRow, endColumn] =
+          parts.length === 2 ? parseRef(parts[1]) : [row, column];
+        if (endRow < row || endColumn < column) throw Error();
+        return { row, column, endRow, endColumn };
+      } catch {
+        feedback.textContent = "Use an ordered range such as A1:B3.";
+        return null;
+      }
+    }
+    for (const [type, label] of gridCommands)
+      if (bind.supports(type))
+        btn(
+          label,
+          (selection) => {
+            try {
+              const { row, column } = selection;
+              const result = window.ozmaGridEdit(
+                { version: 1, rows, cols, cells },
+                { type, ...selection },
+              );
+              rows = result.rows;
+              cols = result.cols;
+              cells = result.cells;
+              selected = [Math.min(row, rows - 1), Math.min(column, cols - 1)];
+              range.value = "";
+              feedback.textContent = "";
+              change({ ...result, cells: cells.map((r) => r.slice()) });
+              render();
+            } catch {
+              feedback.textContent =
+                "Check the range, sheet size and destination cell.";
+            }
+          },
+          type,
+          readSelection,
+        );
     function applyContiguous(operation) {
       const [r, c] = selected;
       if (raw(r, c) !== "") return;

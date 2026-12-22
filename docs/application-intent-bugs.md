@@ -132,8 +132,13 @@ still need semantic bindings and cross-host qualification.
 Edition 2 covers bounded review, named text snapshots, selection formatting,
 range aggregates, slide management and shape stacking. Remaining shared gaps
 include live anchor remapping, attributed discussion, revision branching,
-multi-range selection, reference-aware row insertion, Office file interchange
+multi-range selection, cross-sheet references, Office XML file interchange
 and independent native editing parity. See the [outcome matrix](suite-layouts.md).
+Edition 3 shares range operations between browser and native adapters. Remaining
+gaps include live anchored threads, independently verified attribution, arbitrary
+multi-block formatting, tracked changes, multi-generation branching, automatic
+transport and presence. Restricted ODF and direct-successor merging currently
+operate on SDK widget models only.
 The SDK now owns structured editor proposals, journaled autosave and pinned
 document differences. Remaining gaps: multi-version offline convergence,
 interactive style and tree restructuring commands, unrestricted native

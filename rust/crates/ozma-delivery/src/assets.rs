@@ -26,6 +26,7 @@ const STYLES: &[&str] = &[
 const SCRIPTS: &[&str] = &[
     "offline.js",
     "forms.js",
+    "grid_ops.js",
     "sheets.js",
     "design.js",
     "drawio.js",
@@ -70,6 +71,7 @@ fn registry() -> &'static HashMap<String, (&'static str, Vec<u8>)> {
                 "design.css" => embedded!("design.css"), "draw.css" => embedded!("draw.css"),
                 "live.css" => embedded!("live.css"), "boards.css" => embedded!("boards.css"),
                 "ozagia.css" => embedded!("ozagia.css"), "offline.js" => embedded!("offline.js"),
+                "grid_ops.js" => embedded!("grid_ops.js"),
                 "forms.js" => embedded!("forms.js"), "sheets.js" => embedded!("sheets.js"),
                 "design.js" => embedded!("design.js"), "drawio.js" => embedded!("drawio.js"),
                 "lenses.js" => embedded!("lenses.js"), "draw.js" => embedded!("draw.js"),

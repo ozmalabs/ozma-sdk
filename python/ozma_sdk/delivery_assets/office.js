@@ -50,13 +50,25 @@
     "ul",
     "ol",
     "li",
+    "span",
   ]);
+  const alignments = new Set(["left", "center", "right"]);
+  const fonts = new Set(["Arial", "Georgia", "monospace"]);
+  const sizes = new Set(["12px", "16px", "24px", "32px"]);
   const serialize = (n) =>
     n.nodeType === Node.TEXT_NODE
       ? { text: n.nodeValue }
       : n.nodeType === Node.ELEMENT_NODE && allowed.has(n.tagName.toLowerCase())
         ? {
             tag: n.tagName.toLowerCase(),
+            ...(alignments.has(n.dataset.align)
+              ? { align: n.dataset.align }
+              : {}),
+            ...(fonts.has(n.dataset.font) ? { font: n.dataset.font } : {}),
+            ...(sizes.has(n.dataset.size) ? { size: n.dataset.size } : {}),
+            ...(/^[1-8]$/.test(n.dataset.indent || "")
+              ? { indent: n.dataset.indent }
+              : {}),
             children: Array.from(n.childNodes, serialize),
           }
         : null;
@@ -64,6 +76,22 @@
     if (typeof x?.text === "string") return document.createTextNode(x.text);
     if (!allowed.has(x?.tag)) return null;
     const n = E(x.tag);
+    if (alignments.has(x.align)) {
+      n.dataset.align = x.align;
+      n.style.textAlign = x.align;
+    }
+    if (fonts.has(x.font)) {
+      n.dataset.font = x.font;
+      n.style.fontFamily = x.font;
+    }
+    if (sizes.has(x.size)) {
+      n.dataset.size = x.size;
+      n.style.fontSize = x.size;
+    }
+    if (/^[1-8]$/.test(String(x.indent || ""))) {
+      n.dataset.indent = String(x.indent);
+      n.style.marginInlineStart = `${Number(x.indent) * 2}em`;
+    }
     for (const c of Array.isArray(x.children) ? x.children : []) {
       const child = build(c);
       if (child) n.append(child);
@@ -443,6 +471,52 @@
         }
         document.execCommand(command, false, value);
       };
+      const selectedBlock = () => {
+        const paper = area.querySelector(".oz-paper");
+        rememberSelection();
+        const node = savedRange?.commonAncestorContainer;
+        let block =
+          node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+        while (block && block.parentElement !== paper)
+          block = block.parentElement;
+        if (!paper || !node || !paper.contains(node)) return null;
+        if (!block || !block.matches("p,div,h1,h2,h3,ul,ol")) {
+          editSelection("formatBlock", "p");
+          rememberSelection();
+          const anchor = savedRange?.startContainer;
+          block =
+            anchor?.parentElement?.closest("p") || paper.querySelector("p");
+        }
+        return block && paper.contains(block) ? block : null;
+      };
+      const formatSelection = (key, value) => {
+        const paper = area.querySelector(".oz-paper");
+        if (!paper || !savedRange || savedRange.collapsed) return;
+        paper.focus();
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(savedRange);
+        const span = E("span");
+        span.dataset[key] = value;
+        if (key === "font") span.style.fontFamily = value;
+        if (key === "size") span.style.fontSize = value;
+        try {
+          savedRange.surroundContents(span);
+        } catch {
+          return;
+        }
+        paper.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      const paragraphFormat = (key, value) => {
+        const block = selectedBlock();
+        if (!block) return;
+        if (value === null) delete block.dataset[key];
+        else block.dataset[key] = value;
+        if (key === "align") block.style.textAlign = value || "";
+        if (key === "indent")
+          block.style.marginInlineStart = value ? `${Number(value) * 2}em` : "";
+        block.dispatchEvent(new Event("input", { bubbles: true }));
+      };
       for (const [id, command, value] of [
         ["bold", "bold"],
         ["italic", "italic"],
@@ -476,7 +550,9 @@
         apply({ type: "edit", id: view.selected, data: next });
         if (event.type === "restore") paint();
         inspect(
-          ["comment", "resolve"].includes(event.type) ? "comments" : "versions",
+          ["comment", "resolve", "reply"].includes(event.type)
+            ? "comments"
+            : "versions",
         );
       }
       function inspect(key) {
@@ -498,8 +574,29 @@
         for (const item of items.slice(0, 256)) {
           const row = E("div");
           row.append(
-            E("span", comments ? `“${item.quote}” — ${item.text}` : item.name),
+            E(
+              "span",
+              comments
+                ? `“${item.quote}” — ${item.author || "Unattributed"}: ${item.text}`
+                : item.name,
+            ),
           );
+          if (comments && Array.isArray(item.replies))
+            for (const reply of item.replies.slice(0, 256))
+              row.append(E("span", `${reply.author}: ${reply.text}`));
+          const op = comments ? "reply" : "compare";
+          if (admitted.has(op) && !item.resolved) {
+            const more = E("button", comments ? "Reply" : "Compare");
+            more.onclick = () => {
+              if (
+                selected !== view.selected ||
+                base !== JSON.stringify(view.data)
+              )
+                return inspect(key);
+              admitted.get(op)(item.id);
+            };
+            row.append(more);
+          }
           if (comments && item.resolved) row.append(E("span", "Resolved"));
           else {
             const button = E("button", comments ? "Resolve" : "Restore");
@@ -521,6 +618,35 @@
         }
       }
       const actions = {
+        "align-left": () => paragraphFormat("align", "left"),
+        "align-center": () => paragraphFormat("align", "center"),
+        "align-right": () => paragraphFormat("align", "right"),
+        "indent-paragraph": () => {
+          const block = selectedBlock();
+          if (block)
+            paragraphFormat(
+              "indent",
+              String(Math.min(8, Number(block.dataset.indent || 0) + 1)),
+            );
+        },
+        "outdent-paragraph": () => {
+          const block = selectedBlock();
+          if (block)
+            paragraphFormat(
+              "indent",
+              Number(block.dataset.indent || 0) > 1
+                ? String(Number(block.dataset.indent) - 1)
+                : null,
+            );
+        },
+        "font-family": () => {
+          const value = prompt("Font family (Arial, Georgia, or monospace)");
+          if (fonts.has(value)) formatSelection("font", value);
+        },
+        "font-size": () => {
+          const value = prompt("Font size (12, 16, 24, or 32 px)");
+          if (sizes.has(`${value}px`)) formatSelection("size", `${value}px`);
+        },
         "underline-selection": () => editSelection("underline"),
         "strike-selection": () => editSelection("strikeThrough"),
         "numbered-list": () => editSelection("insertOrderedList"),
@@ -532,7 +658,34 @@
             return;
           }
           const text = prompt("Comment");
-          if (text?.trim()) review({ type: "comment", quote, text });
+          if (text?.trim())
+            review({
+              type: "comment",
+              quote,
+              text,
+              author: api.plan.principal || "Guest",
+            });
+        },
+        reply: (id) => {
+          const text = prompt("Reply");
+          if (text?.trim())
+            review({
+              type: "reply",
+              id,
+              text,
+              author: api.plan.principal || "Guest",
+            });
+        },
+        compare: (id) => {
+          try {
+            const { before, after } = window.ozmaCompare(view.data, id);
+            reviewPanel.querySelector("pre")?.remove();
+            reviewPanel.append(
+              E("pre", `Earlier: ${before}\nCurrent: ${after}`),
+            );
+          } catch {
+            report("Cannot compare this version.");
+          }
         },
         "review-comments": () => inspect("comments"),
         "name-version": () => {
@@ -717,6 +870,7 @@
         const contextual = [
           ["Insert", [...family("insert"), ...family("aggregate")]],
           ["Slide Show", family("present")],
+          ["Grid", family("structure")],
           ["Slide", family("organize")],
           ["Arrange", family("arrange")],
           ["Review", family("review")],

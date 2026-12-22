@@ -6,12 +6,13 @@ from ozma_sdk.delivery_intent import DOCUMENTS, OPERATIONS, records, verify
 
 
 @pytest.mark.parametrize("kind", sorted(DOCUMENTS))
-def test_edition_two_operations_are_bound_to_unique_controls_and_tasks(kind):
+@pytest.mark.parametrize("edition", [2, 3])
+def test_operations_are_bound_to_unique_controls_and_tasks(kind, edition):
     app = {"id": kind, "kind": kind, "title": kind.title()}
-    app.update(records(app))
+    app.update(records(app, operations="v2" if edition == 2 else True))
 
     profile = app["intent"]["extensions"][OPERATIONS]
-    assert profile["edition"] == 2
+    assert profile["edition"] == edition
     operation_ids = [operation["id"] for operation in profile["operations"]]
     assert len(operation_ids) == len(set(operation_ids))
 

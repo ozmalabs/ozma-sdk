@@ -141,7 +141,12 @@
             task.operation === spec.operation &&
             task.revision === "1" &&
             task.confirmation ===
-              ["delete-slide", "restore-version"].includes(spec.operation) &&
+              [
+                "delete-slide",
+                "restore-version",
+                "delete-row",
+                "delete-column",
+              ].includes(spec.operation) &&
             task.permissions.length === 0 &&
             app.intent.tasks.some(
               (t) =>
@@ -163,12 +168,32 @@
         ).length === byOperation.size,
       );
     }
-    function bind(operation, callback) {
+    function bind(operation, callback, selection) {
       if (!operation || !profile) return callback;
       const spec = byOperation.get(operation);
       requireBinding(spec && typeof callback === "function");
       const invoke = (...args) => {
         if (callbacks.get(spec.id) !== invoke) return;
+        let question = `${spec.label}?`;
+        if (spec.subject === "cell-range") {
+          const range = selection();
+          if (!range) return;
+          const { row, column, endRow, endColumn } = range;
+          if (
+            ![row, column, endRow, endColumn].every(Number.isSafeInteger) ||
+            row < 0 ||
+            column < 0 ||
+            endRow < row ||
+            endColumn < column ||
+            endRow >= 500 ||
+            endColumn >= 100
+          )
+            return;
+          args = [Object.freeze({ row, column, endRow, endColumn })];
+          const [start, end] =
+            operation === "delete-row" ? [row, endRow] : [column, endColumn];
+          question = `${spec.label} ${start + 1}–${end + 1}?`;
+        }
         if (
           spec.family === "context" &&
           (args.length !== 1 || !Number.isSafeInteger(args[0]) || args[0] < 1)
@@ -179,7 +204,7 @@
           !window.confirm(
             spec.family === "context"
               ? `${spec.label} version #${args[0]}?`
-              : `${spec.label}?`,
+              : question,
           )
         )
           return;

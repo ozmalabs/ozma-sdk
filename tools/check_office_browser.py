@@ -141,6 +141,18 @@ def check(host):
                         "remove": "Delete slide",
                         "front": "Bring to front",
                         "back": "Send to back",
+                        "align-center": "Center",
+                        "align-right": "Align right",
+                        "align-left": "Align left",
+                        "font-size": "Font size",
+                        "font-family": "Font family",
+                        "indent-paragraph": "Indent",
+                        "outdent-paragraph": "Outdent",
+                        "sum-range": "Sum selected range",
+                        "insert-row": "Insert row above",
+                        "insert-column": "Insert column left",
+                        "delete-row": "Delete rows",
+                        "delete-column": "Delete columns",
                     }
                     if key in names:
                         page.get_by_role("button", name=names[key], exact=True).click()
@@ -193,6 +205,9 @@ def check(host):
             invoke("Review", "comment")
             panel = page.locator(".oz-review")
             expect(panel).to_contain_text("Comment " + mode)
+            page.once("dialog", lambda d: d.accept("Response " + mode))
+            panel.get_by_text("Reply", exact=True).click()
+            expect(panel).to_contain_text("alice: Response " + mode)
             panel.get_by_text("Resolve", exact=True).click()
             expect(panel.get_by_text("Resolved", exact=True).last).to_be_visible()
             page.once("dialog", lambda d: d.accept("Version " + mode))
@@ -204,10 +219,47 @@ def check(host):
             expect(paper).to_contain_text("changed after checkpoint")
             invoke("Review", "review")
             expect(panel).to_contain_text("Comment " + mode)
+            expect(panel).to_contain_text("alice: Response " + mode)
             invoke("History", "versions")
+            panel.get_by_text("Compare", exact=True).last.click()
+            expect(panel.locator("pre")).to_contain_text("changed after checkpoint")
             page.once("dialog", lambda d: d.accept())
             panel.get_by_text("Restore", exact=True).last.click()
             expect(paper).to_contain_text("format this")
+            for key, value, attr in [
+                ("font-family", "Georgia", "font"),
+                ("font-size", "24", "size"),
+            ]:
+                paper.press("Control+a")
+                page.once("dialog", lambda d, v=value: d.accept(v))
+                invoke(formatting, key)
+                expect(paper.locator(f"[data-{attr}]").first).to_contain_text(
+                    "format this"
+                )
+            for alignment in ("center", "right", "left"):
+                paper.press("Control+Home")
+                invoke(formatting, "align-" + alignment)
+                expect(
+                    paper.locator(f"[data-align={alignment}]").first
+                ).to_contain_text("format this")
+            paper.press("Control+Home")
+            invoke(formatting, "indent-paragraph")
+            expect(paper.locator("[data-indent]")).to_have_count(1)
+            paper.press("Control+Home")
+            invoke(formatting, "outdent-paragraph")
+            expect(paper.locator("[data-indent]")).to_have_count(0)
+            expect(page.locator(".oz-office-status")).to_have_text("Saved")
+            page.reload()
+            select("Writer")
+            expect(paper.locator("[data-font=Georgia]").first).to_contain_text(
+                "format this"
+            )
+            expect(paper.locator('[data-size="24px"]').first).to_contain_text(
+                "format this"
+            )
+            invoke("History", "versions")
+            page.once("dialog", lambda d: d.accept())
+            panel.get_by_text("Restore", exact=True).last.click()
             select("Sheets")
             a2 = page.get_by_label("Cell A2", exact=True)
             a2.fill("8")
@@ -235,6 +287,26 @@ def check(host):
             rows = page.locator(".ozs-grid tr").count()
             invoke("Insert", "row")
             expect(page.locator(".ozs-grid tr")).to_have_count(rows + 1)
+            selection = page.get_by_label("Cell range", exact=True)
+            result.fill("")
+            result.press("Enter")
+            selection.fill("A1:A2")
+            invoke("Grid", "sum-range")
+            expect(result).to_have_value("51")
+            selection.fill("A2")
+            invoke("Grid", "insert-row")
+            expect(page.get_by_label("Cell A4", exact=True)).to_have_value("51")
+            selection.fill("A1")
+            invoke("Grid", "insert-column")
+            expect(page.get_by_label("Cell B4", exact=True)).to_have_value("51")
+            selection.fill("A1")
+            page.once("dialog", lambda d: d.accept())
+            invoke("Grid", "delete-column")
+            expect(page.get_by_label("Cell A4", exact=True)).to_have_value("51")
+            selection.fill("A2")
+            page.once("dialog", lambda d: d.accept())
+            invoke("Grid", "delete-row")
+            expect(result).to_have_value("51")
             select("Slides")
             before = page.get_by_label("Slide title", exact=True).input_value()
             invoke("Home" if mode == "office" else "Insert", "slide")

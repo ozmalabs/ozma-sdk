@@ -145,13 +145,13 @@ pub fn verify(app: &Value) -> Result<(), String> {
         Some("workspace") => parent(app)?,
         Some("document") => {
             let surface = app["surface"].as_str().ok_or("missing surface")?;
-            let vocabulary = if app["intent"]["extensions"]["org.ozma.document-operations/1"]
-                .get("edition")
-                .is_some()
+            let vocabulary = match app["intent"]["extensions"]["org.ozma.document-operations/1"]
+                ["edition"]
+                .as_u64()
             {
-                "documents"
-            } else {
-                "previousDocuments"
+                Some(3) => "documents",
+                Some(2) => "secondDocuments",
+                _ => "previousDocuments",
             };
             let mut doc = templates()[vocabulary]
                 .get(surface)

@@ -760,7 +760,37 @@ EXTENDED_OPERATIONS = {
 }
 
 
-def document_operations(adapter, groups, extended=True):
+SELECTION_OPERATIONS = {
+    "writer": [
+        (key, label, "paragraph", "paragraph-selection", key)
+        for key, label in [
+            ("align-left", "Align left"),
+            ("align-center", "Center"),
+            ("align-right", "Align right"),
+            ("indent-paragraph", "Indent"),
+            ("outdent-paragraph", "Outdent"),
+        ]
+    ]
+    + [
+        ("font-family", "Font family", "font", "text-selection", "font-family"),
+        ("font-size", "Font size", "font", "text-selection", "font-size"),
+        ("reply", "Reply", "context", "comment", "reply"),
+        ("compare", "Compare", "context", "named-version", "compare"),
+    ],
+    "sheets": [
+        (key, label, "structure", "cell-range", key)
+        for key, label in [
+            ("insert-row", "Insert row above"),
+            ("insert-column", "Insert column left"),
+            ("delete-row", "Delete rows"),
+            ("delete-column", "Delete columns"),
+            ("sum-range", "Sum selected range"),
+        ]
+    ],
+}
+
+
+def document_operations(adapter, groups, extended=True, selection=True):
     """Semantic command families, independent of the host's layout preference."""
     families = {
         "bold": "font",
@@ -775,7 +805,7 @@ def document_operations(adapter, groups, extended=True):
     if extended:
         entries.extend(EXTENDED_OPERATIONS.get(adapter, ()))
     return {
-        **({"edition": 2} if extended else {}),
+        **({"edition": 3 if selection else 2} if extended else {}),
         "families": {
             c["id"]: families.get(c["id"], "file")
             for g in groups
@@ -784,6 +814,7 @@ def document_operations(adapter, groups, extended=True):
         "operations": [
             dict(id=k, label=label, family=family, subject=subject, operation=op)
             for k, label, family, subject, op in entries
+            + (SELECTION_OPERATIONS.get(adapter, []) if selection and extended else [])
         ],
     }
 
@@ -797,7 +828,8 @@ def bind_operations(application, intent, profile):
             revision="1",
             operation=op["operation"],
             permissions=[],
-            confirmation=op["operation"] in ("delete-slide", "restore-version"),
+            confirmation=op["operation"]
+            in ("delete-slide", "restore-version", "delete-row", "delete-column"),
         )
         intent["tasks"].append(
             dict(
@@ -815,6 +847,13 @@ def bind_operations(application, intent, profile):
                 **(
                     {"arguments": [{"name": "id", "type": "integer"}]}
                     if op["family"] == "context"
+                    else {
+                        "arguments": [
+                            {"name": name, "type": "integer"}
+                            for name in ("row", "column", "endRow", "endColumn")
+                        ]
+                    }
+                    if op["subject"] == "cell-range"
                     else {}
                 ),
                 activation="discrete",
@@ -867,7 +906,7 @@ def records(
         base = {"manifest": base, "commands": groups}
         if operations:
             base["operations"] = document_operations(
-                adapter, groups, operations != "v1"
+                adapter, groups, operations != "v1", operations != "v2"
             )
         if workspace:
             base["workspace"] = WORKSPACE
@@ -1036,6 +1075,9 @@ def verify(app):
             else "v1"
             if isinstance(extensions[OPERATIONS], dict)
             and "edition" not in extensions[OPERATIONS]
+            else "v2"
+            if isinstance(extensions[OPERATIONS], dict)
+            and extensions[OPERATIONS].get("edition") == 2
             else True
         ),
         workspace=WORKSPACE in extensions,
