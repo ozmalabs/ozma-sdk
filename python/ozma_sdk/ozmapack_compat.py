@@ -72,7 +72,7 @@ def inspect(pack, expected, ecosystem):
                 declarations=declarations, disposition='inventory-only', grants=[])
 
 
-def capture(root, destination, ecosystem):
+def capture(root, destination, ecosystem, *, expected_name=None):
     root = Path(root).resolve(strict=True)
     dest = Path(destination)
     if dest.resolve().is_relative_to(root):
@@ -82,6 +82,8 @@ def capture(root, destination, ecosystem):
         backup(root, stage)
         with Package.open(stage) as pack:
             result = inspect(pack, pack.head, ecosystem)
+            if expected_name is not None and result['source_name'] != expected_name:
+                raise ValueError('application identity mismatch')
         os.link(stage, dest)
     return result
 
