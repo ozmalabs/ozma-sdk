@@ -34,9 +34,8 @@ subset; complex controls may have only a role or an unsupported diagnostic.
 returns an owned GTK4 root. Destroy top-level windows and release the returned
 reference with `g_object_unref`. `ozmaQtRender(records, dispatch)` in
 `qt_render.h` returns a caller-owned Qt5 root. Both take the complete JSON
-record pair. Rust reconstructs the inspection records and checks every field.
-Additional Python task bindings are outside this native profile. Authenticate
-the source independently.
+record pair. Rust reconstructs the inspection records and supported task
+bindings and checks every field. Authenticate the source independently.
 
 A supplied callback receives the ID, event (`activate`, `toggle`, `submit`)
 and a string (empty, `true` or `false`, or submitted entry text). GTK also
@@ -45,3 +44,39 @@ alive until widget disposal. Treat events as untrusted input. The host must
 check revision, principal, permission and confirmation before effects. Do not
 log submitted text. `make check` compares a Qt → GTK → Qt round trip and checks
 exactly one button notification at each destination.
+
+## In-place updates and dispatch
+
+On the UI thread call `ozma_gtk_update(root, before, after, &error)` or
+`ozmaQtUpdate(root, before, after)`. Both inputs are complete validated records
+for the same application. The current widget inventory must match `before`.
+Updates patch captions, placeholders, sensitivity and visibility in place.
+Changed membership, order or widget types require a fresh render. Keep the
+authorized binding set and current revision in the host; neither can be
+recovered by scraping controls. Avoid reentrant widget changes during an update.
+
+`ozma_gtk_watch(root, app_id, callback, data)` coalesces GTK notifications.
+Call it with a null callback to detach. `ozmaQtWatch(root, appId, callback)`
+returns a root-owned filter that can be deleted to detach. Watchers compare
+inspection snapshots on the UI loop. Reattach after structural changes. They
+do not log every transient event. Capture the initial snapshot separately.
+
+The C ABI in `ozma_widget.h` supports these operations:
+
+* `ozma_widget_bind(records, policy)` accepts a JSON map from widget ID to
+  the same contract, revision, operation, permissions and confirmation fields
+  as the Python compiler. Hidden or disabled controls receive no binding.
+* `ozma_widget_difference(before, after)` and `ozma_widget_apply(before, frame)`
+  exchange `org.ozma.widget-stream/1` with Python. Use the string `null` as
+  the initial base. A null result indicates refusal; request a fresh snapshot.
+* `ozma_widget_propose(records, event)` checks `{id, event, value, revision}`
+  against the bound control. Supply the current record revision. Use empty text
+  for activation, `true` or `false` strings for toggles, and text for submit.
+  `ozma_widget_dispatch(records, event, owner, data)` delivers the validated
+  proposal to a trusted owner and returns 1 only for explicit owner success.
+  The owner must check grants, confirmation and current revision and provide
+  idempotency. Treat proposals as sensitive. Do not throw across the C ABI.
+
+Release returned C ABI strings with `ozma_widget_free`. The GTK convenience
+capture functions return `g_free` strings instead. `make check` verifies native
+updates, selection preservation, watcher delivery and Python/Rust delta exchange.

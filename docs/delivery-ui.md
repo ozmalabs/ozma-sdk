@@ -1289,6 +1289,40 @@ or denied credential stops selection. After an uncertain mutation, reconciliatio
 uses lookup of the original descriptor. No automatic second submission is sent
 by the routing layer. Keep the provider credentials and TLS roots private.
 
+### Approved return to a preferred site
+
+The Python `RoutedLedger` accepts `policy='sticky'` (default) or `'preferred'`
+to retry sites in configuration order, and `cooldown=0..300` seconds to defer
+failed capability probes. Authorization failures stop selection. The Rust
+dispatcher continues to use the configured site order.
+
+For opt-in failback prepare a private preferred-site configuration with the
+same installation, pin and capacity, the **next** epoch, the preferred site's
+own owner ID as both `owner` and `failover.expectedOwner`, and a compatible
+credential ledger. Add this field, substituting the current owner ID:
+
+```json
+{"failback":{"enabled":true,"predecessor":"CURRENT_OWNER_ID","healthyPolls":5}}
+```
+
+Review the file and supply the approved SHA-256 of its exact bytes:
+
+```sh
+python3 -m ozma_sdk.provider_failback preferred.json --approve "$DIGEST" \
+  --binary /usr/bin/ozma-delivery --port 18771
+```
+
+The coordinator requires 3–60 consecutive readiness checks, a live leased
+predecessor and unchanged operator approval. It checks the local executable,
+loopback port and ledger credentials. These checks do not prove proxy reachability
+or guarantee a successful child launch. The transfer compares both state and
+liveness revisions in one transaction, fences the predecessor, retains receipts
+and starts the preferred site's supervisor. Use a service manager. If startup
+fails after transfer, inspect authoritative state and restart the winning site
+at its committed epoch. A missing predecessor lease calls for the separate
+failover protocol. A digest is a change detector; local operator authorization
+is still required. This is a single approved transition, with no failback loop.
+
 ### Linux device qualification
 
 Use an existing private test directory on the device's target filesystem:

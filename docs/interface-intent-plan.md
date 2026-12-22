@@ -75,8 +75,9 @@ authenticated channel. For automatic remounting, pass frames to
 `widget_destination.Destination(toolkit, app_id, mount=swap, dispatch_factory=bind,
 preserve=['name']).receive` on the destination UI thread. `swap(old, new)` owns
 the container and old-root disposal; `bind(records)` supplies a trusted dispatch
-function. Each valid frame rebuilds the destination tree. Previous callbacks
-are fenced after the swap. Preserve only stable, explicitly trusted entry or
+function. Compatible metadata frames update existing controls in place. Changed
+structure or task declarations require a new tree. Previous callbacks are
+fenced after the swap. Preserve only stable, explicitly trusted entry or
 toggle names within the same principal. Leave `preserve` empty for private fields.
 Keep task policies local and approved. A matching revision checks consistency,
 not publisher identity. Only pass a trusted dispatch function. The helper calls
@@ -108,8 +109,44 @@ bounded, versioned `table` (columns/rows), `tree` (nested nodes), `menu`
 italic flags) models. Supply a nonnegative integer `revision`. Menu callbacks
 receive `(revision, item_id)` for the owner to authorize. These models require
 explicitly provided data; toolkit observation does not scrape document text,
-table cells or tree members. Editable models, arbitrary rich formatting and
-native C/C++ data-model translation remain open.
+table cells or tree members. Arbitrary rich formatting and native C/C++
+data-model translation remain open.
+
+### Editing and multi-document recovery
+
+`widget_edit.editable_table(model, toolkit, emit)` presents editable cells.
+GTK Commit and Qt Ctrl+Return emit a proposal. Apply only through a trusted
+owner. `propose_edit(model, proposal, authorize)` validates the exact model
+revision, builds a reversible OzmaDelta change and requires an explicit `True`.
+Supported edits are `cell`, `rename`, `move` (with the prior parent in `before`),
+`replace_run` and `insert_paragraph`. Re-render with the committed model before
+more edits. Tree and document operations are programmatic; the generic viewers
+remain read-only.
+
+```python
+from ozma_sdk.widget_archive import DocumentStore
+
+with DocumentStore(source_db, principal, app_id) as source:
+    version = source.save('orders', table, expected_version=0)
+    version = source.edit('orders', proposal, version, authorize_edit)
+    pin = source.export(image, authorize=may_export,
+                        active_navigation={'document': 'orders'})
+with DocumentStore(target_db, principal, app_id) as target:
+    target.import_archive(image, pin=pin, authorize=may_import,
+                          expected_versions={'orders': 0})
+```
+
+Use dedicated trusted directories. The private SQLite database and read-only
+OzmaPack image contain plaintext documents. Verify the pin independently and
+transport over an authorized channel. Recheck local identity and policy before
+passing the boolean export/import decisions. The edit callback receives
+principal, app ID, document ID and change request. Archives carry up to 128
+documents within a 2 MiB payload. Navigation uses `route`, `document` and
+`selection` IDs. Restore requires exact destination versions for all incoming
+documents. Existing documents accept identical replay or a single successor
+whose predecessor digest matches. A conflict aborts the batch. For missed
+versions, restore to a separate database and reconcile explicitly. This is
+operator-mediated exchange; it does not transfer credentials or auto-merge.
 
 **Remaining gates:**
 

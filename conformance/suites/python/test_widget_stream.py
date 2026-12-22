@@ -215,12 +215,26 @@ if __name__ == "__main__":
         old.findChild(Q.QLineEdit, "name").setText("local")
     receiver.receive(frames[1])
     assert receiver.records == result
+    assert receiver.root is old
     if sys.argv[1] == "gtk":
         old.get_last_child().emit("clicked")
         assert receiver.root.get_first_child().get_next_sibling().get_text() == "local"
     else:
         old.findChild(Q.QPushButton, "save").click()
         assert receiver.root.findChild(Q.QLineEdit, "name").text() == "local"
-    assert events == [("save", None)]
+    assert events == [("save", None)] * 2
+    nodes = result["intent"]["extensions"][PROFILE]["nodes"]
+    observer = Observer(
+        lambda: compile_tree("editor", nodes + [dict(nodes[1], id="footer")], bindings),
+        receiver.receive,
+    )
+    observer.previous = result
+    observer.tick()
+    assert receiver.root is not old
+    if sys.argv[1] == "gtk":
+        old.get_last_child().emit("clicked")
+    else:
+        old.findChild(Q.QPushButton, "save").click()
+    assert events == [("save", None)] * 2
     assert result["intent"]["extensions"][PROFILE]["nodes"][1]["label"] == "Updated"
     print(json.dumps(base))

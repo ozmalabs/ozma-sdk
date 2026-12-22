@@ -128,7 +128,9 @@ def compile_tree(app_id, nodes, bindings=None):
         ):
             raise ValueError("invalid task policy")
         if not active[key]:
-            issues.append(dict(id=key, reason="inactive"))
+            # Inactive controls carry no task or permissions. Keep this
+            # representation reconstructible from the admitted records alone.
+            issues.append(dict(id=key, reason="unbound"))
             continue
         target = "invoke." + key
         tasks[target] = spec

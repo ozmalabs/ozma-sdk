@@ -21,4 +21,5 @@ check: all
 	GTK_A11Y=none GDK_DEBUG=gl-disable xvfb-run -a $(OUT)/gtk-render <$(OUT)/qt-records.json >$(OUT)/gtk-roundtrip.json
 	QT_QPA_PLATFORM=offscreen $(OUT)/qt-render <$(OUT)/gtk-roundtrip.json >$(OUT)/qt-roundtrip.json
 	cmp $(OUT)/qt-records.json $(OUT)/qt-roundtrip.json
+	PYTHONPATH=../../python python3 check_stream.py $(OUT)
 	PYTHONPATH=../../python python3 -c 'import json;from ozma_sdk.widget_intent import validate_records; validate_records(json.load(open("$(OUT)/gtk-records.json")))'

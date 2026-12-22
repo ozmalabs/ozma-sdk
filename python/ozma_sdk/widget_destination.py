@@ -15,6 +15,7 @@ class Destination:
         self.root = None
         self.generation = 0
         self.busy = False
+        self.handler = None
 
     def receive(self, frame):
         if self.busy:
@@ -24,25 +25,90 @@ class Destination:
             records = apply(self.records, frame)
             if records["application"]["app_id"] != self.app_id:
                 raise ValueError("wrong application")
-            generation = self.generation + 1
             handler = self.factory(records) if self.factory else None
+            if self.root is not None and self._patch(records):
+                self.handler = handler
+                self.records = records
+                return
+            generation = self.generation + 1
 
             def dispatch(key, value):
-                if not self.busy and generation == self.generation and handler:
+                if not self.busy and generation == self.generation and self.handler:
                     try:
-                        return handler(key, value)
+                        return self.handler(key, value)
                     except PermissionError:
                         return None
 
-            root = self.toolkit.render(records, dispatch=dispatch if handler else None)
+            root = self.toolkit.render(
+                records, dispatch=dispatch if self.factory else None
+            )
             if self.root is not None and self.allowed:
                 self._preserve(root, records)
             self.mount(self.root, root)
             self.root = root
+            self.handler = handler
             self.records = records
             self.generation = generation
         finally:
             self.busy = False
+
+    def _patch(self, records):
+        old = self.records["intent"]
+        new = records["intent"]
+        before = old["extensions"][PROFILE]["nodes"]
+        after = new["extensions"][PROFILE]["nodes"]
+        if (
+            len(before) != len(after)
+            or old["controls"] != new["controls"]
+            or self.records["application"]["tasks"] != records["application"]["tasks"]
+        ):
+            return False
+        gtk = hasattr(self.root, "get_first_child")
+        widgets = {}
+        stack = [self.root]
+        while stack:
+            w = stack.pop()
+            name = w.get_name() if gtk else w.objectName()
+            widgets[name] = w
+            if gtk:
+                child = w.get_first_child()
+                while child:
+                    stack.append(child)
+                    child = child.get_next_sibling()
+            else:
+                stack.extend(
+                    c
+                    for c in w.children()
+                    if hasattr(c, "isWidgetType") and c.isWidgetType()
+                )
+        changes = []
+        for a, b in zip(before, after):
+            if any(a[k] != b[k] for k in ("id", "role", "parent")):
+                return False
+            if a == b:
+                continue
+            w = widgets.get(b["id"])
+            role = b["role"]
+            if w is None:
+                return False
+            if a["label"] != b["label"]:
+                setters = {
+                    "label": ("set_text", "setText"),
+                    "button": ("set_label", "setText"),
+                    "toggle": ("set_label", "setText"),
+                    "window": ("set_title", "setWindowTitle"),
+                    "text-input": ("set_placeholder_text", "setPlaceholderText"),
+                }
+                if role not in setters:
+                    return False
+                changes.append((getattr(w, setters[role][0 if gtk else 1]), b["label"]))
+            if a["enabled"] != b["enabled"]:
+                changes.append((w.set_sensitive if gtk else w.setEnabled, b["enabled"]))
+            if a["visible"] != b["visible"]:
+                changes.append((w.set_visible if gtk else w.setVisible, b["visible"]))
+        for setter, value in changes:
+            setter(value)
+        return True
 
     def _preserve(self, root, records):
         def entries(tree, document):
