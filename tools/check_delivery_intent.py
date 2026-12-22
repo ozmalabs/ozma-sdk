@@ -371,7 +371,17 @@ def check(root, url, out):
             dispatch(
                 dict(type="rename", id=changes[-1]["selected"], name="Created in GTK")
             )
-            buttons["commit"].emit("clicked")
+            assert not buttons['commit'].get_visible()
+            loop=GLib.MainLoop()
+            def check_saved():
+                if writes:
+                    loop.quit()
+                    return False
+                return True
+            GLib.timeout_add(25,check_saved)
+            deadline=GLib.timeout_add_seconds(5,loop.quit)
+            loop.run()
+            if writes:GLib.source_remove(deadline)
             assert (
                 writes == [before["version"] + 1]
                 and header.status.get_text() == "Saved"

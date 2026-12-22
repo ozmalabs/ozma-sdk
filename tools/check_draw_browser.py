@@ -53,7 +53,7 @@ def check(host):
         page.mouse.up()
         expect(edge).not_to_have_attribute("d", before)
 
-        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.locator('.oz-office-status')).to_have_text('Saved')
         page.reload()
         page.locator("aside").get_by_text("OzmaDraw", exact=True).click()
         expect(page.locator("[data-node]")).to_have_count(2)

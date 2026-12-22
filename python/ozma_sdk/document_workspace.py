@@ -119,10 +119,25 @@ def document_controls(app, raw, save, confirm, changed):
     """
     from .command_bar import build
     from .delivery_intent import resolve_commands
+    from gi.repository import GLib
 
     machine = Workspace()
+    timer = None
+
+    def autosave():
+        nonlocal timer
+        timer = None
+        commit()
+        return False
 
     def render(view):
+        nonlocal timer
+        if timer is not None:
+            GLib.source_remove(timer)
+            timer = None
+        if view['saveAfter'] is not None:
+            timer = GLib.timeout_add(view['saveAfter'], autosave)
+        buttons['commit'].set_visible(view['failed'] and not view['conflict'])
         buttons["commit"].set_sensitive(view["ticket"] is None)
         buttons["delete"].set_sensitive(view["selected"] is not None)
         buttons["undo"].set_sensitive(view["canUndo"])
@@ -138,6 +153,9 @@ def document_controls(app, raw, save, confirm, changed):
         return view
 
     def commit():
+        current=machine.dispatch({'type':'snapshot'})
+        if not current['dirty'] or current['conflict'] or current['ticket'] is not None:
+            return
         pending = dispatch({"type": "save"})
 
         def complete(ok, conflict=False):

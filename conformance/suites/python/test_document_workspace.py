@@ -30,6 +30,18 @@ def test_document_transitions():
     const assert=require('node:assert/strict');
     require(process.argv[1]);
     const run=createOzmaWorkspace();
+    let clock=1000;
+    Date.now=()=>clock;
+    const continuous=createOzmaWorkspace();
+    const id=continuous({type:'load',title:'Continuous'}).selected;
+    for(let i=0;i<=10;i++) {
+      clock=1000+i*500;
+      assert.equal(continuous({type:'edit',id,data:i}).saveAfter,Math.min(600,6000-clock));
+    }
+    const write=continuous({type:'save'});
+    assert.equal(write.saveAfter,null);
+    continuous({type:'receipt',ticket:write.ticket,ok:false,conflict:true});
+    assert.equal(continuous({type:'edit',id,data:11}).saveAfter,null);
     assert.throws(()=>run({type:'load',raw:'{}'}));
     const first=run({type:'load',raw:'',title:'Test'}).selected;
     run({type:'edit',id:first,data:'early'});

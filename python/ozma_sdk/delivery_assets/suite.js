@@ -51,6 +51,7 @@
     state.appId = plan.app.id;
     state.generation++;
     state.pending = null;
+    state.documentFlush = null;
     state.loadError = null;
     state.value = "";
     state.version = 0;
@@ -126,11 +127,20 @@
     renderApp(content);
   }
   async function openApp(id, offset = state.plan?.offset || 0) {
-    if (state.loading || state.saving) return;
+    if (state.loading || (state.saving && !state.documentFlush)) return;
     const pane = document.querySelector(".oz-draw-pane");
     if (typeof pane?.canLeave === "function" && !(await pane.canLeave()))
       return;
-    if (state.pending && !(await state.pending())) return;
+    if (state.documentFlush) {
+      state.loading = true;
+      root.inert = true;
+      try {
+        if (!(await state.documentFlush())) return;
+      } finally {
+        state.loading = false;
+        root.inert = false;
+      }
+    } else if (state.pending && !(await state.pending())) return;
     state.loading = true;
     root.inert = true;
     const url = new URL("/plan", location.origin);
@@ -309,9 +319,12 @@
           throw new Error(state.loadError || "State unavailable");
         return state.value || "";
       },
-      async dirty() {
-        if (generation === state.generation)
-          state.pending = async () => confirm("Discard unsaved changes?");
+      reload() {
+        if (generation === state.generation) openApp(state.appId);
+      },
+      pending(flush) {
+        if (generation !== state.generation) return;
+        state.documentFlush = flush;
       },
       async save(value) {
         if (generation !== state.generation || state.saving)
@@ -753,8 +766,16 @@
       out,
     );
   }
+  function flushDocument() {
+    state.documentFlush?.();
+  }
+  window.addEventListener("online", flushDocument);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flushDocument();
+  });
   window.addEventListener("beforeunload", (e) => {
-    if (state.pending || state.saving) {
+    if (state.documentFlush || state.pending || state.saving) {
+      flushDocument();
       e.preventDefault();
       e.returnValue = "";
     }

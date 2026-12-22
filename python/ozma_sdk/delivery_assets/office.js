@@ -121,10 +121,38 @@
     const selected = () => view.documents.find((d) => d.id === view.selected);
     const handlers = new Map();
     const action = (id, fn) => handlers.set(id, fn);
+    let timer, inFlight;
+    async function flush() {
+      if (!ready || failed || !wrap.isConnected) return false;
+      clearTimeout(timer);
+      while (view.dirty) {
+        if (view.conflict) return false;
+        if (!inFlight) {
+          const { ticket, payload } = apply({ type: "save" });
+          inFlight = api
+            .save(payload)
+            .catch(() => ({ ok: false }))
+            .then((result) => {
+              inFlight = null;
+              apply({ type: "receipt", ticket, ...result });
+              return result.ok;
+            });
+        }
+        if (!(await inFlight)) return false;
+        clearTimeout(timer);
+      }
+      return true;
+    }
     const apply = (event) => {
       view = dispatch(event);
       status.textContent = view.status;
-      if (view.dirty) api.dirty?.();
+      status.classList.toggle("oz-bad", view.failed);
+      clearTimeout(timer);
+      if (view.saveAfter !== null) timer = setTimeout(flush, view.saveAfter);
+      api.pending(view.dirty ? flush : null);
+      save.hidden = !view.failed || view.conflict;
+      recovery.hidden = !view.failed;
+      discard.hidden = !view.failed;
       save.disabled = view.ticket !== null;
       buttons.get("undo").disabled = !view.canUndo;
       buttons.get("redo").disabled = !view.canRedo;
@@ -248,18 +276,11 @@
       area.querySelector(".oz-paper")?.focus();
     });
     action("import", () => importer.click());
-    action("commit", async () => {
-      if (!ready || failed || view.ticket !== null) return;
-      status.classList.remove("oz-bad");
-      const { ticket, payload } = apply({ type: "save" });
-      const result = await api.save(payload);
-      apply({ type: "receipt", ticket, ...result });
-      status.classList.toggle("oz-bad", !result.ok);
-    });
+    action("commit", flush);
     wrap.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        save.click();
+        flush();
       }
     });
     action("rename", () => {
@@ -361,7 +382,36 @@
       return;
     }
     const save = buttons.get("commit");
+    save.hidden = true;
+    save.setAttribute("aria-label", "Retry save");
     save.className = "oz-office-save";
+    const recovery = E("button", "Download unsaved documents");
+    const discard = E("button", "Discard and reload");
+    recovery.hidden = discard.hidden = true;
+    recovery.onclick = () => {
+      const a = E("a");
+      a.href = URL.createObjectURL(
+        new Blob([dispatch({ type: "export" }).payload], {
+          type: "application/json",
+        }),
+      );
+      a.download = `${kind}-recovery.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    discard.onclick = () => {
+      if (
+        !view.failed ||
+        !confirm(
+          "Discard all unsaved changes in this application and reload the server version?",
+        )
+      )
+        return;
+      clearTimeout(timer);
+      api.pending(null);
+      api.reload();
+    };
+    bar.append(recovery, discard);
     tools.addEventListener("mousedown", (e) => e.preventDefault());
     bar.append(panel, tools);
     try {

@@ -8,9 +8,13 @@ function createOzmaWorkspace() {
     saved = 0;
   let pending = null,
     ticket = 0,
-    failure = "";
+    failure = "",
+    firstEdit = null,
+    due = null,
+    conflict = false;
   const journal = [];
-  let units = 0, selectionEpoch = 0;
+  let units = 0,
+    selectionEpoch = 0;
   const entry = (name, data) => ({ id: `doc-${++next}`, name, data });
   const current = () => docs.find((d) => d.id === selected);
   function discard(i) {
@@ -39,6 +43,8 @@ function createOzmaWorkspace() {
   return function dispatch(e) {
     if (!docs && e.type !== "load") throw new Error("Workspace not loaded");
     const doc = docs && current();
+    const before = changes;
+    const now = Date.now();
     let payload;
     switch (e.type) {
       case "load": {
@@ -116,22 +122,31 @@ function createOzmaWorkspace() {
         changes++;
         break;
       }
+      case "export":
+        payload = JSON.stringify({
+          files: docs.map(({ name, data }) => ({ name, data })),
+        });
+        break;
       case "save":
         if (pending) throw new Error("Save already pending");
         payload = JSON.stringify({
           files: docs.map(({ name, data }) => ({ name, data })),
         });
         pending = { ticket: ++ticket, changes };
+        firstEdit = due = null;
         failure = "";
         break;
       case "receipt":
         if (!pending || pending.ticket !== e.ticket)
           throw new Error("Stale save receipt");
+        conflict = !e.ok && !!e.conflict;
         if (e.ok === true) saved = pending.changes;
-        else
-          failure = e.conflict
+        else {
+          firstEdit = due = null;
+          failure = conflict
             ? "Conflict — changes retained"
-            : "Save failed — changes retained";
+            : "Save failed — changes retained in this window";
+        }
         pending = null;
         break;
       case "snapshot":
@@ -140,12 +155,21 @@ function createOzmaWorkspace() {
         throw new Error("Unsupported workspace event");
     }
     const dirty = changes !== saved;
+    // Coalesce bursts, but keep making progress during continuous editing.
+    // On failure only a fresh edit, explicit retry or reconnect may restart I/O.
+    if (before !== changes && !conflict) {
+      firstEdit ??= now;
+      due = Math.min(firstEdit + 5000, now + 600);
+    }
     return {
       documents: docs.map(({ id, name }) => ({ id, name })),
       selected,
       generation: changes + selectionEpoch,
       data: current()?.data ?? null,
       dirty,
+      conflict,
+      failed: !!failure,
+      saveAfter: pending || due === null ? null : Math.max(0, due - now),
       ticket: pending?.ticket ?? null,
       payload,
       canUndo: history("undo") >= 0,
