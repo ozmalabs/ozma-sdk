@@ -657,7 +657,8 @@ def test_delegated_peer(tmp_path, native):
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_routed_workspace(tmp_path, native):
+@pytest.mark.parametrize("native_consumer", [False, True])
+def test_routed_workspace(tmp_path, native, native_consumer):
     from ozma_sdk.workspace_access import issue, revoke
 
     local, remote = tmp_path / "consumer", tmp_path / "owner"
@@ -713,13 +714,35 @@ def test_routed_workspace(tmp_path, native):
             [route, route],
             [dict(route, pin="old")],
             [dict(route, origin="http://example.org")],
+            [dict(route, origin="https://user@example.org")],
+            [dict(route, origin=origin + "/path")],
+            [dict(route, maxBytes=0)],
         ]:
             configure(invalid)
             with pytest.raises(ValueError):
                 Host(local, 0, workspace_routes=config)
+            if native_consumer and os.getenv("OZMA_NATIVE_DELIVERY"):
+                result = subprocess.run(
+                    [
+                        os.environ["OZMA_NATIVE_DELIVERY"],
+                        local,
+                        "0",
+                        "--workspace-routes",
+                        config,
+                    ],
+                    capture_output=True,
+                    timeout=4,
+                )
+                assert result.returncode == 2 and token.encode() not in result.stderr
+        configure([dict(route, maxBytes=32)])
+        with serve(local, native_consumer, workspace_routes=config) as limited:
+            assert (
+                call(limited, "/plan?app=project", "alice")["readings"][1]["value"]
+                is None
+            )
         configure([route])
         save(owner, 3)
-        with serve(local, False, workspace_routes=config) as consumer:
+        with serve(local, native_consumer, workspace_routes=config) as consumer:
             save(consumer, 1)
             path = "/plan?app=project&surface=overview"
             plan = call(consumer, path, "alice")
@@ -748,7 +771,7 @@ def test_routed_workspace(tmp_path, native):
             denied = call(consumer, compact + updated["cursor"], "alice")
             assert denied["readings"][1]["value"] is None
             assert denied["readings"][0]["source"] == "budget"
-        with serve(local, False) as consumer:
+        with serve(local, native_consumer) as consumer:
             assert call(consumer, path, "alice")["readings"][1]["value"] == 1
 
 
@@ -1007,7 +1030,7 @@ def test_surface_contract(role):
 
 @contextmanager
 def serve(root, native, **options):
-    with Host(root, 0, **options) as h:
+    with Host(root, 0, **({} if native else options)) as h:
         if not native:
             thread = threading.Thread(target=h.serve_forever)
             thread.start()
@@ -1020,7 +1043,12 @@ def serve(root, native, **options):
     binary = os.environ.get("OZMA_NATIVE_DELIVERY")
     if not binary:
         pytest.skip("OZMA_NATIVE_DELIVERY required")
-    with subprocess.Popen([binary, root, "0"], stdout=subprocess.PIPE) as proc:
+    extra = (
+        ["--workspace-routes", options["workspace_routes"]]
+        if "workspace_routes" in options
+        else []
+    )
+    with subprocess.Popen([binary, root, "0", *extra], stdout=subprocess.PIPE) as proc:
         try:
             url = json.loads(proc.stdout.readline())["url"]
             yield SimpleNamespace(root=root, server_port=urlsplit(url).port)

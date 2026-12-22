@@ -3,6 +3,7 @@ mod admin_view;
 mod api;
 mod assets;
 mod pack;
+mod routes;
 mod state;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -323,8 +324,8 @@ async fn process(
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() != 3 {
-        eprintln!("usage: ozma-delivery ROOT PORT");
+    if args.len() != 3 && !(args.len() == 5 && args[3] == "--workspace-routes") {
+        eprintln!("usage: ozma-delivery ROOT PORT [--workspace-routes FILE]");
         std::process::exit(2)
     }
     let root = PathBuf::from(&args[1]);
@@ -353,6 +354,12 @@ async fn main() {
     {
         eprintln!("database not migrated");
         std::process::exit(1)
+    }
+    if let Some(path) = args.get(4) {
+        if routes::load(std::path::Path::new(path), &root, &db).is_none() {
+            eprintln!("invalid workspace routes");
+            std::process::exit(2);
+        }
     }
     drop(db);
     let listener = match TcpListener::bind(("127.0.0.1", port)).await {

@@ -9,7 +9,6 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
-import threading
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
@@ -655,13 +654,27 @@ def check_routing(owner, origin, out):
             )
         )
     )
-    Draft202012Validator(json.loads((SDK/'spec/schemas/display/workspace-routes-v1.schema.json').read_text())).validate(json.loads(config.read_text()))
+    Draft202012Validator(
+        json.loads(
+            (SDK / "spec/schemas/display/workspace-routes-v1.schema.json").read_text()
+        )
+    ).validate(json.loads(config.read_text()))
     creds = json.loads((consumer / "accounts.json").read_text())
-    with Host(consumer, 0, workspace_routes=config) as host:
-        thread = threading.Thread(target=host.serve_forever)
-        thread.start()
+    with Host(consumer, 0):
+        pass  # Bootstrap the disposable host schema before starting Rust.
+    with subprocess.Popen(
+        [
+            os.environ["OZMA_NATIVE_DELIVERY"],
+            consumer,
+            "0",
+            "--workspace-routes",
+            config,
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as host:
         try:
-            url = f"http://127.0.0.1:{host.server_port}"
+            url = json.loads(host.stdout.readline())["url"].rstrip("/")
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
                 page = browser.new_page(
@@ -677,7 +690,9 @@ def check_routing(owner, origin, out):
                 expect(page.locator(".oz-readings small").last).to_have_text(
                     "Remote · v1"
                 )
-                plan = page.evaluate("async () => (await fetch('/plan?app=project')).json()")
+                plan = page.evaluate(
+                    "async () => (await fetch('/plan?app=project')).json()"
+                )
                 assert (
                     token not in json.dumps(plan)
                     and linked_values(plan).get_last_child().get_text()
@@ -703,8 +718,7 @@ def check_routing(owner, origin, out):
                 )
                 browser.close()
         finally:
-            host.shutdown()
-            thread.join()
+            host.terminate()
 
 
 if __name__ == "__main__":

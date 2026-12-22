@@ -198,7 +198,7 @@ a background loop or automatically replace a local UI binding.
 
 ### Route a workspace reading to another owner
 
-The **Python delivery host** accepts an operator-owned
+The Python and native Rust delivery hosts accept the same operator-owned
 [routes file](../spec/schemas/display/workspace-routes-v1.schema.json). Both
 hosts must admit the same workspace package. Issue a delegated credential on
 the remote owner as described below. Put it in a private regular file outside
@@ -218,6 +218,8 @@ the application package. Example `routes.json` (replace the pin and origin):
 
 ```sh
 PYTHONPATH=python python3 -m ozma_sdk.delivery serve "$ROOT" --workspace-routes routes.json
+# Or use the native executable with an initialized host:
+ozma-delivery "$ROOT" 8080 --workspace-routes routes.json
 ```
 
 Paths are relative to the configuration file. Restart after rotating credentials.
@@ -231,11 +233,16 @@ withdrawn, the binding is omitted. A delegated request cannot forward the
 remote reading to another host. Local grants are rechecked after network I/O.
 
 The host permits up to 64 configured targets, one remote binding per principal
-and target surface, and two concurrent outbound lookups. The peer uses a
-two-second socket timeout and the configured per-response byte limit. The host
+and target surface, and two concurrent outbound lookups. Python uses a
+two-second socket timeout. Rust uses a 1.5-second deadline per outbound request,
+disables proxies and redirects, and verifies HTTPS using rustls and WebPKI
+roots. The first lookup requests an offer followed by a scoped reading.
+Both clients enforce the configured per-response byte limit. The host
 keeps a transient reading and cursor in memory for conditional refresh. The
-origin and token stay on the server. The Rust host can supply readings to this
-resolver; it does not consume a routes file. Remote changes are checked at the
+origin and token stay on the server. Either host can supply or consume a
+reading without a Python sidecar on the native host. For a routed target the
+native consumer returns immediate conditional responses instead of waiting
+on local-only change notifications. Remote changes are checked at the
 target's refresh interval. There is no background replication or write-back.
 
 ### Delegate one reading

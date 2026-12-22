@@ -1,0 +1,243 @@
+//! Operator-only remote routes. No URL or secret is accepted from a package.
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::Read,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::Path,
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
+
+static ROUTES: OnceLock<Vec<Route>> = OnceLock::new();
+static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+pub struct Route {
+    config: Value,
+    auth: String,
+    agent: ureq::Agent,
+    offer: Value,
+    target: String,
+    revision: String,
+    last: Mutex<Option<Value>>,
+}
+
+pub fn find(user: &str, app: &str, surface: &str) -> Option<&'static Route> {
+    ROUTES.get()?.iter().find(|r| {
+        r.config["principal"] == user
+            && r.config["workspace"] == app
+            && r.config["surface"] == surface
+    })
+}
+
+pub fn load(path: &Path, root: &Path, db: &Connection) -> Option<()> {
+    let data: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    if data["schema"] != "org.ozma.workspace-routes/1" || data.as_object()?.len() != 2 {
+        return None;
+    }
+    let configs = data["routes"].as_array()?;
+    if !(1..=64).contains(&configs.len()) {
+        return None;
+    }
+    let mut routes: Vec<Route> = Vec::new();
+    for c in configs {
+        let user = c["principal"].as_str()?;
+        let app = c["workspace"].as_str()?;
+        let id = c["surface"].as_str()?;
+        let key = c["binding"].as_str()?;
+        let pin = c["pin"].as_str()?;
+        let origin = c["origin"].as_str()?;
+        let uri = origin.parse::<hyper::Uri>().ok()?;
+        if c.as_object()?.len() != 8
+            || !(1..=65536).contains(&c["maxBytes"].as_u64()?)
+            || uri.authority()?.as_str().contains('@')
+            || origin
+                != format!(
+                    "{}://{}{}",
+                    uri.scheme_str()?,
+                    uri.authority()?,
+                    if origin.ends_with('/') { "/" } else { "" }
+                )
+            || !(uri.scheme_str()? == "https"
+                || (uri.scheme_str()? == "http" && matches!(uri.host()?, "127.0.0.1" | "[::1]")))
+            || routes.iter().any(|r| {
+                r.config["principal"] == user
+                    && r.config["workspace"] == app
+                    && r.config["surface"] == id
+            })
+        {
+            return None;
+        }
+        let secret = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path.parent()?.join(c["tokenFile"].as_str()?))
+            .ok()?;
+        let meta = secret.metadata().ok()?;
+        if !meta.is_file() || meta.mode() & 0o077 != 0 || meta.len() > 128 {
+            return None;
+        }
+        let mut text = String::new();
+        secret.take(128).read_to_string(&mut text).ok()?;
+        let token = text.trim();
+        if token.len() != 43
+            || !token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return None;
+        }
+        let tx = db.unchecked_transaction().ok()?;
+        if ozma_authority::granted_pin(&tx, user, app, "workspace").ok()?? != pin {
+            return None;
+        }
+        let (parent, _, _) = crate::pack::manifest(root, pin, &format!("app:{app}")).ok()?;
+        let comp = &parent["composition"];
+        let b = comp["bindings"].as_array()?.iter().find(|b| {
+            b["id"] == key
+                && b["targets"]
+                    .as_array()
+                    .is_some_and(|ts| ts.iter().any(|t| t == id))
+        })?;
+        let member =
+            |s: &str| comp["members"].as_array()?.iter().find(|m| m["id"] == s)?["target"].as_str();
+        let target = member(id)?;
+        for child in [target, member(b["source"].as_str()?)?] {
+            if ozma_authority::granted_pin(&tx, user, child, "document").ok()?? != pin {
+                return None;
+            }
+        }
+        let (_, revision, _) =
+            crate::pack::manifest(root, pin, &format!("surface:{app}:{id}")).ok()?;
+        let offer = json!({"id":key,"source":b["source"],"type":b["type"],"measure":b["measure"]});
+        let agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_millis(1500)))
+            .build()
+            .into();
+        routes.push(Route {
+            config: c.clone(),
+            agent,
+            auth: format!("Bearer {token}"),
+            target: target.to_owned(),
+            revision,
+            offer,
+            last: Mutex::new(None),
+        });
+    }
+    ROUTES.set(routes).ok()
+}
+
+impl Route {
+    pub fn binding(&self) -> &Value {
+        &self.offer["id"]
+    }
+    fn get(&self, view: &str, since: &str) -> Option<Value> {
+        let c = &self.config;
+        let url = format!(
+            "{}/plan?app={}&surface={}&binding={}&view={view}&since={since}",
+            c["origin"].as_str()?.trim_end_matches('/'),
+            c["workspace"].as_str()?,
+            c["surface"].as_str()?,
+            c["binding"].as_str()?
+        );
+        let mut response = self
+            .agent
+            .get(url)
+            .header("Authorization", &self.auth)
+            .header("Accept", "application/json")
+            .call()
+            .ok()?;
+        if response.status() == 204 && since != "initial" {
+            return Some(Value::Null);
+        }
+        if response.status() != 200
+            || response
+                .headers()
+                .get("content-type")?
+                .to_str()
+                .ok()?
+                .split(';')
+                .next()?
+                != "application/json"
+        {
+            return None;
+        }
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(c["maxBytes"].as_u64()?)
+            .read_to_vec()
+            .ok()?;
+        let v: Value = serde_json::from_slice(&raw).ok()?;
+        (v.is_object()
+            && v["principal"] == c["principal"]
+            && v["pin"] == c["pin"]
+            && v["app"] == self.target
+            && v["revision"] == self.revision)
+            .then_some(v)
+    }
+    pub fn fetch(&self, pin: &str) -> Value {
+        let unavailable = json!({"value":null,"version":0});
+        if self.config["pin"] != pin {
+            return unavailable;
+        }
+        let Ok(_permit) = SLOTS.try_acquire() else {
+            return unavailable;
+        };
+        let Ok(mut last) = self.last.try_lock() else {
+            return unavailable;
+        };
+        let previous = last.take();
+        let Some(result) = self.refresh(previous) else {
+            return unavailable;
+        };
+        *last = Some(result.clone());
+        result
+    }
+    fn refresh(&self, previous: Option<Value>) -> Option<Value> {
+        if previous.is_none() {
+            let info = self.get("offers", "initial")?;
+            if info["schema"] != "org.ozma.workspace-offers/1"
+                || info["workspace"] != self.config["workspace"]
+                || info["surface"] != self.config["surface"]
+                || info["access"] != "read"
+                || info["storage"] != "transient"
+                || info["offers"] != json!([self.offer])
+            {
+                return None;
+            }
+        }
+        let since = previous
+            .as_ref()
+            .and_then(|p| p["cursor"].as_str())
+            .unwrap_or("initial");
+        let data = self.get("readings", since)?;
+        if data.is_null() {
+            return previous;
+        }
+        let cursor = data["cursor"].as_str()?;
+        let [reading] = data["readings"].as_array()?.as_slice() else {
+            return None;
+        };
+        let value = reading.get("value")?;
+        if cursor.len() != 64
+            || !cursor.bytes().all(|b| b.is_ascii_hexdigit())
+            || reading["id"] != self.offer["id"]
+            || reading["source"] != self.offer["source"]
+            || reading["measure"] != self.offer["measure"]
+            || reading["type"].as_str().unwrap_or("literal-text") != self.offer["type"].as_str()?
+            || (!value.is_null()
+                && if self.offer["type"] == "integer" {
+                    !value.is_u64()
+                } else {
+                    value.as_str()?.len() > 512
+                })
+        {
+            return None;
+        }
+        Some(json!({"cursor":cursor,"value":value,"version":reading["version"].as_u64()?}))
+    }
+}

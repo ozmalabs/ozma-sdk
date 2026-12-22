@@ -17,8 +17,9 @@ conditional reads. `test_delegated_peer` covers expiring credentials limited
 to one binding, grant withdrawal and explicit revocation on both owners.
 `test_routed_workspace` and `check_delivery_intent.py` cover an operator-selected
 remote reading in Python delivery plans, Chromium, GTK/WebKit and GTK labels.
-The native Rust owner can supply the reading. Native outbound resolution,
-multiple remote readings per target and cross-package equivalence remain open.
+Rust and Python can each act as owner or consumer. The paired presentation
+test runs two independent native servers. Multiple remote readings per target,
+remote wakeups through the consumer and cross-package equivalence remain open.
 The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify
 authority and cost, cancel subscriptions and resume from a scoped cursor after

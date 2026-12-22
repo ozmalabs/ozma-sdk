@@ -93,6 +93,7 @@ fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
 
 #[derive(Default)]
 pub struct Observation<'a> {
+    pub remote: Option<(String, String, Value)>,
     pub delegation: Option<&'a str>,
     pub range: Option<&'a str>,
     pub sources: Vec<String>,
@@ -130,6 +131,7 @@ pub fn dispatch(
         return Err(403);
     }
     if get && (path == "/" || path == "/plan" || path == "/login") {
+        let request_target = target;
         let appid = match param("app") {
             Some(v) if !v.is_empty() => v.to_owned(),
             _ => db
@@ -167,7 +169,8 @@ pub fn dispatch(
             {
                 return Err(400);
             }
-            let db = db.transaction().map_err(|_| 503u16)?;
+            let connection = &mut *db;
+            let db = connection.transaction().map_err(|_| 503u16)?;
             let mut lifetime = 10000;
             if let Some(digest) = observation.delegation {
                 let seconds:i64=db.query_row("SELECT t.expires-unixepoch() FROM reading_tokens t JOIN users u ON t.name=u.name WHERE t.digest=? AND t.name=? AND t.workspace=? AND t.surface=? AND t.binding=? AND t.pin=? AND t.expires>unixepoch()",(digest,user,appid,param("surface"),param("binding"),&pin),|r|r.get(0)).map_err(|_|403u16)?;
@@ -220,6 +223,12 @@ pub fn dispatch(
                 .collect();
             let requested =
                 param("binding").filter(|_| matches!(param("view"), Some("readings" | "offers")));
+            let route = crate::routes::find(user, appid, id);
+            if observation.delegation.is_some()
+                && route.is_some_and(|r| r.binding().as_str() == requested)
+            {
+                return Err(403);
+            }
             if ["binding", "view", "since"].iter().any(|key| {
                 query
                     .split('&')
@@ -254,6 +263,41 @@ pub fn dispatch(
                     return Err(403);
                 }
             }
+            let routed = route.filter(|r| {
+                bindings.iter().any(|b| {
+                    b["id"] == *r.binding()
+                        && b["source"]
+                            .as_str()
+                            .is_some_and(|src| authorized.contains_key(src))
+                        && b["targets"]
+                            .as_array()
+                            .is_some_and(|ts| ts.iter().any(|t| t == id))
+                })
+            });
+            if let Some(route) = routed {
+                if observation.remote.is_none() {
+                    drop(db);
+                    let result = route.fetch(&pin);
+                    observation.remote = Some((pin, id.to_owned(), result));
+                    return dispatch(
+                        connection,
+                        root,
+                        user,
+                        method,
+                        request_target,
+                        observation,
+                        body,
+                    );
+                }
+            }
+            if observation
+                .remote
+                .as_ref()
+                .is_some_and(|(p, s, _)| p != &pin || s != id)
+            {
+                return Err(409);
+            }
+            let remote = routed.zip(observation.remote.as_ref().map(|(_, _, v)| v));
             if composition["bindings"].is_array() {
                 if bindings.len() > 16 {
                     return Err(502);
@@ -276,7 +320,8 @@ pub fn dispatch(
                         let scope = json!([user, source_id]).to_string();
                         let head=db.query_row("SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",[scope],|r|r.get(0)).optional().map_err(|_|503u16)?;
                         heads.push((source, head));
-                        if composition["watchReadings"] == "prefer-owner"
+                        if remote.is_none()
+                            && composition["watchReadings"] == "prefer-owner"
                             && param("watch") == Some("1")
                         {
                             observation.sources.push((*source_id).to_owned());
@@ -313,8 +358,15 @@ pub fn dispatch(
                     if let Some(key) = requested {
                         identity.as_array_mut().ok_or(502u16)?.push(json!(key));
                     }
+                    if let Some((route, result)) = remote {
+                        identity.as_array_mut().ok_or(502u16)?.push(json!([
+                            "remote",
+                            route.binding(),
+                            result["cursor"]
+                        ]));
+                    }
                     let current = format!("{:x}", Sha256::digest(identity.to_string().as_bytes()));
-                    if since == current {
+                    if since == current && remote.is_none_or(|(_, v)| v["cursor"].is_string()) {
                         return Ok(response(204, "application/octet-stream", vec![], vec![]));
                     }
                     cursor = Some(current);
@@ -341,6 +393,10 @@ pub fn dispatch(
                     };
                     if b["access"] != "read" {
                         return Err(502);
+                    }
+                    if let Some((_, result)) = remote.filter(|(r, _)| b["id"] == *r.binding()) {
+                        readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"type":b["type"],"measure":b["measure"],"provider":"remote","value":result["value"],"version":result["version"]}));
+                        continue;
                     }
                     if let Some(order) = providers.filter(|_| b["type"] == "integer") {
                         let measure = b["measure"].as_str().ok_or(502u16)?;
