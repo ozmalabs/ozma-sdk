@@ -25,9 +25,14 @@ DIMENSIONS = (
 )
 IDENTITIES = ("model", "account", "system", "pool", "provider", "offer")
 LEVELS = ("none", "summary", "full")
-DEFAULT_WEIGHTS = dict(
-    quality=5, cost=2, latency=2, opportunity=1, contention=1, usage=1
-)
+DEFAULT_WEIGHTS = {
+    "quality": 5,
+    "cost": 2,
+    "latency": 2,
+    "opportunity": 1,
+    "contention": 1,
+    "usage": 1,
+}
 MAX = 10**12
 
 
@@ -71,10 +76,12 @@ def classify(text, *, task=None):
         ("security_review", r"\b(security audit|threat model|security review)\b"),
         (
             "design",
-            r"\A(?=.*\b(?:design|redesign|architect|architecture|architectural)\b)"
-            r"(?=.*\b(?:complex|distributed|multi[- ](?:service|tenant|region|agent)|fault[- ]tolerant|"
-            r"system architecture|system design|trade[- ]?offs?|consistency|concurrency|scalability|"
-            r"cross[- ](?:service|repository|component)|high availability|event[- ]driven)\b)",
+            (
+                r"\A(?=.*\b(?:design|redesign|architect|architecture|architectural)\b)"
+                r"(?=.*\b(?:complex|distributed|multi[- ](?:service|tenant|region|agent)|fault[- ]tolerant|"
+                r"system architecture|system design|trade[- ]?offs?|consistency|concurrency|scalability|"
+                r"cross[- ](?:service|repository|component)|high availability|event[- ]driven)\b)"
+            ),
         ),
         (
             "test_triage",
@@ -82,26 +89,33 @@ def classify(text, *, task=None):
         ),
         ("diff_review", r"\b(review (this |the )?(diff|patch|pr))\b"),
         ("code_review", r"\b(code review|review)\b"),
+        ("pdf_edit", r"\b(?:edit|annotate) (?:a |the )?pdf\b"),
+        ("document_extract", r"\bextract\b.{0,80}\b(?:document|pdf|invoice)\b"),
+        ("image_review", r"\b(?:image|screenshot|diagram)\b"),
+        ("repo_scan", r"\b(?:scan|survey) (?:the )?(?:repository|repo)\b"),
+        ("log_triage", r"\b(?:log triage|analyze logs|error logs)\b"),
+        ("research_summarize", r"\bsummari[sz]e (?:the )?(?:research|papers)\b"),
+        ("model_classify", r"\bclassify (?:the )?(?:task|request)\b"),
         ("paper_triage", r"\b(papers?|pdfs?)\b"),
         ("module_build", r"\b(implement|build|refactor|fix|write code)\b"),
     ]
     for name, pattern in rules:
-        if re.search(pattern, text[:8192], re.I | re.S):
+        if re.search(pattern, text[:8192], re.IGNORECASE | re.DOTALL):
             return {"task": name, "source": "heuristic-v1"}
     return {"task": "general", "source": "default"}
 
 
 def materialize(*, mesh, models, accounts, pools, offers, expires_ms):
     """Validate graph nodes and deployment edges. Rates are microUSD per million tokens."""
-    data = dict(
-        schema=GRAPH,
-        mesh=_id(mesh),
-        expires_ms=_n(expires_ms, 10**15),
-        models=models,
-        accounts=accounts,
-        pools=pools,
-        offers=offers,
-    )
+    data = {
+        "schema": GRAPH,
+        "mesh": _id(mesh),
+        "expires_ms": _n(expires_ms, 10**15),
+        "models": models,
+        "accounts": accounts,
+        "pools": pools,
+        "offers": offers,
+    }
     for group in (models, accounts, pools, offers):
         _check(type(group) is dict and 0 < len(group) <= 4096)
         for key in group:
@@ -118,9 +132,15 @@ def materialize(*, mesh, models, accounts, pools, offers, expires_ms):
             _id(task)
             _n(value, 10000)
     for a in accounts.values():
-        _fields(a, ("budget", "used", "window"))
+        _fields(
+            a,
+            ("budget", "used", "window"),
+            ("token_limit", "tokens_used", "concurrency"),
+        )
         _id(a["window"])
         _n(a["used"], _n(a["budget"]))
+        _n(a.get("tokens_used", 0), _n(a.get("token_limit", MAX)))
+        _n(a.get("concurrency", MAX), MAX, 1)
     for p in pools.values():
         _fields(p, ("slots", "busy", "queue_ms", "shadow_per_s"))
         _n(p["busy"], _n(p["slots"], 1000000, 1))
@@ -249,7 +269,15 @@ def _rank(graph, demand, policy, active, spent, permitted):
         pool = graph["pools"][offer["pool"]]
         busy = pool["busy"] + active.get(offer["pool"], 0)
         account = graph["accounts"][offer["account"]]
-        used = account["used"] + spent.get((offer["account"], account["window"]), 0)
+        charged, tokens, parallel = spent.get(
+            (offer["account"], account["window"]), (0, 0, 0)
+        )
+        used = account["used"] + charged
+        tokens += account.get("tokens_used", 0)
+        if tokens + demand["input"] + demand["output"] > account.get(
+            "token_limit", MAX
+        ) or parallel >= account.get("concurrency", MAX):
+            continue
         cost = _cost(offer, demand["input"], demand["output"])
         if (
             busy >= pool["slots"]
@@ -265,16 +293,19 @@ def _rank(graph, demand, policy, active, spent, permitted):
         latency = pool["queue_ms"] + service
         if latency > policy.get("max_latency", MAX):
             continue
-        metrics = dict(
-            quality=quality,
-            cost=cost,
-            latency=latency,
-            speed=offer["tokens_s"],
-            opportunity=(service * pool["shadow_per_s"] + 999) // 1000,
-            contention=10000 * busy // pool["slots"],
-            usage=10000 * used // max(1, account["budget"]),
-            locality=10000 * int(offer["local"]),
-        )
+        metrics = {
+            "quality": quality,
+            "cost": cost,
+            "latency": latency,
+            "speed": offer["tokens_s"],
+            "opportunity": (service * pool["shadow_per_s"] + 999) // 1000,
+            "contention": 10000 * busy // pool["slots"],
+            "usage": max(
+                10000 * used // max(1, account["budget"]),
+                10000 * tokens // max(1, account.get("token_limit", MAX)),
+            ),
+            "locality": 10000 * int(offer["local"]),
+        }
         if any(
             metrics[k] > policy["max_" + k]
             for k in ("opportunity", "usage", "contention")
@@ -298,7 +329,17 @@ def _rank(graph, demand, policy, active, spent, permitted):
         }
         score = sum(w * utilities[k] for k, w in weights.items())
         score += 10000 * sum(refs[k] == v for k, v in policy.get("prefer", {}).items())
-        results.append(dict(offer=key, metrics=metrics, score=score))
+        results.append(
+            {
+                "offer": key,
+                "metrics": metrics,
+                "score": score,
+                "occupied": busy,
+                "account_spend": used,
+                "account_tokens": tokens,
+                "account_active": parallel,
+            }
+        )
     if not results:
         raise LookupError("No eligible inference resource")
     return max(results, key=lambda r: r["score"])
@@ -451,16 +492,16 @@ class Mesh:
                 (mesh,),
             )
             return [
-                dict(
-                    account=a,
-                    window=w,
-                    reserved=r,
-                    actual=c,
-                    receipt=json.loads(s) if s else None,
-                    principal=p,
-                    request=i,
-                    decision=json.loads(b),
-                )
+                {
+                    "account": a,
+                    "window": w,
+                    "reserved": r,
+                    "actual": c,
+                    "receipt": json.loads(s) if s else None,
+                    "principal": p,
+                    "request": i,
+                    "decision": json.loads(b),
+                }
                 for a, w, r, c, s, p, i, b in rows
             ]
 
@@ -497,13 +538,13 @@ class _Provider:
         with self.owner._transaction() as db:
             graph = self._graph(db, mesh)
             _, pref = self._preferences(db, mesh)
-            return dict(
-                schema=REQUEST,
-                revision=graph["revision"],
-                preferences=pref,
-                dimensions=list(DIMENSIONS),
-                disclosure=self.disclosure,
-            )
+            return {
+                "schema": REQUEST,
+                "revision": graph["revision"],
+                "preferences": pref,
+                "dimensions": list(DIMENSIONS),
+                "disclosure": self.disclosure,
+            }
 
     def _preferences(self, db, mesh):
         row = db.execute(
@@ -609,9 +650,12 @@ class _Provider:
                 )
             )
             spent = {
-                (a, w): s
-                for a, w, s in db.execute(
-                    "SELECT account,window,sum(coalesce(actual,reserved)) FROM inference_orders WHERE mesh=? GROUP BY account,window",
+                (a, w): (s, t, p)
+                for a, w, s, t, p in db.execute(
+                    """SELECT account,window,sum(coalesce(actual,reserved)),
+                        sum(coalesce(json_extract(receipt,'$.input'),json_extract(body,'$.demand.input')) +
+                            coalesce(json_extract(receipt,'$.output'),json_extract(body,'$.demand.output'))),
+                        sum(actual IS NULL) FROM inference_orders WHERE mesh=? GROUP BY account,window""",
                     (mesh,),
                 )
             }
@@ -642,12 +686,12 @@ class _Provider:
                             graph["accounts"][offer["account"]]["window"],
                             selected["metrics"]["cost"],
                             json.dumps(
-                                dict(
-                                    demand=demand,
-                                    selection=selected,
-                                    offer=offer,
-                                    policy=policy,
-                                )
+                                {
+                                    "demand": demand,
+                                    "selection": selected,
+                                    "offer": offer,
+                                    "policy": policy,
+                                }
                             ),
                         ),
                     )
@@ -655,7 +699,7 @@ class _Provider:
                     raise ValueError(
                         "Request already reserved; reconcile instead of retrying"
                     ) from None
-        result = dict(id=demand["id"], state="reserved" if execute else "eligible")
+        result = {"id": demand["id"], "state": "reserved" if execute else "eligible"}
         if visible:
             result["estimate"] = selected["metrics"]
         if visible == 2:
@@ -672,6 +716,7 @@ class _Provider:
         if not execute:
             return result
         # Never hold a SQLite lock over inference. An uncertain effect retains its reservation.
+        started = False
         try:
             with self.owner._transaction() as db:
                 _check(self._graph(db, mesh)["revision"] == demand["revision"])
@@ -687,6 +732,7 @@ class _Provider:
                 )
                 is True
             )
+            started = True
             receipt = self.dispatch(
                 self.principal, mesh, key, deepcopy(offer), deepcopy(demand)
             )
@@ -694,7 +740,16 @@ class _Provider:
             _check(type(receipt["result"]) is str)
             usage = {k: v for k, v in receipt.items() if k != "result"}
             actual = self.owner.reconcile(*order, usage)
-        except Exception:
+        except Exception:  # noqa: BLE001 - protect provider errors and retain uncertain reservations
+            if not started:
+                with self.owner._transaction() as db:
+                    db.execute(
+                        "DELETE FROM inference_orders WHERE mesh=? AND principal=? AND request=? AND actual IS NULL",
+                        order,
+                    )
+                raise PermissionError(
+                    "Dispatch no longer authorized or current"
+                ) from None
             raise RuntimeError(
                 "Inference outcome unknown; reconcile reservation"
             ) from None
@@ -712,10 +767,10 @@ class _Provider:
             raise PermissionError("Result no longer authorized or current")
         result.update(state="completed", result=receipt["result"])
         if visible:
-            result["usage"] = dict(
-                input=receipt["input"],
-                output=receipt["output"],
-                elapsed_ms=receipt["elapsed_ms"],
-                cost=actual,
-            )
+            result["usage"] = {
+                "input": receipt["input"],
+                "output": receipt["output"],
+                "elapsed_ms": receipt["elapsed_ms"],
+                "cost": actual,
+            }
         return result
