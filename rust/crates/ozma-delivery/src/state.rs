@@ -14,16 +14,17 @@ pub fn put(
     body: &[u8],
 ) -> Result<Value, u16> {
     const KINDS: &[&str] = &[
-        "notes", "markdown", "contacts", "calendar", "writer", "sheets", "slides", "canvas", "draw",
+        "notes", "markdown", "contacts", "calendar", "writer", "sheets", "slides", "canvas",
+        "draw", "document",
     ];
     if !KINDS.contains(&kind) {
         return Err(403);
     }
-    let limit = if matches!(kind, "writer" | "sheets" | "slides" | "canvas" | "draw") {
-        1_048_576
-    } else {
-        65_536
-    };
+    let collection = matches!(
+        kind,
+        "writer" | "sheets" | "slides" | "canvas" | "draw" | "document"
+    );
+    let limit = if collection { 1_048_576 } else { 65_536 };
     if body.len()
         > if limit == 1_048_576 {
             2 * limit + 4096
@@ -34,6 +35,11 @@ pub fn put(
         return Err(413);
     }
     let request: Value = serde_json::from_slice(body).map_err(|_| 400u16)?;
+    if kind == "document"
+        && (request.get("principal").is_none() || request.get("revision").is_none())
+    {
+        return Err(400);
+    }
     let value = request.get("value").and_then(Value::as_str).ok_or(400u16)?;
     let base = request
         .get("version")
@@ -68,7 +74,7 @@ pub fn put(
             return Err(400);
         }
     }
-    if matches!(kind, "writer" | "sheets" | "slides" | "canvas" | "draw") {
+    if collection {
         let office: Value = serde_json::from_str(value).map_err(|_| 400u16)?;
         if !office.is_object()
             || !office

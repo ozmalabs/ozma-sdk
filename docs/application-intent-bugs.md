@@ -3,15 +3,20 @@
 Use the [agent instructions and issue template](../AGENTS.md). These are local
 SDK bug records. No external tracker ticket is implied.
 
-## INTENT-001 — Application admission depends on editor kinds — open
+## INTENT-001 — Document admission depends on editor kinds — fixed for single document surfaces
 
-**Reproduction:** declare a new delivery kind that uses the existing rich-text
-role and state tasks. `delivery.validate`, `delivery_intent.ROLES` and the
-`suite.js` adapter mapping still depend on recognized kinds. A new application
-should resolve using its capabilities without edits to a host. Until supported,
-reject unknown bindings. Close when two differently named applications with the
-same supported roles pass admission and run through unchanged web and native
-adapters, with no effects on selection.
+`org.ozma.document/1` admits an application by role without registering its
+name. `test_document_composition.py` checks Python and Rust grants, isolation
+and revocation. `check_delivery_intent.py` uses Field Journal and Briefs in
+Chromium, GTK/WebKit and native GTK collection controls. Selection has no
+owner effects. Earlier editor kinds remain compatible.
+
+## INTENT-005 — Multiple surfaces and provider-bound roles — open
+
+**Reproduction:** request a rich-text document and a linked semantic diagram in
+one source. The single-surface profile rejects the request. Keep it rejected
+until the resolver can negotiate both roles, scope the diagram provider to the
+right instance, and prove independent selection, grants and writes in both hosts.
 
 ## INTENT-002 — Save policy coverage and negotiation — open
 

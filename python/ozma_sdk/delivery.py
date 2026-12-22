@@ -50,6 +50,7 @@ KINDS = (
     "draw",
     "ozagia",
     "admin",
+    "document",
 )
 SCHEMA = "org.ozma.delivery/1"
 MAX = 65536
@@ -86,7 +87,7 @@ def identifier(value):
 
 def validate(app):
     identifier(app["id"])
-    if 'application' in app or 'intent' in app:
+    if app.get('kind') == 'document' or 'application' in app or 'intent' in app:
         delivery_intent.verify(app)
     if app["kind"] == "records":
         delivery_records.schema(app)
@@ -149,6 +150,8 @@ def bundle(path, apps, files=()):
     ):
         with pack.workspace(expected=pack.head) as w:
             for app in apps:
+                if app.get('schema') == delivery_intent.DOCUMENT_PROFILE:
+                    app = delivery_intent.compose(app)
                 validate(app)
                 if app['kind'] in delivery_intent.ROLES:
                     policy=app.get('intent',{}).get('extensions',{}).get(delivery_intent.SAVE_INTENT,delivery_intent.DEFAULT_SAVE)
@@ -660,6 +663,7 @@ class Handler(BaseHTTPRequestHandler):
                 "calendar",
                 "markdown",
                 "records",
+                "document",
                 "writer",
                 "sheets",
                 "slides",
@@ -671,7 +675,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Denied(403)
         if not get:
             length = int(self.headers.get("Content-Length", "-1"))
-            office_state = kind in ("writer", "sheets", "slides", "canvas", "draw")
+            office_state = kind in delivery_intent.DOCUMENTS or kind == 'document'
             state_limit = 1048576 if office_state else MAX
             request_limit = 2 * state_limit + 4096 if office_state else MAX
             if not 0 <= length <= request_limit:
@@ -681,7 +685,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(value, str) or type(body["version"]) != int:
                 raise Denied(400)
             if (
-                kind in ("writer", "sheets", "slides", "canvas", "draw")
+                office_state
                 and len(value.encode("utf-8")) > 1048576
             ):
                 raise Denied(413)
@@ -710,6 +714,8 @@ class Handler(BaseHTTPRequestHandler):
                     for item in items
                 ):
                     raise Denied(400)
+            if kind=='document' and not {'principal','revision'} <= body.keys():
+                raise Denied(400)
             if body.get("principal", self.user) != self.user:
                 raise Denied(403)
             if kind == "records" or "revision" in body:
@@ -722,8 +728,8 @@ class Handler(BaseHTTPRequestHandler):
                     app = json.loads(manifest.read(0, manifest.size))
             self.db.execute("BEGIN IMMEDIATE")
             if not self.db.execute(
-                "SELECT 1 FROM grants WHERE name=? AND app=? AND capability=?",
-                (self.user, name, kind),
+                "SELECT 1 FROM grants JOIN apps ON id=app WHERE name=? AND app=? AND capability=? AND pin=?",
+                (self.user, name, kind, self.pin),
             ).fetchone():
                 self.db.rollback()
                 raise Denied(403)

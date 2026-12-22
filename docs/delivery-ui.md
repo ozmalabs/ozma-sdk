@@ -16,6 +16,37 @@ semantic content roles to editors and checks the service read/save bindings.
 The service controls authorization. Administration declares overview only.
 The other nine declare state read and save. Older packages remain supported.
 
+### Author a document application
+
+For an independent collection, declare a stable application ID, title and one
+content role. See [two examples](../examples/delivery/documents.json) and the
+[source schema](../spec/schemas/display/delivery-document-v1.schema.json).
+
+```json
+{"schema":"org.ozma.document/1","id":"field-journal","title":"Field Journal","role":"rich-text"}
+```
+
+Supported roles: `rich-text`, `spreadsheet`, `presentation`, `vector-canvas`.
+Optional `save` replaces the complete default policy. The compiler checks the
+timing relationships, emits revision-bound tasks and controls, and rejects
+unsupported roles or extra fields. No source field grants access. The owner
+checks the principal, application ID, document capability, package pin, revision
+and state version. Selection is local. Each application has separate storage.
+
+From the SDK root, with `ROOT` set to an initialized test host:
+
+```sh
+export PYTHONPATH=python
+python3 -m ozma_sdk.delivery bundle documents.ozro examples/delivery/documents.json
+# Verify the returned pin and set PIN before admission.
+python3 -m ozma_sdk.delivery admit "$ROOT" documents.ozro --pin "$PIN" \
+  --app field-journal --app briefs --user alice --capability document
+```
+
+Both examples use the same rich-text controls. This profile does not admit
+privileged routes, multiple surfaces or custom code. The independent GTK host
+supports collection operations; content editing in the desktop shell uses WebKit.
+
 ### Document workspace
 
 `org.ozma.document-workspace/1` binds the selector to a local `document.select`

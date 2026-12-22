@@ -131,18 +131,72 @@ def validate_save(policy):
             raise ValueError("invalid draft recovery")
 
 
-TEXT_DOCUMENTS = frozenset({'notes', 'markdown'})
+TEXT_DOCUMENTS = frozenset({"notes", "markdown"})
+SURFACES = {ROLES[k]: k for k in DOCUMENTS - {"draw"}}
+DOCUMENT_PROFILE = "org.ozma.document/1"
+
+
+def compose(source):
+    """Compile one declarative document surface without binding an application name."""
+    required = {"schema", "id", "title", "role"}
+    if (
+        not required <= source.keys()
+        or source.keys() - required - {"save"}
+        or source["schema"] != DOCUMENT_PROFILE
+        or not isinstance(source["role"], str)
+        or source["role"] not in SURFACES
+    ):
+        raise ValueError("unsupported document composition")
+    policy = source.get("save", DEFAULT_SAVE)
+    validate_save(policy)
+    base = dict(
+        id=source["id"],
+        title=source["title"],
+        kind="document",
+        surface=source["role"],
+        files=[],
+        widgets=[],
+    )
+    return {**base, **records(base, save_intent=policy)}
+
 
 def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
     role, name = app["kind"], app["id"]
-    if role not in ROLES:
+    if role == "document":
+        surface = app.get("surface")
+        if (
+            not isinstance(surface, str)
+            or surface not in SURFACES
+            or legacy
+            or not workspace
+            or save_intent is None
+            or app.get("files") != []
+            or app.get("widgets") != []
+            or app.keys()
+            - {
+                "id",
+                "title",
+                "kind",
+                "surface",
+                "files",
+                "widgets",
+                "application",
+                "intent",
+            }
+        ):
+            raise ValueError("invalid document surface")
+        adapter = SURFACES[surface]
+    elif role in ROLES:
+        surface = ROLES[role]
+        adapter = role
+    else:
         raise ValueError("unsupported presentation")
     base = {k: v for k, v in app.items() if k not in ("application", "intent")}
-    groups = document_commands(role) if role in DOCUMENTS and not legacy else []
+    groups = document_commands(adapter) if adapter in DOCUMENTS and not legacy else []
     text_save = role in TEXT_DOCUMENTS and save_intent is not None
     if text_save:
         validate_save(save_intent)
-        base = {'manifest':base,'save':save_intent}
+        base = {"manifest": base, "save": save_intent}
     if groups:
         base = {"manifest": base, "commands": groups}
         if workspace:
@@ -187,7 +241,7 @@ def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
             {
                 "id": "content",
                 "entity": {"type": "application", "scope": "delivery", "id": name},
-                "role": ROLES[role],
+                "role": surface,
                 "visibility": ["visible"],
                 "attention": {"audience": "principal", "urgency": "primary"},
             }
@@ -285,7 +339,7 @@ def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
                 "save": "commit",
             }
     if text_save or (groups and workspace and save_intent is not None):
-        intent.setdefault('extensions', {})
+        intent.setdefault("extensions", {})
         intent["extensions"][SAVE_INTENT] = json.loads(json.dumps(save_intent))
     return {"application": application, "intent": intent}
 

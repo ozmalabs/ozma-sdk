@@ -91,9 +91,17 @@ pub fn dispatch(
             ))
             .map_err(|_| 503u16)?;
         }
-        if matches!(kind.as_str(), "writer" | "sheets" | "slides" | "canvas" | "draw" | "notes" | "markdown")
-            && app["intent"]["extensions"].get("org.ozma.document-save/1").is_none() {
-            plan["legacySave"]=serde_json::from_str(include_str!("../../../../python/ozma_sdk/contracts/document-save.json")).map_err(|_|503u16)?;
+        if matches!(
+            kind.as_str(),
+            "writer" | "sheets" | "slides" | "canvas" | "draw" | "notes" | "markdown"
+        ) && app["intent"]["extensions"]
+            .get("org.ozma.document-save/1")
+            .is_none()
+        {
+            plan["legacySave"] = serde_json::from_str(include_str!(
+                "../../../../python/ozma_sdk/contracts/document-save.json"
+            ))
+            .map_err(|_| 503u16)?;
         }
         return Ok(json_reply(200, plan));
     }
@@ -156,7 +164,8 @@ pub fn dispatch(
         ));
     }
     let allowed_state = [
-        "notes", "markdown", "draw", "writer", "sheets", "slides", "canvas", "contacts", "calendar",
+        "notes", "markdown", "draw", "writer", "sheets", "slides", "canvas", "contacts",
+        "calendar", "document",
     ];
     if op == "state" && allowed_state.contains(&kind.as_str()) {
         if method == "GET" {

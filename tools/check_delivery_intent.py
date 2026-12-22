@@ -109,6 +109,11 @@ def desktop(url, creds, checks, out):
 
 
 SDK = Path(__file__).resolve().parents[1]
+COMPOSED = {
+    a["id"]: a["role"]
+    for a in json.loads((SDK / "examples/delivery/documents.json").read_text())
+}
+SURFACES = {**ROLES, **COMPOSED}
 SCHEMAS = {
     key: Draft202012Validator(
         json.loads(
@@ -123,11 +128,21 @@ def fixture(root):
     init(root, 10)
     with Host(root, 0):
         pass
-    for name in ("office", "draw", "admin"):
+    for name in ("office", "draw", "admin", "documents"):
         apps = json.loads((SDK / f"examples/delivery/{name}.json").read_text())
+        if name=='documents':
+            schema=Draft202012Validator(json.loads((SDK/'spec/schemas/display/delivery-document-v1.schema.json').read_text()))
+            for source in apps: schema.validate(source)
         image = root.parent / name
         pin = bundle(image, apps)["pin"]
-        admit(root, image, pin, [a["id"] for a in apps], ["alice"], capabilities=ROLES)
+        admit(
+            root,
+            image,
+            pin,
+            [a["id"] for a in apps],
+            ["alice"],
+            capabilities=set(ROLES) | {"document"},
+        )
     subprocess.run(
         [
             sys.executable,
@@ -141,7 +156,7 @@ def fixture(root):
         check=True,
     )
     with sqlite3.connect(root / "host.sqlite") as db:
-        for name in ROLES.keys() - {"admin"}:
+        for name in SURFACES.keys() - {"admin"}:
             marker = "Inspect " + name
             data = {
                 "writer": {"runs": [{"text": marker}]},
@@ -185,6 +200,8 @@ def fixture(root):
                     "edges": [],
                 },
             }
+            if name in COMPOSED:
+                data[name] = data["writer"]
             value = (
                 json.dumps({"files": [{"name": marker, "data": data[name]}]})
                 if name in data
@@ -233,13 +250,13 @@ def check(root, url, out):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(f"http://127.0.0.1:{port}/login")
-        for name in sorted(ROLES):
+        for name in sorted(SURFACES):
             plan = api("/plan?app=" + name)
             app = plan["app"]
             for key, schema in SCHEMAS.items():
                 schema.validate(app[key])
             role, operation = verify(app)
-            assert name == app["id"] and role == ROLES[name]
+            assert name == app["id"] and role == SURFACES[name]
             path = "/invoke/admin" if operation == "overview" else "/state/" + name
             args = (
                 dict(
@@ -284,7 +301,7 @@ def check(root, url, out):
             page.wait_for_function(probe, timeout=5000)
             page.screenshot(path=out / f"{name}-web.png")
             commands = []
-            if name in DOCUMENTS:
+            if name in DOCUMENTS or name in COMPOSED:
                 groups = resolve_commands(app)
                 commands = [
                     [c["id"], c["label"]] for g in groups for c in g["commands"]
@@ -327,7 +344,7 @@ def check(root, url, out):
         expect(page.locator(".oz-editor")).to_have_value("Saved from desktop")
         assert api("/state/notes")["version"] == 3
         # Exercise the shared workspace in native GTK, without a WebView.
-        for name in sorted(DOCUMENTS):
+        for name in sorted(DOCUMENTS | COMPOSED.keys()):
             plan = api("/plan?app=" + name)
             path = "/state/" + name
             before = api(path)
@@ -371,17 +388,20 @@ def check(root, url, out):
             dispatch(
                 dict(type="rename", id=changes[-1]["selected"], name="Created in GTK")
             )
-            assert not buttons['commit'].get_visible()
-            loop=GLib.MainLoop()
+            assert not buttons["commit"].get_visible()
+            loop = GLib.MainLoop()
+
             def check_saved():
                 if writes:
                     loop.quit()
                     return False
                 return True
-            GLib.timeout_add(25,check_saved)
-            deadline=GLib.timeout_add_seconds(5,loop.quit)
+
+            GLib.timeout_add(25, check_saved)
+            deadline = GLib.timeout_add_seconds(5, loop.quit)
             loop.run()
-            if writes:GLib.source_remove(deadline)
+            if writes:
+                GLib.source_remove(deadline)
             assert (
                 writes == [before["version"] + 1]
                 and header.status.get_text() == "Saved"
@@ -395,6 +415,22 @@ def check(root, url, out):
             )
             picker.select_option(index=1)
             expect(page.locator(".oz-office-status")).to_have_text("Saved")
+            if name in COMPOSED:
+                assert api(path)["version"] == before["version"] + 1
+                page.locator(".oz-paper").fill("Private " + name)
+                expect(page.locator(".oz-office-status")).to_have_text("Saved")
+        for name in COMPOSED:
+            value = api("/state/" + name)
+            assert value["version"] == 3, value
+            saved = json.loads(value["value"])["files"]
+            assert saved[0]["name"] == "Inspect " + name
+            with page.expect_response(lambda r:r.url.endswith('/state/'+name)):
+                page.locator(".oz-sidebar").get_by_text(
+                    api("/plan?app=" + name)["app"]["title"], exact=True
+                ).click()
+            expect(page.get_by_label('Switch document').locator('option').first).to_have_text('Inspect '+name)
+            page.get_by_label("Switch document").select_option(index=1)
+            expect(page.locator(".oz-paper")).to_have_text("Private " + name)
         assert not errors, errors
         b.close()
 

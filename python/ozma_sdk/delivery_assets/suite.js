@@ -254,7 +254,12 @@
         task.revision !== "1" ||
         task.confirmation !== false ||
         task.operation !== (adapter === "admin" ? "overview" : "state.read") ||
-        adapter !== kind
+        (kind === "document"
+          ? a.surface !== role ||
+            !["writer", "sheets", "slides", "canvas"].includes(adapter) ||
+            !i.extensions?.["org.ozma.document-workspace/1"] ||
+            !i.extensions?.["org.ozma.document-save/1"]
+          : adapter !== kind)
       )
         return notice(host, "Unsupported inspection intent.", "error");
       kind = adapter;
