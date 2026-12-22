@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
+from .ozmads_quantity import observation, timed, valid_decimal, valid_quantity
 
 DOCUMENTS = frozenset(("writer", "sheets", "slides", "canvas", "draw"))
 COMMANDS = json.loads(
@@ -143,7 +145,6 @@ DATA_REVISION = hashlib.sha256(DATA_BYTES).hexdigest()
 
 def compose_workspace(source):
     """Bind an ordered set of selectable document surfaces to one package."""
-    import re
 
     if (
         set(source)
@@ -235,7 +236,43 @@ def compose_workspace(source):
                 raise ValueError("invalid read-only binding")
             fields = b.keys() - {"id", "label", "source", "targets", "access", "type"}
             role = roles[b["source"]]
-            if b["type"] == "literal-text":
+            if (
+                b["type"] == "quantity"
+                and isinstance(b.get("measure"), dict)
+                and b["measure"].get("provenance") == "publisher"
+            ):
+                if (
+                    fields
+                    != (
+                        {"measure", "input"}
+                        if "statistic" in b["measure"]
+                        else {"measure"}
+                    )
+                    or "dataContract" not in source
+                    or not valid_quantity(b["measure"])
+                    or len(b["targets"]) != 1
+                ):
+                    raise ValueError("invalid publisher binding")
+                seen.add(b["id"])
+                continue
+            if b["type"] in ("literal-text", "money", "quantity"):
+                if b["type"] != "literal-text":
+                    if "dataContract" not in source or not valid_measure(
+                        b["type"], b.get("measure")
+                    ):
+                        raise ValueError("invalid decimal measurement contract")
+                    fields = fields - {"measure"}
+                    if timed(b["measure"]):
+                        cols = [
+                            b.get(k)
+                            for k in ("column", "timestampColumn", "qualityColumn")
+                        ]
+                        if (
+                            any(type(c) is not int or not 1 <= c <= 100 for c in cols)
+                            or len(set(cols)) != 3
+                        ):
+                            raise ValueError("expected distinct observation columns")
+                        fields -= {"timestampColumn", "qualityColumn"}
                 if (
                     fields != {"document", "row", "column"}
                     or role != "spreadsheet"
@@ -262,6 +299,22 @@ def compose_workspace(source):
                 ):
                     raise ValueError("unsupported collection measure")
             seen.add(b["id"])
+        by_id = {b["id"]: b for b in bindings}
+        for b in bindings:
+            if "input" not in b:
+                continue
+            raw = by_id.get(b["input"]) if isinstance(b["input"], str) else None
+            expected = {k: v for k, v in b["measure"].items() if k not in ("statistic", "window")}
+            if (
+                not raw
+                or raw["type"] != "quantity"
+                or raw["source"] != b["source"]
+                or raw["targets"] != b["targets"]
+                or raw["measure"] != expected
+            ):
+                raise ValueError(
+                    "aggregate requires a matching local publisher binding"
+                )
         parent["composition"]["bindings"] = bindings
     if "countPolicy" in source:
         policy = source["countPolicy"]
@@ -399,10 +452,52 @@ def workspace_records(parent):
     return dict(application=application, intent=intent)
 
 
+def valid_budget(m):
+    return (
+        isinstance(m, dict)
+        and set(m) == {"schema", "currency", "scale", "period", "scope", "freshness"}
+        and m["schema"] == "org.ozma.approved-budget/1"
+        and m["freshness"] == "current"
+        and type(m["scale"]) is int
+        and 0 <= m["scale"] <= 4
+        and all(
+            isinstance(m[k], str) and re.fullmatch(pattern, m[k])
+            for k, pattern in (
+                ("currency", "[A-Z]{3}"),
+                ("period", "[1-9][0-9]{3}-Q[1-4]"),
+                ("scope", "[A-Za-z0-9][A-Za-z0-9_.-]{0,95}"),
+            )
+        )
+    )
+
+
+def valid_measure(kind, measure):
+    return valid_quantity(measure) if kind == "quantity" else kind == "money" and valid_budget(measure)
+
+
+def valid_amount(value, measure):
+    scale = measure["scale"]
+    return valid_decimal(value, precision=measure.get("precision", 18 + scale), scale=scale, signed=measure.get("signed", False))
+
+
+def cell_observation(collection, binding):
+    def cell(key):
+        return cell_snapshot(collection, dict(binding, column=binding[key]))
+    stamp = cell("timestampColumn")
+    if not stamp or not re.fullmatch(r"[1-9][0-9]{0,14}", stamp):
+        return None
+    return observation(binding["measure"], int(stamp), cell("qualityColumn"))
+
+
 def workspace_snapshot(collection, binding, version):
     """Measure committed documents only, excluding unsaved editor defaults."""
     if binding["type"] == "literal-text":
         return cell_snapshot(collection, binding)
+    if binding["type"] in ("money", "quantity"):
+        if timed(binding["measure"]) and not cell_observation(collection, binding):
+            return None
+        value = cell_snapshot(collection, binding)
+        return value if valid_amount(value, binding["measure"]) else None
     if version == 0:
         return 0
     files = collection.get("files") if isinstance(collection, dict) else None

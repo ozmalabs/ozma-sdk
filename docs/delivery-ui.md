@@ -161,7 +161,7 @@ example uses no worker and requires no scheduler.
 
 ### Read one binding from an independent host
 
-`WorkspacePeer` is an opt-in Python SDK reader for two databases with the
+`WorkspacePeer` reads from an independent database. By default it requires the
 same admitted OzmaPack pin. An operator selects the remote origin and supplies
 a credential outside the package. Prefer a scoped token. The older password
 option retains the account's normal permissions. Only use trusted origins.
@@ -198,11 +198,12 @@ a background loop or automatically replace a local UI binding.
 
 ### Route a workspace reading to another owner
 
-The **Python delivery host** accepts an operator-owned
-[routes file](../spec/schemas/display/workspace-routes-v1.schema.json). Both
-hosts must admit the same workspace package. Issue a delegated credential on
-the remote owner as described below. Put it in a private regular file outside
-the application package. Example `routes.json` (replace the pin and origin):
+The Python and native Rust delivery hosts accept the same operator-owned
+[routes file](../spec/schemas/display/workspace-routes-v1.schema.json). Without
+a `provider` mapping both hosts must admit the same workspace package. Issue a delegated credential for
+each binding on its owner as described below. Put each token in a private
+regular file outside the application package. Example `routes.json` (replace
+the pins and origins):
 
 ```json
 {
@@ -210,7 +211,12 @@ the application package. Example `routes.json` (replace the pin and origin):
   "routes":[{
     "principal":"alice", "workspace":"project", "surface":"overview",
     "binding":"slides", "pin":"REPLACE_WITH_ADMITTED_PIN",
-    "origin":"https://owner.example.org", "tokenFile":"slides.token",
+    "origin":"https://briefing.example.org", "tokenFile":"slides.token",
+    "maxBytes":8192
+  },{
+    "principal":"alice", "workspace":"project", "surface":"overview",
+    "binding":"budget-total", "pin":"REPLACE_WITH_ADMITTED_PIN",
+    "origin":"https://finance.example.org", "tokenFile":"budget.token",
     "maxBytes":8192
   }]
 }
@@ -218,6 +224,8 @@ the application package. Example `routes.json` (replace the pin and origin):
 
 ```sh
 PYTHONPATH=python python3 -m ozma_sdk.delivery serve "$ROOT" --workspace-routes routes.json
+# Or use the native executable with an initialized host:
+ozma-delivery "$ROOT" 8080 --workspace-routes routes.json
 ```
 
 Paths are relative to the configuration file. Restart after rotating credentials.
@@ -230,13 +238,286 @@ on the next check. It never substitutes a local value. If local access is
 withdrawn, the binding is omitted. A delegated request cannot forward the
 remote reading to another host. Local grants are rechecked after network I/O.
 
-The host permits up to 64 configured targets, one remote binding per principal
-and target surface, and two concurrent outbound lookups. The peer uses a
-two-second socket timeout and the configured per-response byte limit. The host
+The host permits up to 64 routes and two remote bindings per principal,
+workspace and target surface. It rejects duplicate binding IDs within that
+group. The two lookups run concurrently with a host-wide limit of two outbound
+lookups. Each has its own authorization, response limit and cursor. Readings
+follow package order regardless of route order. A scoped read requests only
+its binding. If one owner fails, other readings remain independently usable.
+The combined cursor can return HTTP 204 only when every requested remote
+lookup succeeds and nothing changed. Python uses a
+two-second socket timeout. Rust uses a 1.5-second deadline per outbound request,
+disables proxies and redirects, and verifies HTTPS using rustls and WebPKI
+roots. The first lookup requests an offer followed by a scoped reading.
+Both clients enforce the configured per-response byte limit. The host
 keeps a transient reading and cursor in memory for conditional refresh. The
-origin and token stay on the server. The Rust host can supply readings to this
-resolver; it does not consume a routes file. Remote changes are checked at the
+origin and token stay on the server. Either host can supply or consume a
+reading without a Python sidecar on the native host. For a routed target the
+native consumer returns immediate conditional responses instead of waiting
+on local-only change notifications. Remote changes are checked at the
 target's refresh interval. There is no background replication or write-back.
+
+### Map a count from another package
+
+For example, [Presentation Studio](../examples/delivery/studio.json) publishes
+`published-slides` on `review`. Project Workspace calls the same measurement
+`slides` on `overview`. To connect them, admit Studio on the owner and issue
+its credential using `--workspace studio --surface review --binding published-slides`.
+Transfer that token privately. Obtain the Studio package and its trusted pin
+separately. On the consumer, verify and stage the package before starting delivery:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.delivery stage-provider "$ROOT" studio.ozro \
+  --pin "$STUDIO_PIN" --workspace studio
+```
+
+Staging stores the verified image under its pin without creating applications,
+grants or document state. Keep Project's pin on the outer route. Set the origin
+and token file to Studio's and add this `provider` object to the `slides` route,
+substituting the real Studio pin:
+
+```json
+{"provider":{"workspace":"studio","surface":"review",
+             "binding":"published-slides","pin":"REPLACE_WITH_STUDIO_PIN"}}
+```
+
+Both hosts require a read-only integer count with matching data contract
+revision, measure and source document role. The operator chooses which
+collection is relevant. Matching spreadsheet coordinates alone cannot establish
+that two cells mean the same thing, so literal cells require the original package.
+The peer checks the owner's pin, target revision, principal and scoped offer.
+The consumer presents the local label and binding and marks the value as remote.
+After a provider package change, stage the new image, update the pin and
+credential, and restart the consumer.
+
+### Share an approved budget
+
+[Finance](../examples/delivery/finance.json) publishes its primary ledger's B2
+as `allocation`. [Funded Project](../examples/delivery/funded-project.json)
+uses A1 for its local `budget-total`. The two packages independently declare
+the same `type: money` and `measure`:
+
+```json
+{
+  "schema":"org.ozma.approved-budget/1", "currency":"AUD", "scale":2,
+  "scope":"project-17", "period":"2026-Q4", "freshness":"current"
+}
+```
+
+The owner designates the cell as the approved allocation. The SDK checks the
+declaration and amount; approval workflows and audit evidence remain the
+owner's responsibility. `current` means the latest committed document version
+at lookup time. It does not impose a maximum age on the underlying budget.
+The reporting period is a calendar quarter. Agree on a case-sensitive scope ID
+and three uppercase currency letters in advance. The SDK checks the code's
+syntax and exact equality, without consulting a currency registry.
+
+Use the staging instructions above with `--workspace finance`. Issue the
+owner token for `--workspace finance --surface report --binding allocation`.
+On Funded Project's `budget-total` route, use the Funded Project pin, the
+Finance origin and token file, and set `provider` to:
+
+```json
+{"workspace":"finance","surface":"report","binding":"allocation","pin":"REPLACE_WITH_FINANCE_PIN"}
+```
+
+Both hosts require all six measure fields to match. Cell coordinates stay
+local to each application. Store a nonnegative decimal string with 1–18
+whole digits, no redundant leading zeroes and exactly `scale` fractional digits
+(0–4; omit the decimal point at zero scale). For example, `7300.50` displays
+as `AUD 7300.50 · 2026-Q4`. Values remain strings throughout delivery, without
+floating-point conversion, rounding or currency conversion. Missing cells,
+formulas, malformed amounts and revoked access yield an unavailable reading.
+`0.00` is a valid amount at scale 2.
+
+### Define a decimal quantity
+
+[Operations](../examples/delivery/operations.json) shows the local stock count
+alongside a temperature supplied by [Cold Store](../examples/delivery/cold-store.json).
+Both packages use the [OzmaDS quantity profile](../spec/prose/profiles/ozmads.md#committed-decimal-quantities).
+Declare a `quantity` binding on a primary spreadsheet document with `access: read`
+and the following `measure`:
+
+```json
+{
+  "schema":"org.ozma.data.quantity/1", "quantity":"example.air-temperature/1",
+  "unit":"Cel", "scope":"warehouse-7.freezer-3", "precision":5, "scale":2,
+  "signed":true, "freshness":{"maxAgeMs":30000,"quality":"good"},
+  "provenance":"committed-cell"
+}
+```
+
+Stage Cold Store on the Operations host with `--workspace cold-store`. Issue
+the owner token for `--workspace cold-store --surface report --binding air`.
+Map `operations/overview` binding `temperature` to the following provider:
+
+```json
+{"workspace":"cold-store","surface":"report","binding":"air","pin":"REPLACE_WITH_COLD_STORE_PIN"}
+```
+
+Enter `125` in Operations' Inventory B1. Cold Store's binding specifies
+`column: 2`, `timestampColumn: 3` and `qualityColumn: 4` on row 2. Enter
+`-18.50` in Log B2, the observation time as Unix milliseconds in C2 and
+`good` in D2. For a demonstration, obtain a current timestamp with
+`python3 -c 'import time; print(time.time_ns() // 1000000)'`. Commit the row
+and open Overview within 30 seconds of that timestamp. Overview displays
+`-18.50 Cel` and `125 cases`. Only the temperature is remote.
+A different unit, scope, age limit or required quality prevents the mapping.
+With no route, the local temperature comes from Inventory A1. A configured
+route that fails clears the temperature without reading A1 as a substitute.
+
+### Expiry and recovery
+
+The value, timestamp and quality must occupy three distinct columns of the
+same row. Only the selected measurement and its sample metadata are shared.
+`maxAgeMs` accepts 1,000–86,400,000 milliseconds. `quality` requires an exact
+match to `good` or `verified`, as asserted by the publisher. Neither label
+proves calibration or device identity. Keep host and display clocks synchronized.
+
+The owner and consumer check age independently. An expired, future-dated,
+malformed or wrong-quality sample displays as unavailable. The browser, WebKit
+and independent GTK label use the absolute expiry time, so refreshing the
+same version cannot extend the deadline. Timers run when the UI event loop
+can process them. The browser and WebKit fetch new samples at the declared
+visible refresh interval. A standalone GTK label needs a new plan to show a
+replacement. The deadline can precede the next refresh; choose an interval
+shorter than the sample lifetime to reduce gaps. Saving unrelated data does
+not renew a sample. Quantities using `freshness: "current"` keep the original
+committed-value behavior and omit both metadata columns.
+
+For another quantity, agree on the versioned meaning, unit, scope and decimal
+rules, then change the package declarations. For example, `example.meter-total/1`
+with unit `kW.h`, precision 38, scale 6 and `signed: false` uses the same controls.
+
+### Publish directly to native observation storage
+
+[Published Operations](../examples/delivery/published-operations.json) contains
+two alternative workspace definitions for the example above. Use fresh roots
+since the examples share application IDs. The paired check packages each
+definition separately. For a single owner you can also bundle the file as-is
+and admit `cold-store` for Alice with workspace and document capabilities.
+The `log` surface supplies the source permission. Its document contents are
+never consulted for the published value. The report still has read-only access.
+
+On the **owner**, issue a dedicated publisher credential:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_access issue "$ROOT" \
+  --principal alice --workspace cold-store --surface report --binding air \
+  --publish --ttl 900 --output "$PRIVATE_DIR/probe.token"
+```
+
+Save the printed revocation handle and securely transfer the private token
+file to the publishing worker. The operator provisions the SQLite table on
+first issuance. Both delivery hosts can ingest observations. This example
+uses a simulated sample and the loopback owner on port 8080:
+
+```sh
+python3 - "$PRIVATE_DIR/probe.token" <<'PY'
+import http.client, json, pathlib, sys, time
+token = pathlib.Path(sys.argv[1]).read_text().strip()
+sample = dict(publisher='freezer-3-probe', observedAtMs=time.time_ns() // 1_000_000,
+              quality='good', value='-18.50')
+conn = http.client.HTTPConnection('127.0.0.1', 8080, timeout=5)
+conn.request('POST', '/observations', json.dumps(sample), {
+    'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json',
+    'X-Ozma-Action': '1'})
+response = conn.getresponse()
+print(response.status, response.read())
+conn.close()
+PY
+```
+
+Use verified HTTPS off-host. Send the original observation timestamp. The
+request body is limited to 1024 bytes. Success returns HTTP 200 and the new
+version. Malformed or stale samples return 400, invalid publisher grants 403,
+and repeated or older otherwise-valid timestamps 409. A rejected publication
+leaves the previous sample unchanged. Each accepted write replaces one row
+per principal, workspace, binding and package pin. Expired values are hidden;
+the last sample remains stored, including its timestamp for replay checks.
+`retention: "latest"` keeps no history. Retired package rows require explicit cleanup.
+
+Use `workspace_access revoke` with the handle before rotating an active token.
+Revocation stops new writes. An accepted reading remains visible to authorized
+readers until its own deadline. To connect Operations, stage the owner package
+and configure the route as above using a **separate** token issued without
+`--publish`. The consumer cannot publish with that token. The native owner
+supports bounded `watch=1` waits for publication and expiry. Python owners and
+routed plans continue to refresh periodically. The publisher name is an
+operator-authorized identity; it provides no hardware attestation.
+
+### Retain a bounded sample window
+
+[Temperature Monitor](../examples/delivery/temperature-history.json) uses
+`retention: 4` for the `air` publisher and three read-only statistics. Bundle
+and admit `temperature-history` with workspace and document capabilities.
+Issue the publisher token as above using `--workspace temperature-history
+--surface overview --binding air --publish`. Submit four samples with strictly
+increasing timestamps. For example:
+
+| Accepted values (Cel) | Current | Minimum | Maximum | Mean |
+|---|---:|---:|---:|---:|
+| -18.00, -17.00, -19.00 | -19.00 | unavailable | unavailable | unavailable |
+| add -16.00 | -16.00 | -19.00 | -16.00 | -17.50 |
+| add -20.00 | -20.00 | -20.00 | -16.00 | -18.00 |
+
+Choose an integer retention of 2–256 accepted samples. On each publication
+SQLite inserts the sample and evicts older rows in the same transaction as
+the latest observation. The limit applies per principal, pinned workspace
+and input binding. The history table uses SQLite JSON functions. It is
+created at publisher provisioning, so use the updated SDK to issue the token.
+
+To declare a statistic, copy the input binding, give it its own ID and label,
+set `input` to the publisher binding ID and add `statistic` to the copied
+measure. Supported operations are `minimum`, `maximum` and `mean`. The other
+measurement fields, source and target must match. A statistic cannot be an
+input or receive publications. A mean uses the declared decimal scale and
+rounds halfway cases to the even last digit.
+
+Without a `window` the statistic counts observations regardless of elapsed time. Freshness applies
+to the newest sample. If it expires, all statistics clear until a new sample
+arrives. Earlier retained samples can still contribute after a gap. Use this
+only when the last N readings are meaningful regardless of their spacing.
+
+To share only the mean, issue a **read** credential for `average` and route
+that binding. The owner computes it; retained rows never travel in the plan.
+Routing `air` alone leaves its local statistics unavailable. Each remote
+statistic needs its own route and credential. Consider what successive
+results can reveal about the underlying values before sharing.
+
+### Limit statistics to recent observations
+
+[Cold Room](../examples/delivery/temperature-window.json) retains 64 samples
+and computes the low, high and arithmetic mean over the last minute. Bundle
+and admit `temperature-window` as above and publish to `overview` binding
+`air`. Each derived binding adds these fields to its measure (shown for the mean):
+
+```json
+{
+  "statistic": "mean",
+  "window": {"durationMs": 60000, "minSamples": 3}
+}
+```
+
+Choose a duration from one second to 24 hours and a minimum from one up to
+the input retention limit. Use the latest SDK for publisher provisioning.
+Size retention for the highest number of accepted samples in the interval.
+If more samples arrive than fit, the service withholds the statistic until
+the last discarded observation leaves the window. A single timestamp per
+input tracks this boundary. The current value remains independently available.
+
+For example, four observations `-18.00`, `-17.00`, `-19.00`, `-16.00` produce
+`-17.50`. When the first ages out the mean becomes `-17.33`. When the next
+ages out there are only two samples, so the mean clears. This example assumes
+the newest observation is still fresh. Cold Room requires a sample within
+30 seconds even though its statistics cover 60 seconds. The minimum count
+does not guarantee evenly spaced samples or continuous monitoring.
+
+Successful windowed readings expose the sample count and the oldest and
+newest contributing timestamps. A scoped statistic grant shares these details
+with the result. The native owner can wake waiting readers at the next window
+change. Routed and Python plans use periodic refresh, so the displayed value
+can clear at its deadline before its replacement arrives.
 
 ### Delegate one reading
 

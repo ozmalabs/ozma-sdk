@@ -10,6 +10,8 @@ from contextlib import closing
 from urllib.parse import urlencode, urlsplit
 
 from .delivery import Image, connect, identifier, workspace_children
+from .delivery_intent import valid_amount, valid_measure
+from .ozmads_quantity import checked_observation, timed
 
 
 class BindingScope:
@@ -32,7 +34,7 @@ class BindingScope:
                 app = json.loads(resource.read(0, resource.size))
                 if app["id"] != workspace:
                     raise PermissionError("workspace mismatch")
-                workspace_children(image, app)
+                children = workspace_children(image, app)
                 composition = app["composition"]
                 b = next(
                     (
@@ -44,6 +46,12 @@ class BindingScope:
                 )
                 if not b:
                     raise ValueError("unknown binding")
+                self.contract = composition.get("dataRevision")
+                self.role = next(
+                    child["surface"]
+                    for resource, child in children
+                    if resource == f"surface:{workspace}:{b['source']}"
+                )
                 self.offer = dict(
                     id=binding,
                     source=b["source"],
@@ -87,6 +95,7 @@ class WorkspacePeer:
         max_bytes=8192,
         token=None,
         timeout=16,
+        provider=None,
     ):
         endpoint = urlsplit(origin)
         if (
@@ -144,6 +153,64 @@ class WorkspacePeer:
         )
         self._prefer_watch = self._scope._prefer_watch
         self._members = self._scope._members
+        self._remote_pin = self.pin
+        self._remote_binding = binding
+        self._remote_offer = self.offer
+        if provider is not None:
+            if (
+                not self._delegated
+                or not isinstance(provider, dict)
+                or set(provider) != {"workspace", "surface", "binding", "pin"}
+            ):
+                raise ValueError("expected a pinned delegated provider")
+            self.workspace = identifier(provider["workspace"])
+            self.surface = identifier(provider["surface"])
+            self._remote_binding = identifier(provider["binding"])
+            self._remote_pin = provider["pin"]
+            if not isinstance(self._remote_pin, str) or not re.fullmatch(
+                "[0-9a-f]{64}", self._remote_pin
+            ):
+                raise ValueError("invalid provider pin")
+            with Image(
+                root / (self._remote_pin + ".ozro"), pin=self._remote_pin
+            ) as image:
+                manifest = image.resolve("app:" + self.workspace)
+                if manifest.size > 65536:
+                    raise ValueError("oversize provider manifest")
+                app = json.loads(manifest.read(0, manifest.size))
+                children = workspace_children(image, app)
+                comp = app["composition"]
+                remote = next(
+                    (
+                        b
+                        for b in comp.get("bindings", [])
+                        if b["id"] == self._remote_binding
+                        and self.surface in b["targets"]
+                    ),
+                    None,
+                )
+                if (
+                    app["id"] != self.workspace
+                    or not self._scope.contract
+                    or comp.get("dataRevision") != self._scope.contract
+                    or not remote
+                    or remote["type"] != self.offer["type"]
+                    or self.offer["type"] not in ("integer", "money", "quantity")
+                    or remote["measure"] != self.offer["measure"]
+                    or not any(
+                        key == f"surface:{self.workspace}:{remote['source']}"
+                        and child["surface"] == self._scope.role
+                        for key, child in children
+                    )
+                ):
+                    raise ValueError("incompatible remote measure")
+                self._remote_offer = dict(
+                    self.offer, id=self._remote_binding, source=remote["source"]
+                )
+                self._members = {m["id"]: m["target"] for m in comp["members"]}
+                self.revision = image.resolve(
+                    f"surface:{self.workspace}:{self.surface}"
+                ).revision
 
     def _authorize(self):
         self._scope.authorize()
@@ -204,7 +271,7 @@ class WorkspacePeer:
                 data.get(k) != v
                 for k, v in dict(
                     principal=self.principal,
-                    pin=self.pin,
+                    pin=self._remote_pin,
                     app=self._members[self.surface],
                     revision=self.revision,
                 ).items()
@@ -231,7 +298,7 @@ class WorkspacePeer:
             if not self._discovered:
                 info = self._get(
                     view="offers",
-                    **({"binding": self.binding} if self._delegated else {}),
+                    **({"binding": self._remote_binding} if self._delegated else {}),
                 )
                 if (
                     info.get("schema") != "org.ozma.workspace-offers/1"
@@ -240,7 +307,7 @@ class WorkspacePeer:
                     or info.get("access") != "read"
                     or info.get("storage") != "transient"
                     or not isinstance(info.get("offers"), list)
-                    or info["offers"].count(self.offer) != 1
+                    or info["offers"].count(self._remote_offer) != 1
                 ):
                     raise PermissionError("no qualifying offer")
                 with self._lock:
@@ -250,7 +317,7 @@ class WorkspacePeer:
                     self._discovered = True
             data = self._get(
                 view="readings",
-                binding=self.binding,
+                binding=self._remote_binding,
                 since=self.cursor or "initial",
                 watch=int(wait and self.watch),
             )
@@ -264,10 +331,22 @@ class WorkspacePeer:
                     (reading,) = data["readings"]
                     value = reading["value"]
                     if (
-                        reading["id"] != self.binding
-                        or reading["source"] != self.offer["source"]
+                        reading["id"] != self._remote_binding
+                        or reading["source"] != self._remote_offer["source"]
                         or reading.get("type", "literal-text") != self.offer["type"]
                         or reading.get("measure") != self.offer["measure"]
+                        or (
+                            self.offer["type"] in ("money", "quantity")
+                            and (
+                                not valid_measure(
+                                    self.offer["type"], reading["measure"]
+                                )
+                                or (
+                                    value is not None
+                                    and not valid_amount(value, self.offer["measure"])
+                                )
+                            )
+                        )
                         or type(reading["version"]) is not int
                         or reading["version"] < 0
                         or (
@@ -287,6 +366,17 @@ class WorkspacePeer:
                         "version": reading["version"],
                     }
                     self.cursor = data["cursor"]
+                    if timed(self.offer["measure"]) and value is not None:
+                        stamp = checked_observation(self.offer["measure"], reading)
+                        if not stamp:
+                            raise ValueError("invalid observation")
+                        self.reading.update(stamp)
+                if (
+                    timed(self.offer["measure"])
+                    and self.reading["value"] is not None
+                    and not checked_observation(self.offer["measure"], self.reading)
+                ):
+                    raise ValueError("expired observation")
                 return self.reading.copy()
         except Exception:
             with self._lock:

@@ -13,7 +13,7 @@ fn response(
 ) -> Reply {
     (status, mime, body, headers)
 }
-fn json_reply(status: u16, v: Value) -> Reply {
+pub(crate) fn json_reply(status: u16, v: Value) -> Reply {
     response(
         status,
         "application/json",
@@ -21,7 +21,7 @@ fn json_reply(status: u16, v: Value) -> Reply {
         vec![],
     )
 }
-fn ident(s: &str) -> bool {
+pub(crate) fn ident(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 96
         && s.as_bytes()[0].is_ascii_alphanumeric()
@@ -71,7 +71,67 @@ pub(crate) fn collection_count(
     Some(total)
 }
 
-fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
+pub(crate) fn valid_amount(text: &str, measure: &Value) -> bool {
+    let Some(scale) = measure["scale"].as_u64() else {
+        return false;
+    };
+    let (precision, signed) = match measure["schema"].as_str() {
+        Some("org.ozma.approved-budget/1") if scale <= 4 => (18 + scale, false),
+        Some("org.ozma.data.quantity/1")
+            if matches!(
+                measure["provenance"].as_str(),
+                Some("committed-cell" | "publisher")
+            ) =>
+        {
+            let (Some(p @ 1..=38), Some(s)) =
+                (measure["precision"].as_u64(), measure["signed"].as_bool())
+            else {
+                return false;
+            };
+            if scale >= p {
+                return false;
+            }
+            (p, s)
+        }
+        _ => return false,
+    };
+    let text = if let Some(rest) = text.strip_prefix('-') {
+        if !signed || !rest.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+            return false;
+        }
+        rest
+    } else {
+        text
+    };
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    (measure["freshness"] == "current" || measure["freshness"].is_object())
+        && (1..=(precision - scale) as usize).contains(&whole.len())
+        && (whole == "0" || !whole.starts_with('0'))
+        && (scale > 0) == text.contains('.')
+        && fraction.len() == scale as usize
+        && whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+}
+
+pub(crate) fn expiry(measure: &Value, stamp: u64, quality: &Value) -> Option<u64> {
+    let policy = &measure["freshness"];
+    let age @ 1000..=86400000 = policy["maxAgeMs"].as_u64()? else {
+        return None;
+    };
+    if quality != &policy["quality"] || !matches!(quality.as_str(), Some("good" | "verified")) {
+        return None;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis() as u64;
+    let end = stamp.checked_add(age)?;
+    (stamp <= now && now < end).then_some(end)
+}
+
+fn literal_cell(collection: &Value, binding: &Value, column: &str) -> Option<String> {
     let mut docs = collection["files"]
         .as_array()?
         .iter()
@@ -83,7 +143,7 @@ fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
     let row = usize::try_from(binding["row"].as_u64()?)
         .ok()?
         .checked_sub(1)?;
-    let col = usize::try_from(binding["column"].as_u64()?)
+    let col = usize::try_from(binding[column].as_u64()?)
         .ok()?
         .checked_sub(1)?;
     let text = doc["data"]["cells"][row][col].as_str()?;
@@ -93,6 +153,7 @@ fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
 
 #[derive(Default)]
 pub struct Observation<'a> {
+    pub remote: Option<(String, String, Value)>,
     pub delegation: Option<&'a str>,
     pub range: Option<&'a str>,
     pub sources: Vec<String>,
@@ -130,6 +191,7 @@ pub fn dispatch(
         return Err(403);
     }
     if get && (path == "/" || path == "/plan" || path == "/login") {
+        let request_target = target;
         let appid = match param("app") {
             Some(v) if !v.is_empty() => v.to_owned(),
             _ => db
@@ -167,7 +229,8 @@ pub fn dispatch(
             {
                 return Err(400);
             }
-            let db = db.transaction().map_err(|_| 503u16)?;
+            let connection = &mut *db;
+            let db = connection.transaction().map_err(|_| 503u16)?;
             let mut lifetime = 10000;
             if let Some(digest) = observation.delegation {
                 let seconds:i64=db.query_row("SELECT t.expires-unixepoch() FROM reading_tokens t JOIN users u ON t.name=u.name WHERE t.digest=? AND t.name=? AND t.workspace=? AND t.surface=? AND t.binding=? AND t.pin=? AND t.expires>unixepoch()",(digest,user,appid,param("surface"),param("binding"),&pin),|r|r.get(0)).map_err(|_|403u16)?;
@@ -220,6 +283,10 @@ pub fn dispatch(
                 .collect();
             let requested =
                 param("binding").filter(|_| matches!(param("view"), Some("readings" | "offers")));
+            let route = |key| crate::routes::find(user, appid, id, key);
+            if observation.delegation.is_some() && requested.and_then(route).is_some() {
+                return Err(403);
+            }
             if ["binding", "view", "since"].iter().any(|key| {
                 query
                     .split('&')
@@ -244,20 +311,80 @@ pub fn dispatch(
                     return Err(403);
                 }
                 if param("view") == Some("offers") {
+                    let watch = composition["watchReadings"] == "prefer-owner"
+                        && !bindings.iter().any(|b| {
+                            (b["measure"]["freshness"].is_object()
+                                && b["measure"]["provenance"] != "publisher")
+                                || b["id"].as_str().and_then(route).is_some()
+                        });
                     let offers:Vec<_>=bindings.iter().map(|b|json!({"id":b["id"],"source":b["source"],"type":b["type"],"measure":b["measure"]})).collect();
                     return Ok(json_reply(
                         200,
-                        json!({"schema":"org.ozma.workspace-offers/1","principal":user,"pin":pin,"workspace":appid,"surface":id,"revision":rev,"app":target,"access":"read","storage":"transient","watch":composition["watchReadings"]=="prefer-owner","offers":offers}),
+                        json!({"schema":"org.ozma.workspace-offers/1","principal":user,"pin":pin,"workspace":appid,"surface":id,"revision":rev,"app":target,"access":"read","storage":"transient","watch":watch,"offers":offers}),
                     ));
                 }
                 if bindings.is_empty() {
                     return Err(403);
                 }
             }
+            let routed: Vec<_> = bindings
+                .iter()
+                .filter(|b| {
+                    b["source"]
+                        .as_str()
+                        .is_some_and(|src| authorized.contains_key(src))
+                        && b["targets"]
+                            .as_array()
+                            .is_some_and(|ts| ts.iter().any(|t| t == id))
+                })
+                .filter_map(|b| route(b["id"].as_str()?))
+                .collect();
+            if !routed.is_empty() && observation.remote.is_none() {
+                drop(db);
+                let result = crate::routes::fetch(&routed, &pin).ok_or(502u16)?;
+                observation.remote = Some((pin, id.to_owned(), result));
+                return dispatch(
+                    connection,
+                    root,
+                    user,
+                    method,
+                    request_target,
+                    observation,
+                    body,
+                );
+            }
+            if observation
+                .remote
+                .as_ref()
+                .is_some_and(|(p, s, _)| p != &pin || s != id)
+            {
+                return Err(409);
+            }
+            let remote = |key: &str| observation.remote.as_ref().and_then(|(_, _, v)| v.get(key));
             if composition["bindings"].is_array() {
                 if bindings.len() > 16 {
                     return Err(502);
                 }
+                let timed = bindings.iter().any(|b| {
+                    b["measure"]["freshness"].is_object()
+                        && b["source"]
+                            .as_str()
+                            .is_some_and(|s| authorized.contains_key(s))
+                        && b["targets"]
+                            .as_array()
+                            .is_some_and(|ts| ts.iter().any(|t| t == id))
+                });
+                let mut complete = true;
+                let watchable = !bindings.iter().any(|b| {
+                    b["measure"]["freshness"].is_object()
+                        && b["measure"]["provenance"] != "publisher"
+                        && b["targets"]
+                            .as_array()
+                            .is_some_and(|ts| ts.iter().any(|t| t == id))
+                        && b["source"]
+                            .as_str()
+                            .is_some_and(|s| authorized.contains_key(s))
+                });
                 if let (Some("readings"), Some(since)) = (param("view"), param("since")) {
                     // Preserve binding order for identical cursors on both hosts.
                     let mut heads: Vec<(&str, Option<String>)> = Vec::new();
@@ -276,7 +403,9 @@ pub fn dispatch(
                         let scope = json!([user, source_id]).to_string();
                         let head=db.query_row("SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",[scope],|r|r.get(0)).optional().map_err(|_|503u16)?;
                         heads.push((source, head));
-                        if composition["watchReadings"] == "prefer-owner"
+                        if watchable
+                            && routed.is_empty()
+                            && composition["watchReadings"] == "prefer-owner"
                             && param("watch") == Some("1")
                         {
                             observation.sources.push((*source_id).to_owned());
@@ -313,8 +442,18 @@ pub fn dispatch(
                     if let Some(key) = requested {
                         identity.as_array_mut().ok_or(502u16)?.push(json!(key));
                     }
+                    for route in &routed {
+                        let result =
+                            remote(route.binding().as_str().ok_or(502u16)?).ok_or(409u16)?;
+                        complete &= result["cursor"].is_string();
+                        identity.as_array_mut().ok_or(502u16)?.push(json!([
+                            "remote",
+                            route.binding(),
+                            result["cursor"]
+                        ]));
+                    }
                     let current = format!("{:x}", Sha256::digest(identity.to_string().as_bytes()));
-                    if since == current {
+                    if !timed && since == current && complete {
                         return Ok(response(204, "application/octet-stream", vec![], vec![]));
                     }
                     cursor = Some(current);
@@ -341,6 +480,37 @@ pub fn dispatch(
                     };
                     if b["access"] != "read" {
                         return Err(502);
+                    }
+                    let key = b["id"].as_str().ok_or(502u16)?;
+                    if route(key).is_some() {
+                        let result = remote(key).ok_or(409u16)?;
+                        let mut reading = json!({"id":b["id"],"label":b["label"],"source":source,"type":b["type"],"measure":b["measure"],"provider":"remote","value":result["value"],"version":result["version"]});
+                        if b["measure"]["freshness"].is_object() && !result["value"].is_null() {
+                            if let Some(end) =
+                                crate::observations::checked_expiry(&b["measure"], result)
+                            {
+                                if b["measure"].get("window").is_some() {
+                                    reading["firstObservedAtMs"] =
+                                        result["firstObservedAtMs"].clone();
+                                    reading["sampleCount"] = result["sampleCount"].clone();
+                                }
+                                reading["observedAtMs"] = result["observedAtMs"].clone();
+                                reading["quality"] = result["quality"].clone();
+                                reading["expiresAtMs"] = json!(end);
+                            } else {
+                                reading["value"] = Value::Null;
+                            }
+                        }
+                        readings.push(reading);
+                        continue;
+                    }
+                    if b["type"] == "quantity" && b["measure"]["provenance"] == "publisher" {
+                        if b["input"].as_str().and_then(route).is_some() {
+                            readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"type":"quantity","measure":b["measure"],"provider":"unavailable","value":null,"version":0}));
+                        } else {
+                            readings.push(crate::observations::read(&db, user, appid, &pin, b)?);
+                        }
+                        continue;
                     }
                     if let Some(order) = providers.filter(|_| b["type"] == "integer") {
                         let measure = b["measure"].as_str().ok_or(502u16)?;
@@ -405,8 +575,33 @@ pub fn dispatch(
                     let mut reading =
                         json!({"id":b["id"],"label":b["label"],"source":source,"version":version});
                     match (b["type"].as_str(), b["measure"].as_str()) {
+                        (Some("money" | "quantity"), None) if b["document"] == "primary" => {
+                            reading["type"] = b["type"].clone();
+                            reading["measure"] = b["measure"].clone();
+                            reading["value"] = json!(literal_cell(collection, b, "column")
+                                .filter(|s| valid_amount(s, &b["measure"])));
+                            if b["measure"]["freshness"].is_object() && !reading["value"].is_null()
+                            {
+                                let quality = json!(literal_cell(collection, b, "qualityColumn"));
+                                let stamp = literal_cell(collection, b, "timestampColumn")
+                                    .and_then(|s| {
+                                        s.parse::<u64>()
+                                            .ok()
+                                            .filter(|n| *n > 0 && n.to_string() == s)
+                                    });
+                                if let Some(end) =
+                                    stamp.and_then(|s| expiry(&b["measure"], s, &quality))
+                                {
+                                    reading["observedAtMs"] = json!(stamp);
+                                    reading["quality"] = quality;
+                                    reading["expiresAtMs"] = json!(end);
+                                } else {
+                                    reading["value"] = Value::Null;
+                                }
+                            }
+                        }
                         (Some("literal-text"), None) if b["document"] == "primary" => {
-                            reading["value"] = json!(literal_cell(collection, b))
+                            reading["value"] = json!(literal_cell(collection, b, "column"))
                         }
                         (Some("integer"), Some(measure)) => {
                             let provider = &DATA.0["providers"][measure];
@@ -424,6 +619,52 @@ pub fn dispatch(
                         _ => return Err(502),
                     }
                     readings.push(reading);
+                }
+                let retry = readings
+                    .iter_mut()
+                    .filter_map(|r| r.as_object_mut()?.remove("retryAtMs")?.as_u64())
+                    .min();
+                if let Some(base) = cursor.as_ref().filter(|_| timed) {
+                    if let Some(end) = readings
+                        .iter()
+                        .filter_map(|r| r["expiresAtMs"].as_u64())
+                        .chain(retry)
+                        .min()
+                    {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_err(|_| 503u16)?
+                            .as_millis() as u64;
+                        observation.wait_ms =
+                            observation.wait_ms.min(end.saturating_sub(now).max(1));
+                    }
+                    let stamps: Vec<_> = readings
+                        .iter()
+                        .filter(|r| r["measure"]["freshness"].is_object())
+                        .map(|r| {
+                            if r["measure"].get("window").is_some() {
+                                json!([
+                                    r["id"],
+                                    r["observedAtMs"],
+                                    r["firstObservedAtMs"],
+                                    r["sampleCount"],
+                                    r["version"]
+                                ])
+                            } else if r["measure"]["provenance"] == "publisher" {
+                                json!([r["id"], r["observedAtMs"], r["version"]])
+                            } else {
+                                json!([r["id"], r["observedAtMs"]])
+                            }
+                        })
+                        .collect();
+                    let current = format!(
+                        "{:x}",
+                        Sha256::digest(json!([base, stamps]).to_string().as_bytes())
+                    );
+                    if complete && param("since") == Some(current.as_str()) {
+                        return Ok(response(204, "application/octet-stream", vec![], vec![]));
+                    }
+                    cursor = Some(current);
                 }
             }
             if param("view") == Some("readings") {

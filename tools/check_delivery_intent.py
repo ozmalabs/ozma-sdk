@@ -9,7 +9,6 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
-import threading
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
@@ -107,6 +106,13 @@ def desktop(url, creds, checks, out):
         ImageGrab.grab(bbox=(0, 0, 1100, 720), xdisplay="").save(
             out / f"{name}-desktop.png"
         )
+        if name == "quantity":
+            until(
+                "document.querySelector('.oz-readings dd')?.textContent==='Unavailable' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='125 cases'"
+            )
+            ImageGrab.grab(bbox=(0, 0, 1100, 720), xdisplay="").save(
+                out / "expired-desktop.png"
+            )
         if name == "notes":
             until(
                 """(()=>{const area=document.querySelector('.oz-editor'); if(area.value!=='Inspect notes from Chromium')return false;area.value='Saved from desktop';area.dispatchEvent(new Event('input'));return true})()"""
@@ -615,26 +621,179 @@ def check(root, url, peer_url, out):
         b.close()
 
 
-def check_routing(owner, origin, out):
+def check_routing(owner, origin, budget, budget_url, out):
     from ozma_sdk.workspace_access import issue, revoke
     from ozma_sdk.document_workspace import linked_values
 
     consumer = owner.parent / "independent"
     init(consumer, 10)
-    with sqlite3.connect(owner / "host.sqlite") as db:
-        pin = db.execute("SELECT pin FROM apps WHERE id='project'").fetchone()[0]
+    project = owner.parent / "funded-project.ozro"
+    pin = bundle(
+        project, json.loads((SDK / "examples/delivery/funded-project.json").read_text())
+    )["pin"]
     admit(
         consumer,
-        owner / (pin + ".ozro"),
+        project,
         pin,
         ["project"],
         ["alice"],
         capabilities=["workspace", "document"],
     )
-    handle, token = issue(owner, "alice", "project", "overview", "slides", 120)
+    from ozma_sdk.delivery import stage_provider
+
+    studio = owner.parent / "studio.ozro"
+    studio_pin = bundle(
+        studio, json.loads((SDK / "examples/delivery/studio.json").read_text())
+    )["pin"]
+    admit(
+        owner,
+        studio,
+        studio_pin,
+        ["studio"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    stage_provider(consumer, studio, studio_pin, "studio")
+
+    def install(root, name):
+        image = owner.parent / (name + ".ozro")
+        definition = [
+            a
+            for a in json.loads(
+                (SDK / "examples/delivery/published-operations.json").read_text()
+            )
+            if a["id"] == name
+        ]
+        definition[0]["bindings"][0]["measure"]["freshness"]["maxAgeMs"] = 7000
+        if name == "operations":
+            definition[0]["refreshMs"] = 5000
+        pin = bundle(image, definition)["pin"]
+        admit(
+            root, image, pin, [name], ["alice"], capabilities=["workspace", "document"]
+        )
+        return image, pin
+
+    _, operations_pin = install(consumer, "operations")
+    monitor = owner.parent / "monitor.ozro"
+    definition = json.loads(
+        (SDK / "examples/delivery/temperature-window.json").read_text()
+    )
+    for b in definition[0]["bindings"]:
+        b["measure"]["freshness"]["maxAgeMs"] = 90000
+    monitor_pin = bundle(monitor, definition)["pin"]
+    admit(
+        consumer,
+        monitor,
+        monitor_pin,
+        ["temperature-window"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    _, monitor_token = issue(
+        consumer, "alice", "temperature-window", "overview", "air", 180, publish=True
+    )
+    cold, cold_pin = install(owner, "cold-store")
+    stage_provider(consumer, cold, cold_pin, "cold-store")
+    _, air_token = issue(owner, "alice", "cold-store", "report", "air", 180)
+    air_secret = consumer / "air.token"
+    air_secret.touch(mode=0o600)
+    air_secret.write_text(air_token)
+    handle, token = issue(owner, "alice", "studio", "review", "published-slides", 120)
     secret = consumer / "slides.token"
     secret.touch(mode=0o600)
     secret.write_text(token)
+    with sqlite3.connect(budget / "host.sqlite") as db:
+        finance_pin = db.execute("SELECT pin FROM apps WHERE id='finance'").fetchone()[
+            0
+        ]
+    stage_provider(consumer, budget / (finance_pin + ".ozro"), finance_pin, "finance")
+    _, budget_token = issue(budget, "alice", "finance", "report", "allocation", 120)
+    budget_secret = consumer / "budget.token"
+    budget_secret.touch(mode=0o600)
+    budget_secret.write_text(budget_token)
+    budget_password = json.loads((budget / "accounts.json").read_text())["alice"]
+    headers = {
+        "Authorization": "Basic "
+        + base64.b64encode(("alice:" + budget_password).encode()).decode(),
+        "Content-Type": "application/json",
+        "X-Ozma-Action": "1",
+    }
+
+    def owner_request(method, path, body=None, endpoint=budget_url, auth=None):
+        conn = http.client.HTTPConnection(
+            "127.0.0.1", urlsplit(endpoint).port, timeout=5
+        )
+        try:
+            conn.request(
+                method, path, json.dumps(body) if body else None, auth or headers
+            )
+            response = conn.getresponse()
+            assert response.status == 200
+            return json.loads(response.read())
+        finally:
+            conn.close()
+
+    source = owner_request("GET", "/plan?app=finance&surface=ledger")
+    owner_request(
+        "PUT",
+        "/state/" + source["app"]["id"],
+        dict(
+            principal="alice",
+            revision=source["revision"],
+            version=0,
+            value=json.dumps(
+                {
+                    "files": [
+                        dict(
+                            name="Budget",
+                            slot="primary",
+                            data={"cells": [[], ["", "7300.50"]]},
+                        )
+                    ]
+                }
+            ),
+        ),
+    )
+    password = json.loads((owner / "accounts.json").read_text())["alice"]
+    headers["Authorization"] = (
+        "Basic " + base64.b64encode(("alice:" + password).encode()).decode()
+    )
+    import time
+
+    _, publish_token = issue(
+        owner, "alice", "cold-store", "report", "air", 180, publish=True
+    )
+    owner_headers = dict(headers, Authorization="Bearer " + publish_token)
+
+    def publish(version, value):
+        result = owner_request(
+            "POST",
+            "/observations",
+            dict(
+                publisher="freezer-3-probe",
+                observedAtMs=time.time_ns() // 1000000,
+                quality="good",
+                value=value,
+            ),
+            endpoint=origin,
+            auth=owner_headers,
+        )
+        assert result == {"version": version + 1}
+
+    decks = owner_request("GET", "/plan?app=studio&surface=decks", endpoint=origin)
+    owner_request(
+        "PUT",
+        "/state/" + decks["app"]["id"],
+        dict(
+            principal="alice",
+            revision=decks["revision"],
+            version=0,
+            value=json.dumps(
+                {"files": [dict(name="Launch", data={"slides": [{}, {}]})]}
+            ),
+        ),
+        endpoint=origin,
+    )
     config = consumer / "routes.json"
     config.write_text(
         json.dumps(
@@ -643,25 +802,105 @@ def check_routing(owner, origin, out):
                 routes=[
                     dict(
                         principal="alice",
+                        workspace="operations",
+                        surface="overview",
+                        binding="temperature",
+                        pin=operations_pin,
+                        provider=dict(
+                            workspace="cold-store",
+                            surface="report",
+                            binding="air",
+                            pin=cold_pin,
+                        ),
+                        origin=origin.rstrip("/"),
+                        tokenFile=air_secret.name,
+                        maxBytes=8192,
+                    ),
+                    dict(
+                        principal="alice",
+                        workspace="project",
+                        surface="overview",
+                        binding="budget-total",
+                        provider=dict(
+                            workspace="finance",
+                            surface="report",
+                            binding="allocation",
+                            pin=finance_pin,
+                        ),
+                        origin=budget_url.rstrip("/"),
+                        tokenFile=budget_secret.name,
+                        maxBytes=8192,
+                        pin=pin,
+                    ),
+                    dict(
+                        principal="alice",
                         workspace="project",
                         surface="overview",
                         binding="slides",
+                        provider=dict(
+                            workspace="studio",
+                            surface="review",
+                            binding="published-slides",
+                            pin=studio_pin,
+                        ),
                         origin=origin.rstrip("/"),
                         tokenFile=secret.name,
                         maxBytes=8192,
                         pin=pin,
-                    )
+                    ),
                 ],
             )
         )
     )
-    Draft202012Validator(json.loads((SDK/'spec/schemas/display/workspace-routes-v1.schema.json').read_text())).validate(json.loads(config.read_text()))
+    Draft202012Validator(
+        json.loads(
+            (SDK / "spec/schemas/display/workspace-routes-v1.schema.json").read_text()
+        )
+    ).validate(json.loads(config.read_text()))
     creds = json.loads((consumer / "accounts.json").read_text())
-    with Host(consumer, 0, workspace_routes=config) as host:
-        thread = threading.Thread(target=host.serve_forever)
-        thread.start()
+    with Host(consumer, 0):
+        pass  # Bootstrap the disposable host schema before starting Rust.
+    with subprocess.Popen(
+        [
+            os.environ["OZMA_NATIVE_DELIVERY"],
+            consumer,
+            "0",
+            "--workspace-routes",
+            config,
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as host:
         try:
-            url = f"http://127.0.0.1:{host.server_port}"
+            url = json.loads(host.stdout.readline())["url"].rstrip("/")
+            headers["Authorization"] = (
+                "Basic "
+                + base64.b64encode(("alice:" + creds["alice"]).encode()).decode()
+            )
+            inventory = owner_request(
+                "GET", "/plan?app=operations&surface=inventory", endpoint=url
+            )
+            owner_request(
+                "PUT",
+                "/state/" + inventory["app"]["id"],
+                dict(
+                    principal="alice",
+                    revision=inventory["revision"],
+                    version=0,
+                    value=json.dumps(
+                        {
+                            "files": [
+                                dict(
+                                    name="Inventory",
+                                    slot="primary",
+                                    data={"cells": [["", "125"]]},
+                                )
+                            ]
+                        }
+                    ),
+                ),
+                endpoint=url,
+            )
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
                 page = browser.new_page(
@@ -672,18 +911,73 @@ def check_routing(owner, origin, out):
                     "Project Workspace"
                 ).click()
                 expect(page.locator(".oz-readings dd")).to_have_text(
-                    ["Unavailable", "2"]
+                    ["AUD 7300.50 · 2026-Q4", "2"]
                 )
                 expect(page.locator(".oz-readings small").last).to_have_text(
                     "Remote · v1"
                 )
-                plan = page.evaluate("async () => (await fetch('/plan?app=project')).json()")
+                plan = page.evaluate(
+                    "async () => (await fetch('/plan?app=project')).json()"
+                )
                 assert (
                     token not in json.dumps(plan)
+                    and budget_token not in json.dumps(plan)
+                    and linked_values(plan).get_first_child().get_text()
+                    == "Approved budget: AUD 7300.50 · 2026-Q4 · Remote · v1"
                     and linked_values(plan).get_last_child().get_text()
                     == "Briefing slides: 2 · Remote · v1"
                 )
                 page.screenshot(path=out / "remote-web.png")
+                page.locator("aside.oz-sidebar").get_by_text("Cold Room").click()
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["Unavailable"] * 4
+                )
+                stamp = time.time_ns() // 1000000 - 1000
+                for i, value in enumerate(["-18.00", "-17.00", "-19.00", "-16.00"]):
+                    owner_request(
+                        "POST",
+                        "/observations",
+                        dict(
+                            publisher="freezer-3-probe",
+                            observedAtMs=stamp + i - (56000 if i == 0 else 0),
+                            quality="good",
+                            value=value,
+                        ),
+                        endpoint=url,
+                        auth=dict(headers, Authorization="Bearer " + monitor_token),
+                    )
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-16.00 Cel", "-19.00 Cel", "-16.00 Cel", "-17.50 Cel"]
+                )
+                summary = page.evaluate(
+                    "async () => (await fetch('/plan?app=temperature-window')).json()"
+                )
+                assert (
+                    "-17.50 Cel" in linked_values(summary).get_last_child().get_text()
+                )
+                page.screenshot(path=out / "history-web.png")
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-16.00 Cel", "-19.00 Cel", "-16.00 Cel", "-17.33 Cel"],
+                    timeout=8500,
+                )
+                page.screenshot(path=out / "window-web.png")
+                publish(0, "-18.50")
+                page.locator("aside.oz-sidebar").get_by_text(
+                    "Operations", exact=True
+                ).click()
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-18.50 Cel", "125 cases"]
+                )
+                quantities = page.evaluate(
+                    "async () => (await fetch('/plan?app=operations')).json()"
+                )
+                assert air_token not in json.dumps(quantities)
+                native_values = linked_values(quantities)
+                assert (
+                    native_values.get_first_child().get_text()
+                    == "Freezer 3: -18.50 Cel · Remote · v1"
+                )
+                page.screenshot(path=out / "quantity-web.png")
                 desktop(
                     url + "/login",
                     creds,
@@ -691,20 +985,48 @@ def check_routing(owner, origin, out):
                         (
                             "remote",
                             "Project Workspace",
-                            "document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
+                            "document.querySelector('.oz-readings dd')?.textContent==='AUD 7300.50 · 2026-Q4' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
                             [],
-                        )
+                        ),
+                        (
+                            "quantity",
+                            "Operations",
+                            "document.querySelector('.oz-readings dd')?.textContent==='-18.50 Cel' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='125 cases'",
+                            [],
+                        ),
+                        (
+                            "history",
+                            "Cold Room",
+                            "Array.from(document.querySelectorAll('.oz-readings dd'),el=>el.textContent).join(',')==='-16.00 Cel,-19.00 Cel,-16.00 Cel,-17.33 Cel'",
+                            [],
+                        ),
                     ],
                     out,
                 )
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["Unavailable", "125 cases"]
+                )
+                assert "Unavailable" in native_values.get_first_child().get_text()
+                page.screenshot(path=out / "expired-web.png")
+                publish(1, "-17.25")
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-17.25 Cel", "125 cases"], timeout=12000
+                )
+                page.screenshot(path=out / "recovered-web.png")
+                page.locator("aside.oz-sidebar").get_by_text(
+                    "Project Workspace"
+                ).click()
+                expect(page.locator(".oz-readings dd").last).to_have_text("2")
                 revoke(owner, handle)
                 expect(page.locator(".oz-readings dd").last).to_have_text(
                     "Unavailable", timeout=16000
                 )
+                expect(page.locator(".oz-readings dd").first).to_have_text(
+                    "AUD 7300.50 · 2026-Q4"
+                )
                 browser.close()
         finally:
-            host.shutdown()
-            thread.join()
+            host.terminate()
 
 
 if __name__ == "__main__":
@@ -715,9 +1037,9 @@ if __name__ == "__main__":
         root = Path(tmp) / "host"
         fixture(root)
 
-        def server():
+        def server(directory=root):
             return subprocess.Popen(
-                [os.environ["OZMA_NATIVE_DELIVERY"], root, "0"],
+                [os.environ["OZMA_NATIVE_DELIVERY"], directory, "0"],
                 stdout=subprocess.PIPE,
                 text=True,
             )
@@ -731,7 +1053,34 @@ if __name__ == "__main__":
                     json.loads(peer.stdout.readline())["url"],
                     args.output,
                 )
-                check_routing(root, origin, args.output)
+                budget = Path(tmp) / "budget"
+                init(budget, 10)
+                image = Path(tmp) / "finance.ozro"
+                pin = bundle(
+                    image,
+                    json.loads((SDK / "examples/delivery/finance.json").read_text()),
+                )["pin"]
+                admit(
+                    budget,
+                    image,
+                    pin,
+                    ["finance"],
+                    ["alice"],
+                    capabilities=["workspace", "document"],
+                )
+                with Host(budget, 0):
+                    pass
+                with server(budget) as budget_host:
+                    try:
+                        check_routing(
+                            root,
+                            origin,
+                            budget,
+                            json.loads(budget_host.stdout.readline())["url"],
+                            args.output,
+                        )
+                    finally:
+                        budget_host.terminate()
             finally:
                 peer.terminate()
                 proc.terminate()

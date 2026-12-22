@@ -1,0 +1,16 @@
+[
+  {
+    "schema":"org.ozma.workspace/1", "id":"finance", "title":"Finance",
+    "dataContract":"org.ozma.data.workspace/1",
+    "surfaces":[
+      {"id":"ledger","title":"Ledger","role":"spreadsheet"},
+      {"id":"report","title":"Report","role":"rich-text"}
+    ],
+    "bindings":[{
+      "id":"allocation","label":"Approved allocation","source":"ledger","targets":["report"],
+      "access":"read","type":"money","document":"primary","row":2,"column":2,
+      "measure":{"schema":"org.ozma.approved-budget/1","currency":"AUD","scale":2,
+                 "period":"2026-Q4","scope":"project-17","freshness":"current"}
+    }]
+  }
+]

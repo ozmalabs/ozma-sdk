@@ -1,0 +1,15 @@
+[
+  {
+    "schema":"org.ozma.workspace/1",
+    "id":"studio",
+    "title":"Presentation Studio",
+    "dataContract":"org.ozma.data.workspace/1",
+    "surfaces":[
+      {"id":"decks","role":"presentation","title":"Decks"},
+      {"id":"review","role":"rich-text","title":"Review"}
+    ],
+    "bindings":[
+      {"id":"published-slides","source":"decks","targets":["review"],"label":"Studio slides","type":"integer","access":"read","measure":"slide-count"}
+    ]
+  }
+]

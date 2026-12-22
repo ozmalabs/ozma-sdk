@@ -1,4 +1,4 @@
-"""Operator-managed, expiring read credentials for individual workspace bindings."""
+"""Expiring read-only or publish-only credentials for individual workspace bindings."""
 
 import argparse
 import hashlib
@@ -11,7 +11,7 @@ from .delivery import connect, identifier
 from .workspace_peer import BindingScope
 
 
-def issue(root, principal, workspace, surface, binding, ttl):
+def issue(root, principal, workspace, surface, binding, ttl, *, publish=False):
     if type(ttl) is not int or not 1 <= ttl <= 86400 or principal == "guest":
         raise ValueError(
             "require an authenticated owner and a lifetime of 1–86400 seconds"
@@ -24,6 +24,12 @@ def issue(root, principal, workspace, surface, binding, ttl):
     with closing(connect(root)) as db:
         db.execute("BEGIN IMMEDIATE")
         scope.authorize()
+        if publish:
+            from .observations import provision
+
+            provision(db, scope, digest, handle, ttl)
+            db.commit()
+            return handle, token
         db.execute("""CREATE TABLE IF NOT EXISTS reading_tokens(
             digest TEXT PRIMARY KEY, handle TEXT UNIQUE, name TEXT, workspace TEXT,
             surface TEXT, binding TEXT, pin TEXT, expires INTEGER, source_app TEXT, target_app TEXT)""")
@@ -53,6 +59,18 @@ def issue(root, principal, workspace, surface, binding, ttl):
 
 def revoke(root, handle):
     with closing(connect(root)) as db:
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observations'"
+        ).fetchone():
+            if db.execute(
+                "UPDATE observations SET digest=NULL,handle=NULL,expires=0 WHERE handle=?",
+                (identifier(handle),),
+            ).rowcount:
+                return True
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_tokens'"
+        ).fetchone():
+            return False
         return (
             db.execute(
                 "DELETE FROM reading_tokens WHERE handle=?", (identifier(handle),)
@@ -69,6 +87,11 @@ def main():
     for key in ("principal", "workspace", "surface", "binding"):
         create.add_argument("--" + key, required=True)
     create.add_argument("--ttl", required=True, type=int)
+    create.add_argument(
+        "--publish",
+        action="store_true",
+        help="Issue a publish-only observation credential instead of a read credential",
+    )
     create.add_argument("--output", required=True, type=Path)
     remove = sub.add_parser("revoke")
     remove.add_argument("root", type=Path)

@@ -34,8 +34,28 @@ conditional reads. `test_delegated_peer` covers expiring credentials limited
 to one binding, grant withdrawal and explicit revocation on both owners.
 `test_routed_workspace` and `check_delivery_intent.py` cover an operator-selected
 remote reading in Python delivery plans, Chromium, GTK/WebKit and GTK labels.
-The native Rust owner can supply the reading. Native outbound resolution,
-multiple remote readings per target and cross-package equivalence remain open.
+Rust and Python can each act as owner or consumer. The paired presentation
+test runs a native consumer with two independent native owners for one target.
+`test_independent_routes_on_one_target` checks mixed Python and Rust owners,
+partial revocation and subsequent updates. `test_cross_package_measure` covers
+explicitly mapped counts from a separately pinned workspace, mismatch rejection
+and revocation. `test_cross_package_decimal` covers a typed approved budget
+with exact decimal scale, currency, quarter, scope and current-version checks.
+The owner declares approval; the SDK does not verify an approval process.
+The same test covers `org.ozma.data.quantity/1` for versioned decimal quantities
+from committed cells. `test_package_defined_energy` adds a meter total entirely
+through a package declaration. `test_observation_publisher` checks scoped direct
+ingestion, latest-only SQLite retention, replay rejection and cross-runtime
+restart. `test_publisher_watch_and_expiry` covers native owner notifications.
+`test_observation_history` and `test_remote_observation_mean` cover retained
+sample counts, exact decimal statistics and delegated aggregate reads. Elapsed
+windows enforce minimum counts and withhold truncated results; see
+`test_window_retention_boundary`. Sampling cadence guarantees, raw history
+queries and trends remain open.
+Timed quantities enforce declared age and quality
+at lookup, expire in open views and recover on refresh. Verified sensor provenance,
+more than two remote bindings per target, remote wakeups through
+the consumer and cross-package mappings for arbitrary values remain open.
 The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify
 authority and cost, cancel subscriptions and resume from a scoped cursor after

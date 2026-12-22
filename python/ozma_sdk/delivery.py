@@ -22,6 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .ozmapack import Package
+from .ozmads_quantity import timed, checked_observation
+from . import observations
 from .ozmapack_ro import Image, export
 from . import ozmapack_widget
 from . import delivery_records
@@ -238,6 +240,37 @@ def resolve_count(db, user, target, pin, binding, policy):
         "SELECT version FROM state WHERE name=? AND app=?", (user, target)
     ).fetchone()
     return 'unavailable',version[0] if version else 0,None
+
+
+def stage_provider(root, image, pin, workspace):
+    """Verify an operator-selected provider image without installing apps or grants."""
+    if not re.fullmatch("[0-9a-f]{64}", pin):
+        raise ValueError("invalid provider pin")
+    key = "app:" + identifier(workspace)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        staged = Path(tmp) / "provider"
+        shutil.copyfile(image, staged)
+        with Image(staged, pin=pin) as pack:
+            pack.verify()
+            manifest = pack.resolve(key)
+            if manifest.kind != SCHEMA or manifest.size > MAX:
+                raise ValueError("invalid provider manifest")
+            app = json.loads(manifest.read(0, manifest.size))
+            validate(app)
+            if (
+                app["id"] != workspace
+                or app["kind"] != "workspace"
+                or app["composition"].get("dataRevision")
+                != delivery_intent.DATA_REVISION
+            ):
+                raise ValueError("invalid provider workspace")
+            workspace_children(pack, app)
+        dest = Path(root) / (pin + ".ozro")
+        try:
+            os.link(staged, dest)
+        except FileExistsError:
+            with Image(dest, pin=pin) as existing:
+                existing.verify()
 
 
 def admit(root, image, pin, ids, users, *, capabilities=()):
@@ -566,7 +599,7 @@ class Handler(BaseHTTPRequestHandler):
         with closing(connect(self.server.root)) as self.db:
             try:
                 self.dispatch()
-            except Denied as e:
+            except (Denied, observations.PublicationError) as e:
                 self.db.rollback()
                 code = e.args[0]
                 headers = (
@@ -603,6 +636,25 @@ class Handler(BaseHTTPRequestHandler):
         if get and path in self.server.assets:
             body, mime = self.server.assets[path]
             return self.reply(200, body, mime, True)
+        if self.command == "POST" and self.path == "/observations":
+            if (
+                self.headers.get("Transfer-Encoding")
+                or len(self.headers.get_all("Content-Length", [])) != 1
+            ):
+                raise Denied(400)
+            auth = self.headers.get("Authorization", "")
+            if len(
+                self.headers.get_all("Authorization", [])
+            ) != 1 or not auth.startswith("Bearer "):
+                raise Denied(403)
+            length = int(self.headers.get("Content-Length", "-1"))
+            if not 1 <= length <= 1024:
+                raise Denied(413)
+            self.op = "publish"
+            self.user, self.app, self.pin, version = observations.publish(
+                self.db, auth[7:], json.loads(self.rfile.read(length))
+            )
+            return self.reply(200, dict(version=version))
         self.user = self.identity()
         if path == "/login" and self.user == "guest":
             raise Denied(401)
@@ -707,13 +759,12 @@ class Handler(BaseHTTPRequestHandler):
                         query = parse_qs(url.query, keep_blank_values=True)
                         route_key = (self.user, name, selected["id"])
                         routes = self.server.reading_routes
-                        route = routes.routes.get(route_key)
-                        remote_id = route[0].binding if route else None
+                        group = routes.routes.get(route_key, {})
                         # A delegated client cannot forward another owner's data.
-                        if route and self.headers.get("Authorization", "").startswith(
+                        if group and self.headers.get("Authorization", "").startswith(
                             "Bearer "
                         ):
-                            if query.get("binding") == [remote_id]:
+                            if query.get("binding", [None])[0] in group:
                                 raise Denied(403)
                         if any(
                             len(query.get(k, [])) > 1
@@ -774,17 +825,14 @@ class Handler(BaseHTTPRequestHandler):
                             if not bindings:
                                 raise Denied(403)
                         cursor = None
-                        routed = next(
-                            (
-                                b
-                                for b in bindings
-                                if b["id"] == remote_id
-                                and selected["id"] in b["targets"]
-                                and b["source"] in visible
-                            ),
-                            None,
-                        )
-                        remote = None
+                        routed = [
+                            b["id"]
+                            for b in bindings
+                            if b["id"] in group
+                            and selected["id"] in b["targets"]
+                            and b["source"] in visible
+                        ]
+                        results = {}
                         if routed:
                             if self.remote_result is None:
                                 # Release the local snapshot before network I/O. Repeat
@@ -793,12 +841,12 @@ class Handler(BaseHTTPRequestHandler):
                                 self.remote_result = (
                                     route_key,
                                     self.pin,
-                                    routes.fetch(route_key, self.pin),
+                                    routes.fetch(route_key, self.pin, routed),
                                 )
                                 return self.dispatch()
                             if self.remote_result[:2] != (route_key, self.pin):
                                 raise Denied(409)
-                            remote = self.remote_result[2]
+                            results = self.remote_result[2]
                         if query.get("view") == ["readings"] and "since" in query:
                             # The same read transaction covers grants, ledger heads and values.
                             heads = {}
@@ -844,13 +892,23 @@ class Handler(BaseHTTPRequestHandler):
                                 identity.append(published)
                             if requested is not None:
                                 identity.append(requested)
-                            if routed:
+                            for remote_id in routed:
+                                remote = results.get(remote_id)
                                 identity.append(
                                     ["remote", remote_id, remote[1] if remote else None]
                                 )
                             cursor = hashlib.sha256(encode(identity)).hexdigest()
-                            if query["since"] == [cursor] and not (
-                                routed and not remote
+                            conditional = all(results.get(k) for k in routed)
+                            has_samples = any(
+                                timed(b.get("measure"))
+                                and b["source"] in visible
+                                and selected["id"] in b["targets"]
+                                for b in bindings
+                            )
+                            if (
+                                not has_samples
+                                and query["since"] == [cursor]
+                                and conditional
                             ):
                                 self.db.commit()
                                 return self.reply(204, b"", "application/octet-stream")
@@ -875,7 +933,9 @@ class Handler(BaseHTTPRequestHandler):
                                 or src not in visible
                             ):
                                 continue
-                            if binding["id"] == remote_id:
+                            if binding["id"] in group:
+                                remote_id = binding["id"]
+                                remote = results.get(remote_id)
                                 readings.append(
                                     dict(
                                         id=remote_id,
@@ -888,6 +948,39 @@ class Handler(BaseHTTPRequestHandler):
                                         version=remote[0]["version"] if remote else 0,
                                     )
                                 )
+                                if remote and timed(binding.get("measure")):
+                                    sample = checked_observation(
+                                        binding["measure"], remote[0]
+                                    )
+                                    if sample:
+                                        readings[-1].update(sample)
+                                    else:
+                                        readings[-1]["value"] = None
+                                continue
+                            if (
+                                binding["type"] == "quantity"
+                                and binding["measure"]["provenance"] == "publisher"
+                            ):
+                                if binding.get("input") in group:
+                                    # A remote input needs its own separately authorized remote statistic.
+                                    readings.append(
+                                        dict(
+                                            id=binding["id"],
+                                            label=binding["label"],
+                                            source=src,
+                                            type="quantity",
+                                            measure=binding["measure"],
+                                            provider="unavailable",
+                                            value=None,
+                                            version=0,
+                                        )
+                                    )
+                                else:
+                                    readings.append(
+                                        observations.read(
+                                            self.db, self.user, name, self.pin, binding
+                                        )
+                                    )
                                 continue
                             count = policy and binding["type"] == "integer"
                             if count:
@@ -935,14 +1028,48 @@ class Handler(BaseHTTPRequestHandler):
                                     ),
                                     **(
                                         {
-                                            "type": "integer",
+                                            "type": binding["type"],
                                             "measure": binding["measure"],
                                         }
-                                        if binding["type"] == "integer"
+                                        if binding["type"]
+                                        in ("integer", "money", "quantity")
                                         else {}
                                     ),
                                 )
                             )
+                            if (
+                                timed(binding.get("measure"))
+                                and readings[-1]["value"] is not None
+                            ):
+                                sample = delivery_intent.cell_observation(
+                                    collection, binding
+                                )
+                                if sample:
+                                    readings[-1].update(sample)
+                                else:
+                                    readings[-1]["value"] = None
+                        if cursor and has_samples:
+                            stamps = [
+                                [r["id"], r.get("observedAtMs")]
+                                + (
+                                    [r.get("firstObservedAtMs"), r.get("sampleCount")]
+                                    if "window" in r["measure"]
+                                    else []
+                                )
+                                + (
+                                    [r["version"]]
+                                    if r["measure"]["provenance"] == "publisher"
+                                    else []
+                                )
+                                for r in readings
+                                if timed(r.get("measure"))
+                            ]
+                            cursor = hashlib.sha256(
+                                encode([cursor, stamps])
+                            ).hexdigest()
+                            if query["since"] == [cursor] and conditional:
+                                self.db.commit()
+                                return self.reply(204, b"", "application/octet-stream")
                         if readings:
                             workspace["readings"] = readings
                         r = image.resolve(selected["resource"])
@@ -1479,7 +1606,16 @@ class Host(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True, dest="action")
-    for task in ("init", "serve", "admit", "revoke", "bundle", "projection-policy", "admin-policy"):
+    for task in (
+        "init",
+        "serve",
+        "admit",
+        "revoke",
+        "bundle",
+        "projection-policy",
+        "admin-policy",
+        "stage-provider",
+    ):
         p = sub.add_parser(task)
         p.add_argument("root", type=Path)
         if task == "init":
@@ -1490,11 +1626,15 @@ def main():
             p.add_argument("--key")
             p.add_argument("--ozagia-config", type=Path)
             p.add_argument("--projection-provider")
-            p.add_argument('--workspace-routes',type=Path)
+            p.add_argument("--workspace-routes", type=Path)
         elif task == "revoke":
             p.add_argument("--user", required=True)
             p.add_argument("--app", required=True)
             p.add_argument("--surface")
+        elif task == "stage-provider":
+            p.add_argument("image", type=Path)
+            p.add_argument("--pin", required=True)
+            p.add_argument("--workspace", required=True)
         elif task == "bundle":
             p.add_argument("manifest", type=Path)
         elif task == "projection-policy":
@@ -1517,6 +1657,8 @@ def main():
         print(json.dumps(init(a.root, a.count)))
     elif a.action == "admit":
         admit(a.root, a.image, a.pin, a.app, a.user, capabilities=a.capability)
+    elif a.action == "stage-provider":
+        stage_provider(a.root, a.image, a.pin, a.workspace)
     elif a.action == "bundle":
         print(json.dumps(bundle(a.root, json.loads(a.manifest.read_text()))))
     elif a.action == "projection-policy":

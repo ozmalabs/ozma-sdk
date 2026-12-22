@@ -181,12 +181,34 @@ def linked_values(plan):
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
     for reading in plan.get("readings", []):
         text = reading["value"] if reading["value"] is not None else "Unavailable"
-        root.append(
-            Gtk.Label(
-                label=f"{reading['label']}: {text} · {'Remote' if reading.get('provider') == 'remote' else 'At open'} · v{reading['version']}",
-                wrap=True,
-            )
-        )
+        if reading.get("type") == "money" and reading["value"] is not None:
+            text = f"{reading['measure']['currency']} {text} · {reading['measure']['period']}"
+        elif reading.get("type") == "quantity" and reading["value"] is not None:
+            text = f"{text} {reading['measure']['unit']}"
+        prefix = f"{reading['label']}: "
+        suffix = f" · {'Remote' if reading.get('provider') == 'remote' else 'At open'} · v{reading['version']}"
+        label = Gtk.Label(label=prefix + str(text) + suffix, wrap=True)
+        root.append(label)
+        if "expiresAtMs" in reading:
+            import time
+            from gi.repository import GLib
+
+            remaining = reading["expiresAtMs"] - time.time_ns() // 1_000_000
+            cleared = prefix + "Unavailable" + suffix
+            if remaining <= 0:
+                label.set_text(cleared)
+            else:
+                timer = GLib.timeout_source_new(remaining)
+
+                def expire(_, widget=label.weak_ref(), message=cleared):
+                    target = widget()
+                    if target is not None:
+                        target.set_text(message)
+                    return GLib.SOURCE_REMOVE
+
+                timer.set_callback(expire)
+                timer.attach(None)
+                label.weak_ref(timer.destroy)
     return root
 
 

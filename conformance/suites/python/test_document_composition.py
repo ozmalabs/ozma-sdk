@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -657,7 +658,8 @@ def test_delegated_peer(tmp_path, native):
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_routed_workspace(tmp_path, native):
+@pytest.mark.parametrize("native_consumer", [False, True])
+def test_routed_workspace(tmp_path, native, native_consumer):
     from ozma_sdk.workspace_access import issue, revoke
 
     local, remote = tmp_path / "consumer", tmp_path / "owner"
@@ -678,6 +680,9 @@ def test_routed_workspace(tmp_path, native):
     secret.write_text(token)
     secret.chmod(0o600)
     config = tmp_path / "routes.json"
+    # Native startup checks host migrations before validating the routes file.
+    with Host(local, 0):
+        pass
 
     def save(host, count, version=0):
         source = call(host, "/plan?app=project&surface=briefing", "alice")
@@ -713,13 +718,35 @@ def test_routed_workspace(tmp_path, native):
             [route, route],
             [dict(route, pin="old")],
             [dict(route, origin="http://example.org")],
+            [dict(route, origin="https://user@example.org")],
+            [dict(route, origin=origin + "/path")],
+            [dict(route, maxBytes=0)],
         ]:
             configure(invalid)
             with pytest.raises(ValueError):
                 Host(local, 0, workspace_routes=config)
+            if native_consumer and os.getenv("OZMA_NATIVE_DELIVERY"):
+                result = subprocess.run(
+                    [
+                        os.environ["OZMA_NATIVE_DELIVERY"],
+                        local,
+                        "0",
+                        "--workspace-routes",
+                        config,
+                    ],
+                    capture_output=True,
+                    timeout=4,
+                )
+                assert result.returncode == 2 and token.encode() not in result.stderr
+        configure([dict(route, maxBytes=32)])
+        with serve(local, native_consumer, workspace_routes=config) as limited:
+            assert (
+                call(limited, "/plan?app=project", "alice")["readings"][1]["value"]
+                is None
+            )
         configure([route])
         save(owner, 3)
-        with serve(local, False, workspace_routes=config) as consumer:
+        with serve(local, native_consumer, workspace_routes=config) as consumer:
             save(consumer, 1)
             path = "/plan?app=project&surface=overview"
             plan = call(consumer, path, "alice")
@@ -748,8 +775,1078 @@ def test_routed_workspace(tmp_path, native):
             denied = call(consumer, compact + updated["cursor"], "alice")
             assert denied["readings"][1]["value"] is None
             assert denied["readings"][0]["source"] == "budget"
-        with serve(local, False) as consumer:
+        with serve(local, native_consumer) as consumer:
             assert call(consumer, path, "alice")["readings"][1]["value"] == 1
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_independent_routes_on_one_target(tmp_path, native):
+    from ozma_sdk.workspace_access import issue, revoke
+
+    local, finance, design = [tmp_path / n for n in ("local", "finance", "design")]
+    image = tmp_path / "shared.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    for root in [local, finance, design]:
+        init(root, 10)
+        admit(
+            root,
+            image,
+            pin,
+            ["project"],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+
+    def route(root, host, binding):
+        handle, token = issue(root, "alice", "project", "overview", binding, 300)
+        secret = tmp_path / (binding + ".token")
+        secret.touch(mode=0o600)
+        secret.write_text(token)
+        return handle, dict(
+            principal="alice",
+            workspace="project",
+            surface="overview",
+            binding=binding,
+            origin=f"http://127.0.0.1:{host.server_port}",
+            tokenFile=secret.name,
+            maxBytes=8192,
+            pin=pin,
+        )
+
+    def write(host, surface, data, version=0):
+        source = call(host, "/plan?app=project&surface=" + surface, "alice")
+        call(
+            host,
+            "/state/" + source["app"]["id"],
+            "alice",
+            "PUT",
+            dict(
+                principal="alice",
+                revision=source["revision"],
+                version=version,
+                value=json.dumps(
+                    {"files": [dict(name="private", slot="primary", data=data)]}
+                ),
+            ),
+        )
+
+    with serve(finance, False) as a, serve(design, True) as b:
+        handle, money = route(finance, a, "budget-total")
+        _, deck = route(design, b, "slides")
+        write(a, "budget", {"cells": [["34"]]})
+        write(b, "briefing", {"slides": [{}, {}]})
+        config = tmp_path / "routes.json"
+        config.write_text(
+            json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=[deck, money]))
+        )
+        with serve(local, native, workspace_routes=config) as consumer:
+            path = "/plan?app=project&surface=overview&view=readings&since="
+
+            def read(cursor, expected):
+                result = call(consumer, path + cursor, "alice")
+                assert [r["value"] for r in result["readings"]] == expected
+                assert all(r["provider"] == "remote" for r in result["readings"])
+                return result["cursor"]
+
+            cursor = read("initial", ["34", 2])
+            assert call(consumer, path + cursor, "alice", expected=204) == b""
+            write(a, "budget", {"cells": [["91"]]}, 1)
+            cursor = read(cursor, ["91", 2])
+            assert revoke(finance, handle)
+            cursor = read(cursor, [None, 2])
+            write(b, "briefing", {"slides": [{}]}, 1)
+            read(cursor, [None, 1])
+            with sqlite3.connect(local / "host.sqlite") as db:
+                db.execute(
+                    "DELETE FROM grants WHERE name='alice' AND app IN (SELECT id FROM apps WHERE resource='surface:project:budget')"
+                )
+            result = call(consumer, path + "initial", "alice")
+            assert [r["id"] for r in result["readings"]] == ["slides"]
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_cross_package_measure(tmp_path, native):
+    from ozma_sdk.delivery import stage_provider
+    from ozma_sdk.workspace_access import issue, revoke
+
+    local, remote = tmp_path / "consumer", tmp_path / "owner"
+    studio = json.loads(
+        (
+            Path(__file__).resolve().parents[3] / "examples/delivery/studio.json"
+        ).read_text()
+    )[0]
+    studio["bindings"].append(
+        dict(studio["bindings"][0], id="decks-total", measure="document-count")
+    )
+
+    def install(root, app):
+        init(root, 10)
+        image = tmp_path / (app["id"] + ".ozro")
+        pin = bundle(image, [app])["pin"]
+        admit(
+            root,
+            image,
+            pin,
+            [app["id"]],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+        with Host(root, 0):
+            pass
+        return pin
+
+    pin = install(local, PROJECT)
+    other = install(remote, studio)
+    assert other != pin
+    with pytest.raises(ValueError):
+        stage_provider(local, remote / (other + ".ozro"), pin, "studio")
+    assert not (local / (other + ".ozro")).exists()
+    for _ in range(2):
+        stage_provider(local, remote / (other + ".ozro"), other, "studio")
+    handle, token = issue(remote, "alice", "studio", "review", "published-slides", 120)
+    secret = tmp_path / "secret"
+    secret.touch(mode=0o600)
+    secret.write_text(token)
+    config = tmp_path / "routes.json"
+    with serve(remote, not native) as owner:
+        provider = dict(
+            workspace="studio", surface="review", binding="published-slides", pin=other
+        )
+        route = dict(
+            workspace="project",
+            surface="overview",
+            binding="slides",
+            pin=pin,
+            provider=provider,
+            principal="alice",
+            origin=f"http://127.0.0.1:{owner.server_port}",
+            tokenFile="secret",
+            maxBytes=8192,
+        )
+
+        def configure(r):
+            config.write_text(
+                json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=[r]))
+            )
+
+        for invalid in (
+            dict(route, binding="budget-total"),
+            dict(route, provider=dict(provider, binding="decks-total")),
+            dict(route, provider=dict(provider, surface="decks")),
+            dict(route, provider=dict(provider, pin=pin)),
+        ):
+            configure(invalid)
+            with pytest.raises((KeyError, ValueError, FileNotFoundError)):
+                Host(local, 0, workspace_routes=config)
+            if native and os.getenv("OZMA_NATIVE_DELIVERY"):
+                assert (
+                    subprocess.run(
+                        [
+                            os.environ["OZMA_NATIVE_DELIVERY"],
+                            local,
+                            "0",
+                            "--workspace-routes",
+                            config,
+                        ],
+                        timeout=4,
+                    ).returncode
+                    == 2
+                )
+        configure(route)
+        with serve(local, native, workspace_routes=config) as consumer:
+            path = "/plan?app=project&surface=overview&view=readings&since="
+            before = call(consumer, path + "initial", "alice")
+            assert before["readings"][1]["value"] == 0
+            source = call(owner, "/plan?app=studio&surface=decks", "alice")
+            call(
+                owner,
+                "/state/" + source["app"]["id"],
+                "alice",
+                "PUT",
+                dict(
+                    principal="alice",
+                    revision=source["revision"],
+                    version=0,
+                    value=json.dumps(
+                        {"files": [dict(name="private", data={"slides": [{}, {}, {}]})]}
+                    ),
+                ),
+            )
+            after = call(consumer, path + before["cursor"], "alice")
+            reading = after["readings"][1]
+            assert (
+                reading["id"],
+                reading["source"],
+                reading["value"],
+                reading["provider"],
+            ) == ("slides", "briefing", 3, "remote")
+            assert all(
+                word not in json.dumps(after)
+                for word in ("private", "studio", "published-slides", other, token)
+            )
+            assert call(consumer, path + after["cursor"], "alice", expected=204) == b""
+            revoke(remote, handle)
+            assert (
+                call(consumer, path + after["cursor"], "alice")["readings"][1]["value"]
+                is None
+            )
+        with sqlite3.connect(local / "host.sqlite") as db:
+            assert not db.execute("SELECT 1 FROM apps WHERE id='studio'").fetchone()
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_package_defined_energy(tmp_path, native):
+    examples = Path(__file__).resolve().parents[3] / "examples/delivery"
+    app = json.loads((examples / "operations.json").read_text())[0]
+    stock = app["bindings"][1]
+    energy = dict(
+        stock,
+        id="energy",
+        label="Meter",
+        column=5,
+        measure=dict(
+            stock["measure"],
+            quantity="example.meter-total/1",
+            unit="kW.h",
+            precision=38,
+            scale=6,
+        ),
+    )
+    app["bindings"].append(energy)
+    root = tmp_path / "host"
+    image = tmp_path / "energy.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root,
+        image,
+        pin,
+        ["operations"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    with serve(root, native) as host:
+        source = call(host, "/plan?app=operations&surface=inventory", "alice")
+        exact = "9" * 32 + ".000001"
+        for version, (count, amount) in enumerate(
+            [("125", exact), ("-1", "-" + exact), ("1.0", "1" + exact)]
+        ):
+            data = {
+                "cells": [
+                    ["-18.50", count, str(time.time_ns() // 1000000), "good", amount]
+                ]
+            }
+            call(
+                host,
+                "/state/" + source["app"]["id"],
+                "alice",
+                "PUT",
+                dict(
+                    principal="alice",
+                    revision=source["revision"],
+                    version=version,
+                    value=json.dumps(
+                        {"files": [dict(name="Log", slot="primary", data=data)]}
+                    ),
+                ),
+            )
+            readings = call(host, "/plan?app=operations&surface=overview", "alice")[
+                "readings"
+            ]
+            assert readings[2]["measure"] == energy["measure"]
+            assert [r["value"] for r in readings] == [
+                "-18.50",
+                count if version == 0 else None,
+                exact if version == 0 else None,
+            ]
+
+
+def test_decimal_schemas():
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource
+
+    sdk = Path(__file__).resolve().parents[3]
+    schemas = [
+        json.loads(
+            (sdk / "spec/schemas/display" / (name + "-v1.schema.json")).read_text()
+        )
+        for name in ("delivery-workspace", "workspace-offers", "delivery-document")
+    ]
+    registry = Registry().with_resources(
+        (s["$id"], Resource.from_contents(s)) for s in schemas
+    )
+    validator = Draft202012Validator(schemas[0], registry=registry)
+    window = json.loads(
+        (sdk / "examples/delivery/temperature-window.json").read_text()
+    )[0]
+    validator.validate(window)
+    window["bindings"][1]["measure"]["window"]["minSamples"] = 0
+    assert not validator.is_valid(window)
+    history = json.loads(
+        (sdk / "examples/delivery/temperature-history.json").read_text()
+    )[0]
+    validator.validate(history)
+    del history["bindings"][1]["input"]
+    assert not validator.is_valid(history)
+    for app in json.loads(
+        (sdk / "examples/delivery/published-operations.json").read_text()
+    ):
+        validator.validate(app)
+        app["bindings"][0]["column"] = 1
+        assert not validator.is_valid(app)
+    for name in ("finance", "funded-project", "operations", "cold-store"):
+        app = json.loads((sdk / "examples/delivery" / (name + ".json")).read_text())[0]
+        validator.validate(app)
+        app["bindings"][0]["measure"]["scale"] = 38
+        assert not validator.is_valid(app)
+
+
+def test_history_contract():
+    from ozma_sdk.delivery_intent import compose_workspace
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-history.json"
+        ).read_text()
+    )[0]
+    raw, low, *_ = app["bindings"]
+    for retention in (1, 257, True, 2.5):
+        with pytest.raises(ValueError):
+            compose_workspace(
+                dict(
+                    app,
+                    bindings=[
+                        dict(raw, measure=dict(raw["measure"], retention=retention))
+                    ],
+                )
+            )
+    for change in [
+        dict(input="low"),
+        dict(input="missing"),
+        dict(measure=dict(low["measure"], statistic="sum")),
+        dict(measure=dict(low["measure"], unit="K")),
+        dict(measure=dict(low["measure"], retention=3)),
+    ]:
+        with pytest.raises(ValueError):
+            compose_workspace(dict(app, bindings=[raw, dict(low, **change)]))
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_observation_history(tmp_path, native):
+    from ozma_sdk.workspace_access import issue, revoke
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-history.json"
+        ).read_text()
+    )[0]
+    for binding in app["bindings"]:
+        binding["measure"]["precision"] = 38
+    image = tmp_path / "history.ozro"
+    pin = bundle(image, [app])["pin"]
+    root = tmp_path / "host"
+    init(root, 10)
+    admit(
+        root,
+        image,
+        pin,
+        ["temperature-history"],
+        ["alice", "bob"],
+        capabilities=["workspace", "document"],
+    )
+    scope = (root, "alice", "temperature-history", "overview")
+    with pytest.raises(ValueError):
+        issue(*scope, "average", 120, publish=True)
+    handle, token = issue(*scope, "air", 120, publish=True)
+    _, reader = issue(*scope, "average", 120)
+    stamp = time.time_ns() // 1000000 - 3000
+    path = "/plan?app=temperature-history&surface=overview&view=readings&since="
+
+    def send(i, value, status=200):
+        sample = dict(
+            publisher="freezer-3-probe",
+            observedAtMs=stamp + i,
+            quality="good",
+            value=value,
+        )
+        return call(
+            host,
+            "/observations",
+            method="POST",
+            body=sample,
+            expected=status,
+            Authorization="Bearer " + token,
+        )
+
+    def check(expected):
+        result = call(host, path + "initial", "alice")
+        assert [r["value"] for r in result["readings"]] == expected
+        return result["cursor"]
+
+    with serve(root, native) as host:
+        for i, v in enumerate(["-1.00", "-1.01", "-1.01"]):
+            send(i, v)
+            check([v, None, None, None])
+        send(3, "-1.00")
+        cursor = check(["-1.00", "-1.01", "-1.00", "-1.00"])
+        send(3, "20.00", 409)
+        assert call(host, path + cursor, "alice", expected=204) == b""
+        assert revoke(root, handle)
+        _, token = issue(*scope, "air", 120, publish=True)
+    with serve(root, not native) as host:
+        assert call(host, path + cursor, "alice", expected=204) == b""
+        send(4, "-1.04")
+        check(["-1.04", "-1.04", "-1.00", "-1.02"])
+        result = call(
+            host, path + "initial&binding=average", Authorization="Bearer " + reader
+        )
+        assert [r["value"] for r in result["readings"]] == ["-1.02"]
+        assert "-1.04" not in json.dumps(result)
+        call(
+            host,
+            path + "initial&binding=air",
+            Authorization="Bearer " + reader,
+            expected=403,
+        )
+        assert all(
+            r["value"] is None for r in call(host, path + "initial", "bob")["readings"]
+        )
+        extreme = "9" * 36 + ".99"
+        for i in range(5, 9):
+            send(i, extreme)
+        check([extreme] * 4)
+        for i in range(9, 13):
+            send(i, "-" + extreme)
+        check(["-" + extreme] * 4)
+        with sqlite3.connect(root / "host.sqlite") as db:
+            assert db.execute(
+                "SELECT count(*),min(version),max(version) FROM observation_history"
+            ).fetchone() == (4, 10, 13)
+
+
+@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize("elapsed", [False, True])
+def test_remote_observation_mean(tmp_path, native, elapsed):
+    from ozma_sdk.workspace_access import issue
+    from ozma_sdk.delivery import stage_provider
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-history.json"
+        ).read_text()
+    )[0]
+    for binding in app["bindings"]:
+        binding["measure"]["freshness"]["maxAgeMs"] = 10000 if elapsed else 2000
+        if elapsed and "input" in binding:
+            binding["measure"]["window"] = dict(durationMs=4000, minSamples=3)
+    owner, consumer = tmp_path / "owner", tmp_path / "consumer"
+
+    def install(root, workspace):
+        init(root, 10)
+        image = tmp_path / (workspace["id"] + ".ozro")
+        pin = bundle(image, [workspace])["pin"]
+        admit(
+            root,
+            image,
+            pin,
+            [workspace["id"]],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+        return pin
+
+    other = install(owner, app)
+    pin = install(consumer, dict(app, id="site", title="Site"))
+    stage_provider(consumer, owner / (other + ".ozro"), other, app["id"])
+    _, reader = issue(owner, "alice", app["id"], "overview", "average", 120)
+    _, writer = issue(owner, "alice", app["id"], "overview", "air", 120, publish=True)
+    secret = tmp_path / "mean.token"
+    secret.touch(mode=0o600)
+    secret.write_text(reader)
+    config = tmp_path / "routes.json"
+    with serve(owner, not native) as remote:
+        route = dict(
+            principal="alice",
+            workspace="site",
+            surface="overview",
+            binding="average",
+            pin=pin,
+            origin=f"http://127.0.0.1:{remote.server_port}",
+            tokenFile=secret.name,
+            maxBytes=8192,
+            provider=dict(
+                workspace=app["id"], surface="overview", binding="average", pin=other
+            ),
+        )
+        config.write_text(
+            json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=[route]))
+        )
+        with serve(consumer, native, workspace_routes=config) as local:
+
+            def send(value, stamp):
+                call(
+                    remote,
+                    "/observations",
+                    method="POST",
+                    body=dict(
+                        publisher="freezer-3-probe",
+                        value=value,
+                        observedAtMs=stamp,
+                        quality="good",
+                    ),
+                    Authorization="Bearer " + writer,
+                )
+
+            stamp = time.time_ns() // 1000000 - 100
+            for i, value in enumerate(["-18.00", "-17.00", "-19.00", "-16.00"]):
+                send(value, stamp + i - (2600 if elapsed and i == 0 else 0))
+            path = "/plan?app=site&surface=overview&view=readings&since="
+            result = call(local, path + "initial", "alice")
+            assert [r["value"] for r in result["readings"]] == [
+                None,
+                None,
+                None,
+                "-17.50",
+            ]
+            reading = result["readings"][-1]
+            assert reading["provider"] == "remote"
+            assert call(local, path + result["cursor"], "alice", expected=204) == b""
+            time.sleep(
+                max(0, (reading["expiresAtMs"] - time.time_ns() // 1000000 + 10) / 1000)
+            )
+            expired = call(local, path + result["cursor"], "alice")
+            if elapsed:
+                changed = expired["readings"][-1]
+                assert changed["value"] == "-17.33" and changed["sampleCount"] == 3
+                assert (
+                    changed["version"] == reading["version"]
+                    and changed["firstObservedAtMs"] == stamp + 1
+                )
+                assert changed["expiresAtMs"] == stamp + 4001
+                assert (
+                    call(local, path + expired["cursor"], "alice", expected=204) == b""
+                )
+                time.sleep(
+                    max(
+                        0,
+                        (changed["expiresAtMs"] - time.time_ns() // 1000000 + 30)
+                        / 1000,
+                    )
+                )
+                expired = call(local, path + expired["cursor"], "alice")
+            assert expired["readings"][-1]["value"] is None
+            now = time.time_ns() // 1000000
+            if elapsed:
+                send("-15.00", now - 2)
+                send("-19.00", now - 1)
+            send("-20.00", now)
+            assert (
+                call(local, path + expired["cursor"], "alice")["readings"][-1]["value"]
+                == "-18.00"
+            )
+            with sqlite3.connect(consumer / "host.sqlite") as db:
+                assert not db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='observation_history'"
+                ).fetchone()
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_window_retention_boundary(tmp_path, native):
+    from ozma_sdk.delivery_intent import compose_workspace
+    from ozma_sdk.workspace_access import issue
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/temperature-window.json"
+        ).read_text()
+    )[0]
+    for b in app["bindings"]:
+        b["measure"]["retention"] = 3
+        if "input" in b:
+            b["measure"]["window"] = dict(durationMs=5000, minSamples=3)
+    window = app["bindings"][-1]["measure"]["window"]
+    for bad in [
+        dict(minSamples=0),
+        dict(minSamples=4),
+        dict(durationMs=999),
+        dict(durationMs=86400001),
+        dict(minSamples=True),
+        dict(extra=1),
+    ]:
+        app["bindings"][-1]["measure"]["window"] = dict(window, **bad)
+        with pytest.raises(ValueError):
+            compose_workspace(app)
+    app["bindings"][-1]["measure"]["window"] = window
+    root = tmp_path / "host"
+    image = tmp_path / "window.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root, image, pin, [app["id"]], ["alice"], capabilities=["workspace", "document"]
+    )
+    _, token = issue(root, "alice", app["id"], "overview", "air", 120, publish=True)
+    path = "/plan?app=temperature-window&surface=overview&view=readings&since="
+    with serve(root, native) as host:
+        now = time.time_ns() // 1000000
+        for offset, value in [
+            (3000, "-25.00"),
+            (300, "-17.00"),
+            (200, "-19.00"),
+            (100, "-18.00"),
+        ]:
+            call(
+                host,
+                "/observations",
+                method="POST",
+                body=dict(
+                    publisher="freezer-3-probe",
+                    value=value,
+                    quality="good",
+                    observedAtMs=now - offset,
+                ),
+                Authorization="Bearer " + token,
+            )
+        truncated = call(host, path + "initial", "alice")
+        assert [r["value"] for r in truncated["readings"]] == [
+            "-18.00",
+            None,
+            None,
+            None,
+        ]
+        assert "retryAtMs" not in json.dumps(truncated)
+        if not native:
+            time.sleep(max(0, (now + 2020 - time.time_ns() // 1000000) / 1000))
+        full = call(host, path + truncated["cursor"] + "&watch=1", "alice")
+        assert [r["value"] for r in full["readings"]] == [
+            "-18.00",
+            "-19.00",
+            "-17.00",
+            "-18.00",
+        ]
+        assert full["readings"][-1]["sampleCount"] == 3
+        assert full["readings"][-1]["expiresAtMs"] == now + 4700
+        with sqlite3.connect(root / "host.sqlite") as db:
+            assert db.execute("SELECT stamp FROM observation_boundary").fetchall() == [
+                (now - 3000,)
+            ]
+            assert db.execute(
+                "SELECT count(*) FROM observation_history"
+            ).fetchone() == (3,)
+
+
+def test_publisher_watch_and_expiry(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from ozma_sdk.workspace_access import issue
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/published-operations.json"
+        ).read_text()
+    )[0]
+    app["bindings"][0]["measure"]["freshness"]["maxAgeMs"] = 1500
+    root = tmp_path / "host"
+    image = tmp_path / "operations.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root,
+        image,
+        pin,
+        ["operations"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    _, token = issue(
+        root, "alice", "operations", "overview", "temperature", 120, publish=True
+    )
+    path = "/plan?app=operations&surface=overview&view=readings&binding=temperature&watch=1&since="
+    with serve(root, True) as host, ThreadPoolExecutor(1) as pool:
+        initial = call(host, path + "initial", "alice")
+        pending = pool.submit(call, host, path + initial["cursor"], "alice")
+        time.sleep(0.2)
+        assert not pending.done()
+        sample = dict(
+            value="-18.50",
+            publisher="freezer-3-probe",
+            quality="good",
+            observedAtMs=time.time_ns() // 1000000,
+        )
+        call(
+            host,
+            "/observations",
+            method="POST",
+            body=sample,
+            Authorization="Bearer " + token,
+        )
+        result = pending.result(timeout=1.4)
+        assert result["readings"][0]["value"] == "-18.50"
+        expired = call(host, path + result["cursor"], "alice")
+        assert (
+            expired["readings"][0]["value"] is None
+            and expired["cursor"] != result["cursor"]
+        )
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_observation_publisher(tmp_path, native):
+    from ozma_sdk.workspace_access import issue, revoke
+    from ozma_sdk.delivery_intent import compose_workspace
+
+    app = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "examples/delivery/published-operations.json"
+        ).read_text()
+    )[0]
+    b = app["bindings"][0]
+    for bad in [
+        dict(column=1),
+        dict(measure=dict(b["measure"], retention="forever")),
+        dict(measure=dict(b["measure"], freshness="current")),
+    ]:
+        with pytest.raises(ValueError):
+            compose_workspace(dict(app, bindings=[dict(b, **bad)]))
+    root = tmp_path / "host"
+    image = tmp_path / "operations.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root,
+        image,
+        pin,
+        ["operations"],
+        ["alice", "bob"],
+        capabilities=["workspace", "document"],
+    )
+    scope = (root, "alice", "operations", "overview", "temperature", 120)
+    path = (
+        "/plan?app=operations&surface=overview&view=readings&binding=temperature&since="
+    )
+    with serve(root, native) as host:
+        empty = call(host, path + "initial", "alice")
+        assert empty["readings"][0]["value"] is None
+        with pytest.raises(ValueError):
+            issue(*scope[:4], "stock", 120, publish=True)
+        handle, token = issue(*scope, publish=True)
+        with pytest.raises(ValueError):
+            issue(*scope, publish=True)
+        _, reader = issue(*scope)
+
+        def post(sample, expected=200, key=token):
+            return call(
+                host,
+                "/observations",
+                method="POST",
+                body=sample,
+                expected=expected,
+                Authorization="Bearer " + key,
+            )
+
+        stamp = time.time_ns() // 1000000 - 1000
+        sample = dict(
+            value="-18.50",
+            publisher="freezer-3-probe",
+            quality="good",
+            observedAtMs=stamp,
+        )
+        post(sample, 403, reader)
+        call(host, path + "initial", Authorization="Bearer " + token, expected=403)
+        for change in [
+            dict(publisher="other"),
+            dict(value="1e2"),
+            dict(value=12),
+            dict(observedAtMs=stamp + 60000),
+            dict(observedAtMs=stamp - 60000),
+            dict(quality="bad"),
+            dict(binding="stock"),
+        ]:
+            post(dict(sample, **change), 400)
+        post(dict(sample, value="9" * 1100), 413)
+        assert post(sample) == {"version": 1}
+        post(sample, 409)
+        post(dict(sample, observedAtMs=stamp - 1), 409)
+        first = call(host, path + empty["cursor"], "alice")
+        assert (
+            first["readings"][0]["value"] == "-18.50"
+            and first["readings"][0]["provider"] == "publisher"
+        )
+        assert call(host, path + first["cursor"], "alice", expected=204) == b""
+        assert call(host, path + "initial", "bob")["readings"][0]["value"] is None
+        assert revoke(root, handle)
+        post(sample, 403)
+        _, next_token = issue(*scope, publish=True)
+        post(sample, 409, next_token)
+        assert post(
+            dict(sample, observedAtMs=stamp + 1, value="-17.25"), 200, next_token
+        ) == {"version": 2}
+        with sqlite3.connect(root / "host.sqlite") as db:
+            assert db.execute("SELECT version,value FROM observations").fetchall() == [
+                (2, "-17.25")
+            ]
+            assert not db.execute("SELECT 1 FROM state").fetchone()
+    with serve(root, not native) as host:
+        second = call(host, path + first["cursor"], "alice")
+        assert second["readings"][0]["value"] == "-17.25"
+        with sqlite3.connect(root / "host.sqlite") as db:
+            db.execute(
+                "DELETE FROM grants WHERE name='alice' AND app IN (SELECT source_app FROM observations)"
+            )
+        post(dict(sample, observedAtMs=stamp + 2), 403, next_token)
+        call(host, path + "initial", "alice", expected=403)
+
+
+@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize("quantity", [False, True], ids=["budget", "quantity"])
+def test_cross_package_decimal(tmp_path, native, quantity):
+    from ozma_sdk.delivery import stage_provider
+    from ozma_sdk.delivery_intent import compose_workspace
+    from ozma_sdk.workspace_access import issue, revoke
+
+    examples = Path(__file__).resolve().parents[3] / "examples/delivery"
+    names = ("operations", "cold-store") if quantity else ("funded-project", "finance")
+    project, finance = [
+        json.loads((examples / (x + ".json")).read_text())[0] for x in names
+    ]
+    local, remote = tmp_path / "local", tmp_path / "remote"
+    b = finance["bindings"][0]
+    if quantity:
+        finance.update(refreshMs=10000, watchReadings="prefer-owner")
+        for binding in [project["bindings"][0], b]:
+            binding["measure"]["freshness"]["maxAgeMs"] = 2000
+        for bad in [
+            dict(timestampColumn=2),
+            dict(qualityColumn=3),
+            dict(timestampColumn=0),
+        ]:
+            with pytest.raises(ValueError):
+                compose_workspace(dict(finance, bindings=[dict(b, **bad)]))
+    invalid = (
+        [
+            dict(quantity="unversioned"),
+            dict(precision=2),
+            dict(precision=39),
+            dict(signed=1),
+            dict(scale=False),
+            dict(unit=""),
+            dict(provenance="sensor"),
+            dict(freshness=dict(maxAgeMs=999, quality="good")),
+            dict(freshness=dict(maxAgeMs=2000, quality="bad")),
+            dict(freshness="stale"),
+        ]
+        if quantity
+        else [
+            dict(currency="aud"),
+            dict(scale=True),
+            dict(scale=5),
+            dict(period="2026-Q5"),
+            dict(scope=""),
+            dict(freshness="stale"),
+        ]
+    )
+    for change in invalid:
+        with pytest.raises(ValueError):
+            compose_workspace(
+                dict(finance, bindings=[dict(b, measure=dict(b["measure"], **change))])
+            )
+    mismatches = (
+        [
+            ("quantity", "example.air-temperature/2"),
+            ("unit", "K"),
+            ("scope", "other"),
+            ("precision", 6),
+            ("signed", False),
+            ("freshness", dict(maxAgeMs=3000, quality="good")),
+            ("scale", 3),
+        ]
+        if quantity
+        else [
+            ("currency", "USD"),
+            ("period", "2027-Q1"),
+            ("scope", "other"),
+            ("scale", 3),
+        ]
+    )
+    for key, value in mismatches:
+        finance["bindings"].append(
+            dict(b, id=key, measure=dict(b["measure"], **{key: value}))
+        )
+
+    def install(root, app):
+        init(root, 10)
+        image = tmp_path / (app["id"] + ".ozro")
+        pin = bundle(image, [app])["pin"]
+        admit(
+            root,
+            image,
+            pin,
+            [app["id"]],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+        with Host(root, 0):
+            pass
+        return pin
+
+    pin = install(local, project)
+    other = install(remote, finance)
+    stage_provider(local, remote / (other + ".ozro"), other, finance["id"])
+    handle, token = issue(remote, "alice", finance["id"], "report", b["id"], 120)
+    secret = tmp_path / "secret"
+    secret.touch(mode=0o600)
+    secret.write_text(token)
+    config = tmp_path / "routes.json"
+    with serve(remote, not native) as owner:
+
+        def configure(binding):
+            provider = dict(
+                workspace=finance["id"], surface="report", binding=binding, pin=other
+            )
+            route = dict(
+                principal="alice",
+                workspace=project["id"],
+                surface="overview",
+                binding=project["bindings"][0]["id"],
+                pin=pin,
+                provider=provider,
+                origin=f"http://127.0.0.1:{owner.server_port}",
+                tokenFile="secret",
+                maxBytes=8192,
+            )
+            config.write_text(
+                json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=[route]))
+            )
+
+        for mismatch in finance["bindings"][1:]:
+            configure(mismatch["id"])
+            with pytest.raises(ValueError, match="incompatible remote measure"):
+                Host(local, 0, workspace_routes=config)
+            if native and os.getenv("OZMA_NATIVE_DELIVERY"):
+                assert (
+                    subprocess.run(
+                        [
+                            os.environ["OZMA_NATIVE_DELIVERY"],
+                            local,
+                            "0",
+                            "--workspace-routes",
+                            config,
+                        ],
+                        timeout=4,
+                    ).returncode
+                    == 2
+                )
+        configure(b["id"])
+        from jsonschema import Draft202012Validator
+
+        offers = call(
+            owner, f"/plan?app={finance['id']}&surface=report&view=offers", "alice"
+        )
+        schema = (
+            examples.parents[1] / "spec/schemas/display/workspace-offers-v1.schema.json"
+        )
+        Draft202012Validator(json.loads(schema.read_text())).validate(offers)
+        if quantity:
+            assert offers["watch"] is False
+        source = call(
+            owner, f"/plan?app={finance['id']}&surface={b['source']}", "alice"
+        )
+        with serve(local, native, workspace_routes=config) as consumer:
+            path = f"/plan?app={project['id']}&surface=overview&view=readings&binding={project['bindings'][0]['id']}&since="
+            initial = call(consumer, path + "initial", "alice")
+            assert initial["readings"][0]["value"] is None
+            cursor = initial["cursor"]
+            values = (
+                [
+                    "-999.99",
+                    "1000.00",
+                    "-0.00",
+                    "01.20",
+                    "+1.00",
+                    "1.234",
+                    "1e3",
+                    "0.00",
+                    "-0.01",
+                ]
+                if quantity
+                else [
+                    "9007199254740993.01",
+                    "1.2",
+                    "1.234",
+                    "01.20",
+                    "-2.00",
+                    "=1+2",
+                    "1e3",
+                    "0.00",
+                ]
+            )
+
+            def update(version, value, stamp, quality):
+                data = {"cells": [["private"], ["", value, str(stamp), quality]]}
+                call(
+                    owner,
+                    "/state/" + source["app"]["id"],
+                    "alice",
+                    "PUT",
+                    dict(
+                        principal="alice",
+                        revision=source["revision"],
+                        version=version,
+                        value=json.dumps(
+                            {"files": [dict(name="Ledger", slot="primary", data=data)]}
+                        ),
+                    ),
+                )
+
+            for version, value in enumerate(values):
+                update(version, value, time.time_ns() // 1000000, "good")
+                result = call(consumer, path + cursor, "alice")
+                cursor = result["cursor"]
+                (reading,) = result["readings"]
+                assert reading["value"] == (value if version in (0, 7, 8) else None)
+                assert (
+                    reading["measure"] == b["measure"]
+                    and reading["type"] == b["type"]
+                    and reading["provider"] == "remote"
+                )
+                assert "private" not in json.dumps(result)
+            assert call(consumer, path + cursor, "alice", expected=204) == b""
+            if quantity:
+                assert (
+                    reading["quality"] == "good"
+                    and reading["expiresAtMs"] == reading["observedAtMs"] + 2000
+                )
+                time.sleep(
+                    max(
+                        0,
+                        (reading["expiresAtMs"] - time.time_ns() // 1000000 + 10)
+                        / 1000,
+                    )
+                )
+                expired = call(consumer, path + cursor, "alice")
+                assert (
+                    expired["readings"][0]["value"] is None
+                    and expired["cursor"] != cursor
+                )
+                cursor = expired["cursor"]
+                assert call(consumer, path + cursor, "alice", expected=204) == b""
+                for index, (offset, quality) in enumerate(
+                    [(60000, "good"), (-60000, "good"), (0, "bad"), (0, "good")],
+                    len(values),
+                ):
+                    update(index, "-12.50", time.time_ns() // 1000000 + offset, quality)
+                    result = call(consumer, path + cursor, "alice")
+                    cursor = result["cursor"]
+                    assert result["readings"][0]["value"] == (
+                        "-12.50" if offset == 0 and quality == "good" else None
+                    )
+            assert revoke(remote, handle)
+            assert (
+                call(consumer, path + cursor, "alice")["readings"][0]["value"] is None
+            )
 
 
 def test_owner_watch_capacity_and_revocation(tmp_path):
@@ -1007,7 +2104,7 @@ def test_surface_contract(role):
 
 @contextmanager
 def serve(root, native, **options):
-    with Host(root, 0, **options) as h:
+    with Host(root, 0, **({} if native else options)) as h:
         if not native:
             thread = threading.Thread(target=h.serve_forever)
             thread.start()
@@ -1020,7 +2117,12 @@ def serve(root, native, **options):
     binary = os.environ.get("OZMA_NATIVE_DELIVERY")
     if not binary:
         pytest.skip("OZMA_NATIVE_DELIVERY required")
-    with subprocess.Popen([binary, root, "0"], stdout=subprocess.PIPE) as proc:
+    extra = (
+        ["--workspace-routes", options["workspace_routes"]]
+        if "workspace_routes" in options
+        else []
+    )
+    with subprocess.Popen([binary, root, "0", *extra], stdout=subprocess.PIPE) as proc:
         try:
             url = json.loads(proc.stdout.readline())["url"]
             yield SimpleNamespace(root=root, server_port=urlsplit(url).port)

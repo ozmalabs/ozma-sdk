@@ -1,0 +1,20 @@
+[
+  {
+    "schema":"org.ozma.workspace/1", "id":"project", "title":"Project Workspace",
+    "dataContract":"org.ozma.data.workspace/1", "refreshMs":10000,
+    "surfaces":[
+      {"id":"overview","title":"Overview","role":"rich-text"},
+      {"id":"budget","title":"Budget","role":"spreadsheet"},
+      {"id":"briefing","title":"Briefing","role":"presentation"}
+    ],
+    "bindings":[{
+      "id":"budget-total","label":"Approved budget","source":"budget","targets":["overview"],
+      "access":"read","type":"money","document":"primary","row":1,"column":1,
+      "measure":{"schema":"org.ozma.approved-budget/1","currency":"AUD","scale":2,
+                 "period":"2026-Q4","scope":"project-17","freshness":"current"}
+    },{
+      "id":"slides","label":"Briefing slides","source":"briefing","measure":"slide-count",
+      "type":"integer","access":"read","targets":["overview"]
+    }]
+  }
+]
