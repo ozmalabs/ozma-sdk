@@ -502,6 +502,40 @@ class Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization")
         if auth is None:
             return "guest"
+        if auth.startswith("Bearer "):
+            if len(self.headers.get_all("Authorization")) != 1:
+                raise Denied(401)
+            url = urlsplit(self.path)
+            query = parse_qs(url.query, keep_blank_values=True)
+            if (
+                self.command != "GET"
+                or url.path != "/plan"
+                or query.get("view") not in (["offers"], ["readings"])
+                or any(
+                    len(query.get(k, [])) != 1 or not query[k][0]
+                    for k in ("app", "surface", "binding")
+                )
+            ):
+                raise Denied(403)
+            self.db.execute("BEGIN")
+            if not self.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_tokens'"
+            ).fetchone():
+                raise Denied(401)
+            row = self.db.execute(
+                """SELECT t.name FROM reading_tokens t JOIN users u ON u.name=t.name
+                JOIN apps a ON t.workspace=a.id AND t.pin=a.pin AND a.kind='workspace'
+                WHERE t.digest=? AND t.workspace=? AND t.surface=? AND t.binding=? AND t.expires>unixepoch()""",
+                (
+                    hashlib.sha256(auth[7:].encode()).hexdigest(),
+                    query["app"][0],
+                    query["surface"][0],
+                    query["binding"][0],
+                ),
+            ).fetchone()
+            if not row:
+                raise Denied(403)
+            return row[0]
         try:
             scheme, text = auth.split(" ", 1)
             user, password = (
@@ -591,7 +625,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Denied(404)
         self.op = op
         self.app = identifier(name)
-        if op == "plan":
+        if op == "plan" and not self.db.in_transaction:
             # Freeze grants and source versions together for projected values.
             self.db.execute('BEGIN')
         row = self.db.execute(
@@ -675,7 +709,10 @@ class Handler(BaseHTTPRequestHandler):
                             for k in ("binding", "view", "since")
                         ):
                             raise Denied(400)
-                        if "binding" in query and query.get("view") != ["readings"]:
+                        if "binding" in query and query.get("view") not in (
+                            ["readings"],
+                            ["offers"],
+                        ):
                             raise Denied(400)
                         if query.get("view") == ["offers"]:
                             offers = [
@@ -688,7 +725,13 @@ class Handler(BaseHTTPRequestHandler):
                                 for b in bindings
                                 if selected["id"] in b["targets"]
                                 and b["source"] in visible
+                                and (
+                                    "binding" not in query
+                                    or query["binding"] == [b["id"]]
+                                )
                             ]
+                            if "binding" in query and not offers:
+                                raise Denied(403)
                             child = image.resolve(selected["resource"])
                             self.db.commit()
                             return self.reply(

@@ -93,6 +93,7 @@ fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
 
 #[derive(Default)]
 pub struct Observation<'a> {
+    pub delegation: Option<&'a str>,
     pub range: Option<&'a str>,
     pub sources: Vec<String>,
     pub wait_ms: u64,
@@ -117,6 +118,17 @@ pub fn dispatch(
             .map(|(_, v)| v)
     };
     let get = method == "GET";
+    if observation.delegation.is_some()
+        && (!get
+            || path != "/plan"
+            || query.split('&').filter(|p| p.starts_with("app=")).count() != 1
+            || !matches!(param("view"), Some("offers" | "readings"))
+            || ["app", "surface", "binding"]
+                .iter()
+                .any(|k| !param(k).is_some_and(ident)))
+    {
+        return Err(403);
+    }
     if get && (path == "/" || path == "/plan" || path == "/login") {
         let appid = match param("app") {
             Some(v) if !v.is_empty() => v.to_owned(),
@@ -136,6 +148,9 @@ pub fn dispatch(
         }
         let (kind,pin,key) = match db.query_row("SELECT a.kind,a.pin,a.resource FROM apps a JOIN grants g ON g.app=a.id WHERE g.name=? AND a.id=?", (user,appid), |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))) { Ok(x)=>x, Err(_)=>return Ok(fail(403)) };
         let (mut app, mut revision, generation) = crate::pack::manifest(root, &pin, &key)?;
+        if observation.delegation.is_some() && kind != "workspace" {
+            return Err(403);
+        }
         if app.get("id").and_then(Value::as_str) != Some(appid)
             || app.get("kind").and_then(Value::as_str) != Some(kind.as_str())
         {
@@ -153,6 +168,11 @@ pub fn dispatch(
                 return Err(400);
             }
             let db = db.transaction().map_err(|_| 503u16)?;
+            let mut lifetime = 10000;
+            if let Some(digest) = observation.delegation {
+                let seconds:i64=db.query_row("SELECT t.expires-unixepoch() FROM reading_tokens t JOIN users u ON t.name=u.name WHERE t.digest=? AND t.name=? AND t.workspace=? AND t.surface=? AND t.binding=? AND t.pin=? AND t.expires>unixepoch()",(digest,user,appid,param("surface"),param("binding"),&pin),|r|r.get(0)).map_err(|_|403u16)?;
+                lifetime = seconds.min(10) as u64 * 1000;
+            }
             if user == "guest"
                 || ozma_authority::granted_pin(&db, user, appid, "workspace")?.as_deref()
                     != Some(&pin)
@@ -198,7 +218,8 @@ pub fn dispatch(
                 .into_iter()
                 .flatten()
                 .collect();
-            let requested = param("binding").filter(|_| param("view") == Some("readings"));
+            let requested =
+                param("binding").filter(|_| matches!(param("view"), Some("readings" | "offers")));
             if ["binding", "view", "since"].iter().any(|key| {
                 query
                     .split('&')
@@ -219,6 +240,9 @@ pub fn dispatch(
                             .is_some_and(|ts| ts.iter().any(|t| t == id))
                         && requested.is_none_or(|key| b["id"] == key)
                 });
+                if requested.is_some() && bindings.is_empty() {
+                    return Err(403);
+                }
                 if param("view") == Some("offers") {
                     let offers:Vec<_>=bindings.iter().map(|b|json!({"id":b["id"],"source":b["source"],"type":b["type"],"measure":b["measure"]})).collect();
                     return Ok(json_reply(
@@ -259,7 +283,7 @@ pub fn dispatch(
                             observation.wait_ms = composition["refreshMs"]
                                 .as_u64()
                                 .unwrap_or_default()
-                                .min(10000);
+                                .min(lifetime);
                         }
                     }
                     let mut identity = json!([user, pin, resource, heads]);

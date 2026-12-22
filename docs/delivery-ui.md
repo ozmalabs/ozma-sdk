@@ -163,15 +163,17 @@ example uses no worker and requires no scheduler.
 
 `WorkspacePeer` is an opt-in Python SDK reader for two databases with the
 same admitted OzmaPack pin. An operator selects the remote origin and supplies
-the remote account credential outside the package. Only use trusted origins:
-the credential has the account's normal permissions. HTTPS certificate checks
+a credential outside the package. Prefer a scoped token. The older password
+option retains the account's normal permissions. Only use trusted origins.
+HTTPS certificate checks
 are enabled; plain HTTP is limited to numeric loopback addresses for tests.
 Redirects are not followed. This does not alter an application's local state.
 
 ```python
 from ozma_sdk.workspace_peer import WorkspacePeer
 
-peer = WorkspacePeer(root, origin, principal, password, 'project', 'overview', 'slides')
+peer = WorkspacePeer(root, origin, principal, None, 'project', 'overview', 'slides',
+                     token=secret_path.read_text().strip())
 try:
     current = peer.refresh()
     if peer.watch:
@@ -193,6 +195,35 @@ failure. No credential, cursor or remote value is written to local state.
 Python owners offer immediate reads; Rust owners can also hold a request until
 a change or timeout. Callers schedule further reads; this API does not launch
 a background loop or automatically replace a local UI binding.
+
+### Delegate one reading
+
+On the remote owner, an operator with host database access can issue a bearer
+credential for one principal, package pin, workspace, target surface and binding:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_access issue "$ROOT" \
+  --principal alice --workspace project --surface overview --binding-id slides \
+  --ttl 900 --output "$PRIVATE_DIR/slides.token"
+```
+
+The CLI prints a revocation handle. It writes the secret to a new file with
+mode 0600 and refuses to overwrite existing paths. Transfer the secret through
+a protected channel. Keep it outside packages, source control, logs and URLs.
+Anyone holding it can read that binding until expiry or revocation. The host
+stores a digest and scope metadata. Lifetimes are in seconds, from 1 to 86400.
+To invalidate the token before expiry use the handle printed at issuance:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_access revoke "$ROOT" "$HANDLE"
+```
+
+Both hosts accept `Authorization: Bearer …` only for scoped `GET /plan`
+requests with `app`, `surface`, `binding` and `view=offers` or `view=readings`.
+They check the parent and both surface grants. Removing or updating any of
+those grants invalidates the token, even if the grant is later restored.
+The native host rechecks expiry and authority on wake. The caller must clear
+displayed values on failure; revocation cannot erase copies already received.
 
 ### Respond to saves in another tab
 

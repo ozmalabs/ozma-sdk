@@ -12,54 +12,13 @@ from urllib.parse import urlencode, urlsplit
 from .delivery import Image, connect, identifier, workspace_children
 
 
-class WorkspacePeer:
-    """Single reader. The operator supplies credentials separately from the package."""
-
-    def __init__(
-        self,
-        root,
-        origin,
-        principal,
-        password,
-        workspace,
-        surface,
-        binding,
-        *,
-        max_bytes=8192,
-    ):
-        endpoint = urlsplit(origin)
-        if (
-            not endpoint.hostname
-            or endpoint.username is not None
-            or endpoint.path not in ("", "/")
-            or endpoint.query
-            or endpoint.fragment
-            or not (
-                endpoint.scheme == "https"
-                or (
-                    endpoint.scheme == "http"
-                    and endpoint.hostname in ("127.0.0.1", "::1")
-                )
-            )
-        ):
-            raise ValueError("expected HTTPS origin or loopback HTTP")
-        if type(max_bytes) is not int or not 1 <= max_bytes <= 65536:
-            raise ValueError("invalid response budget")
+class BindingScope:
+    def __init__(self, root, principal, workspace, surface, binding):
         self.root = root
-        self.endpoint = endpoint
-        self.max_bytes = max_bytes
         self.principal = identifier(principal)
         self.workspace = identifier(workspace)
         self.surface = identifier(surface)
         self.binding = identifier(binding)
-        self._auth = (
-            "Basic " + base64.b64encode(f"{principal}:{password}".encode()).decode()
-        )
-        self._lock = threading.Lock()
-        self._reader = threading.Lock()
-        self._connection = None
-        self._closed = False
-        self._clear()
         with closing(connect(root)) as db:
             row = db.execute(
                 "SELECT pin,resource FROM apps WHERE id=? AND kind='workspace'",
@@ -94,9 +53,9 @@ class WorkspacePeer:
                 self._members = {m["id"]: m["target"] for m in composition["members"]}
                 self.revision = image.resolve(f"surface:{workspace}:{surface}").revision
                 self._prefer_watch = composition.get("watchReadings") == "prefer-owner"
-        self._authorize()
+        self.authorize()
 
-    def _authorize(self):
+    def authorize(self):
         with closing(connect(self.root)) as db:
             db.execute("BEGIN")
             for app, kind, resource in [
@@ -111,6 +70,80 @@ class WorkspacePeer:
                 ).fetchone():
                     raise PermissionError("local grant or pin changed")
 
+
+class WorkspacePeer:
+    """Single reader. The operator supplies credentials separately from the package."""
+
+    def __init__(
+        self,
+        root,
+        origin,
+        principal,
+        password,
+        workspace,
+        surface,
+        binding,
+        *,
+        max_bytes=8192,
+        token=None,
+    ):
+        endpoint = urlsplit(origin)
+        if (
+            not endpoint.hostname
+            or endpoint.username is not None
+            or endpoint.path not in ("", "/")
+            or endpoint.query
+            or endpoint.fragment
+            or not (
+                endpoint.scheme == "https"
+                or (
+                    endpoint.scheme == "http"
+                    and endpoint.hostname in ("127.0.0.1", "::1")
+                )
+            )
+        ):
+            raise ValueError("expected HTTPS origin or loopback HTTP")
+        if type(max_bytes) is not int or not 1 <= max_bytes <= 65536:
+            raise ValueError("invalid response budget")
+        self.endpoint = endpoint
+        self.max_bytes = max_bytes
+        if password is None and token is None:
+            raise ValueError("credential required")
+        if token is not None and (
+            password is not None or not re.fullmatch("[A-Za-z0-9_-]{43}", token)
+        ):
+            raise ValueError("use one credential")
+        self._delegated = token is not None
+        self._auth = (
+            "Bearer " + token
+            if self._delegated
+            else (
+                "Basic " + base64.b64encode(f"{principal}:{password}".encode()).decode()
+            )
+        )
+        self._lock = threading.Lock()
+        self._reader = threading.Lock()
+        self._connection = None
+        self._closed = False
+        self._clear()
+        self._scope = BindingScope(root, principal, workspace, surface, binding)
+        self.principal, self.workspace, self.surface, self.binding = (
+            principal,
+            workspace,
+            surface,
+            binding,
+        )
+        self.pin, self.revision, self.offer = (
+            self._scope.pin,
+            self._scope.revision,
+            self._scope.offer,
+        )
+        self._prefer_watch = self._scope._prefer_watch
+        self._members = self._scope._members
+
+    def _authorize(self):
+        self._scope.authorize()
+
     def _clear(self):
         self.reading = None
         self.cursor = None
@@ -120,6 +153,7 @@ class WorkspacePeer:
     def close(self):
         with self._lock:
             self._closed = True
+            self._auth = None
             self._clear()
             conn = self._connection
             if conn and conn.sock:
@@ -191,7 +225,10 @@ class WorkspacePeer:
         try:
             self._authorize()
             if not self._discovered:
-                info = self._get(view="offers")
+                info = self._get(
+                    view="offers",
+                    **({"binding": self.binding} if self._delegated else {}),
+                )
                 if (
                     info.get("schema") != "org.ozma.workspace-offers/1"
                     or info.get("workspace") != self.workspace

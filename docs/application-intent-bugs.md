@@ -13,8 +13,10 @@ revocation, capacity fallback and independent browser contexts on separate
 origins. `WorkspacePeer` discovers a single operator-selected owner's offers
 and reads one binding across independent databases with matching packages.
 `test_independent_workspace_peer` covers cancellation, budgets, authority and
-conditional reads. Automatic remote routing in the presentation hosts,
-cross-package equivalence and delegated credentials remain open.
+conditional reads. `test_delegated_peer` covers expiring credentials limited
+to one binding, grant withdrawal and explicit revocation on both owners.
+Automatic remote routing in the presentation hosts and cross-package
+equivalence remain open.
 The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify
 authority and cost, cancel subscriptions and resume from a scoped cursor after

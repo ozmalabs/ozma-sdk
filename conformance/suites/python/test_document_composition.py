@@ -566,6 +566,96 @@ def test_independent_workspace_peer(tmp_path, native):
             client()
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_delegated_peer(tmp_path, native):
+    from ozma_sdk.workspace_access import issue, revoke
+    from ozma_sdk.workspace_peer import WorkspacePeer
+
+    local, remote = tmp_path / "consumer", tmp_path / "owner"
+    image = tmp_path / "shared.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    for root in (local, remote):
+        init(root, 10)
+        admit(
+            root,
+            image,
+            pin,
+            ["project"],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+    params = (remote, "alice", "project", "overview", "slides")
+    for ttl in (0, True, 86401):
+        with pytest.raises(ValueError):
+            issue(*params, ttl)
+    with pytest.raises(PermissionError):
+        issue(remote, "bob", "project", "overview", "slides", 60)
+    handle, token = issue(*params, 60)
+    with serve(remote, native) as host:
+        origin = f"http://127.0.0.1:{host.server_port}"
+
+        def reader(token):
+            return WorkspacePeer(
+                local,
+                origin,
+                "alice",
+                None,
+                "project",
+                "overview",
+                "slides",
+                token=token,
+            )
+
+        peer = reader(token)
+        assert peer.refresh()["value"] == 0 and peer.refresh()["value"] == 0
+        headers = {"Authorization": "Bearer " + token}
+        path = "/plan?app=project&surface=overview&binding=slides&view=offers"
+        offers = call(host, path, **headers)
+        assert [o["id"] for o in offers["offers"]] == ["slides"]
+        for denied in [
+            "/plan?app=project",
+            "/state/" + offers["app"],
+            "/changes/" + offers["app"],
+            path.replace("overview", "briefing"),
+            path.replace("slides", "budget-total"),
+            path.replace("&binding=slides", ""),
+            path.replace("offers", "other"),
+        ]:
+            call(host, denied, expected=403, **headers)
+        call(
+            host,
+            "/state/" + offers["app"],
+            method="PUT",
+            body={},
+            expected=403,
+            **headers,
+        )
+        assert revoke(remote, handle)
+        with pytest.raises(PermissionError):
+            peer.refresh()
+        assert peer.reading is None and peer.cursor is None
+        handle, token = issue(*params, 60)
+        with sqlite3.connect(remote / "host.sqlite") as db:
+            db.execute("UPDATE reading_tokens SET expires=0")
+        with pytest.raises(PermissionError):
+            reader(token).refresh()
+        if native:
+            handle, short = issue(*params, 2)
+            limited = reader(short)
+            limited.refresh()
+            with pytest.raises(PermissionError):
+                limited.refresh(wait=True)
+            assert limited.reading is None
+        handle, token = issue(*params, 60)
+        with sqlite3.connect(remote / "host.sqlite") as db:
+            db.execute(
+                "DELETE FROM grants WHERE name='alice' AND app IN (SELECT id FROM apps WHERE resource='surface:project:briefing')"
+            )
+        with pytest.raises(PermissionError):
+            reader(token).refresh()
+        assert not revoke(remote, handle)
+
+
 def test_owner_watch_capacity_and_revocation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     import base64

@@ -143,30 +143,37 @@ async fn process(
         Some(x) => x,
         None => return error(401),
     };
-    if !scheme.eq_ignore_ascii_case("basic") {
-        return error(401);
-    }
-    let decoded = match STANDARD.decode(data) {
-        Ok(v) => v,
-        Err(_) => return error(401),
+    let delegated = scheme == "Bearer";
+    let (user, password) = if delegated {
+        if method != "GET" || path != "/plan" {
+            return error(403);
+        }
+        (String::new(), data.to_owned())
+    } else {
+        if !scheme.eq_ignore_ascii_case("basic") {
+            return error(401);
+        }
+        let decoded = match STANDARD.decode(data) {
+            Ok(v) => v,
+            Err(_) => return error(401),
+        };
+        let creds = match String::from_utf8(decoded) {
+            Ok(v) => v,
+            Err(_) => return error(401),
+        };
+        let (user, password) = match creds.split_once(':') {
+            Some(x) => x,
+            None => return error(401),
+        };
+        if user == "guest" {
+            return error(401);
+        }
+        (user.to_owned(), password.to_owned())
     };
-    let creds = match String::from_utf8(decoded) {
-        Ok(v) => v,
-        Err(_) => return error(401),
-    };
-    let (user, password) = match creds.split_once(':') {
-        Some(x) => x,
-        None => return error(401),
-    };
-    if user == "guest" {
-        return error(401);
-    }
     let body = match Limited::new(req.into_body(), 2_101_248).collect().await {
         Ok(c) => c.to_bytes(),
         Err(_) => return error(413),
     };
-    let user = user.to_owned();
-    let password = password.to_owned();
     let shell = method == "GET"
         && (path == "/" || path == "/login")
         && !accept
@@ -192,7 +199,7 @@ async fn process(
         let actor = user.clone();
         let password = password.clone();
         let observe = receiver.is_some();
-        let (reply, sources, wait_ms, monitor) = match timeout(
+        let (reply, sources, wait_ms, monitor, watch_user) = match timeout(
             Duration::from_secs(4),
             tokio::task::spawn_blocking(move || {
                 let user = actor;
@@ -204,23 +211,34 @@ async fn process(
                 .map_err(|_| 401u16)?;
                 db.busy_timeout(Duration::from_secs(2))
                     .map_err(|_| 500u16)?;
-                let digest: String = db
-                    .query_row("SELECT digest FROM users WHERE name=?1", [&user], |r| {
-                        r.get(0)
-                    })
-                    .map_err(|_| 401u16)?;
                 let computed = format!("{:x}", sha2::Sha256::digest(password.as_bytes()));
-                use subtle::ConstantTimeEq;
-                if digest.as_bytes().ct_eq(computed.as_bytes()).unwrap_u8() != 1 {
-                    return Err(401);
-                }
+                let user = if delegated {
+                    db.query_row(
+                        "SELECT name FROM reading_tokens WHERE digest=? AND expires>unixepoch()",
+                        [&computed],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .map_err(|_| 403u16)?
+                } else {
+                    let digest: String = db
+                        .query_row("SELECT digest FROM users WHERE name=?1", [&user], |r| {
+                            r.get(0)
+                        })
+                        .map_err(|_| 401u16)?;
+                    use subtle::ConstantTimeEq;
+                    if digest.as_bytes().ct_eq(computed.as_bytes()).unwrap_u8() != 1 {
+                        return Err(401);
+                    }
+                    user
+                };
                 if shell {
                     return assets::get("/")
-                        .map(|(m, b)| ((200, m, b, vec![]), vec![], 0, None))
+                        .map(|(m, b)| ((200, m, b, vec![]), vec![], 0, None, user))
                         .ok_or(500u16);
                 }
                 let mut observation = api::Observation {
                     range: range.as_deref(),
+                    delegation: delegated.then_some(computed.as_str()),
                     ..Default::default()
                 };
                 let baseline = if observe {
@@ -243,7 +261,7 @@ async fn process(
                         .next()
                         .and_then(|p| p.strip_prefix("/state/"))
                     {
-                        let _ = SAVES.send((user, app.to_owned()));
+                        let _ = SAVES.send((user.clone(), app.to_owned()));
                     }
                 }
                 Ok((
@@ -251,6 +269,7 @@ async fn process(
                     observation.sources,
                     observation.wait_ms,
                     baseline.map(|v| (db, v)),
+                    user,
                 ))
             }),
         )
@@ -284,7 +303,7 @@ async fn process(
                             _ = peer_commit(db, baseline) => (),
                             _ = async {
                                 while let Ok((actor, app)) = rx.recv().await {
-                                    if actor == user && sources.contains(&app) {
+                                    if actor == watch_user && sources.contains(&app) {
                                         break;
                                     }
                                 }
