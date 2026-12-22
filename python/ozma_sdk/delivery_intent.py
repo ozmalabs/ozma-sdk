@@ -154,6 +154,7 @@ def compose_workspace(source):
             "countProviders",
             "countPolicy",
             "notifyOnSave",
+            "watchReadings",
         }
         != {"schema", "id", "title", "surfaces"}
         or source["schema"] != COMPOSITION
@@ -287,6 +288,10 @@ def compose_workspace(source):
         if source["notifyOnSave"] != "same-origin" or "refreshMs" not in source:
             raise ValueError("unsupported save notification")
         parent["composition"]["notifyOnSave"] = "same-origin"
+    if "watchReadings" in source:
+        if source["watchReadings"] != "prefer-owner" or "refreshMs" not in source:
+            raise ValueError("unsupported reading subscription")
+        parent["composition"]["watchReadings"] = "prefer-owner"
     if "countProviders" in source:
         if (
             "dataContract" not in source
@@ -389,6 +394,8 @@ def workspace_records(parent):
         )
     if "notifyOnSave" in parent["composition"]:
         intent["extensions"][CELL_VIEW]["notifyOnSave"] = "same-origin"
+    if "watchReadings" in parent["composition"]:
+        intent["extensions"][CELL_VIEW]["watchReadings"] = "prefer-owner"
     return dict(application=application, intent=intent)
 
 

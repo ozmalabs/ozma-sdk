@@ -170,6 +170,12 @@ def linked_values(plan):
         and expected["when"] == "visible"
     ):
         expected["notifyOnSave"] = "same-origin"
+    if (
+        policy
+        and policy.get("watchReadings") == "prefer-owner"
+        and expected["when"] == "visible"
+    ):
+        expected["watchReadings"] = "prefer-owner"
     if policy != expected:
         raise ValueError("Unsupported linked value policy")
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)

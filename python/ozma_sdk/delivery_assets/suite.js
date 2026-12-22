@@ -22,7 +22,7 @@
     saving: false,
     generation: 0,
   };
-  const request = async (url, options = {}) => {
+  const request = async (url, options = {}, observeHeaders) => {
     const response = await fetch(url, {
       credentials: "same-origin",
       ...options,
@@ -37,6 +37,7 @@
       err.status = response.status;
       throw err;
     }
+    observeHeaders?.(response.headers);
     if (response.status === 204) return null;
     const type = response.headers.get("content-type") || "";
     return type.includes("json") ? response.json() : response.blob();
@@ -70,6 +71,9 @@
   }
   function followReadings(plan, interval, draw) {
     const { workspace } = plan;
+    const watch =
+      workspace.intent.extensions["org.ozma.workspace-cell/1"].watchReadings ===
+      "prefer-owner";
     const channels = new Map();
     function subscribe(readings) {
       const sources = new Set(readings.map((r) => r.source));
@@ -94,6 +98,7 @@
       app: workspace.id,
       surface: workspace.selected,
       view: "readings",
+      ...(watch ? { watch: "1" } : {}),
     });
     let timer, active, cursor;
     function clearReadings() {
@@ -112,16 +117,23 @@
         return;
       }
       const controller = (active = new AbortController());
+      let resume = false;
       const deadline = setTimeout(
         () => controller.abort(),
-        Math.min(interval, 10000),
+        Math.min(interval, 10000) + (watch ? 5000 : 0),
       );
       try {
         url.searchParams.set("since", cursor || "initial");
-        const next = await request(url, {
-          signal: controller.signal,
-          cache: "no-store",
-        });
+        const next = await request(
+          url,
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          },
+          (headers) => {
+            resume = watch && headers.get("X-Ozma-Watch") === "resume";
+          },
+        );
         if (active !== controller) return;
         if (next === null && cursor) return;
         if (
@@ -140,13 +152,14 @@
         cursor = /^[a-f0-9]{64}$/.test(next.cursor) ? next.cursor : null;
       } catch (e) {
         if (active !== controller) return;
+        resume = false;
         clearReadings();
         if ([401, 403, 404].includes(e.status)) stop();
       } finally {
         clearTimeout(deadline);
         if (active === controller) {
           active = null;
-          timer = setTimeout(refresh, interval);
+          timer = setTimeout(refresh, resume ? 0 : interval);
         }
       }
     }
@@ -161,7 +174,7 @@
     window.addEventListener("online", refresh);
     window.addEventListener("offline", refresh);
     if (document.hidden || !navigator.onLine) draw([]);
-    else timer = setTimeout(refresh, interval);
+    else timer = setTimeout(refresh, watch ? 0 : interval);
     return stop;
   }
   function shell() {

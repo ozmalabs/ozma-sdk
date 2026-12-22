@@ -424,7 +424,9 @@ def check(root, url, out):
             )
         )
         desktop(f"http://127.0.0.1:{port}/login", creds, checks, out)
-        second = page.context.new_page()
+        second = b.new_page(
+            http_credentials={"username": "alice", "password": creds["alice"]}
+        )
         second.goto(f"http://127.0.0.1:{port}/login")
         second.locator("aside.oz-sidebar").get_by_text("Project Workspace").click()
         second.locator(".oz-surfaces").get_by_text("Budget").click()
@@ -440,16 +442,6 @@ def check(root, url, out):
         old = api(path)
         collection = json.loads(old["value"])
         collection["files"][0]["data"]["cells"][0][0] = "73"
-        api(
-            path,
-            dict(
-                principal="alice",
-                revision=source["revision"],
-                version=old["version"],
-                value=json.dumps(collection),
-            ),
-            "PUT",
-        )
         paper = page.locator(".oz-paper")
         original = paper.element_handle()
         # Keep an unsaved edit through the refresh by delaying the owner receipt.
@@ -467,14 +459,35 @@ def check(root, url, out):
         }""")
         paper.fill("Still editing")
         expect(page.locator("body")).to_have_attribute("data-holding-write", "true")
-        expect(page.locator(".oz-readings dd")).to_have_text(["73", "2"], timeout=16000)
+        with page.expect_response(
+            lambda r: (
+                "watch=1" in r.url
+                and r.status == 200
+                and r.headers.get("x-ozma-watch") == "resume"
+            ),
+            timeout=4000,
+        ):
+            api(
+                path,
+                dict(
+                    principal="alice",
+                    revision=source["revision"],
+                    version=old["version"],
+                    value=json.dumps(collection),
+                ),
+                "PUT",
+            )
+        expect(page.locator(".oz-readings dd")).to_have_text(["73", "2"], timeout=4000)
         assert original.evaluate("node => node.isConnected")
         expect(paper).to_have_text("Still editing")
         page.evaluate("window.releaseWrite()")
         expect(page.locator(".oz-office-status")).to_have_text("Saved")
         reading = page.locator(".oz-readings dd").first.element_handle()
         with page.expect_response(
-            lambda r: "view=readings&since=" in r.url and r.status == 204, timeout=16000
+            lambda r: (
+                "view=readings" in r.url and "since=" in r.url and r.status == 204
+            ),
+            timeout=16000,
         ):
             pass
         assert reading.evaluate('node => node.isConnected && node.textContent === "73"')

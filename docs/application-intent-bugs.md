@@ -4,10 +4,12 @@
 
 Workspace `countPolicy` resolves bounded local providers and supports a separate
 operator-run measurement process. `notifyOnSave` signals same-origin tabs.
-`test_document_composition.py` and `check_delivery_intent.py` cover the worker,
-read budget, stale results, revocation and browser refresh. A remote provider
-or a save on a different device still cannot trigger a direct subscription.
-Remote routes remain unsupported; cross-device changes use periodic checks.
+`watchReadings: prefer-owner` adds bounded cursor-based long polling between
+clients using one native delivery process. `test_document_composition.py` and
+`check_delivery_intent.py` cover the worker, read budget, stale results,
+revocation, capacity fallback and independent browser contexts. Independent
+servers cannot yet discover remote offers or signal one another's subscribers.
+The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify
 authority and cost, cancel subscriptions and resume from a scoped cursor after
 interruption without disclosing a revoked source.

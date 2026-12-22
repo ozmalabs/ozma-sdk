@@ -91,15 +91,23 @@ fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
         .then(|| text.to_owned())
 }
 
+#[derive(Default)]
+pub struct Observation<'a> {
+    pub range: Option<&'a str>,
+    pub sources: Vec<String>,
+    pub wait_ms: u64,
+}
+
 pub fn dispatch(
     db: &mut Connection,
     root: &Path,
     user: &str,
     method: &str,
     target: &str,
-    range: Option<&str>,
+    observation: &mut Observation<'_>,
     body: &[u8],
 ) -> Result<Reply, u16> {
+    let range = observation.range;
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let param = |key: &str| -> Option<&str> {
         query
@@ -207,6 +215,15 @@ pub fn dispatch(
                         let scope = json!([user, source_id]).to_string();
                         let head=db.query_row("SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",[scope],|r|r.get(0)).optional().map_err(|_|503u16)?;
                         heads.push((source, head));
+                        if composition["watchReadings"] == "prefer-owner"
+                            && param("watch") == Some("1")
+                        {
+                            observation.sources.push((*source_id).to_owned());
+                            observation.wait_ms = composition["refreshMs"]
+                                .as_u64()
+                                .unwrap_or_default()
+                                .min(10000);
+                        }
                     }
                     let mut identity = json!([user, pin, resource, heads]);
                     if composition["countPolicy"]["providers"]

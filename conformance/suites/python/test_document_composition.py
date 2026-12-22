@@ -44,8 +44,12 @@ def test_workspace_bindings():
             )
     with pytest.raises(ValueError):
         compose_workspace(dict(PROJECT, notifyOnSave="public"))
+    with pytest.raises(ValueError):
+        compose_workspace(dict(PROJECT, watchReadings="unbounded"))
     snapshot = {
-        k: v for k, v in PROJECT.items() if k not in ("refreshMs", "notifyOnSave")
+        k: v
+        for k, v in PROJECT.items()
+        if k not in ("refreshMs", "notifyOnSave", "watchReadings")
     }
     prior, _ = compose_workspace(snapshot)
     assert prior["application"]["revision"] != parent["application"]["revision"]
@@ -343,6 +347,67 @@ def test_worker_budget_and_revocation(tmp_path, native):
             )
         assert subprocess.run(command, capture_output=True).returncode != 0
         assert len(call(host, path + "initial", "alice")["readings"]) == 1
+
+
+def test_owner_watch_capacity_and_revocation(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    import base64
+    import http.client
+
+    root = tmp_path / "host"
+    init(root, 10)
+    image = tmp_path / "watch.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    admit(
+        root, image, pin, ["project"], ["alice"], capabilities=["workspace", "document"]
+    )
+    with serve(root, True) as host:
+        path = "/plan?app=project&surface=overview&view=readings&watch=1&since="
+        before = call(host, path + "initial", "alice")
+        source = call(host, "/plan?app=project&surface=budget", "alice")
+        auth = base64.b64encode(
+            (
+                "alice:" + json.loads((root / "accounts.json").read_text())["alice"]
+            ).encode()
+        ).decode()
+
+        def watch():
+            conn = http.client.HTTPConnection("127.0.0.1", host.server_port, timeout=14)
+            try:
+                conn.request(
+                    "GET",
+                    path + before["cursor"],
+                    headers={"Authorization": "Basic " + auth},
+                )
+                response = conn.getresponse()
+                return (
+                    response.status,
+                    response.getheader("X-Ozma-Watch"),
+                    response.read(),
+                )
+            finally:
+                conn.close()
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            requests = [pool.submit(watch) for _ in range(4)]
+            done, pending = wait(requests, timeout=3, return_when=FIRST_COMPLETED)
+            assert len(done) == 1 and done.pop().result() == (204, None, b"")
+            # Withdraw another source during the wait. The wake must re-resolve both grants.
+            with sqlite3.connect(root / "host.sqlite") as db:
+                db.execute(
+                    "DELETE FROM grants WHERE name='alice' AND app IN (SELECT id FROM apps WHERE resource='surface:project:briefing')"
+                )
+            payload = dict(
+                principal="alice",
+                revision=source["revision"],
+                version=0,
+                value='{"files":[]}',
+            )
+            call(host, "/state/" + source["app"]["id"], "alice", "PUT", payload)
+            for future in pending:
+                status, header, body = future.result(timeout=3)
+                assert (status, header) == (200, "resume")
+                assert [r["source"] for r in json.loads(body)["readings"]] == ["budget"]
 
 
 def test_reading_cursor_survives_host_switch(tmp_path):

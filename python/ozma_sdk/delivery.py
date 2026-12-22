@@ -143,7 +143,7 @@ def workspace_children(pack, app):
             surfaces=parts,
             **{
                 k: app["composition"][k]
-                for k in ("countPolicy", "notifyOnSave")
+                for k in ("countPolicy", "notifyOnSave", "watchReadings")
                 if k in app["composition"]
             },
             **(

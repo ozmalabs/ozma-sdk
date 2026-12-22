@@ -5,7 +5,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "id", "title", "surfaces"],
-  "dependentRequired": {"refreshMs":["bindings"],"dataContract":["bindings"],"countProviders":["dataContract"],"countPolicy":["dataContract"],"notifyOnSave":["refreshMs"]},
+  "dependentRequired": {"refreshMs":["bindings"],"dataContract":["bindings"],"countProviders":["dataContract"],"countPolicy":["dataContract"],"notifyOnSave":["refreshMs"],"watchReadings":["refreshMs"]},
   "not":{"required":["countPolicy","countProviders"]},
   "if":{"properties":{"bindings":{"contains":{"required":["measure"],"properties":{"measure":{"const":"object-count"}}}}},"required":["bindings"]},
   "then":{"required":["dataContract"]},
@@ -13,6 +13,7 @@
     "dataContract":{"const":"org.ozma.data.workspace/1"},
     "countProviders":{"const":["summary","collection"]},
     "notifyOnSave":{"const":"same-origin"},
+    "watchReadings":{"const":"prefer-owner"},
     "countPolicy":{"type":"object","additionalProperties":false,"required":["providers","freshness","maxCollectionBytes"],"properties":{
       "providers":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,"items":{"enum":["worker","summary","collection"]}},
       "freshness":{"const":"current"},"maxCollectionBytes":{"type":"integer","minimum":0,"maximum":1048576}

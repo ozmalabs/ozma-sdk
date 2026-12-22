@@ -17,6 +17,11 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
 
 type Resp = Response<Full<Bytes>>;
+// Register before the cursor check so a commit cannot fall between check and wait.
+// Only scope identities travel over this bounded, process-local channel.
+static SAVES: std::sync::LazyLock<tokio::sync::broadcast::Sender<(String, String)>> =
+    std::sync::LazyLock::new(|| tokio::sync::broadcast::channel(64).0);
+static WATCHES: Semaphore = Semaphore::const_new(3);
 fn response(status: u16, mime: &'static str, body: Vec<u8>, extra: Vec<(String, String)>) -> Resp {
     let mut r=Response::builder().status(status).header(header::CONTENT_TYPE,mime)
       .header("Content-Security-Policy","default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
@@ -52,11 +57,13 @@ fn one(req: &Request<Incoming>, key: header::HeaderName) -> Option<String> {
     }
     Some(a)
 }
-async fn process(req: Request<Incoming>, root: PathBuf, port: u16, slots: Arc<Semaphore>) -> Resp {
-    let _slot = match timeout(Duration::from_secs(5), slots.clone().acquire_owned()).await {
-        Ok(Ok(s)) => s,
-        _ => return error(503),
-    };
+async fn process(
+    req: Request<Incoming>,
+    root: PathBuf,
+    port: u16,
+    slots: Arc<Semaphore>,
+    waiting: Arc<tokio::sync::Notify>,
+) -> Resp {
     let method = req.method().as_str().to_owned();
     if !["GET", "POST", "PUT"].contains(&method.as_str()) {
         return error(405);
@@ -137,58 +144,112 @@ async fn process(req: Request<Incoming>, root: PathBuf, port: u16, slots: Arc<Se
         Ok(c) => c.to_bytes(),
         Err(_) => return error(413),
     };
-    let root2 = root.clone();
     let user = user.to_owned();
     let password = password.to_owned();
-    let meth = method.clone();
-    let target = target.clone();
     let shell = method == "GET"
         && (path == "/" || path == "/login")
         && !accept
             .as_ref()
             .is_some_and(|v| v.contains("application/json"));
-    match timeout(
-        Duration::from_secs(4),
-        tokio::task::spawn_blocking(move || {
-            let _permit = _slot;
-            let mut db = Connection::open_with_flags(
-                root2.join("host.sqlite"),
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-            )
-            .map_err(|_| 401u16)?;
-            db.busy_timeout(Duration::from_secs(2))
-                .map_err(|_| 500u16)?;
-            let digest: String = db
-                .query_row("SELECT digest FROM users WHERE name=?1", [&user], |r| {
-                    r.get(0)
-                })
+    let mut receiver =
+        if method == "GET" && path == "/plan" && target.split(['?', '&']).any(|s| s == "watch=1") {
+            Some(SAVES.subscribe())
+        } else {
+            None
+        };
+    let mut resumed = false;
+    loop {
+        let _slot = match timeout(Duration::from_secs(2), slots.clone().acquire_owned()).await {
+            Ok(Ok(s)) => s,
+            _ => return error(503),
+        };
+        let root2 = root.clone();
+        let meth = method.clone();
+        let target = target.clone();
+        let range = range.clone();
+        let body = body.clone();
+        let actor = user.clone();
+        let password = password.clone();
+        let (reply, sources, wait_ms) = match timeout(
+            Duration::from_secs(4),
+            tokio::task::spawn_blocking(move || {
+                let user = actor;
+                let _permit = _slot;
+                let mut db = Connection::open_with_flags(
+                    root2.join("host.sqlite"),
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+                )
                 .map_err(|_| 401u16)?;
-            let computed = format!("{:x}", sha2::Sha256::digest(password.as_bytes()));
-            use subtle::ConstantTimeEq;
-            if digest.as_bytes().ct_eq(computed.as_bytes()).unwrap_u8() != 1 {
-                return Err(401);
+                db.busy_timeout(Duration::from_secs(2))
+                    .map_err(|_| 500u16)?;
+                let digest: String = db
+                    .query_row("SELECT digest FROM users WHERE name=?1", [&user], |r| {
+                        r.get(0)
+                    })
+                    .map_err(|_| 401u16)?;
+                let computed = format!("{:x}", sha2::Sha256::digest(password.as_bytes()));
+                use subtle::ConstantTimeEq;
+                if digest.as_bytes().ct_eq(computed.as_bytes()).unwrap_u8() != 1 {
+                    return Err(401);
+                }
+                if shell {
+                    return assets::get("/")
+                        .map(|(m, b)| ((200, m, b, vec![]), vec![], 0))
+                        .ok_or(500u16);
+                }
+                let mut observation = api::Observation {
+                    range: range.as_deref(),
+                    ..Default::default()
+                };
+                let reply = api::dispatch(
+                    &mut db,
+                    &root2,
+                    &user,
+                    &meth,
+                    &target,
+                    &mut observation,
+                    &body,
+                )?;
+                if meth == "PUT" && reply.0 == 200 {
+                    if let Some(app) = target
+                        .split('?')
+                        .next()
+                        .and_then(|p| p.strip_prefix("/state/"))
+                    {
+                        let _ = SAVES.send((user, app.to_owned()));
+                    }
+                }
+                Ok((reply, observation.sources, observation.wait_ms))
+            }),
+        )
+        .await
+        {
+            Ok(Ok(Ok(result))) => result,
+            Ok(Ok(Err(c))) => return error(c),
+            _ => return error(500),
+        };
+        let (s, m, b, mut h) = reply;
+        if wait_ms > 0 && !sources.is_empty() {
+            if !resumed && s == 204 {
+                if let (Some(mut rx), Ok(_watch)) = (receiver.take(), WATCHES.try_acquire()) {
+                    waiting.notify_one();
+                    // No database transaction or blocking worker is held while idle.
+                    let _ = timeout(Duration::from_millis(wait_ms), async {
+                        while let Ok((actor, app)) = rx.recv().await {
+                            if actor == user && sources.contains(&app) {
+                                break;
+                            }
+                        }
+                    })
+                    .await;
+                    resumed = true;
+                    continue;
+                }
+            } else if matches!(s, 200 | 204) {
+                h.push(("X-Ozma-Watch".into(), "resume".into()));
             }
-            if shell {
-                return assets::get("/")
-                    .map(|(m, b)| (200, m, b, vec![]))
-                    .ok_or(500u16);
-            }
-            api::dispatch(
-                &mut db,
-                &root2,
-                &user,
-                &meth,
-                &target,
-                range.as_deref(),
-                &body,
-            )
-        }),
-    )
-    .await
-    {
-        Ok(Ok(Ok((s, m, b, h)))) => response(s, m, b, h),
-        Ok(Ok(Err(c))) => error(c),
-        _ => error(500),
+        }
+        return response(s, m, b, h);
     }
 }
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
@@ -255,18 +316,27 @@ async fn main() {
         let slots = slots.clone();
         tokio::spawn(async move {
             let _permit = permit;
+            let waiting = Arc::new(tokio::sync::Notify::new());
+            let watcher = waiting.clone();
             let service = service_fn(move |r| {
                 let root = root.clone();
                 let slots = slots.clone();
-                async move { Ok::<_, std::convert::Infallible>(process(r, root, actual, slots).await) }
+                let watcher = watcher.clone();
+                async move {
+                    Ok::<_, std::convert::Infallible>(
+                        process(r, root, actual, slots, watcher).await,
+                    )
+                }
             });
             let mut builder = hyper::server::conn::http1::Builder::new();
             builder.max_buf_size(32768).keep_alive(false);
-            let _ = timeout(
-                Duration::from_secs(5),
-                builder.serve_connection(TokioIo::new(stream), service),
-            )
-            .await;
+            let connection = builder.serve_connection(TokioIo::new(stream), service);
+            tokio::pin!(connection);
+            // Extend the normal deadline only after an authenticated watch is admitted.
+            tokio::select! {
+                _ = timeout(Duration::from_secs(5), &mut connection) => (),
+                _ = waiting.notified() => {let _=timeout(Duration::from_secs(16), &mut connection).await;}
+            }
         });
     }
 }

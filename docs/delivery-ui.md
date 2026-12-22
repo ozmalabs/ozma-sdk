@@ -167,6 +167,31 @@ sharing a BroadcastChannel partition use a channel scoped to principal, pin,
 workspace and source. The signal contains no reading. Periodic checks cover
 missed signals, worker results, other devices and hosts without BroadcastChannel.
 
+### Follow saves from another client
+
+Set `"watchReadings":"prefer-owner"` alongside `refreshMs` to request
+long polling from the authenticated delivery host. Project Workspace enables
+this option. Open Overview and Budget in separate browser profiles signed in
+as the same principal on the same host. A committed Budget change wakes a
+waiting Overview without replacing the document editor.
+
+The browser adds `watch=1` to conditional reading requests. The Rust host
+subscribes before comparing the cursor. If unchanged, it can wait for a save
+by this principal on an authorized source, for at most the shorter of the
+declared interval and ten seconds. Waiting holds neither a database transaction
+nor a blocking worker. On a matching save, timeout or notification overflow,
+the host reauthenticates and resolves the plan again. Only authorized reading
+responses carry data. `X-Ozma-Watch: resume` requests another conditional
+read using the latest cursor. Without that header the browser schedules the
+normal refresh interval. The Python host uses this fallback.
+
+At most three of the native host's eight connections can wait. Additional
+unchanged requests receive an immediate 204 without the resume header. Hidden
+or offline views cancel their requests and discard readings. Reopening fetches
+the current snapshot. Intermediate changes can coalesce. Writes by another
+server process, operator grant changes and worker publications are checked at
+the next wake or timeout; the in-memory signal is scoped to one server process.
+
 ### Show counts from another surface
 
 Declare a read-only `integer` binding with a `measure` in the workspace's
