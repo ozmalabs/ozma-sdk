@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import tempfile
 import threading
@@ -151,6 +152,7 @@ class Routing(unittest.TestCase):
             self.assertEqual(read("peer"), b"event")
             response.read.assert_called_once_with(262145)
 
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'requires optional cryptography dependency')
     def test_signed_discovery(self):
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
