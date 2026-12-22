@@ -116,6 +116,11 @@ def _capture(source, destination, verify, *, allow_base=False):
         from .ozmapack_snap_base import validated_commands, validated_chains
         commands = [] if allow_base else validated_commands(doc)
         chains = {} if allow_base else validated_chains(doc)
+        environment = {}
+        if chains:
+            for app in doc['apps'].values():
+                if isinstance(app.get('command'),str) and app['command'] in chains and 'environment' in app:
+                    environment[app['command']] = app['environment']
         stage = Path(tmp) / 'snapshot'
         with Package.create(stage) as pack:
             with pack.workspace(expected=pack.head) as w, image.open('rb') as stream:
@@ -124,6 +129,7 @@ def _capture(source, destination, verify, *, allow_base=False):
                     set(doc['architecture']) & {'all', 'x86_64'}) else [],
                     'guest_chains': chains if ('store' in provenance and
                     set(doc['architecture']) & {'all', 'x86_64'}) else {},
+                    'guest_environment': environment if 'store' in provenance else {},
                     'guest_base': doc['base'] if ('store' in provenance and
                     isinstance(doc.get('base'), str) and chains and
                     set(doc['architecture']) & {'all', 'x86_64'}) else None})

@@ -37,6 +37,17 @@ def test_snapcraft_runner_does_not_grant_alternate_or_interfaces():
     assert validated_chains(doc) == {}
 
 
+def test_snap_chains_accept_only_literal_declarative_environment():
+    doc = {'base': 'core22', 'apps': {'demo': {
+        'command-chain': ['bin/setup'], 'command': 'bin/demo',
+        'environment': {'LANG': 'C.UTF-8', 'MODE': 'demo_1'}}}}
+    assert validated_chains(doc) == {'bin/demo': ['bin/setup']}
+    for value in ({'APP_X': '$HOME'}, {'APP_X': '`id`'}, {'APP_X': '$(id)'}, {'LD_PRELOAD':'evil.so'},
+                  {'bad-name': 'value'}, {'X': 'x' * 257}, ['X=value']):
+        doc['apps']['demo']['environment'] = value
+        assert validated_chains(doc) == {}
+
+
 @pytest.mark.parametrize('doc', [
     {'base': '../core', 'apps': {'demo': {'command-chain': ['bin/setup'], 'command': 'bin/demo'}}},
     {'base': 'core22', 'plugs': {'network': {}}, 'apps': {'demo': {'command-chain': ['bin/setup'], 'command': 'bin/demo'}}},
@@ -69,3 +80,10 @@ def test_pinned_pair_staging(tmp_path, monkeypatch):
     assert stage_extended(app, head, dest, 'bin/test', base=args) == ['/tmp/snap/bin/wrapper','/tmp/snap/bin/test']
     assert (dest / 'image.snap').read_bytes() == b'app'
     assert (dest / 'base/base.snap').read_bytes() == b'base'
+    literal, version = bundle('literal',{'guest_chains':{'bin/test':['bin/wrapper']},'guest_base':'core22',
+                                        'guest_environment':{'bin/test':{'LANG':'C','APP_MODE':'test'}}})
+    env = {}
+    with pytest.raises(ValueError,match='environment'):
+        stage_extended(literal,version,tmp_path/'no-env','bin/test',base=args)
+    stage_extended(literal,version,tmp_path/'with-env','bin/test',base=args,environment=env)
+    assert env=={'LANG':'C','APP_MODE':'test'}

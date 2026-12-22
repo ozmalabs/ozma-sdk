@@ -58,6 +58,15 @@ def test_signed_local_repository(tmp_path):
                     f'--gpg-homedir={home}', repo, runtime, 'stable'], check=True)
     runtime_ref = 'runtime/org.example.Runtime/x86_64/stable'
     pin = subprocess.check_output(['ostree', f'--repo={repo}', 'rev-parse', runtime_ref], text=True).strip()
+    import hashlib
+    from ozma_sdk.ozmapack_flatpak_remote import verify_local_payloads
+    pins = dict(app_ref=ref,app_commit=commit,runtime_commit=pin,keyring=key,
+                keyring_sha256=hashlib.sha256(key.read_bytes()).hexdigest())
+    assert verify_local_payloads(repo,**pins)['payloads_verified']
+    with pytest.raises(ValueError,match='keyring pin'):
+        verify_local_payloads(repo,**dict(pins,keyring_sha256='0'*64))
+    with pytest.raises(ValueError,match='signed ref'):
+        verify_local_payloads(repo,**dict(pins,app_ref=ref.replace('Viewer','Other')))
     with pytest.raises(ValueError, match='unexpected OSTree runtime'):
         import_app(repo, tmp_path / 'wrong.pack', ref=ref, commit=commit, keyring=key, runtime_commit='0'*64)
     combined = tmp_path / 'combined.pack'

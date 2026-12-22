@@ -76,6 +76,32 @@ Supply `pack_path`, `generation`, `expected_name`, `expected_snap_id` and
 `assertions` for the base. The importer records the chain and declared base.
 Staging verifies the base against Store assertions and publishes both images
 (128 MiB each maximum) together. The returned argv is guest-only.
+For per-command literal settings, pass `environment={}` as a separate empty
+output dictionary and apply it only inside the guest. Accepted keys are `LANG`,
+`LC_ALL`, `MODE` and `APP_` names with uppercase ASCII, digits and underscores.
+The SDK limits the map to 32 values of at most 256 ASCII characters each.
+An exact core22 `tree` launcher template is handled separately: the VM constructs
+its own search paths and supplies no home or removable-media interface.
+The SDK rejects duplicate commands and never evaluates environment expressions.
+
+### Flathub qualification
+
+`python3 -m ozma_sdk.ozmapack_flatpak_remote --app-ref APP_REF --app-commit SHA --runtime-commit SHA`
+checks the signed summary at `https://dl.flathub.org/repo/`. The configuration
+key is pinned by SHA-256. Its primary fingerprint is
+`6E5C05D979C76DAF93C081354184DD4D907A7CAE`. Rotate the pin only after an
+independent key check. Each exact commit and detached metadata object is
+limited to 2 MiB. OSTree verifies the commit signature before the SDK reads
+`xa.ref` and the application's `xa.metadata` runtime declaration. The result
+reports `payloads_verified=false`. Omitting the runtime pin returns the
+declared runtime ref without verifying a runtime commit.
+
+For complete trees already available in an operator-approved local OSTree
+repository, call `verify_local_payloads(source, app_ref=..., app_commit=...,
+runtime_commit=..., keyring=..., keyring_sha256=...)` in the same module.
+This requires space for a temporary archive repository. It verifies both
+commits, checksums, ref bindings and the declared runtime, and runs `ostree fsck`.
+It does not attest freshness, resolve extensions, install or execute the app.
 
 ### Signed graphical runtime
 

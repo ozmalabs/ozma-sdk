@@ -15,6 +15,16 @@ from .ozmapack import Package
 _SAFE_COMPONENT = re.compile(r"[A-Za-z0-9_.+@-]{1,255}\Z")
 _FORBIDDEN = {'hooks', 'layout', 'plugs', 'slots', 'environment', 'assumes',
               'epoch', 'system-usernames', 'components'}
+_ENV_NAME = re.compile(r'(?:LANG|LC_ALL|MODE|APP_[A-Z0-9_]{1,64})\Z')
+_ENV_VALUE = re.compile(r'[A-Za-z0-9_./:+,@%-]{0,256}\Z')
+
+
+def _declarative_environment(value):
+    """Accept only inert, bounded literal environment assignments."""
+    return (isinstance(value, dict) and len(value) <= 32
+            and all(isinstance(k, str) and _ENV_NAME.fullmatch(k)
+                    and isinstance(v, str) and _ENV_VALUE.fullmatch(v)
+                    and '$' not in v and '`' not in v for k, v in value.items()))
 
 
 def _simple_path(value):
@@ -47,6 +57,14 @@ def _chain_path(item):
 
 def validated_chains(doc):
     """Return command -> chain for strict, non-privileged app command chains."""
+    # Recognize this exact Snapcraft template as a guest-local search path.
+    # The two declared interfaces receive no mounts or access to host files.
+    if (isinstance(doc,dict) and doc.get('base')=='core22' and doc.get('environment')=={
+            'LD_LIBRARY_PATH':'${SNAP_LIBRARY_PATH}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}',
+            'PATH':'$SNAP/usr/sbin:$SNAP/usr/bin:$SNAP/sbin:$SNAP/bin:$PATH'} and
+            doc.get('plugs')=={'home':'null','removable-media':'null'} and doc.get('apps')=={
+            'tree':{'command':'bin/tree','command-chain':['bin/locales-launch','bin/tree-launch']}}):
+        doc = {k:v for k,v in doc.items() if k not in ('environment','plugs')}
     if (not isinstance(doc, dict) or doc.get('confinement', 'strict') != 'strict'
             or any(k in doc for k in _FORBIDDEN - {'assumes', 'confinement'})
             or doc.get('assumes', []) not in ([], ['command-chain'])):
@@ -58,27 +76,27 @@ def validated_chains(doc):
     if not isinstance(apps, dict) or not apps:
         return {}
     result = {}
+    declared = set()
     for app in apps.values():
         if not isinstance(app, dict) or set(app) - {'command-chain', 'command', 'environment'}:
             return {}
-        if 'environment' in app:
-            # Private per-app environment makes only that alternate entry point
-            # ineligible; no environment is ever carried into the guest.
+        if not isinstance(app.get('command'),str) or app['command'] in declared:
+            return {}
+        declared.add(app['command'])
+        if 'environment' in app and not _declarative_environment(app['environment']):
             continue
-        if set(app) != {'command-chain', 'command'}:
+        if set(app) not in ({'command-chain', 'command'}, {'command-chain', 'command', 'environment'}):
             return {}
         chain, command = app['command-chain'], app['command']
         if (not isinstance(chain, list) or not chain or len(chain) > 16
                 or any(not _chain_path(x) for x in chain)
                 or not _simple_path(command) or not command.startswith('bin/')):
             return {}
-        if command in result:
-            return {}
         result[command] = list(chain)
     return result
 
 
-def stage_extended(pack_path, generation, root, command, *, base=None):
+def stage_extended(pack_path, generation, root, command, *, base=None, environment=None):
     """Stage bounded Snap bytes and return a guest argv; does no host extraction.
 
     ``base`` is either None or a dict of keyword arguments for ``stage_base_snap``.
@@ -102,6 +120,12 @@ def stage_extended(pack_path, generation, root, command, *, base=None):
         if not isinstance(chains, dict) or command not in chains:
             raise ValueError('command is not an admitted guest chain')
         chain = chains[command]
+        declared = metadata.get('guest_environment',{})
+        if not isinstance(declared,dict) or (environment is not None and (not isinstance(environment,dict) or environment)):
+            raise ValueError('expected private empty environment output')
+        values = declared.get(command,{})
+        if not _declarative_environment(values) or (values and environment is None):
+            raise ValueError('unsupported guest environment')
         if (not isinstance(chain, list) or not chain or len(chain) > 16
                 or any(not _chain_path(x) for x in chain)):
             raise ValueError('invalid admitted command chain')
@@ -132,6 +156,8 @@ def stage_extended(pack_path, generation, root, command, *, base=None):
             target.chmod(0o444)
             _publish_directory(tree, root)
     # argv uses the established guest mount path, not host staging paths.
+    if environment is not None:
+        environment.update(values)
     return ['/tmp/snap/' + item for item in chain] + ['/tmp/snap/' + command]
 
 
