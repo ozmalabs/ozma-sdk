@@ -80,3 +80,20 @@ The C ABI in `ozma_widget.h` supports these operations:
 Release returned C ABI strings with `ozma_widget_free`. The GTK convenience
 capture functions return `g_free` strings instead. `make check` verifies native
 updates, selection preservation, watcher delivery and Python/Rust delta exchange.
+
+## Native structured editors
+
+Use `ozma_gtk_edit(model, callback, data, &error)` from `gtk_edit.h` or
+`ozmaQtEdit(model, callback)` from `qt_edit.h` on the UI thread. Pass an
+explicit JSON table, tree or document from the SDK's `widget_models` profile.
+`ozma_widget_model` validates the input (4 MiB maximum) and normalizes style
+flags. Revisions must be integers in 0..2^53−1 for exact Qt5 JSON interchange.
+The caller owns the resulting widget. Supply a null callback for read-only use.
+
+Each field has an accessible name. Enter submits one JSON `cell`, `rename` or
+`replace_run` proposal containing the prior value and revision. Style flags
+survive replacement. Copy callback bytes before returning if needed later.
+The trusted owner must validate and authorize proposals, then refresh the
+editor with the new revision. Unsubmitted text still in the entry is local to the
+widget until Enter. These controls edit single-line values; they do not import
+arbitrary rich markup or extract private data from other applications.

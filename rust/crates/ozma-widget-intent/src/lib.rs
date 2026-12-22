@@ -158,6 +158,7 @@ fn validate(records: &Value) -> Option<String> {
     }
     Some(nodes.to_string())
 }
+mod model;
 mod stream;
 fn pair(
     first: *const c_char,

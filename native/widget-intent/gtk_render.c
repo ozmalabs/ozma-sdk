@@ -124,6 +124,9 @@ gboolean ozma_gtk_update(GtkWidget *root, const char *before, const char *after,
     GtkWidget *w = find_named(root, str_field(y, "id", ""));
     const char *label = str_field(y, "label", "");
     if (!same(str_field(x, "label", ""), label)) {
+      if (GTK_IS_ENTRY(w) || GTK_IS_CHECK_BUTTON(w) || GTK_IS_BUTTON(w))
+        gtk_accessible_update_property(GTK_ACCESSIBLE(w), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                       *label ? label : str_field(y, "id", ""), -1);
       if (GTK_IS_LABEL(w))
         gtk_label_set_label(GTK_LABEL(w), label);
       else if (GTK_IS_CHECK_BUTTON(w))
@@ -361,6 +364,9 @@ GtkWidget *ozma_gtk_render(const char *records, OzmaGtkDispatch dispatch,
       break;
     }
     gtk_widget_set_name(w, id);
+    if (GTK_IS_ENTRY(w) || GTK_IS_CHECK_BUTTON(w) || GTK_IS_BUTTON(w))
+      gtk_accessible_update_property(GTK_ACCESSIBLE(w), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                     *label ? label : id, -1);
     gtk_widget_set_sensitive(w, enabled);
     if (parent)
       gtk_widget_set_visible(w, visible);

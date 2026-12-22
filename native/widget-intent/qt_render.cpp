@@ -102,6 +102,8 @@ QWidget *makeWidget(const QJsonObject &node, QWidget *parent,
     throw std::invalid_argument("unsupported widget role");
   }
   w->setObjectName(id);
+  if (role == "text-input" || role == "button" || role == "toggle")
+    w->setAccessibleName(label.isEmpty() ? id : label);
   w->setEnabled(node.value(QStringLiteral("enabled")).toBool(true));
   if (parent)
     w->setVisible(node.value(QStringLiteral("visible")).toBool(true));
@@ -247,6 +249,8 @@ bool ozmaQtUpdate(QWidget *root, const QByteArray &before,
           root->objectName() == id ? root : root->findChild<QWidget *>(id);
       if (a.value("label") != b.value("label")) {
         const QString label = b.value("label").toString();
+        if (role == "text-input" || role == "button" || role == "toggle")
+          w->setAccessibleName(label.isEmpty() ? id : label);
         if (role == "window")
           w->setWindowTitle(label);
         else if (role == "label") {

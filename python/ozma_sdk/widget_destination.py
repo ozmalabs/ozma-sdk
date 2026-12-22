@@ -1,7 +1,7 @@
 """UI-thread receiver for an authenticated stream of reviewed widget records."""
 
-from .widget_stream import apply
 from .widget_intent import PROFILE
+from .widget_stream import apply
 
 
 class Destination:
@@ -58,12 +58,15 @@ class Destination:
         before = old["extensions"][PROFILE]["nodes"]
         after = new["extensions"][PROFILE]["nodes"]
         if (
-            len(before) != len(after)
-            or old["controls"] != new["controls"]
+            old["controls"] != new["controls"]
             or self.records["application"]["tasks"] != records["application"]["tasks"]
         ):
             return False
         gtk = hasattr(self.root, "get_first_child")
+        if [(n["id"], n["parent"]) for n in before] != [
+            (n["id"], n["parent"]) for n in after
+        ]:
+            return self._structure(before, after, gtk)
         widgets = {}
         stack = [self.root]
         while stack:
@@ -102,12 +105,136 @@ class Destination:
                 if role not in setters:
                     return False
                 changes.append((getattr(w, setters[role][0 if gtk else 1]), b["label"]))
+                if role in ("button", "toggle", "text-input"):
+                    if gtk:
+                        from gi.repository import Gtk
+
+                        def accessible(label, widget=w):
+                            widget.update_property(
+                                [Gtk.AccessibleProperty.LABEL], [label]
+                            )
+                    else:
+                        accessible = w.setAccessibleName
+                    changes.append((accessible, b["label"] or b["id"]))
             if a["enabled"] != b["enabled"]:
                 changes.append((w.set_sensitive if gtk else w.setEnabled, b["enabled"]))
             if a["visible"] != b["visible"]:
                 changes.append((w.set_visible if gtk else w.setVisible, b["visible"]))
         for setter, value in changes:
             setter(value)
+        return True
+
+    def _structure(self, before, after, gtk):
+        """Reconcile named box children without replacing bound widgets."""
+        old = {n["id"]: n for n in before}
+        new = {n["id"]: n for n in after}
+        if before[0] != after[0] or before[0]["role"] != "group":
+            return False
+        for n in before + after:
+            if n["id"].startswith("widget-") or n["role"] not in (
+                "group",
+                "label",
+                "button",
+                "toggle",
+                "text-input",
+            ):
+                return False
+        for key in old.keys() & new.keys():
+            if dict(old[key], parent=new[key]["parent"]) != new[key]:
+                return False
+        if any(
+            (old.get(k) or new[k])["role"] not in ("label", "group")
+            for k in old.keys() ^ new.keys()
+        ):
+            return False
+        if gtk:
+            from gi.repository import Gtk
+        else:
+            from PyQt5 import QtCore
+            from PyQt5 import QtWidgets as Q
+        widgets = {before[0]["id"]: self.root}
+        for n in before:
+            if n["role"] != "group":
+                continue
+            parent = widgets.get(n["id"])
+            if parent is None:
+                return False
+            if gtk:
+                child = parent.get_first_child()
+                children = []
+                while child:
+                    children.append(child)
+                    child = child.get_next_sibling()
+                ids = [c.get_name() for c in children]
+            else:
+                layout = parent.layout()
+                children = [layout.itemAt(i).widget() for i in range(layout.count())]
+                ids = [c.objectName() for c in children]
+            if ids != [c["id"] for c in before if c["parent"] == n["id"]]:
+                return False
+            widgets.update(zip(ids, children))
+        for key in new.keys() - old.keys():
+            n = new[key]
+            group = n["role"] == "group"
+            if gtk:
+                w = (
+                    Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                    if group
+                    else Gtk.Label(label=n["label"])
+                )
+                w.set_name(key)
+                w.set_sensitive(n["enabled"])
+            else:
+                if group:
+                    w = Q.QWidget()
+                    w.setLayout(Q.QVBoxLayout())
+                else:
+                    w = Q.QLabel()
+                    w.setTextFormat(QtCore.Qt.PlainText)
+                    w.setText(n["label"])
+                w.setObjectName(key)
+                w.setEnabled(n["enabled"])
+            widgets[key] = w
+        # Detach moved descendants first, including when ancestry reverses.
+        for n in reversed(before[1:]):
+            k = n["id"]
+            parent = widgets[n["parent"]]
+            w = widgets[k]
+            if k not in new or new[k]["parent"] != n["parent"]:
+                if gtk:
+                    parent.remove(w)
+                else:
+                    parent.layout().removeWidget(w)
+                    w.hide()
+                    w.setParent(None)
+                    if k not in new:
+                        w.deleteLater()
+        previous = {}
+        positions = {}
+        last_focus = None
+        for n in after[1:]:
+            k = n["id"]
+            p = n["parent"]
+            parent = widgets[p]
+            w = widgets[k]
+            if gtk:
+                if w.get_parent() is None:
+                    parent.insert_child_after(w, previous.get(p))
+                elif w.get_prev_sibling() != previous.get(p):
+                    parent.reorder_child_after(w, previous.get(p))
+                previous[p] = w
+                w.set_visible(n["visible"])
+            else:
+                layout = parent.layout()
+                index = positions.get(p, 0)
+                positions[p] = index + 1
+                if layout.indexOf(w) != index:
+                    layout.insertWidget(index, w)
+                w.setVisible(n["visible"])
+                if w.focusPolicy() & QtCore.Qt.TabFocus:
+                    if last_focus is not None:
+                        Q.QWidget.setTabOrder(last_focus, w)
+                    last_focus = w
         return True
 
     def _preserve(self, root, records):

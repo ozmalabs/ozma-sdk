@@ -224,11 +224,24 @@ if __name__ == "__main__":
         assert receiver.root.findChild(Q.QLineEdit, "name").text() == "local"
     assert events == [("save", None)] * 2
     nodes = result["intent"]["extensions"][PROFILE]["nodes"]
+    extra = dict(nodes[1], id="footer", role="group", label="")
+    layout = [nodes[0], extra, dict(nodes[1], parent="footer"), *nodes[2:]]
     observer = Observer(
-        lambda: compile_tree("editor", nodes + [dict(nodes[1], id="footer")], bindings),
+        lambda: compile_tree("editor", layout, bindings),
         receiver.receive,
     )
     observer.previous = result
+    observer.tick()
+    assert receiver.root is old
+    assert toolkit.translate(old, "editor", bindings=bindings) == receiver.records
+    layout = [nodes[0], nodes[2], nodes[1], *nodes[3:]]
+    observer.tick()
+    assert receiver.root is old
+    if sys.argv[1] == "gtk":
+        assert old.get_first_child().get_text() == "local"
+    else:
+        assert old.layout().itemAt(0).widget().text() == "local"
+    layout = nodes + [dict(nodes[1], id="newbutton", role="button")]
     observer.tick()
     assert receiver.root is not old
     if sys.argv[1] == "gtk":

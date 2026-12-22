@@ -146,6 +146,8 @@ def render(records, *, dispatch=None):
         else:
             raise ValueError("unsupported GTK role: " + role)
         widget.set_name(key)
+        if role in ("button", "toggle", "text-input"):
+            widget.update_property([Gtk.AccessibleProperty.LABEL], [label or key])
         widget.set_sensitive(node["enabled"])
         widget.set_visible(node["visible"])
         widgets[key] = widget

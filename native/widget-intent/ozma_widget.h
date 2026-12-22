@@ -4,6 +4,7 @@ extern "C" {
 #endif
 char *ozma_widget_compile(const char *app_id, const char *nodes);
 char *ozma_widget_validate(const char *records);
+char *ozma_widget_model(const char *model);
 char *ozma_widget_bind(const char *records, const char *policy);
 char *ozma_widget_propose(const char *records, const char *event);
 typedef int (*OzmaWidgetOwner)(const char *proposal, void *data);

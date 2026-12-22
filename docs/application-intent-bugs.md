@@ -124,6 +124,10 @@ Native and Python dispatch clients can follow configured sites for the same
 installation. Cross-site hardware qualification remains open.
 See the [GTK and Qt import plan](interface-intent-plan.md) for
 snapshot translation, live synchronization and remaining toolkit gaps.
+The SDK now owns structured editor proposals, journaled autosave and pinned
+document differences. Remaining gaps: multi-version offline convergence,
+interactive style and tree restructuring commands, unrestricted native
+container reconciliation and qualification with a real screen reader.
 `test_native_provider.py` covers independent native hosting, binding continuity,
 abrupt process restart and offline evidence replication. Direct-session lookup
 requires a compatible console and a retained, independently confirmed turn.

@@ -1293,8 +1293,13 @@ by the routing layer. Keep the provider credentials and TLS roots private.
 
 The Python `RoutedLedger` accepts `policy='sticky'` (default) or `'preferred'`
 to retry sites in configuration order, and `cooldown=0..300` seconds to defer
-failed capability probes. Authorization failures stop selection. The Rust
-dispatcher continues to use the configured site order.
+failed capability probes. Authorization failures stop selection. Native
+`org.ozma.provider-route/1` configurations can also set `policy` and `cooldown`.
+Rust defaults to `preferred` and zero seconds to preserve configuration order.
+`sticky` starts each selection at the last successful site. Unavailable sites
+are skipped until their cooldown expires. Each native client holds at most
+eight failure timestamps. Restarting the client clears this history. Ambiguous
+mutations still use lookup-only reconciliation.
 
 For opt-in failback prepare a private preferred-site configuration with the
 same installation, pin and capacity, the **next** epoch, the preferred site's

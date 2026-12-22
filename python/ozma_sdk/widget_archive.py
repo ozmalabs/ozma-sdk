@@ -104,6 +104,18 @@ class DocumentStore:
         return self.save(document_id, result, expected_version)
 
     def save(self, document_id, model, expected_version):
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            version = self._save_locked(document_id, model, expected_version)
+            self.db.commit()
+            return version
+        except BaseException:
+            self.db.rollback()
+            raise
+
+    def _save_locked(self, document_id, model, expected_version):
+        if not self.db.in_transaction:
+            raise RuntimeError("write transaction required")
         ident = _text(document_id, "document id")
         if type(expected_version) is not int or expected_version < 0:
             raise ValueError("expected_version must be a nonnegative integer")
@@ -115,42 +127,36 @@ class DocumentStore:
             separators=(",", ":"),
             allow_nan=False,
         )
-        self.db.execute("BEGIN IMMEDIATE")
-        try:
-            row = self.db.execute(
-                "SELECT version,body FROM documents WHERE id=?", (ident,)
-            ).fetchone()
-            actual = row[0] if row else 0
-            if actual != expected_version:
-                raise ValueError("stale document version")
-            if row and value["revision"] <= json.loads(row[1])["revision"]:
-                raise ValueError("stale model revision")
-            version = actual + 1
-            if (
-                not actual
-                and self.db.execute("SELECT count(*) FROM documents").fetchone()[0]
-                >= MAX_DOCUMENTS
-            ):
-                raise ValueError("too many documents")
-            if (
-                self.db.execute(
-                    "SELECT coalesce(sum(length(cast(body as blob))),0) FROM documents WHERE id!=?",
-                    (ident,),
-                ).fetchone()[0]
-                + len(body.encode())
-                > MAX_BYTES - 65536
-            ):
-                raise ValueError("document budget exceeded")
-            predecessor = hashlib.sha256(row[1].encode()).hexdigest() if row else None
+        row = self.db.execute(
+            "SELECT version,body FROM documents WHERE id=?", (ident,)
+        ).fetchone()
+        actual = row[0] if row else 0
+        if actual != expected_version:
+            raise ValueError("stale document version")
+        if row and value["revision"] <= json.loads(row[1])["revision"]:
+            raise ValueError("stale model revision")
+        version = actual + 1
+        if (
+            not actual
+            and self.db.execute("SELECT count(*) FROM documents").fetchone()[0]
+            >= MAX_DOCUMENTS
+        ):
+            raise ValueError("too many documents")
+        if (
             self.db.execute(
-                "INSERT INTO documents VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,body=excluded.body,predecessor=excluded.predecessor",
-                (ident, version, body, predecessor),
-            )
-            self.db.commit()
-            return version
-        except BaseException:
-            self.db.rollback()
-            raise
+                "SELECT coalesce(sum(length(cast(body as blob))),0) FROM documents WHERE id!=?",
+                (ident,),
+            ).fetchone()[0]
+            + len(body.encode())
+            > MAX_BYTES - 65536
+        ):
+            raise ValueError("document budget exceeded")
+        predecessor = hashlib.sha256(row[1].encode()).hexdigest() if row else None
+        self.db.execute(
+            "INSERT INTO documents VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,body=excluded.body,predecessor=excluded.predecessor",
+            (ident, version, body, predecessor),
+        )
+        return version
 
     def load(self, document_id):
         row = self.db.execute(

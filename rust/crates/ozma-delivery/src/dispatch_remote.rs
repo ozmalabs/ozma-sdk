@@ -10,6 +10,32 @@ use std::{
 };
 
 use sha2::{Digest, Sha256};
+use std::{path::PathBuf, sync::Mutex, time::Instant};
+struct Route {
+    sites: Vec<PathBuf>,
+    capacity: u64,
+    sticky: bool,
+    cooldown: u64,
+    health: Mutex<Health>,
+}
+#[derive(Default)]
+struct Health {
+    active: usize,
+    failures: [Option<Instant>; 8],
+}
+impl Route {
+    fn candidates(&self, now: Instant) -> Result<Vec<usize>, String> {
+        let health = self.health.lock().map_err(|_| "route unavailable")?;
+        let first = if self.sticky { health.active } else { 0 };
+        Ok((0..self.sites.len())
+            .map(|offset| (first + offset) % self.sites.len())
+            .filter(|i| {
+                health.failures[*i]
+                    .is_none_or(|at| now.saturating_duration_since(at).as_secs() >= self.cooldown)
+            })
+            .collect())
+    }
+}
 pub struct Remote {
     provider: String,
     pin: String,
@@ -17,7 +43,7 @@ pub struct Remote {
     pub installation: String,
     origin: Option<String>,
     credential: Value,
-    route: Option<(Vec<std::path::PathBuf>, u64)>,
+    route: Option<Route>,
 }
 
 fn load(path: &Path) -> Result<Value, String> {
@@ -140,8 +166,22 @@ impl Remote {
         }
         let credential = load(config)?;
         if provider == "remote-ledger" && credential["schema"] == "org.ozma.provider-route/1" {
-            if !exact(&credential, &["schema", "installation", "pin", "sites"])
-                || credential["pin"] != pin
+            if !credential.as_object().is_some_and(|m| {
+                ["schema", "installation", "pin", "sites"]
+                    .iter()
+                    .all(|k| m.contains_key(*k))
+                    && m.keys().all(|k| {
+                        [
+                            "schema",
+                            "installation",
+                            "pin",
+                            "sites",
+                            "policy",
+                            "cooldown",
+                        ]
+                        .contains(&k.as_str())
+                    })
+            }) || credential["pin"] != pin
             {
                 return Err("invalid route".into());
             }
@@ -161,21 +201,42 @@ impl Remote {
                         .ok_or("absolute binding required")
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let mut remote = Self::select(&sites, installation, pin, capacity)?;
-            remote.route = Some((sites, capacity));
+            let policy = match credential.get("policy") {
+                Some(v) => v.as_str().ok_or("invalid route policy")?,
+                None => "preferred",
+            };
+            let cooldown_value = credential.get("cooldown");
+            let cooldown = cooldown_value.and_then(Value::as_u64).unwrap_or(0);
+            if !matches!(policy, "sticky" | "preferred")
+                || cooldown > 300
+                || cooldown_value.is_some_and(|v| !v.is_u64())
+            {
+                return Err("invalid route policy".into());
+            }
+            let route = Route {
+                sites,
+                capacity,
+                sticky: policy == "sticky",
+                cooldown,
+                health: Mutex::default(),
+            };
+            let mut remote = Self::select(&route, installation, pin)?;
+            remote.route = Some(route);
             return Ok(remote);
         }
         Self::single(credential, provider, pin, capacity)
     }
-    fn select(
-        sites: &[std::path::PathBuf],
-        installation: &str,
-        pin: &str,
-        capacity: u64,
-    ) -> Result<Self, String> {
-        for site in sites {
+    fn select(route: &Route, installation: &str, pin: &str) -> Result<Self, String> {
+        let capacity = route.capacity;
+        for index in route.candidates(Instant::now())? {
+            let site = &route.sites[index];
             match Self::single(load(site)?, "remote-ledger", pin, capacity) {
-                Ok(remote) if remote.installation == installation => return Ok(remote),
+                Ok(remote) if remote.installation == installation => {
+                    let mut health = route.health.lock().map_err(|_| "route unavailable")?;
+                    health.active = index;
+                    health.failures[index] = None;
+                    return Ok(remote);
+                }
                 Ok(_) => return Err("provider installation changed".into()),
                 Err(e)
                     if matches!(
@@ -183,7 +244,12 @@ impl Remote {
                         "remote provider request failed" | "provider unavailable"
                     ) =>
                 {
-                    continue
+                    route
+                        .health
+                        .lock()
+                        .map_err(|_| "route unavailable")?
+                        .failures[index] = Some(Instant::now());
+                    continue;
                 }
                 Err(e) => return Err(e),
             }
@@ -295,8 +361,8 @@ impl Remote {
             .ok_or_else(|| "missing decision".into())
     }
     fn call(&self, d: &Value, action: &str) -> Result<Option<Value>, String> {
-        if let Some((sites, capacity)) = &self.route {
-            let active = Self::select(sites, &self.installation, &self.pin, *capacity)?;
+        if let Some(route) = &self.route {
+            let active = Self::select(route, &self.installation, &self.pin)?;
             return match active.call(d, action) {
                 Err(e)
                     if matches!(
@@ -307,8 +373,7 @@ impl Remote {
                             | "remote provider status 504"
                     ) =>
                 {
-                    let replacement =
-                        Self::select(sites, &self.installation, &self.pin, *capacity)?;
+                    let replacement = Self::select(route, &self.installation, &self.pin)?;
                     let receipt = replacement.lookup(d)?;
                     if receipt.is_none() && action != "lookup" {
                         return Err("provider outcome uncertain".into());
@@ -517,4 +582,28 @@ fn ozagia_call(b: &Value, d: &Value, submit: bool, recover: bool) -> Result<Opti
     } else {
         Err("invalid Ozagia receipt".into())
     }
+}
+
+#[test]
+fn ordered_route_cooldown() {
+    let now = Instant::now();
+    let mut route = Route {
+        sites: vec!["a".into(), "b".into()],
+        capacity: 1,
+        sticky: true,
+        cooldown: 2,
+        health: Mutex::default(),
+    };
+    route.health.get_mut().unwrap().active = 1;
+    assert_eq!(route.candidates(now).unwrap(), vec![1, 0]);
+    route.sticky = false;
+    assert_eq!(route.candidates(now).unwrap(), vec![0, 1]);
+    route.health.get_mut().unwrap().failures[0] = Some(now);
+    assert_eq!(route.candidates(now).unwrap(), vec![1]);
+    assert_eq!(
+        route
+            .candidates(now + std::time::Duration::from_secs(2))
+            .unwrap(),
+        vec![0, 1]
+    );
 }

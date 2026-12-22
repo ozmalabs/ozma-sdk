@@ -114,6 +114,11 @@ def translate(root, app_id, *, bindings=None):
         children = [
             child for child in widget.children() if isinstance(child, QtWidgets.QWidget)
         ]
+        layout = widget.layout()
+        if isinstance(layout, QtWidgets.QBoxLayout) and layout.count() == len(children):
+            ordered = [layout.itemAt(i).widget() for i in range(layout.count())]
+            if set(ordered) == set(children):
+                children = ordered
         if len(children) + len(stack) + len(nodes) > 256:
             raise ValueError("widget tree exceeds budget")
         for child in reversed(children):
@@ -170,6 +175,8 @@ def render(records, *, dispatch=None):
         else:
             raise ValueError("unsupported Qt role: " + role)
         widget.setObjectName(key)
+        if role in ("button", "toggle", "text-input"):
+            widget.setAccessibleName(label or key)
         widget.setEnabled(node["enabled"])
         widgets[key] = widget
         parent_id = node["parent"]

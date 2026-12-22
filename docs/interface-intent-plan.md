@@ -75,8 +75,11 @@ authenticated channel. For automatic remounting, pass frames to
 `widget_destination.Destination(toolkit, app_id, mount=swap, dispatch_factory=bind,
 preserve=['name']).receive` on the destination UI thread. `swap(old, new)` owns
 the container and old-root disposal; `bind(records)` supplies a trusted dispatch
-function. Compatible metadata frames update existing controls in place. Changed
-structure or task declarations require a new tree. Previous callbacks are
+function. Compatible metadata frames update existing controls in place. For
+stable named box layouts the Python GTK and Qt destinations can insert/remove
+labels and groups and reorder or reparent existing children. The supported
+children are groups, labels, text inputs, buttons and toggles. Changed bindings,
+added interactive controls or unsupported layouts require a new tree. Previous callbacks are
 fenced after the swap. Preserve only stable, explicitly trusted entry or
 toggle names within the same principal. Leave `preserve` empty for private fields.
 Keep task policies local and approved. A matching revision checks consistency,
@@ -120,8 +123,8 @@ owner. `propose_edit(model, proposal, authorize)` validates the exact model
 revision, builds a reversible OzmaDelta change and requires an explicit `True`.
 Supported edits are `cell`, `rename`, `move` (with the prior parent in `before`),
 `replace_run` and `insert_paragraph`. Re-render with the committed model before
-more edits. Tree and document operations are programmatic; the generic viewers
-remain read-only.
+more edits. The [native editors](../native/widget-intent/README.md) also support
+tree renames and styled run replacements. The generic viewers remain read-only.
 
 ```python
 from ozma_sdk.widget_archive import DocumentStore
@@ -147,6 +150,40 @@ documents. Existing documents accept identical replay or a single successor
 whose predecessor digest matches. A conflict aborts the batch. For missed
 versions, restore to a separate database and reconcile explicitly. This is
 operator-mediated exchange; it does not transfer credentials or auto-merge.
+
+### Durable edits and disconnected exchange
+
+Construct `widget_autosave.WidgetAutosave(store, document_id, authorize)` only
+after the user opts into private local storage. Pass each explicit edit to
+`propose`, update the view from its returned model, call `tick()` from the
+event loop and forward `event('leave')`, `event('close')` and other declared
+flush events. The shared save policy supplies idle and maximum delays. The
+session immediately journals the draft, then checks authorization again for
+the accumulated delta. A successful flush commits and removes the exact draft
+in one transaction. A competing draft fails the token check. A changed base
+retains a durable `conflict`; review it against the current model before
+calling `resolve(expected_version, merged_model)` with an advanced revision.
+
+For disconnected peers, keep a trusted copy of the last shared `store.load(id)`
+for each document, or `None` for a new document. For example:
+
+```python
+from ozma_sdk import widget_sync
+
+pin = widget_sync.export(source, path, bases={'orders': None}, authorize=may_send)
+widget_sync.apply(target, path, pin=pin, authorize=may_receive,
+                  expected_bases={'orders': {'version': 0, 'hash': None}},
+                  conflict_dir=private_directory)
+```
+
+Transfer the pinned image through an approved channel. For subsequent changes
+use the shared version and SHA-256 of the normalized model serialized as UTF-8
+JSON with sorted keys, literal Unicode and compact separators. List only changed
+documents in `expected_bases`. Each existing document advances one store version
+per exchange. List-valued changes carry the prior and new list. A conflict
+rolls back the batch and retains the image in the private directory. Identical
+replay is safe. Operators manage retention and reconcile missed versions using
+separate snapshot recovery. No background network connection is opened.
 
 **Remaining gates:**
 
