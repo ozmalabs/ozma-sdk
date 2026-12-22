@@ -23,7 +23,16 @@ FILES = {
     "ozma.ko": "ozma.ko",
     "uapi": "uapi.h",
 }
-OPTIONAL = {"quic.ko": "quic.ko", "tls_helper": "tls_helper", "quic_uapi": "quic_uapi"}
+QUIC = {"quic.ko", "tls_helper", "quic_uapi"}
+NATIVE = {
+    "attachment",
+    "mapping_loader",
+    "reliable_uapi",
+    "carrier_uapi",
+    "reliable_source",
+    "probe_module",
+}
+OPTIONAL = {name: name for name in QUIC | NATIVE}
 MODULE_TRAILER = b"~Module signature appended~\n"
 
 
@@ -107,7 +116,13 @@ def capture(pack, *, tag, commit, paths, signer_cert=None):
         "quic module, TLS helper and UAPI must be paired",
     )
     data = {key: _read_file(path) for key, path in paths.items()}
+    _require(
+        not NATIVE.intersection(data) or NATIVE <= data.keys(),
+        "incomplete native attachment",
+    )
     _validate_module("ozma.ko", data["ozma.ko"])
+    if "probe_module" in data:
+        _validate_module("probe_module", data["probe_module"])
     if has_quic:
         _validate_module("quic.ko", data["quic.ko"])
     for key, blob in data.items():
@@ -189,6 +204,10 @@ def verify(pack, *, tag, commit, head, at=None):
     )
     names = set(files)
     _require(
+        not NATIVE.intersection(names) or NATIVE <= names,
+        "incomplete native attachment",
+    )
+    _require(
         names <= set(FILES) | set(OPTIONAL) | {"signer_cert"}
         and (("quic.ko" in names) == ("tls_helper" in names) == ("quic_uapi" in names)),
         "invalid kernel artifact set",
@@ -214,7 +233,7 @@ def verify(pack, *, tag, commit, head, at=None):
             "kernel artifact digest mismatch",
         )
         _validate_public_bytes(key, blob)
-        if key in {"ozma.ko", "quic.ko"}:
+        if key in {"ozma.ko", "quic.ko", "probe_module"}:
             _validate_module(key, blob)
         blobs[key] = blob
     actual = {
@@ -276,6 +295,8 @@ def main(argv=None):
     c.add_argument("--quic-ko")
     c.add_argument("--tls-helper")
     c.add_argument("--quic-uapi")
+    for name in sorted(NATIVE):
+        c.add_argument("--" + name.replace("_", "-"))
     c.add_argument("--signer-cert")
     v = sub.add_parser(
         "verify", help="verify pinned identity and every artifact digest"

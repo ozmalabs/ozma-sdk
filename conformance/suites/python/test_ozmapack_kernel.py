@@ -154,3 +154,22 @@ def test_rejects_extra_data_after_certificate(tmp_path):
     cert.write_bytes(cert.read_bytes() + b"other bytes")
     with Package.create(tmp_path / "cert.pack") as pack, pytest.raises(ValueError):
         capture(pack, tag=TAG, commit=COMMIT, paths=paths, signer_cert=cert)
+
+
+def test_native_bundle_is_indivisible(tmp_path):
+    paths, _ = fixture_files(tmp_path)
+    with Package.create(tmp_path / "native.pack") as pack:
+        paths["attachment"] = paths["bzImage"]
+        with pytest.raises(ValueError, match="incomplete native"):
+            capture(pack, tag=TAG, commit=COMMIT, paths=paths)
+        for name in (
+            "reliable_uapi",
+            "carrier_uapi",
+            "mapping_loader",
+            "reliable_source",
+        ):
+            paths[name] = paths["uapi"]
+        paths["probe_module"] = paths["ozma.ko"]
+        head = capture(pack, tag=TAG, commit=COMMIT, paths=paths)["head"]
+        _, blobs = verify(pack, tag=TAG, commit=COMMIT, head=head)
+        assert set(blobs) == set(paths)
