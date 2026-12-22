@@ -295,6 +295,15 @@ owner checks the lease revision before committing a receipt. Suspension and
 cancellation cannot interrupt an in-flight effect. A suspended job may resume
 or be cancelled. A cancelled job is terminal and eligible for slot reuse.
 
+For `local-ledger`, the canonical descriptor is UTF-8 JSON with lexicographically
+ordered keys and no insignificant whitespace. All fields in this profile use
+ASCII strings or positive integers. The receipt reference MUST equal the
+lowercase hexadecimal SHA-256 digest of those bytes. On reconciliation, the
+stored descriptor MUST match the expected operation, including job and pin.
+A mismatched descriptor or reference leaves the outcome unknown. A lookup
+must never consume a new submission attempt. Ledger capacity counts retained
+operations independently of owner queue eviction.
+
 ## 3. Contract surface
 
 Register exact declarations in existing Contract IR. A conforming binding MUST provide authorised description, intent admission, at least one data operation, cancellation and terminal status. It MAY inline admission and release for a single operation. Persistent relationships additionally implement renew and close. Discovery can be local or through Fabric; knowing an identifier is sufficient to request resolution. No operation is implicitly granted by another.

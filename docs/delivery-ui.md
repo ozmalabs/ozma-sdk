@@ -777,6 +777,41 @@ may require manual inspection. Truncated request listings fail closed. The
 console controls its own storage, authorization and resource limits. Only
 fixture testing has been performed for this adapter.
 
+### Dispatch to the local ledger without Python
+
+After admission and grant provisioning, use the native delivery binary for
+either an immediate `run` or a scheduled `due` pass. No HTTP server or Python
+interpreter is required on the dispatch path. Use the same private ledger and
+owner state directory for every invocation, including when switching runtimes.
+
+```sh
+ozma-delivery dispatch due "$ROOT" \
+  --principal alice --workspace freezer-dispatch --binding excursion \
+  --ledger "$ROOT/service-requests.sqlite" \
+  --cpu-seconds 10 --memory-mib 256 --file-mib 64
+```
+
+`due` shares `dispatch-schedule.sqlite` with Python. Both implementations use
+the principal, workspace, binding and admitted pin to select the same schedule.
+A timer can invoke either binary. Only one caller acquires a due interval.
+`run` bypasses the interval but still checks the execution grant, current pin,
+concurrency limit, eligible time, batch size and job revision. The optional
+limits above are the defaults; they can only lower existing process limits.
+
+Output is a JSON array of `{id,state,receipt}` results. An empty array means
+the pass handled no jobs. Check every result: a full ledger yields `failed`;
+an interrupted submission or inconsistent record yields `unknown`. A nonzero
+exit may follow a provider commit. Preserve the ledger and inspect the queue
+before intervening. After the lease expires, the next eligible pass looks up
+the original descriptor and verifies its receipt reference without submitting
+again. Both runtimes use the same canonical descriptor and SHA-256 reference.
+This consistency check does not authenticate an untrusted ledger. Keep its
+file and parent directory under the operator's control.
+
+The native dispatcher accepts only `local-ledger`. For `ozagia-console`, use
+the separately authorized Python adapter. Never substitute a new empty ledger
+to work around a full or damaged provider store.
+
 ### Run a worker without Python
 
 After package admission and grant provisioning, the same release binary that

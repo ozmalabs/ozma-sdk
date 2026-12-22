@@ -2,11 +2,14 @@ mod admin;
 mod admin_view;
 mod api;
 mod assets;
+mod dispatch;
+mod dispatch_cli;
 mod incidents;
 mod observations;
 mod pack;
 mod remote_worker;
 mod routes;
+mod service_ledger;
 mod state;
 mod worker;
 mod worker_cli;
@@ -359,6 +362,17 @@ async fn process(
 }
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|v| v == "dispatch")
+        && args
+            .get(2)
+            .is_some_and(|v| matches!(v.as_str(), "run" | "due"))
+    {
+        if let Err(message) = dispatch_cli::run(&args[2..]) {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+        return;
+    }
     if args.get(1).is_some_and(|s| s == "remote-maintenance")
         && args.get(2).is_none_or(|s| s.starts_with("--"))
     {

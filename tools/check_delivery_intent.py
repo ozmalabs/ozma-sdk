@@ -696,7 +696,6 @@ def check_routing(owner, origin, budget, budget_url, out):
     set_ack(*queue_scope, True)
     set_response(*queue_scope, True)
     from ozma_sdk import maintenance_dispatch as dispatch
-    from ozma_sdk.maintenance_provider import LocalLedger
 
     dispatch_image = owner.parent / "dispatch.ozro"
     dispatch_pin = bundle(
@@ -1106,13 +1105,25 @@ def check_routing(owner, origin, budget, budget_url, out):
                 expect(page.locator(".oz-job")).to_have_text(
                     "Job 3 · pending · Attempt 0", timeout=16000
                 )
-                assert (
-                    dispatch.run(
-                        *dispatch_scope,
-                        LocalLedger(owner.parent / "requests.sqlite", 64),
-                    )[0]["state"]
-                    == "completed"
+                result = json.loads(
+                    subprocess.check_output(
+                        [
+                            os.environ["OZMA_NATIVE_DELIVERY"],
+                            "dispatch",
+                            "due",
+                            consumer,
+                            "--principal",
+                            dispatch_scope[1],
+                            "--workspace",
+                            dispatch_scope[2],
+                            "--binding",
+                            dispatch_scope[3],
+                            "--ledger",
+                            owner.parent / "requests.sqlite",
+                        ]
+                    )
                 )
+                assert result[0]["state"] == "completed"
                 expect(page.locator(".oz-receipt")).to_have_text(
                     "Accepted by local-ledger", timeout=16000
                 )

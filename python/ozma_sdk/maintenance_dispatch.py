@@ -244,7 +244,10 @@ def run(root, principal, workspace, binding, provider):
             receipt = None
             full = False
             try:
-                receipt = provider.lookup(desc["id"])
+                if policy["provider"] == "local-ledger":
+                    receipt = provider.lookup(desc["id"], descriptor=desc)
+                else:
+                    receipt = provider.lookup(desc["id"])
                 if receipt is None and not unknown:
                     current, _policy = _authority(db, scope)
                     if (

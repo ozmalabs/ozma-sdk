@@ -70,6 +70,8 @@ sequenced lease recovery and all three outcome receipts across both owners.
 Legacy claims without a saved request identity require manual reconciliation.
 Freezer Dispatch and `test_maintenance_dispatch.py` exercise versioned provider
 selection, local receipts, scheduled reconciliation and revision-checked controls.
+`test_native_dispatch.py` covers shared Python/Rust scheduling, ledger capacity,
+provider acceptance followed by owner rollback, and descriptor mismatches.
 The Ozagia adapter is fixture-qualified; live provider validation, direct-session
 receipt lookup and safe interruption of active work remain open. Timer-driven
 incidents, external dispatch, raw history queries and trends remain open.

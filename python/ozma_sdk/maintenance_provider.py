@@ -79,14 +79,25 @@ class LocalLedger:
             "evidence": "accepted",
         }
 
-    def lookup(self, operation_id):
+    def lookup(self, operation_id, *, descriptor=None):
         if not isinstance(operation_id, str) or _HEX64.fullmatch(operation_id) is None:
             return None
         with closing(sqlite3.connect(str(self.path), timeout=30)) as db:
             row = db.execute(
-                "SELECT receipt FROM maintenance_requests WHERE id=?", (operation_id,)
+                "SELECT receipt,descriptor FROM maintenance_requests WHERE id=?",
+                (operation_id,),
             ).fetchone()
-        return json.loads(row[0]) if row else None
+        if not row:
+            return None
+        if descriptor is not None and row[1] != _canonical(descriptor):
+            raise ValueError("conflicting descriptor for operation id")
+        receipt = json.loads(row[0])
+        if (
+            not isinstance(receipt, dict)
+            or receipt.get("reference") != hashlib.sha256(row[1].encode()).hexdigest()
+        ):
+            raise ValueError("invalid ledger reference")
+        return receipt
 
     def submit(self, descriptor):
         if (
