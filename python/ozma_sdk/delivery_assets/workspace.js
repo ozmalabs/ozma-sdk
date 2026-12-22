@@ -78,7 +78,7 @@ function createOzmaWorkspace() {
           ? [{ name: e.title, data: e.raw }]
           : e.raw
             ? JSON.parse(e.raw).files
-            : [{ name: e.title + " document", data: null }];
+            : [{ name: e.title + " document", data: null, slot: e.slot }];
         if (
           !Array.isArray(files) ||
           files.some(
@@ -90,7 +90,10 @@ function createOzmaWorkspace() {
           )
         )
           throw new Error("Invalid document collection");
-        docs = files.map((f) => entry(f.name, f.data));
+        docs = files.map((f) => ({
+          ...entry(f.name, f.data),
+          slot: f.slot === "primary" ? "primary" : undefined,
+        }));
         selected = docs[0]?.id ?? null;
         if (e.dirty) {
           changes++;
@@ -158,7 +161,7 @@ function createOzmaWorkspace() {
         payload = textOnly
           ? doc.data
           : JSON.stringify({
-              files: docs.map(({ name, data }) => ({ name, data })),
+              files: docs.map(({ name, data, slot }) => ({ name, data, slot })),
             });
         break;
       case "save":
@@ -166,7 +169,7 @@ function createOzmaWorkspace() {
         payload = textOnly
           ? doc.data
           : JSON.stringify({
-              files: docs.map(({ name, data }) => ({ name, data })),
+              files: docs.map(({ name, data, slot }) => ({ name, data, slot })),
             });
         pending = { ticket: ++ticket, changes };
         firstEdit = due = null;

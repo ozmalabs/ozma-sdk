@@ -147,7 +147,32 @@ class DocumentHeader:
         self.changed(snapshot)
 
 
-def document_controls(app, raw, save, confirm, changed):
+def linked_values(plan):
+    """Render only transient, owner-filtered readings; never request source state."""
+    from .delivery_intent import CELL_VIEW
+    from .command_bar import Gtk
+
+    policy = plan["workspace"]["intent"]["extensions"].get(CELL_VIEW)
+    if policy != {
+        "when": "open",
+        "access": "read",
+        "storage": "transient",
+        "missing": "unavailable",
+    }:
+        raise ValueError("Unsupported linked value policy")
+    root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    for reading in plan.get("readings", []):
+        text = reading["value"] if reading["value"] is not None else "Unavailable"
+        root.append(
+            Gtk.Label(
+                label=f"{reading['label']}: {text} · At open · v{reading['version']}",
+                wrap=True,
+            )
+        )
+    return root
+
+
+def document_controls(app, raw, save, confirm, changed, *, workspace=None):
     """Mount native collection controls. The caller owns content and persistence.
 
     save(payload, complete) must acknowledge with complete(ok, conflict=False)
@@ -252,6 +277,7 @@ def document_controls(app, raw, save, confirm, changed):
         {
             "type": "load",
             "title": app["title"],
+            "slot": (workspace or {}).get("documentSlot"),
             "raw": raw,
             "saveIntent": app["intent"]["extensions"].get(SAVE_INTENT, DEFAULT_SAVE),
         }

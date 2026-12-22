@@ -154,6 +154,26 @@
         switcher.append(item);
       }
       main.append(switcher);
+      const policy = workspace.intent.extensions["org.ozma.workspace-cell/1"];
+      if (
+        policy?.access === "read" &&
+        policy.storage === "transient" &&
+        policy.when === "open" &&
+        state.plan.readings?.length
+      ) {
+        const strip = el("dl", "oz-readings");
+        strip.setAttribute("aria-label", "Linked values at open");
+        for (const reading of state.plan.readings) {
+          const pair = el("div");
+          pair.append(
+            el("dt", "", reading.label),
+            el("dd", "", reading.value ?? "Unavailable"),
+            el("small", "", `At open · v${reading.version}`),
+          );
+          strip.append(pair);
+        }
+        main.append(strip);
+      }
     }
     const content = el("section", "oz-content");
     main.append(content);

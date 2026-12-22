@@ -141,6 +141,11 @@ def workspace_children(pack, app):
             id=app["id"],
             title=app["title"],
             surfaces=parts,
+            **(
+                {"bindings": app["composition"]["bindings"]}
+                if "bindings" in app["composition"]
+                else {}
+            ),
         )
     )
     if expected != (app, [child for _, child in children]):
@@ -438,12 +443,14 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.dispatch()
             except Denied as e:
+                self.db.rollback()
                 code = e.args[0]
                 headers = (
                     {"WWW-Authenticate": 'Basic realm="Ozma"'} if code == 401 else {}
                 )
                 self.reply(code, {"error": code}, **headers)
             except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+                self.db.rollback()
                 self.reply(400, {"error": "invalid input"})
 
     do_GET = do_POST = do_PUT = handle_request
@@ -495,6 +502,9 @@ class Handler(BaseHTTPRequestHandler):
             raise Denied(404)
         self.op = op
         self.app = identifier(name)
+        if op == "plan":
+            # Freeze grants and source versions together for projected values.
+            self.db.execute('BEGIN')
         row = self.db.execute(
             "SELECT kind,pin,resource,capability FROM apps JOIN grants ON id=app WHERE name=? AND id=?",
             (self.user, name),
@@ -557,10 +567,49 @@ class Handler(BaseHTTPRequestHandler):
                                 ],
                             )
                         }
+                        bindings = app["composition"].get("bindings", [])
+                        sources = {
+                            m["id"]: m["target"] for m in app["composition"]["members"]
+                        }
+                        visible = {s["id"] for s in allowed}
+                        if any(b["source"] == selected["id"] for b in bindings):
+                            workspace["workspace"]["documentSlot"] = "primary"
+                        snapshots = {}
+                        readings = []
+                        for binding in bindings:
+                            src = binding["source"]
+                            if (
+                                selected["id"] not in binding["targets"]
+                                or src not in visible
+                            ):
+                                continue
+                            if src not in snapshots:
+                                version, raw = self.db.execute(
+                                    "SELECT version,value FROM state WHERE name=? AND app=?",
+                                    (self.user, sources[src]),
+                                ).fetchone() or (0, "")
+                                snapshots[src] = (
+                                    version,
+                                    json.loads(raw) if raw else None,
+                                )
+                            version, collection = snapshots[src]
+                            readings.append(
+                                dict(
+                                    id=binding["id"],
+                                    label=binding["label"],
+                                    source=src,
+                                    version=version,
+                                    value=delivery_intent.cell_snapshot(
+                                        collection, binding
+                                    ),
+                                )
+                            )
+                        if readings:workspace['readings']=readings
                         r = image.resolve(selected["resource"])
                         app = json.loads(r.read(0, r.size))
                     elif key.startswith("surface:") or "surface" in parse_qs(url.query):
                         raise Denied(403)
+                    self.db.commit()
                     return self.reply(
                         200,
                         {

@@ -157,6 +157,8 @@
   // the generation seen by this tab inside the same IndexedDB transaction.
   const pointer = "ozma-office-last";
   function collection(plan) {
+    // Linked readings belong to other grants. Never persist them in this collection.
+    const { readings, ...localPlan } = plan;
     const id = key(plan.principal, "office:" + plan.app.id);
     let generation = null,
       tail = Promise.resolve();
@@ -175,7 +177,7 @@
             else
               store.put({
                 ...next,
-                plan,
+                plan: localPlan,
                 principal: id[0],
                 appId: id[1],
                 generation: token,

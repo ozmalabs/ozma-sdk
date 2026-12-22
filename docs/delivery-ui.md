@@ -74,6 +74,33 @@ copies on a device remain readable offline. Switching to another surface
 requires connectivity. The native GTK selector emits the same stable choice
 IDs; the full desktop workspace still uses WebKit.
 
+### Read a spreadsheet value from another surface
+
+The optional workspace `bindings` array declares up to 16 read-only snapshots.
+For example, [Project Workspace](../examples/delivery/project.json) includes:
+
+```json
+{"id":"budget-total","label":"Budget · A1","source":"budget",
+ "document":"primary","row":1,"column":1,"type":"literal-text",
+ "access":"read","targets":["overview","briefing"]}
+```
+
+Enter a literal in Budget A1 and open Overview or Briefing. The host reads
+the committed value and source version when it resolves the target plan.
+Reopen the target to refresh it. The `org.ozma.workspace-cell/1` intent
+requires transient display. The target document and its device copy omit the
+reading. Both grants must be current. Revoking the source removes the reading
+from subsequent plans; an already displayed snapshot remains visible until
+the view is replaced.
+
+Rows and columns are one-based (up to 500 × 100). Only the initial document
+of a new bound spreadsheet is marked `primary`. Renaming it preserves that
+marker. Deletion, duplicate markers, legacy unmarked collections, empty cells,
+formulas and values above 512 UTF-8 bytes show as unavailable. Other documents
+never inherit the marker by position. The source writer controls the stored
+collection, including this marker. This profile has no formula evaluation,
+subscription or write-back.
+
 ### Document workspace
 
 `org.ozma.document-workspace/1` binds the selector to a local `document.select`

@@ -530,6 +530,7 @@
         ...loaded,
         title,
         textOnly,
+        slot: api.plan.workspace?.documentSlot,
         saveIntent: api.saveIntent,
       });
     } catch (e) {

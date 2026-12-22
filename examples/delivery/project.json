@@ -8,6 +8,9 @@
       {"id": "budget", "title": "Budget", "role": "spreadsheet"},
       {"id": "design", "title": "Design", "role": "vector-canvas"},
       {"id": "briefing", "title": "Briefing", "role": "presentation"}
+    ],
+    "bindings": [
+      {"id":"budget-total","label":"Budget · A1","source":"budget","document":"primary","row":1,"column":1,"type":"literal-text","access":"read","targets":["overview","briefing"]}
     ]
   }
 ]

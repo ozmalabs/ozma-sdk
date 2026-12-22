@@ -89,6 +89,7 @@ def desktop(url, creds, checks, out):
             )
         until(probe)
         if name == "project":
+            until("document.querySelector('.oz-readings dd')?.textContent==='42'")
             until(
                 "(()=>{const b=document.querySelectorAll('.oz-surfaces button')[1];if(!b||b.closest('[inert]'))return false;b.click();return true})()"
             )
@@ -376,7 +377,31 @@ def check(root, url, out):
         cell.press("Enter")
         nav.get_by_text("Overview").click()
         expect(page.locator(".oz-paper")).to_have_text("Shared overview")
+        expect(page.locator(".oz-readings dd")).to_have_text("42")
+        from ozma_sdk.document_workspace import linked_values
+
+        native_readings = linked_values(api("/plan?app=project"))
+        assert (
+            native_readings.get_first_child().get_text()
+            == "Budget · A1: 42 · At open · v1"
+        )
+        nav.get_by_text("Briefing").click()
+        expect(nav.locator(".active")).to_have_text("Briefing")
+        expect(page.locator(".oz-readings dd")).to_have_text("42")
+        nav.get_by_text("Overview").click()
+        expect(page.locator(".oz-paper")).to_have_text("Shared overview")
         page.screenshot(path=out / "project-web.png")
+        # A target's offline grant must never retain the source's reading.
+        page.locator('.oz-actions summary').first.click()
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_text("Keep offline", exact=True).click()
+        expect(page.get_by_text("Remove device copy", exact=True)).to_have_count(1)
+        cached = page.evaluate("ozmaOffline.lastCollection()")
+        assert cached["app"]["id"] == project["app"]["id"] and "readings" not in cached
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator('.oz-actions summary').first.click()
+        page.get_by_text("Remove device copy", exact=True).click()
+        expect(page.get_by_text("Keep offline", exact=True)).to_have_count(1)
         for surface in ("overview", "budget", "design", "briefing"):
             plan = api("/plan?app=project&surface=" + surface)
             verify(plan["app"])

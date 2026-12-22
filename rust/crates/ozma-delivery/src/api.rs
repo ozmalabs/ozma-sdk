@@ -31,6 +31,26 @@ fn fail(code: u16) -> Reply {
     json_reply(code, json!({"error":"request denied"}))
 }
 
+fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
+    let mut docs = collection["files"]
+        .as_array()?
+        .iter()
+        .filter(|d| d["slot"] == "primary");
+    let doc = docs.next()?;
+    if docs.next().is_some() {
+        return None;
+    }
+    let row = usize::try_from(binding["row"].as_u64()?)
+        .ok()?
+        .checked_sub(1)?;
+    let col = usize::try_from(binding["column"].as_u64()?)
+        .ok()?
+        .checked_sub(1)?;
+    let text = doc["data"]["cells"][row][col].as_str()?;
+    (!text.is_empty() && text.len() <= 512 && !text.trim_start().starts_with('='))
+        .then(|| text.to_owned())
+}
+
 pub fn dispatch(
     db: &mut Connection,
     root: &Path,
@@ -74,6 +94,7 @@ pub fn dispatch(
             return Ok(fail(502));
         }
         let mut workspace = None;
+        let mut readings = Vec::new();
         if kind == "workspace" {
             if query
                 .split('&')
@@ -95,6 +116,7 @@ pub fn dispatch(
                 .filter(|v| (2..=12).contains(&v.len()))
                 .ok_or(502u16)?;
             let mut surfaces = Vec::new();
+            let mut authorized = std::collections::HashMap::new();
             let mut selected = None;
             for m in members {
                 let id = m["id"].as_str().filter(|s| ident(s)).ok_or(502u16)?;
@@ -102,6 +124,7 @@ pub fn dispatch(
                 let resource = format!("surface:{appid}:{id}");
                 let title:Option<String>=db.query_row("SELECT title FROM apps JOIN grants ON app=id WHERE name=? AND id=? AND resource=? AND pin=? AND kind='document' AND capability='document'",(user,target,&resource,&pin),|r|r.get(0)).optional().map_err(|_|503u16)?;
                 if let Some(title) = title {
+                    authorized.insert(id, target);
                     surfaces.push(json!({"id":id,"title":title}));
                     if selected.is_none() && param("surface").is_none_or(|s| s == id) {
                         selected = Some((id, resource, target));
@@ -113,9 +136,52 @@ pub fn dispatch(
             if child["id"] != target || child["kind"] != "document" {
                 return Err(502);
             }
-            workspace = Some(
-                json!({"id":appid,"title":app["title"],"revision":revision,"application":app["application"],"intent":app["intent"],"selected":id,"surfaces":surfaces}),
-            );
+            let mut scope = json!({"id":appid,"title":app["title"],"revision":revision,"application":app["application"],"intent":app["intent"],"selected":id,"surfaces":surfaces});
+            if let Some(bindings) = app["composition"]["bindings"].as_array() {
+                if bindings.len() > 16 {
+                    return Err(502);
+                }
+                let mut snapshots = std::collections::HashMap::new();
+                for b in bindings {
+                    let source = b["source"].as_str().ok_or(502u16)?;
+                    if source == id {
+                        scope["documentSlot"] = json!("primary");
+                    }
+                    if !b["targets"]
+                        .as_array()
+                        .is_some_and(|ts| ts.iter().any(|t| t == id))
+                    {
+                        continue;
+                    }
+                    let Some(target) = authorized.get(source) else {
+                        continue;
+                    };
+                    if b["type"] != "literal-text"
+                        || b["access"] != "read"
+                        || b["document"] != "primary"
+                    {
+                        return Err(502);
+                    }
+                    if let std::collections::hash_map::Entry::Vacant(entry) =
+                        snapshots.entry(source)
+                    {
+                        let (version, raw): (i64, String) = db
+                            .query_row(
+                                "SELECT version,value FROM state WHERE name=? AND app=?",
+                                (user, target),
+                                |r| Ok((r.get(0)?, r.get(1)?)),
+                            )
+                            .optional()
+                            .map_err(|_| 503u16)?
+                            .unwrap_or_default();
+                        entry.insert((version, serde_json::from_str(&raw).unwrap_or(Value::Null)));
+                    }
+                    let (version, collection) = &snapshots[source];
+                    let value = literal_cell(collection, b);
+                    readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"version":version,"value":value}));
+                }
+            }
+            workspace = Some(scope);
             app = child;
             revision = rev;
         } else if key.starts_with("surface:") || param("surface").is_some() {
@@ -131,6 +197,9 @@ pub fn dispatch(
         let mut plan = json!({"schema":"org.ozma.delivery/1","app":app,"apps":apps.iter().take(100).cloned().collect::<Vec<_>>(),"more":apps.len()>100,"offset":offset,"principal":user,"revision":revision,"generation":generation,"pin":pin});
         if let Some(workspace) = workspace {
             plan["workspace"] = workspace;
+        }
+        if !readings.is_empty() {
+            plan["readings"] = json!(readings);
         }
         if matches!(
             kind.as_str(),

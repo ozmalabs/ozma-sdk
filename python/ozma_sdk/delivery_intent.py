@@ -135,6 +135,7 @@ TEXT_DOCUMENTS = frozenset({"notes", "markdown"})
 SURFACES = {ROLES[k]: k for k in DOCUMENTS - {"draw"}}
 DOCUMENT_PROFILE = "org.ozma.document/1"
 COMPOSITION = "org.ozma.workspace/1"
+CELL_VIEW = "org.ozma.workspace-cell/1"
 
 
 def compose_workspace(source):
@@ -142,7 +143,7 @@ def compose_workspace(source):
     import re
 
     if (
-        set(source) != {"schema", "id", "title", "surfaces"}
+        set(source) - {"bindings"} != {"schema", "id", "title", "surfaces"}
         or source["schema"] != COMPOSITION
         or not isinstance(source["surfaces"], list)
         or not 2 <= len(source["surfaces"]) <= 12
@@ -183,6 +184,52 @@ def compose_workspace(source):
             "members": members,
         },
     )
+    if "bindings" in source:
+        bindings = source["bindings"]
+        if not isinstance(bindings, list) or not 1 <= len(bindings) <= 16:
+            raise ValueError("invalid binding count")
+        roles = {s["id"]: s["role"] for s in source["surfaces"]}
+        seen = set()
+        for b in bindings:
+            if (
+                not isinstance(b, dict)
+                or set(b)
+                != {
+                    "id",
+                    "label",
+                    "source",
+                    "document",
+                    "row",
+                    "column",
+                    "targets",
+                    "access",
+                    "type",
+                }
+                or not isinstance(b["id"], str)
+                or not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,39}", b["id"])
+                or b["id"] in seen
+                or not isinstance(b["label"], str)
+                or not 1 <= len(b["label"]) <= 80
+                or not isinstance(b["source"], str)
+                or roles.get(b["source"]) != "spreadsheet"
+                or b["document"] != "primary"
+                or b["access"] != "read"
+                or b["type"] != "literal-text"
+                or type(b["row"]) is not int
+                or not 1 <= b["row"] <= 500
+                or type(b["column"]) is not int
+                or not 1 <= b["column"] <= 100
+                or not isinstance(b["targets"], list)
+                or not 1 <= len(b["targets"]) < len(roles)
+                or any(
+                    not isinstance(t, str) or t not in roles or t == b["source"]
+                    for t in b["targets"]
+                )
+                or len(set(b["targets"])) != len(b["targets"])
+            ):
+                raise ValueError("invalid read-only cell binding")
+            seen.add(b["id"])
+        parent["composition"]["bindings"] = bindings
     parent.update(workspace_records(parent))
     return parent, children
 
@@ -253,7 +300,47 @@ def workspace_records(parent):
             COMPOSITION: {"selection": "local-exclusive", "control": "switch-surface"}
         },
     }
+    if "bindings" in parent["composition"]:
+        intent["extensions"][CELL_VIEW] = {
+            "when": "open",
+            "access": "read",
+            "storage": "transient",
+            "missing": "unavailable",
+        }
     return dict(application=application, intent=intent)
+
+
+def cell_snapshot(collection, binding):
+    """Project a bounded literal without evaluating formulas or falling back to array position."""
+    try:
+        docs = collection["files"]
+        matches = [d for d in docs if d.get("slot") == binding["document"]]
+        if len(matches) != 1:
+            return None
+        cells = matches[0]["data"]["cells"]
+        if not isinstance(cells, list):
+            return None
+        row = cells[binding["row"] - 1]
+        if not isinstance(row, list):
+            return None
+        value = row[binding["column"] - 1]
+        if (
+            isinstance(value, str)
+            and value
+            and not value.lstrip().startswith("=")
+            and len(value.encode()) <= 512
+        ):
+            return value
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        RecursionError,
+    ):
+        pass
+    return None
 
 
 def compose(source):

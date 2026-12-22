@@ -87,6 +87,16 @@ def test_document_transitions():
     assert.equal(textView.data,raw);
     assert.equal(text({type:'edit',id:textView.selected,data:'行\n🌐'}).saveAfter,saveIntent.trigger.afterIdleMs);
     assert.equal(text({type:'save'}).payload,'行\n🌐');
+    const linked=createOzmaWorkspace();
+    const primary=linked({type:'load',title:'Source',slot:'primary',saveIntent}).selected;
+    linked({type:'rename',id:primary,name:'Renamed'});
+    linked({type:'new'});
+    const exported=linked({type:'export'}).payload;
+    assert.equal(JSON.parse(exported).files[0].slot,'primary');
+    const restored=createOzmaWorkspace();
+    const original=restored({type:'load',raw:exported,title:'Source',slot:'primary',saveIntent}).selected;
+    restored({type:'delete',id:original,confirmed:true});
+    assert.equal(JSON.parse(restored({type:'save'}).payload).files[0].slot,undefined);
     const custom=createOzmaWorkspace();
     custom({type:'load',title:'Custom',saveIntent:{...saveIntent,trigger:{afterIdleMs:1900,maxWaitMs:2500},recovery:null,retryOn:['explicit']}});
     const edited=custom({type:'new'});

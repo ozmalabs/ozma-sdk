@@ -29,6 +29,18 @@ def test_workspace_bindings():
     assert children == list(reversed(others))
     assert reordered["application"]["revision"] != parent["application"]["revision"]
     first = PROJECT["surfaces"][0]
+    binding = PROJECT["bindings"][0]
+    for invalid in [
+        {"row": 0},
+        {"column": True},
+        {"source": "overview"},
+        {"access": "write"},
+        {"targets": ["missing"]},
+        {"document": "0"},
+        {"type": "formula"},
+    ]:
+        with pytest.raises(ValueError):
+            compose_workspace({**PROJECT, "bindings": [{**binding, **invalid}]})
     for parts in [
         [first],
         [first, first],
@@ -74,6 +86,46 @@ def test_workspace_grants(tmp_path, native):
         call(host, state, "alice", "PUT", payload, 409)
         payload["revision"] = budget["revision"]
         assert call(host, state, "alice", "PUT", payload)["version"] == 1
+        assert overview["readings"][0]["value"] is None
+        assert budget["workspace"]["documentSlot"] == "primary"
+        assert "readings" not in call(host, path + "&surface=design", "alice")
+        other = dict(name="Original", data={"cells": [["private"]]})
+        for version, (literal, expected) in enumerate(
+            [
+                ("42", "42"),
+                ("=1+2", None),
+                ("💡" * 129, None),
+                (None, None),
+                ("0", "0"),
+            ],
+            1,
+        ):
+            files = [other]
+            if literal is not None:
+                files.append(
+                    dict(
+                        name="Renamed",
+                        slot="primary",
+                        data={"cells": [[literal, "secret"]]},
+                    )
+                )
+            call(
+                host,
+                state,
+                "alice",
+                "PUT",
+                dict(payload, version=version, value=json.dumps({"files": files})),
+            )
+            for surface in ("overview", "briefing"):
+                plan = call(host, path + "&surface=" + surface, "alice")
+                assert (
+                    plan["readings"][0]["value"] == expected
+                    and plan["readings"][0]["version"] == version + 1
+                )
+                assert "secret" not in json.dumps(plan) and "private" not in json.dumps(
+                    plan
+                )
+        assert call(host, path, "bob")["readings"][0]["value"] is None
         assert call(host, "/state/" + overview["app"]["id"], "alice")["version"] == 0
         revoke = [
             sys.executable,
@@ -90,7 +142,9 @@ def test_workspace_grants(tmp_path, native):
         call(host, path + "&surface=budget", "alice", expected=403)
         call(host, state, "alice", "PUT", dict(payload, version=1), 403)
         call(host, state, "alice", expected=403)
-        assert "Budget" not in json.dumps(call(host, path, "alice"))
+        for surface in ("overview", "briefing"):
+            plan = call(host, path + "&surface=" + surface, "alice")
+            assert "readings" not in plan and "Budget" not in json.dumps(plan)
         assert call(host, state, "bob")["version"] == 0
         subprocess.run(revoke, check=True)
         call(host, "/state/" + overview["app"]["id"], "alice", expected=403)
