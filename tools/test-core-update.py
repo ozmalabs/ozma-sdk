@@ -27,15 +27,15 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def publish(repo, keys, version, files, expired=False, previous=None, root_version=1, shadow=False):
+def publish(repo, keys, version, files, expired=False, previous=None, root_version=1, shadow=False, runtime=None):
     md = repo / "metadata"
     objects = repo / "targets"
     md.mkdir(parents=True)
     objects.mkdir()
-    expiry = datetime.now(timezone.utc) + timedelta(days=2)
+    expiry = datetime.now(timezone.utc) + timedelta(days=30)
 
     def sign(role, obj):
-        obj.expires = expiry - timedelta(days=3) if expired and role == "timestamp" else expiry
+        obj.expires = expiry - timedelta(days=31) if expired and role == "timestamp" else expiry
         metadata = Metadata(obj)
         metadata.sign(keys[role])
         if role == "root" and previous:
@@ -52,15 +52,32 @@ def publish(repo, keys, version, files, expired=False, previous=None, root_versi
     targets = Targets(version=version)
     key = keys["core"].public_key
     role = DelegatedRole("core", [key.keyid], 1, True, paths=["core.json", "block-*"])
+    runtime_key = CryptoSigner.generate_ed25519()
+    runtime_role = DelegatedRole("runtime", [runtime_key.public_key.keyid], 1, True, paths=["runtime/*"])
     targets.delegations = Delegations({key.keyid: key}, {"core": role})
     delegated = Targets(version=version)
     for name, data in files.items():
         (objects / f"{sha(data)}.{name}").write_bytes(data)
         delegated.targets[name] = TargetFile.from_data(name, data, ["sha256"])
+    if runtime:
+        targets.delegations.roles['runtime'] = runtime_role
+        rd = Targets(version=version)
+        rd.expires = expiry
+        for name, data in runtime.items():
+            target = objects / f'{sha(data)}.{name}'
+            target.parent.mkdir(exist_ok=True)
+            target.write_bytes(data)
+            rd.targets[name] = TargetFile.from_data(name, data, ["sha256"])
+        targets.delegations.keys[runtime_key.public_key.keyid] = runtime_key.public_key
     if shadow:
         targets.targets["core.json"] = delegated.targets["core.json"]
-    snapshot = Snapshot(version=version, meta={"core.json": sign("core", delegated),
-                                               "targets.json": sign("targets", targets)})
+    snapshot_meta = {"core.json": sign("core", delegated), "targets.json": sign("targets", targets)}
+    if runtime:
+        metadata = Metadata(rd); metadata.sign(runtime_key)
+        data = metadata.to_bytes()
+        (md / f"{version}.runtime.json").write_bytes(data)
+        snapshot_meta["runtime.json"] = MetaFile.from_data(version, data, ["sha256"])
+    snapshot = Snapshot(version=version, meta=snapshot_meta)
     sign("timestamp", Timestamp(version=version, snapshot_meta=sign("snapshot", snapshot)))
 
 
@@ -88,9 +105,60 @@ def exercise(tmp, binary):
     files["core.json"] = json.dumps(descriptor).encode()
     keys = {role: CryptoSigner.generate_ed25519() for role in Root().roles}
     keys["core"] = CryptoSigner.generate_ed25519()
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from ozma_sdk.ozmapack_runtime import capture, stage
+    signing = Ed25519PrivateKey.generate()
+    source = tmp / 'runtime-tree'
+    source.mkdir()
+    (source / 'fixture').write_bytes(b'signed runtime fixture payload')
+    with Package.create(tmp / 'bundle.pack') as bundle:
+        capture(bundle, source, version='1.0.0', profile='minimal', arch='x86_64', private_key=signing)
+        runtime_head = bundle.head
+    payload = (tmp / 'bundle.pack').read_bytes()
+    with Package.create(tmp / 'other.pack') as bundle:
+        capture(bundle, source, version='1.0.0', profile='gtk3', arch='x86_64', private_key=signing)
+    other = (tmp / 'other.pack').read_bytes()
+    runtime = {"runtime/bundle-1.0.0.pack": payload, 'runtime/gtk3.pack': other,
+                "runtime/index.json": json.dumps({"schema": "org.ozma.runtime-bundles/1", "bundles": [
+                    {'version':'1.0.0','target':'runtime/gtk3.pack','profile':'gtk3','arch':'x86_64',
+                     'length':len(other),'sha256':sha(other)},
+                    {"version": "1.0.0", "target": "runtime/bundle-1.0.0.pack",
+                     "profile": "minimal", "arch": "x86_64",
+                     "length": len(payload), "sha256": sha(payload)}]}).encode()}
     publish(tmp / "repo", keys, 2, files)
+    publish(tmp / "runtime-repo", keys, 2, files, runtime=runtime)
     anchor = tmp / "anchor"
     anchor.write_bytes((tmp / "repo/metadata/1.root.json").read_bytes())
+
+    def runtime_fetch(minimum="1.0.0", *selection):
+        result = subprocess.run([binary, "runtime", tmp / "runtime-repo", anchor, tmp / "runtime-state", minimum, *selection],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        record = json.loads(result.stdout)
+        assert record["version"] == "1.0.0" and Path(record["path"]).read_bytes() == payload
+        return record
+
+    first = runtime_fetch("1.0.0", "--profile", "minimal", "--arch", "x86_64")
+    denied_identity = subprocess.run([binary, "runtime", tmp / "runtime-repo", anchor, tmp / "runtime-state", "1.0.0", "--profile", "full"], capture_output=True, text=True)
+    assert denied_identity.returncode and "no runtime version" in denied_identity.stderr
+    (tmp / 'runtime-repo/targets' / f'{sha(payload)}.runtime/bundle-1.0.0.pack').unlink()
+    base_args = [binary, 'runtime', tmp/'runtime-repo', anchor, tmp/'runtime-state', '1.0.0']
+    assert subprocess.run(base_args, capture_output=True).returncode
+    gtk = json.loads(subprocess.check_output([*base_args,'--profile','gtk3']))
+    assert Path(gtk['path']).read_bytes() == other
+    second = runtime_fetch('1.0.0','--profile','minimal')
+    assert Path(gtk['path']).exists()
+    assert first == second and Path(first["path"]).stat().st_mode & 0o777 == 0o600
+    with Package.open(first['path']) as bundle:
+        bundle.verify(expected=runtime_head)
+        staged = stage(bundle, tmp/'runtime-staged', public_key=signing.public_key(), version=first['version'],
+                       profile='minimal', arch='x86_64', at=runtime_head)
+        assert (staged/'fixture').read_bytes() == (source/'fixture').read_bytes()
+    Path(first['path']).write_bytes(b'corrupt')
+    for minimum in ('1.0.0', '2.0.0'):
+        denied = subprocess.run([binary, 'runtime', tmp/'runtime-repo', anchor, tmp/'runtime-state', minimum,'--profile','minimal'],
+                                capture_output=True, text=True)
+        assert denied.returncode and ('cache' if minimum == '1.0.0' else 'minimum') in denied.stderr
 
     def run(dest, repo="repo", target="test", minimum=1, base=None, ok=False, reason=None):
         args = [binary, tmp / repo, anchor, tmp / "state", tmp / dest, target, str(minimum)]
