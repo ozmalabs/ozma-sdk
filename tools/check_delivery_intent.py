@@ -385,9 +385,11 @@ def check(root, url, out):
             native_readings.get_first_child().get_text()
             == "Budget · A1: 42 · At open · v1"
         )
+        nav.get_by_text("Design").click()
+        page.get_by_role("button", name="Rectangle", exact=True).click()
         nav.get_by_text("Briefing").click()
         expect(nav.locator(".active")).to_have_text("Briefing")
-        expect(page.locator(".oz-readings dd")).to_have_text("42")
+        expect(page.locator(".oz-readings dd")).to_have_text(["42", "1"])
         page.get_by_role("button", name="＋ Add slide").click()
         nav.get_by_text("Overview").click()
         expect(page.locator(".oz-paper")).to_have_text("Shared overview")
@@ -411,9 +413,7 @@ def check(root, url, out):
         for surface in ("overview", "budget", "design", "briefing"):
             plan = api("/plan?app=project&surface=" + surface)
             verify(plan["app"])
-            assert api("/state/" + plan["app"]["id"])["version"] == int(
-                surface in ("overview", "budget", "briefing")
-            )
+            assert api("/state/" + plan["app"]["id"])["version"] == 1
         checks.append(
             (
                 "project",

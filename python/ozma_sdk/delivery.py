@@ -142,6 +142,11 @@ def workspace_children(pack, app):
             title=app["title"],
             surfaces=parts,
             **(
+                {"dataContract": app["composition"]["dataContract"]}
+                if "dataContract" in app["composition"]
+                else {}
+            ),
+            **(
                 {"refreshMs": app["composition"]["refreshMs"]}
                 if "refreshMs" in app["composition"]
                 else {}
@@ -573,7 +578,15 @@ class Handler(BaseHTTPRequestHandler):
                                 ],
                             )
                         }
-                        bindings = app["composition"].get("bindings", [])
+                        composition = app["composition"]
+                        if "dataContract" in composition and (
+                            composition["dataContract"]
+                            != delivery_intent.DATA_CONTRACT["schema"]
+                            or composition.get("dataRevision")
+                            != delivery_intent.DATA_REVISION
+                        ):
+                            raise Denied(409)
+                        bindings = composition.get("bindings", [])
                         sources = {
                             m["id"]: m["target"] for m in app["composition"]["members"]
                         }

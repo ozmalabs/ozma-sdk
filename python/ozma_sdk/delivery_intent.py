@@ -136,6 +136,9 @@ SURFACES = {ROLES[k]: k for k in DOCUMENTS - {"draw"}}
 DOCUMENT_PROFILE = "org.ozma.document/1"
 COMPOSITION = "org.ozma.workspace/1"
 CELL_VIEW = "org.ozma.workspace-cell/1"
+DATA_BYTES = (Path(__file__).parent / "contracts/workspace-data-v1.json").read_bytes()
+DATA_CONTRACT = json.loads(DATA_BYTES)
+DATA_REVISION = hashlib.sha256(DATA_BYTES).hexdigest()
 
 
 def compose_workspace(source):
@@ -143,7 +146,8 @@ def compose_workspace(source):
     import re
 
     if (
-        set(source) - {"bindings", "refreshMs"} != {"schema", "id", "title", "surfaces"}
+        set(source) - {"bindings", "refreshMs", "dataContract"}
+        != {"schema", "id", "title", "surfaces"}
         or source["schema"] != COMPOSITION
         or not isinstance(source["surfaces"], list)
         or not 2 <= len(source["surfaces"]) <= 12
@@ -184,6 +188,14 @@ def compose_workspace(source):
             "members": members,
         },
     )
+    if "dataContract" in source:
+        if (
+            source["dataContract"] != DATA_CONTRACT["schema"]
+            or "bindings" not in source
+        ):
+            raise ValueError("unsupported workspace data contract")
+        parent["composition"]["dataContract"] = source["dataContract"]
+        parent["composition"]["dataRevision"] = DATA_REVISION
     if "bindings" in source:
         bindings = source["bindings"]
         if not isinstance(bindings, list) or not 1 <= len(bindings) <= 16:
@@ -225,15 +237,21 @@ def compose_workspace(source):
                     or not 1 <= b["column"] <= 100
                 ):
                     raise ValueError("invalid cell binding")
-            elif (
-                b["type"] != "integer"
-                or fields != {"measure"}
-                or not (
-                    b["measure"] == "document-count"
-                    or (b["measure"] == "slide-count" and role == "presentation")
-                )
-            ):
-                raise ValueError("unsupported collection measure")
+            else:
+                if fields != {"measure"} or not isinstance(b["measure"], str):
+                    raise ValueError("invalid measure")
+                provider = DATA_CONTRACT["providers"].get(b["measure"])
+                if (
+                    not provider
+                    or role not in provider["roles"]
+                    or b["type"] != provider["type"]
+                    or b["access"] != DATA_CONTRACT["access"]
+                    or (
+                        "dataContract" not in source
+                        and b["measure"] not in ("document-count", "slide-count")
+                    )
+                ):
+                    raise ValueError("unsupported collection measure")
             seen.add(b["id"])
         parent["composition"]["bindings"] = bindings
     if "refreshMs" in source:
@@ -340,18 +358,22 @@ def workspace_snapshot(collection, binding, version):
     files = collection.get("files") if isinstance(collection, dict) else None
     if not isinstance(files, list):
         return None
-    if binding["measure"] == "document-count":
+    provider = DATA_CONTRACT["providers"][binding["measure"]]
+    if provider["operation"] == "count-documents":
         return len(files)
+    if provider["operation"] != "count-objects":
+        raise ValueError("unsupported provider operation")
     total = 0
     for doc in files:
         data = doc.get("data") if isinstance(doc, dict) else None
         if data is None:
             continue
-        if not isinstance(data, dict) or not isinstance(data.get("slides"), list):
+        objects = data.get(provider["field"]) if isinstance(data, dict) else None
+        if not isinstance(objects, list):
             return None
-        if any(not isinstance(slide, dict) for slide in data["slides"]):
+        if any(not isinstance(item, dict) for item in objects):
             return None
-        total += len(data["slides"])
+        total += len(objects)
     return total
 
 

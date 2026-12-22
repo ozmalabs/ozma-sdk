@@ -32,24 +32,37 @@ fn fail(code: u16) -> Reply {
     json_reply(code, json!({"error":"request denied"}))
 }
 
-fn collection_count(collection: &Value, measure: &str, version: i64) -> Option<usize> {
+const DATA_BYTES: &[u8] =
+    include_bytes!("../../../../python/ozma_sdk/contracts/workspace-data-v1.json");
+static DATA: std::sync::LazyLock<(Value, String)> = std::sync::LazyLock::new(|| {
+    (
+        serde_json::from_slice(DATA_BYTES).expect("embedded workspace data contract"),
+        format!("{:x}", Sha256::digest(DATA_BYTES)),
+    )
+});
+
+fn collection_count(collection: &Value, provider: &Value, version: i64) -> Option<usize> {
     if version == 0 {
         return Some(0);
     }
     let docs = collection["files"].as_array()?;
-    if measure == "document-count" {
+    if provider["operation"] == "count-documents" {
         return Some(docs.len());
     }
+    if provider["operation"] != "count-objects" {
+        return None;
+    }
+    let field = provider["field"].as_str()?;
     let mut total = 0;
     for doc in docs {
         if doc["data"].is_null() {
             continue;
         }
-        let slides = doc["data"]["slides"].as_array()?;
-        if !slides.iter().all(Value::is_object) {
+        let objects = doc["data"][field].as_array()?;
+        if !objects.iter().all(Value::is_object) {
             return None;
         }
-        total += slides.len();
+        total += objects.len();
     }
     Some(total)
 }
@@ -161,7 +174,14 @@ pub fn dispatch(
             }
             let mut scope = json!({"id":appid,"title":app["title"],"revision":revision,"application":app["application"],"intent":app["intent"],"selected":id,"surfaces":surfaces});
             let mut cursor = None;
-            if let Some(bindings) = app["composition"]["bindings"].as_array() {
+            let composition = &app["composition"];
+            if composition.get("dataContract").is_some()
+                && (composition["dataContract"] != DATA.0["schema"]
+                    || composition["dataRevision"] != DATA.1.as_str())
+            {
+                return Err(409);
+            }
+            if let Some(bindings) = composition["bindings"].as_array() {
                 if bindings.len() > 16 {
                     return Err(502);
                 }
@@ -230,9 +250,13 @@ pub fn dispatch(
                         (Some("literal-text"), None) if b["document"] == "primary" => {
                             reading["value"] = json!(literal_cell(collection, b))
                         }
-                        (Some("integer"), Some(measure @ ("document-count" | "slide-count"))) => {
+                        (Some("integer"), Some(measure)) => {
+                            let provider = &DATA.0["providers"][measure];
+                            if provider["type"] != b["type"] || DATA.0["access"] != b["access"] {
+                                return Err(502);
+                            }
                             reading["value"] =
-                                json!(collection_count(collection, measure, *version));
+                                json!(collection_count(collection, provider, *version));
                             reading["measure"] = json!(measure);
                             reading["type"] = json!("integer");
                         }

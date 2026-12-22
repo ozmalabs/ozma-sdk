@@ -74,6 +74,29 @@ copies on a device remain readable offline. Switching to another surface
 requires connectivity. The native GTK selector emits the same stable choice
 IDs; the full desktop workspace still uses WebKit.
 
+### Resolve workspace measurements
+
+Set `"dataContract":"org.ozma.data.workspace/1"` on a workspace to use the
+[local measurement contract](../python/ozma_sdk/contracts/workspace-data-v1.json).
+Each entry maps a requested measure to eligible source roles, an integer result
+and a trusted counting operation. For example, Project Workspace asks for the
+number of objects saved across its Design documents:
+
+```json
+{"id":"objects","label":"Design objects","source":"design",
+ "measure":"object-count","type":"integer","access":"read","targets":["briefing"]}
+```
+
+The count includes hidden objects. A malformed object list makes the count
+unavailable. Applications cannot supply a field path, executable operation or
+provider URL. The compiler checks source roles and pins the contract bytes in
+the workspace revision. Admission repeats that check. Both hosts reject a
+different contract revision with HTTP 409 before returning readings. Keep
+published contract files immutable; introduce a new version for changes.
+Existing workspaces without `dataContract` retain their original measurements.
+This local profile covers committed document collections only. It does not
+implement external OzmaDS provider discovery or substitution.
+
 ### Show counts from another surface
 
 Declare a read-only `integer` binding with a `measure` in the workspace's

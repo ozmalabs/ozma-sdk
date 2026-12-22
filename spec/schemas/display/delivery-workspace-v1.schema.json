@@ -5,8 +5,11 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "id", "title", "surfaces"],
-  "dependentRequired": {"refreshMs":["bindings"]},
+  "dependentRequired": {"refreshMs":["bindings"],"dataContract":["bindings"]},
+  "if":{"properties":{"bindings":{"contains":{"required":["measure"],"properties":{"measure":{"const":"object-count"}}}}},"required":["bindings"]},
+  "then":{"required":["dataContract"]},
   "properties": {
+    "dataContract":{"const":"org.ozma.data.workspace/1"},
     "refreshMs": {"type":"integer","minimum":5000,"maximum":300000},
     "schema": {"const":"org.ozma.workspace/1"},
     "id": {"type":"string", "pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
@@ -25,7 +28,7 @@
           "label":{"type":"string","minLength":1,"maxLength":80},
           "source":{"$ref":"#/properties/surfaces/items/properties/id"},
           "document":{"const":"primary"}, "access":{"const":"read"}, "type":{"enum":["literal-text","integer"]},
-          "measure":{"enum":["document-count","slide-count"]},
+          "measure":{"enum":["document-count","slide-count","object-count"]},
           "row":{"type":"integer","minimum":1,"maximum":500},
           "column":{"type":"integer","minimum":1,"maximum":100},
           "targets":{"type":"array","uniqueItems":true,"minItems":1,"maxItems":11,"items":{"$ref":"#/properties/surfaces/items/properties/id"}}

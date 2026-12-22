@@ -10,9 +10,11 @@
       {"id": "briefing", "title": "Briefing", "role": "presentation"}
     ],
     "refreshMs": 10000,
+    "dataContract": "org.ozma.data.workspace/1",
     "bindings": [
       {"id":"budget-total","label":"Budget · A1","source":"budget","document":"primary","row":1,"column":1,"type":"literal-text","access":"read","targets":["overview","briefing"]},
-      {"id":"slides","label":"Briefing slides","source":"briefing","measure":"slide-count","type":"integer","access":"read","targets":["overview"]}
+      {"id":"slides","label":"Briefing slides","source":"briefing","measure":"slide-count","type":"integer","access":"read","targets":["overview"]},
+      {"id":"objects","label":"Design objects","source":"design","measure":"object-count","type":"integer","access":"read","targets":["briefing"]}
     ]
   }
 ]
