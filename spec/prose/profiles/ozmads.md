@@ -246,6 +246,16 @@ work. A trusted operator must reconcile before choosing completed, failed or
 retry. Unknown jobs count toward capacity. Completion is an operator or
 worker assertion; this contract never authorizes a physical intervention.
 
+An operator MAY delegate claim and finish on a single queue using a named,
+expiring bearer credential scoped to principal, workspace, pin and binding.
+The owner MUST derive scope from the credential, recheck live authority and
+bind the lease to that issuance inside the queue transaction. The lease token
+alone MUST NOT authorize completion of delegated work. A replacement credential
+for the same name cannot complete a previous attempt. A new claim after a
+retry replaces the association. Scope withdrawal invalidates credentials;
+credential loss never implicitly retries an operation. Listing and unknown
+outcome resolution remain local. See the [worker protocol](../../../docs/delivery-ui.md#delegate-maintenance-to-a-named-worker).
+
 ## 3. Contract surface
 
 Register exact declarations in existing Contract IR. A conforming binding MUST provide authorised description, intent admission, at least one data operation, cancellation and terminal status. It MAY inline admission and release for a single operation. Persistent relationships additionally implement renew and close. Discovery can be local or through Fabric; knowing an identifier is sufficient to request resolution. No operation is implicitly granted by another.

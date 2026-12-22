@@ -17,10 +17,25 @@ _FIELDS = "id,pin,state,attempt,deadline,available,finished"
 
 
 @contextmanager
-def _transaction(root, principal, workspace, binding, *, write=True):
+def _transaction(root, principal, workspace, binding, *, write=True, remote=None):
     with closing(connect(root)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN IMMEDIATE")
+        if remote is not None:
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='worker_credentials'"
+            ).fetchone():
+                raise PermissionError("unknown worker")
+            credential = db.execute(
+                """SELECT name,workspace,binding,pin,handle,worker FROM worker_credentials
+                JOIN maintenance_allowed USING(name,workspace,pin,binding)
+                WHERE digest=? AND expires>unixepoch()""",
+                (remote["digest"],),
+            ).fetchone()
+            if not credential:
+                raise PermissionError("unknown worker")
+            principal, workspace, binding = credential[:3]
+            remote.update(dict(credential))
         if not db.execute(
             "SELECT 1 FROM sqlite_master WHERE name='maintenance_jobs'"
         ).fetchone():
@@ -63,13 +78,29 @@ def jobs(root, principal, workspace, binding):
 
 
 def claim(root, principal, workspace, binding):
-    with _transaction(root, principal, workspace, binding) as (db, key, policy, now):
+    return _claim((root, principal, workspace, binding))
+
+
+def _claim(scope, remote=None):
+    with _transaction(*scope, remote=remote) as (db, key, policy, now):
         row = db.execute(
             f"SELECT id,attempt FROM maintenance_jobs WHERE {_KEY} AND state='pending' AND available<=? ORDER BY available,id LIMIT 1",
             (*key, now),
         ).fetchone()
         if row is None:
             return None
+        if remote is not None:
+            db.execute(
+                """INSERT OR REPLACE INTO worker_leases(name,workspace,binding,pin,id,handle,worker)
+                VALUES(?,?,?,?,?,?,?)""",
+                (*key, row["id"], remote["handle"], remote["worker"]),
+            )
+        elif db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='worker_leases'"
+        ).fetchone():
+            db.execute(
+                f"DELETE FROM worker_leases WHERE {_KEY} AND id=?", (*key, row["id"])
+            )
         token = secrets.token_urlsafe(32)
         digest = hashlib.sha256(token.encode()).hexdigest()
         deadline = now + policy["lease_ms"]
@@ -86,18 +117,39 @@ def claim(root, principal, workspace, binding):
         )
 
 
-def _record(scope, pin, ident, outcome, digest):
+def _record(scope, pin, ident, outcome, digest, remote=None):
     if (
         type(ident) is not int
         or not 0 < ident < 2**63
         or outcome not in ("completed", "retry", "failed")
     ):
         raise ValueError("invalid job or outcome")
-    with _transaction(*scope) as (db, key, policy, now):
+    with _transaction(*scope, remote=remote) as (db, key, policy, now):
         if pin != key[-1]:
+            if remote is not None:
+                raise ValueError("stale pin")
             raise PermissionError("stale pin")
         target = (*key, ident)
         where = _KEY + " AND id=?"
+        if (
+            remote is not None
+            and not db.execute(
+                f"SELECT 1 FROM worker_leases WHERE {where} AND handle=?",
+                (*target, remote["handle"]),
+            ).fetchone()
+        ):
+            raise ValueError("wrong worker")
+        if (
+            remote is None
+            and digest is not None
+            and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='worker_leases'"
+            ).fetchone()
+            and db.execute(
+                f"SELECT 1 FROM worker_leases WHERE {where}", target
+            ).fetchone()
+        ):
+            raise ValueError("worker credential required")
         row = db.execute(
             f"SELECT {_FIELDS},token FROM maintenance_jobs WHERE {where}", target
         ).fetchone()
@@ -154,6 +206,49 @@ def finish(root, principal, workspace, binding, pin, ident, token, outcome):
 def resolve(root, principal, workspace, binding, pin, ident, outcome):
     """After independent reconciliation, record the outcome of an unknown attempt."""
     return _record((root, principal, workspace, binding), pin, ident, outcome, None)
+
+
+def delegated(root, secret, command, data):
+    from .observations import PublicationError
+
+    remote = {"digest": hashlib.sha256(secret.encode()).hexdigest()}
+    scope = (root, None, None, None)
+    if command == "claim":
+        if data != {}:
+            raise PublicationError(400)
+    elif (
+        command != "finish"
+        or not isinstance(data, dict)
+        or set(data) != {"pin", "id", "token", "outcome"}
+        or type(data["id"]) is not int
+        or not 0 < data["id"] < 2**63
+        or not isinstance(data["pin"], str)
+        or not isinstance(data["token"], str)
+        or not data["token"]
+        or data["outcome"] not in ("completed", "retry", "failed")
+    ):
+        raise PublicationError(400)
+    try:
+        if command == "claim":
+            result = _claim(scope, remote)
+        else:
+            result = _record(
+                scope,
+                data["pin"],
+                data["id"],
+                data["outcome"],
+                hashlib.sha256(data["token"].encode()).hexdigest(),
+                remote,
+            )
+    except PermissionError as exc:
+        raise PublicationError(403) from exc
+    except ValueError as exc:
+        raise PublicationError(409) from exc
+    except sqlite3.Error as exc:
+        raise PublicationError(503) from exc
+    if result is not None:
+        result["worker"] = remote["worker"]
+    return remote["name"], remote["workspace"], remote["pin"], result
 
 
 def main():

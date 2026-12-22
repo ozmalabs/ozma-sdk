@@ -61,7 +61,9 @@ request per opening, with atomic rollback and bounded receipts. Freezer Queue
 and `test_maintenance_queue.py` exercise bounded pending work across incident
 eviction, lease fencing, delayed retry and explicit reconciliation.
 `test_native_maintenance.py` checks Rust/Python lease and completion handoff,
-independent owner isolation and expired attempt reconciliation. Timer-driven
+independent owner isolation and expired attempt reconciliation.
+`test_worker_access.py` covers named HTTP workers, revocation and claim
+ownership across delivery hosts. Timer-driven
 incidents, external dispatch, raw history queries and trends remain open.
 Timed quantities enforce declared age and quality
 at lookup, expire in open views and recover on refresh. Verified sensor provenance,

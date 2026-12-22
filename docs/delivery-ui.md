@@ -747,6 +747,52 @@ retained receipt. A worker can claim in Rust and report through Python, or
 vice versa, against the **same installation**. A matching package on a
 different owner has its own leases.
 
+### Delegate maintenance to a named worker
+
+Use this procedure for workers without filesystem access to the owner. After
+enabling the queue's response grant, provision a credential locally. Capture
+stdout privately: it contains the revocation handle and the bearer secret.
+
+```sh
+python -m ozma_sdk.worker_access issue "$ROOT" --principal alice \
+  --workspace freezer-queue --binding excursion --worker shift-one --ttl 3600
+```
+
+Give only the secret to the worker through a secure channel. Keep credentials
+out of packages, URLs, logs and shell arguments. Use HTTPS outside loopback.
+Worker IDs start with a lowercase letter and contain up to 48 lowercase ASCII
+letters, digits and hyphens. Each queue scope allows 16 live credentials, one
+per worker ID. TTL is 1–86400 seconds. Allow enough time for the full lease.
+
+Use `Authorization: Bearer <secret>`, `Content-Type: application/json`,
+`X-Ozma-Action: 1` and a fixed content length of 1–1024 bytes. Use these
+exact POST paths without query parameters:
+
+* `/maintenance/claim` accepts `{}`. A 200 reply contains `worker`, `pin`,
+  `id`, `attempt`, `deadline` and a private `token`. A 204 has no body.
+  Claiming again can reserve a different job. A lost claim expires into
+  `unknown`; do not assume another claim retrieves it.
+* `/maintenance/finish` accepts exactly `pin`, integer `id`, `token` from
+  the lease and `outcome` (`completed`, `failed` or `retry`). Use the same
+  bearer credential that claimed the job. A 200 receipt includes the worker
+  ID and job fields without the lease token. A repeated matching completion
+  returns the retained receipt. A 409 signals stale or mismatched work; stop
+  and reconcile locally. A 403 requires checking the credential and authority.
+
+The worker cannot list jobs, resolve unknown outcomes, publish samples, read
+documents or acknowledge incidents with this credential. To withdraw access:
+
+```sh
+python -m ozma_sdk.worker_access revoke "$ROOT" --handle="$HANDLE"
+```
+
+Revocation blocks subsequent finishes. A replacement with the same worker ID
+cannot inherit a previous lease. An abandoned attempt remains running until
+its deadline, then requires local reconciliation. Removing the response grant
+invalidates its worker credentials even if the grant is later restored.
+The service authenticates possession of the bearer secret. It does not attest
+to a device or independently verify the reported operation.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer

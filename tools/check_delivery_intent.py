@@ -768,7 +768,10 @@ def check_routing(owner, origin, budget, budget_url, out):
         )
         try:
             conn.request(
-                method, path, json.dumps(body) if body else None, auth or headers
+                method,
+                path,
+                json.dumps(body) if body is not None else None,
+                auth or headers,
             )
             response = conn.getresponse()
             assert response.status == 200
@@ -1104,34 +1107,32 @@ def check_routing(owner, origin, budget, budget_url, out):
                     == "Incident 3 · open · Acknowledged"
                 )
                 page.screenshot(path=out / "acknowledged-web.png")
-                worker = [
-                    os.environ["OZMA_NATIVE_DELIVERY"],
-                    "maintenance",
-                    "--root",
-                    consumer,
-                    "--principal",
-                    queue_scope[1],
-                    "--workspace",
-                    queue_scope[2],
-                    "--binding",
-                    queue_scope[3],
-                ]
-                lease = json.loads(subprocess.check_output([*worker, "claim"]))
+                from ozma_sdk import worker_access
+
+                worker_handle, credential = worker_access.issue(*queue_scope, "shift-one", 120)
+                auth = dict(headers, Authorization="Bearer " + credential)
+                lease = owner_request(
+                    "POST", "/maintenance/claim", {}, endpoint=url, auth=auth
+                )
+                assert lease["worker"] == "shift-one"
                 expect(page.locator(".oz-job")).to_have_text(
                     "Job 3 · running · Attempt 1", timeout=16000
                 )
                 page.screenshot(path=out / "running-web.png")
-                receipt = json.loads(
-                    subprocess.check_output(
-                        [
-                            *worker,
-                            "finish",
-                            lease["pin"],
-                            str(lease["id"]),
-                            "completed",
-                        ],
-                        input=lease["token"].encode(),
-                    )
+                receipt = owner_request(
+                    "POST",
+                    "/maintenance/finish",
+                    dict(
+                        pin=lease["pin"],
+                        id=lease["id"],
+                        token=lease["token"],
+                        outcome="completed",
+                    ),
+                    endpoint=url,
+                    auth=auth,
+                )
+                assert receipt["worker"] == "shift-one" and worker_access.revoke(
+                    consumer, worker_handle
                 )
                 assert receipt["state"] == "completed" and receipt["id"] == lease["id"]
                 expect(page.locator(".oz-job")).to_have_text(

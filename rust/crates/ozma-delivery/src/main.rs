@@ -150,8 +150,23 @@ async fn process(
     };
     let delegated = scheme == "Bearer";
     let publish = delegated && method == "POST" && target == "/observations";
+    let worker = method == "POST"
+        && matches!(
+            target.as_str(),
+            "/maintenance/claim" | "/maintenance/finish"
+        );
+    if worker {
+        if !delegated {
+            return error(403);
+        }
+        if req.headers().contains_key(header::TRANSFER_ENCODING)
+            || one(&req, header::CONTENT_LENGTH).is_none()
+        {
+            return error(400);
+        }
+    }
     let (user, password) = if delegated {
-        if !publish && (method != "GET" || path != "/plan") {
+        if !publish && !worker && (method != "GET" || path != "/plan") {
             return error(403);
         }
         (String::new(), data.to_owned())
@@ -176,9 +191,12 @@ async fn process(
         }
         (user.to_owned(), password.to_owned())
     };
-    let body = match Limited::new(req.into_body(), if publish { 1024 } else { 2_101_248 })
-        .collect()
-        .await
+    let body = match Limited::new(
+        req.into_body(),
+        if publish || worker { 1024 } else { 2_101_248 },
+    )
+    .collect()
+    .await
     {
         Ok(c) => c.to_bytes(),
         Err(_) => return error(413),
@@ -221,6 +239,10 @@ async fn process(
                 db.busy_timeout(Duration::from_secs(2))
                     .map_err(|_| 500u16)?;
                 let computed = format!("{:x}", sha2::Sha256::digest(password.as_bytes()));
+                if worker {
+                    let reply = worker::delegated(&mut db, &computed, &target, &body)?;
+                    return Ok((reply, vec![], 0, None, user));
+                }
                 if publish {
                     let reply = observations::publish(&mut db, &computed, &body)?;
                     return Ok((reply, vec![], 0, None, user));

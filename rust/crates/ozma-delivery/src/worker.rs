@@ -38,6 +38,75 @@ pub fn execute(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
+    run(tx, scope, command, target, token, None)
+}
+
+pub fn delegated(
+    db: &mut Connection,
+    digest: &str,
+    path: &str,
+    body: &[u8],
+) -> Result<crate::api::Reply, u16> {
+    let input: Value = serde_json::from_slice(body).map_err(|_| 400u16)?;
+    let (command, target, token) = if path == "/maintenance/claim" && input == json!({}) {
+        ("claim", None, None)
+    } else if path == "/maintenance/finish" && input.as_object().is_some_and(|v| v.len() == 4) {
+        let id = input["id"]
+            .as_u64()
+            .filter(|i| *i > 0 && *i <= i64::MAX as u64)
+            .ok_or(400u16)?;
+        let outcome = input["outcome"]
+            .as_str()
+            .filter(|v| matches!(*v, "completed" | "retry" | "failed"))
+            .ok_or(400u16)?;
+        let secret = input["token"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(400u16)?;
+        (
+            "finish",
+            Some((input["pin"].as_str().ok_or(400u16)?, id, outcome)),
+            Some(secret),
+        )
+    } else {
+        return Err(400);
+    };
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| 503u16)?;
+    let (user,app,binding,handle,worker):(String,String,String,String,String)=tx.query_row(
+        "SELECT name,workspace,binding,handle,worker FROM worker_credentials JOIN maintenance_allowed USING(name,workspace,pin,binding) WHERE digest=? AND expires>unixepoch()",
+        [digest],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(|_|403u16)?;
+    let mut result = run(
+        tx,
+        [&user, &app, &binding],
+        command,
+        target,
+        token,
+        Some((&handle, &worker)),
+    )
+    .map_err(|e| match e.as_str() {
+        "maintenance database unavailable" | "random source unavailable" | "invalid clock" => {
+            503u16
+        }
+        "missing maintenance authority" => 403,
+        _ => 409,
+    })?;
+    if result.is_null() {
+        return Ok((204, "application/octet-stream", vec![], vec![]));
+    }
+    result["worker"] = json!(worker);
+    Ok(crate::api::json_reply(200, result))
+}
+
+fn run(
+    tx: rusqlite::Transaction<'_>,
+    scope: [&str; 3],
+    command: &str,
+    target: Option<(&str, u64, &str)>,
+    token: Option<&str>,
+    remote: Option<(&str, &str)>,
+) -> Result<Value, String> {
     let view = if command == "jobs" {
         "maintenance_scope JOIN maintenance_limits USING(workspace,pin,binding)"
     } else {
@@ -71,6 +140,15 @@ pub fn execute(
             let next=tx.query_row(&format!("SELECT id,attempt FROM maintenance_jobs WHERE {KEY} AND state='pending' AND available<=?5 ORDER BY available,id LIMIT 1"),
                 (name,app,binding,&pin,now),|r|Ok((r.get::<_,u64>(0)?,r.get::<_,u64>(1)?))).optional().map_err(storage)?;
             if let Some((id, attempt)) = next {
+                if let Some((handle, worker)) = remote {
+                    tx.execute("INSERT OR REPLACE INTO worker_leases(name,workspace,binding,pin,id,handle,worker) VALUES(?,?,?,?,?,?,?)",(name,app,binding,&pin,id,handle,worker)).map_err(storage)?;
+                } else if tx.table_exists(None, "worker_leases").map_err(storage)? {
+                    tx.execute(
+                        &format!("DELETE FROM worker_leases WHERE {KEY} AND id=?5"),
+                        (name, app, binding, &pin, id),
+                    )
+                    .map_err(storage)?;
+                }
                 let mut bytes = [0u8; 32];
                 getrandom::getrandom(&mut bytes).map_err(|_| "random source unavailable")?;
                 let secret = URL_SAFE_NO_PAD.encode(bytes);
@@ -88,6 +166,35 @@ pub fn execute(
                 return Err("invalid target or outcome".into());
             }
             let target = (name, app, binding, &pin, id);
+            if command == "finish"
+                && remote.is_none()
+                && tx.table_exists(None, "worker_leases").map_err(storage)?
+                && tx
+                    .query_row(
+                        &format!("SELECT 1 FROM worker_leases WHERE {KEY} AND id=?5"),
+                        target,
+                        |_| Ok(()),
+                    )
+                    .optional()
+                    .map_err(storage)?
+                    .is_some()
+            {
+                return Err("worker credential required".into());
+            }
+            if let Some((handle, _)) = remote {
+                if tx
+                    .query_row(
+                        &format!("SELECT 1 FROM worker_leases WHERE {KEY} AND id=?5 AND handle=?6"),
+                        (name, app, binding, &pin, id, handle),
+                        |_| Ok(()),
+                    )
+                    .optional()
+                    .map_err(storage)?
+                    .is_none()
+                {
+                    return Err("wrong worker".into());
+                }
+            }
             let (row, stored) = tx
                 .query_row(
                     &format!("SELECT {FIELDS},token FROM maintenance_jobs WHERE {KEY} AND id=?5"),

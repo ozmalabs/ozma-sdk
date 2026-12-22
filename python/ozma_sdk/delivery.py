@@ -638,7 +638,11 @@ class Handler(BaseHTTPRequestHandler):
         if get and path in self.server.assets:
             body, mime = self.server.assets[path]
             return self.reply(200, body, mime, True)
-        if self.command == "POST" and self.path == "/observations":
+        if self.command == "POST" and self.path in (
+            "/observations",
+            "/maintenance/claim",
+            "/maintenance/finish",
+        ):
             if (
                 self.headers.get("Transfer-Encoding")
                 or len(self.headers.get_all("Content-Length", [])) != 1
@@ -652,6 +656,22 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "-1"))
             if not 1 <= length <= 1024:
                 raise Denied(413)
+            if self.path.startswith("/maintenance/"):
+                from .maintenance import delegated
+
+                command = self.path.rsplit("/", 1)[1]
+                self.op = "maintenance." + command
+                self.user, self.app, self.pin, result = delegated(
+                    self.server.root,
+                    auth[7:],
+                    command,
+                    json.loads(self.rfile.read(length)),
+                )
+                return (
+                    self.reply(204, b"", "application/octet-stream")
+                    if result is None
+                    else self.reply(200, result)
+                )
             self.op = "publish"
             self.user, self.app, self.pin, version = observations.publish(
                 self.db, auth[7:], json.loads(self.rfile.read(length))
