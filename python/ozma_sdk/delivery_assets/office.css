@@ -1,24 +1,30 @@
 .oz-office {
-  --office-ink: #202b3c;
-  --office-muted: #68758a;
-  --office-line: #dce3ed;
+  --office-ink: var(--ink);
+  --office-muted: var(--muted);
+  --office-line: var(--line);
   color: var(--office-ink);
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
   width: 100%;
-  font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font:
+    14px/1.5 system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
 }
 .oz-office-bar {
   align-items: center;
-  background: #f7f9fc;
+  background: white;
   border: 1px solid var(--office-line);
   border-radius: 12px;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 7px 10px;
+  box-shadow: 0 2px 5px #10384008;
 }
 .oz-office button,
 .oz-office select,
@@ -34,19 +40,111 @@
   min-height: 36px;
   padding: 6px 12px;
 }
-.oz-office button:hover { background: #edf4ff; border-color: #8bb4f5; }
+.oz-office button:hover {
+  background: var(--mint);
+  border-color: var(--blue);
+}
+.oz-actions summary:focus-visible,
 .oz-office button:focus-visible,
 .oz-office select:focus-visible,
 .oz-office input:focus-visible,
-.oz-paper:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
-.oz-office select { background: white; border: 1px solid var(--office-line); border-radius: 7px; min-height: 36px; padding: 5px 10px; }
-.oz-office-status { color: var(--office-muted); font-size: 13px; }
-.oz-office-workspace { min-width: 0; overflow: auto; }
+.oz-paper:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.oz-office select {
+  background: white;
+  border: 1px solid var(--office-line);
+  border-radius: 7px;
+  min-height: 36px;
+  padding: 5px 10px;
+}
+.oz-office-bar select {
+  flex: 0 1 17rem;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  border-color: transparent;
+  cursor: pointer;
+}
+.oz-office-bar select:hover {
+  background: var(--paper);
+}
+.oz-office-status {
+  margin-right: auto;
+  color: var(--office-muted);
+  font-size: 13px;
+}
+.oz-office-status.oz-bad {
+  color: #a12c2c;
+}
+.oz-edit-tools {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  background: var(--paper);
+  border-radius: 8px;
+}
+.oz-edit-tools button,
+.oz-actions button {
+  background: transparent;
+  border: none;
+}
+.oz-office .oz-office-save {
+  background: var(--blue-dark);
+  color: white;
+  border-color: transparent;
+  font-weight: 600;
+  padding-inline: 18px;
+}
+.oz-office .oz-office-save:hover {
+  background: #103840;
+}
+.oz-actions {
+  position: relative;
+}
+.oz-actions summary {
+  cursor: pointer;
+  padding: 8px;
+  border-radius: 7px;
+}
+.oz-actions summary:hover,
+.oz-actions[open] summary {
+  background: var(--mint);
+}
+.oz-actions > div {
+  display: grid;
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  width: 196px;
+  background: white;
+  z-index: 20;
+  border-radius: 10px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 32px #10384025;
+}
+.oz-actions button {
+  text-align: left;
+}
+.oz-actions button:last-child {
+  color: #a12c2c;
+}
+.oz-office-workspace {
+  min-width: 0;
+}
 .oz-paper {
   background: #fff;
   box-sizing: border-box;
   color: #202124;
-  min-height: 440px;
+  min-height: max(440px, calc(100dvh - 220px));
+  width: 820px;
+  margin: 0 auto;
+  font:
+    16px/1.65 system-ui,
+    sans-serif;
   max-width: 100%;
   overflow-wrap: anywhere;
   padding: clamp(24px, 6vw, 72px);
@@ -56,17 +154,68 @@
   border-radius: 4px;
   box-shadow: 0 8px 28px #25385814;
 }
-.oz-paper p { margin: 0 0 1em; }
-.oz-office-widget { min-width: 0; max-width: 100%; overflow: auto; }
-@media (max-width: 600px) {
-  .oz-office-bar { align-items: stretch; }
-  .oz-office-bar button, .oz-office-bar select { flex: 1 1 auto; }
-  .oz-paper { min-height: 440px; padding: 24px 18px; }
+.oz-paper p {
+  margin: 0 0 1em;
+}
+.oz-office-widget {
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+}
+@media (max-width: 1050px) {
+  .oz-edit-tools {
+    width: 100%;
+  }
+}
+@media (max-width: 640px) {
+  .oz-office-bar {
+    padding: 6px;
+    gap: 4px;
+    display: grid;
+    grid-template-columns: 1fr auto auto auto;
+  }
+  .oz-office-bar select {
+    grid-column: 1 / 3;
+    width: 100%;
+  }
+  .oz-office-status {
+    grid-column: 3 / 5;
+    max-width: 40vw;
+    margin-left: auto;
+    margin-right: 4px;
+  }
+  .oz-office-bar > button:first-of-type {
+    grid-column: 2;
+  }
+  .oz-edit-tools {
+    grid-column: 1/-1;
+    min-width: 0;
+  }
+  .oz-edit-tools {
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .oz-edit-tools button {
+    padding-inline: 9px;
+  }
+  .oz-paper {
+    min-height: 440px;
+    padding: 24px 18px;
+  }
 }
 @media print {
-  body:has(.oz-paper) * { visibility: hidden !important; }
+  body:has(.oz-paper) .oz-header,
+  body:has(.oz-paper) .oz-sidebar,
+  body:has(.oz-paper) .oz-office-bar {
+    display: none;
+  }
+  body:has(.oz-paper) * {
+    visibility: hidden !important;
+  }
   body:has(.oz-paper) .oz-paper,
-  body:has(.oz-paper) .oz-paper * { visibility: visible !important; }
+  body:has(.oz-paper) .oz-paper * {
+    visibility: visible !important;
+  }
   body:has(.oz-paper) .oz-paper {
     position: absolute;
     inset: 0;

@@ -50,6 +50,7 @@
     state.plan = plan;
     state.appId = plan.app.id;
     state.generation++;
+    state.pending = null;
     state.loadError = null;
     state.value = "";
     state.version = 0;
@@ -68,13 +69,20 @@
     root.className = "oz-suite";
     const header = el("header", "oz-header");
     const brand = el("div", "oz-brand");
-    brand.append(el("span", "oz-mark", "O"), el("span", "", "OzmaPack"));
+    const mark = el("span", "oz-mark", "O");
+    mark.setAttribute("aria-hidden", "true");
+    brand.append(mark, el("span", "", "Ozma"));
     const identity = el(
       "span",
       "oz-principal",
       state.plan.principal || "Trusted session",
     );
-    header.append(brand, identity);
+    const app = state.plan.app;
+    const top = el("div", "oz-page-head");
+    const title = el("h1", "", app.title || app.id);
+    title.title = `Revision ${state.plan.revision.slice(0, 12)}`;
+    top.append(title);
+    header.append(brand, top, identity);
     if (state.plan.principal === "guest") {
       const login = el("a", "", "Sign in");
       login.href = "/login";
@@ -82,15 +90,19 @@
     }
     const layout = el("div", "oz-layout");
     const aside = el("aside", "oz-sidebar");
-    aside.append(el("div", "oz-nav-label", "APPLICATIONS"));
-    for (const app of state.plan.apps || [])
-      aside.append(
-        button(
-          app.title || app.id,
-          () => openApp(app.id),
-          `oz-nav-item${app.id === state.appId ? " active" : ""}`,
-        ),
+    aside.setAttribute("aria-label", "Applications");
+    for (const app of state.plan.apps || []) {
+      const item = button(
+        app.title || app.id,
+        () => openApp(app.id),
+        "oz-nav-item",
       );
+      if (app.id === state.appId) {
+        item.classList.add("active");
+        item.setAttribute("aria-current", "page");
+      }
+      aside.append(item);
+    }
     if (state.plan.more || state.plan.offset) {
       if (state.plan.offset)
         aside.append(
@@ -104,22 +116,13 @@
         );
     }
     const main = el("main", "oz-main");
-    const app = state.plan.app;
-    const top = el("div", "oz-page-head");
-    const title = el("div");
-    title.append(
-      el("div", "oz-eyebrow", app.kind || "APPLICATION"),
-      el("h1", "", app.title || app.id),
-    );
-    top.append(
-      title,
-      el("span", "oz-revision", `Revision ${state.plan.revision.slice(0, 12)}`),
-    );
-    main.append(top);
     const content = el("section", "oz-content");
     main.append(content);
     layout.append(aside, main);
     root.append(header, layout);
+    aside
+      .querySelector(".active")
+      ?.scrollIntoView({ inline: "nearest", block: "nearest" });
     renderApp(content);
   }
   async function openApp(id, offset = state.plan?.offset || 0) {
@@ -176,6 +179,10 @@
   function renderApp(host) {
     const a = state.plan.app,
       kind = String(a.kind || "").toLowerCase();
+    if (kind === "admin") {
+      const c = host;
+      return window.ozmaAdmin(c, state.plan, request);
+    }
     if (kind === "draw") return drawWorkspace(host);
     if (["writer", "sheets", "slides", "canvas"].includes(kind)) {
       const generation = state.generation;
@@ -248,6 +255,7 @@
   function drawWorkspace(host) {
     const generation = state.generation;
     const tabs = el("nav", "oz-draw-tabs");
+    tabs.setAttribute("aria-label", "Drawing views");
     const editorHost = el("div", "oz-draw-editor");
     const pane = el("div", "oz-draw-pane");
     const editor = window.ozmaOffice(editorHost, "draw", {
@@ -292,6 +300,8 @@
       mounted = null;
       delete pane.canLeave;
       active = name;
+      for (const tab of tabs.children)
+        tab.setAttribute("aria-pressed", String(tab.dataset.view === active));
       editorHost.hidden = name !== "editor";
       if (name === "editor") host.insertBefore(editorHost, pane);
       else editorHost.remove();
@@ -308,8 +318,12 @@
       ["editor", "My drawings"],
       ["shared", "Shared boards"],
       ["resources", "Resources"],
-    ])
-      tabs.append(button(label, () => show(name), "oz-button"));
+    ]) {
+      const tab = button(label, () => show(name), "oz-button");
+      tab.dataset.view = name;
+      tab.setAttribute("aria-pressed", String(name === active));
+      tabs.append(tab);
+    }
     host.append(tabs, editorHost, pane);
     pane.hidden = true;
     return editor;

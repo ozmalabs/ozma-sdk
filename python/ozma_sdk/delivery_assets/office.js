@@ -6,6 +6,33 @@
     if (cls) n.className = cls;
     return n;
   };
+  function disclosure(label) {
+    const panel = E("details", undefined, "oz-actions");
+    const toggle = E("summary", label);
+    const commands = E("div");
+    panel.append(toggle, commands);
+    const close = () => {
+      panel.open = false;
+      toggle.focus();
+    };
+    panel.addEventListener("keydown", (event) => {
+      if (panel.open && event.key === "Escape") {
+        event.stopPropagation();
+        close();
+      }
+    });
+    panel.addEventListener("focusout", (event) => {
+      if (!panel.contains(event.relatedTarget)) panel.open = false;
+    });
+    commands.addEventListener(
+      "click",
+      (event) => {
+        if (event.target.closest("button")) close();
+      },
+      true,
+    );
+    return { panel, commands };
+  }
   const allowed = new Set([
     "h1",
     "h2",
@@ -44,11 +71,17 @@
     host.replaceChildren();
     const wrap = E("section", undefined, "oz-office"),
       bar = E("div", undefined, "oz-office-bar"),
+      tools = E("div", undefined, "oz-edit-tools"),
       files = E("select"),
       status = E("span", "Loading…", "oz-office-status"),
       area = E("div", undefined, "oz-office-workspace");
-    files.setAttribute("aria-label", "Open file");
-    wrap.append(bar, status, files, area);
+    const { panel, commands } = disclosure("More");
+    files.setAttribute("aria-label", "Switch document");
+    status.setAttribute("role", "status");
+    tools.setAttribute("role", "group");
+    tools.setAttribute("aria-label", "Editing tools");
+    bar.append(files, status);
+    wrap.append(bar, area);
     wrap.inert = true;
     host.append(wrap);
     let docs = [],
@@ -71,11 +104,11 @@
       status.textContent = "Unsaved changes";
       if (api.dirty) api.dirty();
     };
-    const action = (label, fn) => {
+    const action = (label, fn, group = commands) => {
       const b = E("button", label);
       b.type = "button";
       b.addEventListener("click", fn);
-      bar.append(b);
+      group.append(b);
       return b;
     };
     const refresh = () => {
@@ -86,6 +119,9 @@
         files.append(o);
       });
       if (current >= 0) files.value = String(current);
+      else files.append(E("option", "No documents"));
+      files.disabled = current < 0;
+      files.title = docs[current]?.name || "No documents";
     };
     const clearHistory = () => {
       undo = [];
@@ -100,7 +136,12 @@
     };
     const paint = () => {
       area.replaceChildren();
-      if (current < 0) return;
+      if (current < 0) {
+        area.append(
+          E("p", "Choose New to start a document or More to import one."),
+        );
+        return;
+      }
       if (kind === "writer") {
         const paper = E("div", undefined, "oz-paper");
         paper.contentEditable = ready && !failed ? "true" : "false";
@@ -168,10 +209,12 @@
     files.addEventListener("change", () => open(Number(files.value)));
     const importer = E("input");
     importer.type = "file";
+    importer.hidden = true;
     importer.accept = "application/json,.json,.md,.txt,.markdown";
     importer.setAttribute("aria-label", "Import document");
     importer.addEventListener("change", async () => {
       const f = importer.files[0];
+      importer.value = "";
       if (!f) return;
       try {
         if (f.size > 1024 * 1024) throw new Error("Import too large");
@@ -195,35 +238,57 @@
         status.textContent = "Import failed: invalid file";
       }
     });
-    bar.append(importer);
-    action("New", () => {
-      clearHistory();
-      docs.push({ name: "Untitled", data: null });
-      current = docs.length - 1;
-      mark();
-      refresh();
-      paint();
-    });
-    action("Open", () => importer.click());
-    action("Save", async () => {
-      if (!ready || failed) return;
-      const ok = await api.save(JSON.stringify({ files: docs }));
-      if (ok) {
-        dirty = false;
-        status.textContent = "Saved";
-      } else status.textContent = "Save failed or conflict — changes retained";
+    wrap.append(importer);
+    action(
+      "New",
+      () => {
+        clearHistory();
+        const names = new Set(docs.map((d) => d.name));
+        let name = "Untitled";
+        for (let i = 2; names.has(name); i++) name = `Untitled ${i}`;
+        docs.push({ name, data: null });
+        current = docs.length - 1;
+        mark();
+        refresh();
+        paint();
+        area.querySelector(".oz-paper")?.focus();
+      },
+      bar,
+    );
+    action("Import", () => importer.click());
+    const save = action(
+      "Save",
+      async () => {
+        if (!ready || failed) return;
+        status.classList.remove("oz-bad");
+        const ok = await api.save(JSON.stringify({ files: docs }));
+        if (ok) {
+          dirty = false;
+          status.textContent = "Saved";
+        } else
+          status.textContent = "Save failed or conflict — changes retained";
+      },
+      bar,
+    );
+    save.className = "oz-office-save";
+    bar.append(panel, tools);
+    wrap.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        save.click();
+      }
     });
     action("Rename", () => {
       if (current < 0) return;
-      const n = prompt("File name", docs[current].name);
+      const n = prompt("Document name", docs[current].name);
       if (n && n.trim()) {
         docs[current].name = n.trim();
         mark();
         refresh();
       }
     });
-    action("Delete", () => {
-      if (current < 0 || !confirm("Delete this file?")) return;
+    const remove = action("Delete", () => {
+      if (current < 0 || !confirm(`Delete “${docs[current].name}”?`)) return;
       clearHistory();
       docs.splice(current, 1);
       current = docs.length ? Math.min(current, docs.length - 1) : -1;
@@ -261,20 +326,20 @@
             case "em":
               return "*" + children + "*";
             case "h1":
-              return "# " + children + "\\n";
+              return "# " + children + "\n";
             case "h2":
-              return "## " + children + "\\n";
+              return "## " + children + "\n";
             case "h3":
-              return "### " + children + "\\n";
+              return "### " + children + "\n";
             case "li":
-              return "- " + children + "\\n";
+              return "- " + children + "\n";
             case "p":
             case "div":
             case "ul":
             case "ol":
-              return children + "\\n";
+              return children + "\n";
             case "br":
-              return "\\n";
+              return "\n";
             default:
               return children;
           }
@@ -287,26 +352,49 @@
         download(text, "text/markdown", ".md");
       });
     if (kind === "writer") {
-      action("Bold", () => document.execCommand("bold"));
-      action("Italic", () => document.execCommand("italic"));
-      action("Heading", () => document.execCommand("formatBlock", false, "h2"));
-      action("List", () => document.execCommand("insertUnorderedList"));
+      for (const [label, command, value] of [
+        ["Bold", "bold"],
+        ["Italic", "italic"],
+        ["Heading", "formatBlock", "h2"],
+        ["List", "insertUnorderedList"],
+      ]) {
+        const control = action(
+          label,
+          () => {
+            const paper = area.querySelector(".oz-paper");
+            if (!paper) return;
+            paper.focus();
+            document.execCommand(command, false, value);
+          },
+          tools,
+        );
+        control.addEventListener("mousedown", (e) => e.preventDefault());
+      }
       action("Print (unmanaged)", () => window.print());
     }
-    action("Undo", () => {
-      if (current < 0 || !undo.length) return;
-      redo.push(JSON.stringify(docs[current].data));
-      docs[current].data = JSON.parse(undo.pop());
-      mark();
-      paint();
-    });
-    action("Redo", () => {
-      if (current < 0 || !redo.length) return;
-      undo.push(JSON.stringify(docs[current].data));
-      docs[current].data = JSON.parse(redo.pop());
-      mark();
-      paint();
-    });
+    commands.append(remove);
+    action(
+      "Undo",
+      () => {
+        if (current < 0 || !undo.length) return;
+        redo.push(JSON.stringify(docs[current].data));
+        docs[current].data = JSON.parse(undo.pop());
+        mark();
+        paint();
+      },
+      tools,
+    );
+    action(
+      "Redo",
+      () => {
+        if (current < 0 || !redo.length) return;
+        undo.push(JSON.stringify(docs[current].data));
+        docs[current].data = JSON.parse(redo.pop());
+        mark();
+        paint();
+      },
+      tools,
+    );
     let raw = null;
     try {
       raw = await api.load();

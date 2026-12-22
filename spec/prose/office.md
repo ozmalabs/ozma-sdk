@@ -29,6 +29,8 @@ Visit `http://127.0.0.1:8080/login`. For bundle, the image is the output path; `
 
 ## Editors and state
 
+Use the document title to switch between documents. **New** creates another document in the same app. **More** contains import, rename, downloads and deletion; press Escape to dismiss it. Save with **Save** or Ctrl+S (Command+S on Mac) while focused in the editor. Switching documents retains edits in memory and resets undo history. On small screens, scroll the app strip or editing tools sideways to reach additional commands.
+
 Writer is a lightweight text editor; it imports plain text/Markdown and exports basic Markdown or JSON. Sheets supports cell editing and a limited formula subset, with CSV import/export. Treat CSV from untrusted sources cautiously: spreadsheet programs may interpret formula-like cells when opening exported data. Slides provides basic slide editing and presentation. Canvas is a simple drawing editor inspired by the Studio canvas, with SVG export for supported objects. Browser Print is an unmanaged browser feature, not a managed document export; see [printing](profiles/printing.md).
 
 Each app's state is JSON with a `files` array of `{name,data}` documents. The single-principal state limit is 1 MiB per app, including JSON serialization overhead. Changes are not persisted until you explicitly choose **Save**; saving applies across the app's files. Export each modified file before reloading so you retain a recovery copy if concurrent changes cause a conflict.

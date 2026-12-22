@@ -242,7 +242,9 @@
             input.classList.add("selected");
           });
           input.dirty = false;
-          input.addEventListener("input", () => { input.dirty = true; });
+          input.addEventListener("input", () => {
+            input.dirty = true;
+          });
           input.addEventListener("change", () => {
             if (input.dirty) {
               input.dirty = false;
@@ -288,10 +290,15 @@
     });
     const upload = document.createElement("input");
     upload.type = "file";
+    upload.hidden = true;
+    const feedback = document.createElement("span");
+    feedback.setAttribute("role", "alert");
     upload.accept = ".csv,text/csv";
     upload.setAttribute("aria-label", "Import CSV");
     upload.addEventListener("change", async () => {
       const f = upload.files?.[0];
+      upload.value = "";
+      feedback.textContent = "";
       if (!f) return;
       try {
         const parsed = parseCSV(await f.text());
@@ -299,10 +306,8 @@
           parsed.length > MAX_ROWS ||
           parsed.some((r) => r.length > MAX_COLS)
         ) {
-          upload.setCustomValidity(
-            "CSV exceeds spreadsheet limits (500 rows, 100 columns)",
-          );
-          upload.reportValidity();
+          feedback.textContent =
+            "CSV exceeds spreadsheet limits (500 rows, 100 columns)";
           return;
         }
         rows = Math.max(1, parsed.length);
@@ -314,11 +319,11 @@
         change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
         render();
       } catch (_) {
-        upload.setCustomValidity("Unable to read CSV");
-        upload.reportValidity();
+        feedback.textContent = "Unable to read CSV";
       }
     });
-    toolbar.append(upload);
+    btn("Import CSV", () => upload.click());
+    toolbar.append(upload, feedback);
     btn("Export CSV", () => {
       const csv = cells
           .map((r) =>

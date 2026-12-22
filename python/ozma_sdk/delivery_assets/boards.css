@@ -2,11 +2,16 @@
   display: flex;
   gap: 0.4rem;
   flex-wrap: wrap;
-  margin: 0 0 0.75rem;
+  margin: 0;
   padding: 0.3rem;
-  border: 1px solid #ccd3dc;
+  border: 1px solid var(--line);
   border-radius: 0.55rem;
-  background: #eef2f7;
+  background: white;
+}
+.oz-draw-tabs .oz-button[aria-pressed="true"] {
+  color: var(--blue-dark);
+  background: var(--mint);
+  font-weight: 650;
 }
 .oz-draw-tabs .oz-button {
   font: inherit;

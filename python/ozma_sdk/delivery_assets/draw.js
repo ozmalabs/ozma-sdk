@@ -448,6 +448,7 @@
     toolbar.append(dx);
     const inp = document.createElement("input");
     inp.type = "file";
+    inp.hidden = true;
     inp.accept = ".drawio,application/xml";
     inp.setAttribute("aria-label", "Import .drawio");
     inp.onchange = async () => {
@@ -475,7 +476,11 @@
         inp.value = "";
       }
     };
-    toolbar.append(inp);
+    const importButton = document.createElement("button");
+    importButton.type = "button";
+    importButton.textContent = "Import .drawio";
+    importButton.onclick = () => inp.click();
+    toolbar.append(importButton, inp);
     function renderInspector() {
       inspector.replaceChildren();
       const n = doc.nodes.find((x) => x.id === selected);
