@@ -104,15 +104,26 @@ Project Workspace opts into two local providers in preference order:
 ```json
 {
   "dataContract": "org.ozma.data.workspace/1",
-  "countProviders": ["summary", "collection"]
+  "countPolicy": {
+    "providers": ["summary", "collection"],
+    "freshness": "current",
+    "maxCollectionBytes": 1048576
+  }
 }
 ```
 
 These fields go alongside `bindings` and `surfaces`. The compiler requires
-at least one integer measure for this option. Omit `countProviders` to keep
-computing directly from saved collections. No other order is supported.
+at least one integer measure. List each of `summary`, `worker`, `collection`
+at most once in preference order. Both hosts check availability inside the
+authorized read transaction. Only current results qualify. `maxCollectionBytes`
+limits the size of each source's UTF-8 JSON eligible for direct count evaluation
+(0–1048576 bytes). It does not limit separate literal reads, background work
+or SQLite page traffic. If no provider qualifies, `provider` is `unavailable`
+and the result is null. A qualifying provider with malformed data also returns
+null. Omitting the policy preserves direct computation. The earlier
+`countProviders: ["summary", "collection"]` shorthand remains valid alone.
 
-At admission, the host registers the requested measures for each source.
+When `summary` is listed, admission registers the requested measures for each source.
 On each successful source save, Python and Rust compute those measures from
 the validated document collection and store one row per principal, source and
 measure in the same SQLite transaction as state, the ledger point and queue
@@ -123,13 +134,38 @@ metadata. It does not contain document names or content.
 After checking grants, the resolver accepts a summary only for the current
 principal, source, measure, package pin, data contract revision, state version
 and latest scoped OzmaDelta point. A missing or stale summary selects the
-collection provider. Existing collections therefore work immediately and
+next permitted provider. With the example policy existing collections work immediately and
 acquire summaries on their next save. Reads do not populate summaries.
 An unavailable count remains null. Revocation blocks access through either
 provider. With this option enabled, integer readings report `provider` as
-`summary` or `collection`. The cursor tracks source changes, so switching
-between equivalent providers alone does not invalidate the displayed value.
+the selected provider. The cursor tracks source changes and worker publication.
 Literal spreadsheet readings always come from the collection.
+
+### Offload a count to a local process
+
+For example, set `providers` to `["worker", "collection"]` and
+`maxCollectionBytes` to `0` in a test copy of Project Workspace before bundling
+and admission. Save a Briefing deck. From the trusted host account, run:
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.workspace_worker "$ROOT" \
+  --user alice --workspace project --binding-id slides
+```
+
+The one-shot process verifies the package binding and source grants, computes
+the measure outside the write transaction, then rechecks authority, version
+and ledger point before publication. It needs local host database access.
+Neither an executable nor a URL is accepted from a package. Subsequent saves
+invalidate the result; rerun the command to publish the new count. The shipped
+example uses no worker and requires no scheduler.
+
+### Respond to saves in another tab
+
+`"notifyOnSave":"same-origin"` alongside `refreshMs` requests an immediate
+authorized refresh after a source save is acknowledged. Browser contexts
+sharing a BroadcastChannel partition use a channel scoped to principal, pin,
+workspace and source. The signal contains no reading. Periodic checks cover
+missed signals, worker results, other devices and hosts without BroadcastChannel.
 
 ### Show counts from another surface
 

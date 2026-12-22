@@ -256,10 +256,11 @@ def check(root, url, out):
     checks = []
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        page = b.new_page(
+        context = b.new_context(
             http_credentials={"username": "alice", "password": creds["alice"]},
             viewport={"width": 1100, "height": 720},
         )
+        page = context.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(f"http://127.0.0.1:{port}/login")
@@ -423,6 +424,16 @@ def check(root, url, out):
             )
         )
         desktop(f"http://127.0.0.1:{port}/login", creds, checks, out)
+        second = page.context.new_page()
+        second.goto(f"http://127.0.0.1:{port}/login")
+        second.locator("aside.oz-sidebar").get_by_text("Project Workspace").click()
+        second.locator(".oz-surfaces").get_by_text("Budget").click()
+        other_cell = second.get_by_label("Cell A1", exact=True)
+        expect(other_cell).to_have_value("42")
+        other_cell.fill("58")
+        other_cell.press("Enter")
+        expect(page.locator(".oz-readings dd").first).to_have_text("58", timeout=4000)
+        second.close()
         # A second writer changes Budget while Overview stays mounted.
         source = api("/plan?app=project&surface=budget")
         path = "/state/" + source["app"]["id"]

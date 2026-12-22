@@ -208,19 +208,43 @@ pub fn dispatch(
                         let head=db.query_row("SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",[scope],|r|r.get(0)).optional().map_err(|_|503u16)?;
                         heads.push((source, head));
                     }
-                    let identity = json!([user, pin, resource, heads]).to_string();
-                    let current = format!("{:x}", Sha256::digest(identity.as_bytes()));
+                    let mut identity = json!([user, pin, resource, heads]);
+                    if composition["countPolicy"]["providers"]
+                        .as_array()
+                        .is_some_and(|ps| ps.iter().any(|p| p == "worker"))
+                    {
+                        let mut published = Vec::new();
+                        if db.table_exists(None, "count_worker").map_err(|_| 503u16)? {
+                            let mut stmt=db.prepare("SELECT app,measure,point FROM count_worker WHERE name=? AND app=? AND pin=? AND revision=? ORDER BY measure").map_err(|_|503u16)?;
+                            for (src, _) in heads {
+                                let rows = stmt
+                                    .query_map((user, authorized[src], &pin, &DATA.1), |r| {
+                                        Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?])
+                                    })
+                                    .map_err(|_| 503u16)?;
+                                for row in rows {
+                                    published.push(row.map_err(|_| 503u16)?);
+                                }
+                            }
+                        }
+                        identity
+                            .as_array_mut()
+                            .ok_or(502u16)?
+                            .push(json!(published));
+                    }
+                    let current = format!("{:x}", Sha256::digest(identity.to_string().as_bytes()));
                     if since == current {
                         return Ok(response(204, "application/octet-stream", vec![], vec![]));
                     }
                     cursor = Some(current);
                 }
                 let mut snapshots = std::collections::HashMap::new();
-                let prefer_summary =
-                    composition["countProviders"] == json!(["summary", "collection"]);
-                let available =
-                    prefer_summary && db.table_exists(None, "count_summary").map_err(|_| 503u16)?;
-                for b in bindings {
+                let policy = &composition["countPolicy"];
+                let providers = policy["providers"]
+                    .as_array()
+                    .or_else(|| composition["countProviders"].as_array());
+                let budget = policy["maxCollectionBytes"].as_i64().unwrap_or(1048576);
+                'binding: for b in bindings {
                     let source = b["source"].as_str().ok_or(502u16)?;
                     if source == id && b["document"] == "primary" {
                         scope["documentSlot"] = json!("primary");
@@ -237,16 +261,48 @@ pub fn dispatch(
                     if b["access"] != "read" {
                         return Err(502);
                     }
-                    if available && b["type"] == "integer" {
+                    if let Some(order) = providers.filter(|_| b["type"] == "integer") {
                         let measure = b["measure"].as_str().ok_or(502u16)?;
-                        let scope = json!([user, target]).to_string();
-                        let row:Option<(i64,Option<i64>)>=db.query_row("SELECT c.version,c.total FROM count_summary c
+                        let mut collection = false;
+                        for provider in order {
+                            let table = match provider.as_str() {
+                                Some("worker") => "count_worker",
+                                Some("summary") => "count_summary",
+                                Some("collection") => {
+                                    let size:i64=db.query_row("SELECT length(CAST(value AS BLOB)) FROM state WHERE name=? AND app=?",(user,target),|r|r.get(0)).optional().map_err(|_|503u16)?.unwrap_or_default();
+                                    if size <= budget {
+                                        collection = true;
+                                        break;
+                                    }
+                                    continue;
+                                }
+                                _ => return Err(502),
+                            };
+                            if !db.table_exists(None, table).map_err(|_| 503u16)? {
+                                continue;
+                            }
+                            let scope = json!([user, target]).to_string();
+                            let row:Option<(i64,Option<i64>)>=db.query_row(&format!("SELECT c.version,c.total FROM {table} c
                             JOIN state s ON s.name=c.name AND s.app=c.app AND s.version=c.version
                             WHERE c.name=? AND c.app=? AND c.measure=? AND c.pin=? AND c.revision=?
-                            AND c.point=(SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1)",
+                            AND c.point=(SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1)"),
                             (user,target,measure,&pin,&DATA.1,scope),|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|_|503u16)?;
-                        if let Some((version, value)) = row {
-                            readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"version":version,"type":"integer","measure":measure,"value":value,"provider":"summary"}));
+                            if let Some((version, value)) = row {
+                                readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"version":version,"type":"integer","measure":measure,"value":value,"provider":provider}));
+                                continue 'binding;
+                            }
+                        }
+                        if !collection {
+                            let version: i64 = db
+                                .query_row(
+                                    "SELECT version FROM state WHERE name=? AND app=?",
+                                    (user, target),
+                                    |r| r.get(0),
+                                )
+                                .optional()
+                                .map_err(|_| 503u16)?
+                                .unwrap_or_default();
+                            readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"version":version,"type":"integer","measure":measure,"value":null,"provider":"unavailable"}));
                             continue;
                         }
                     }
@@ -279,7 +335,7 @@ pub fn dispatch(
                             reading["value"] =
                                 json!(collection_count(collection, provider, *version));
                             reading["measure"] = json!(measure);
-                            if prefer_summary {
+                            if providers.is_some() {
                                 reading["provider"] = json!("collection");
                             }
                             reading["type"] = json!("integer");

@@ -1,5 +1,17 @@
 # Application intent SDK bugs
 
+## INTENT-006 — Remote provider discovery and change subscriptions — partially resolved
+
+Workspace `countPolicy` resolves bounded local providers and supports a separate
+operator-run measurement process. `notifyOnSave` signals same-origin tabs.
+`test_document_composition.py` and `check_delivery_intent.py` cover the worker,
+read budget, stale results, revocation and browser refresh. A remote provider
+or a save on a different device still cannot trigger a direct subscription.
+Remote routes remain unsupported; cross-device changes use periodic checks.
+Close when two independent hosts can discover qualified remote offers, verify
+authority and cost, cancel subscriptions and resume from a scoped cursor after
+interruption without disclosing a revoked source.
+
 Use the [agent instructions and issue template](../AGENTS.md). These are local
 SDK bug records. No external tracker ticket is implied.
 

@@ -70,6 +70,25 @@
   }
   function followReadings(plan, interval, draw) {
     const { workspace } = plan;
+    const channels = new Map();
+    function subscribe(readings) {
+      const sources = new Set(readings.map((r) => r.source));
+      for (const [source, channel] of channels)
+        if (!sources.has(source)) {
+          channel.close();
+          channels.delete(source);
+        }
+      for (const source of sources) {
+        if (channels.has(source)) continue;
+        const channel = saveChannel(plan, source);
+        if (!channel) continue;
+        channels.set(source, channel);
+        channel.onmessage = () => {
+          if (!document.hidden && navigator.onLine) refresh();
+        };
+      }
+    }
+    subscribe(plan.readings);
     const url = new URL("/plan", location.origin);
     url.search = new URLSearchParams({
       app: workspace.id,
@@ -117,6 +136,7 @@
           return;
         }
         draw(next.readings);
+        subscribe(next.readings);
         cursor = /^[a-f0-9]{64}$/.test(next.cursor) ? next.cursor : null;
       } catch (e) {
         if (active !== controller) return;
@@ -131,6 +151,7 @@
       }
     }
     function stop() {
+      subscribe([]);
       pause();
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", refresh);
@@ -265,12 +286,12 @@
         };
         draw(state.plan.readings);
         if (follow) {
-          delete state.plan.readings;
           state.stopReadings = followReadings(
             state.plan,
             policy.intervalMs,
             draw,
           );
+          delete state.plan.readings;
         }
         main.append(strip);
       }
@@ -803,6 +824,26 @@
     }
     renderMarkdown(preview, area.value, kind === "notes");
   }
+  function saveChannel(plan, source) {
+    if (
+      plan.workspace?.intent.extensions["org.ozma.workspace-cell/1"]
+        ?.notifyOnSave !== "same-origin"
+    )
+      return;
+    try {
+      return new BroadcastChannel(
+        JSON.stringify([
+          "ozma-save",
+          plan.principal,
+          plan.pin,
+          plan.workspace.id,
+          source,
+        ]),
+      );
+    } catch {
+      return;
+    }
+  }
   async function putState(value) {
     const result = await request(stateEndpoint(state.plan, true), {
       method: "PUT",
@@ -815,6 +856,15 @@
       }),
     });
     state.version = result.version;
+    const channel = saveChannel(state.plan, state.plan.workspace?.selected);
+    if (channel) {
+      try {
+        channel.postMessage(null);
+      } catch {
+      } finally {
+        channel.close();
+      }
+    }
   }
   async function save(value, status) {
     if (state.saving) return false;

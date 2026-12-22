@@ -146,7 +146,15 @@ def compose_workspace(source):
     import re
 
     if (
-        set(source) - {"bindings", "refreshMs", "dataContract", "countProviders"}
+        set(source)
+        - {
+            "bindings",
+            "refreshMs",
+            "dataContract",
+            "countProviders",
+            "countPolicy",
+            "notifyOnSave",
+        }
         != {"schema", "id", "title", "surfaces"}
         or source["schema"] != COMPOSITION
         or not isinstance(source["surfaces"], list)
@@ -254,6 +262,31 @@ def compose_workspace(source):
                     raise ValueError("unsupported collection measure")
             seen.add(b["id"])
         parent["composition"]["bindings"] = bindings
+    if "countPolicy" in source:
+        policy = source["countPolicy"]
+        if (
+            "dataContract" not in source
+            or "countProviders" in source
+            or not isinstance(policy, dict)
+            or set(policy) != {"providers", "freshness", "maxCollectionBytes"}
+            or policy["freshness"] != "current"
+            or type(policy["maxCollectionBytes"]) is not int
+            or not 0 <= policy["maxCollectionBytes"] <= 1048576
+            or not isinstance(policy["providers"], list)
+            or not 1 <= len(policy["providers"]) <= 3
+            or any(
+                p not in ("worker", "summary", "collection")
+                for p in policy["providers"]
+            )
+            or len(set(policy["providers"])) != len(policy["providers"])
+            or not any(b["type"] == "integer" for b in bindings)
+        ):
+            raise ValueError("unsupported count policy")
+        parent["composition"]["countPolicy"] = policy
+    if "notifyOnSave" in source:
+        if source["notifyOnSave"] != "same-origin" or "refreshMs" not in source:
+            raise ValueError("unsupported save notification")
+        parent["composition"]["notifyOnSave"] = "same-origin"
     if "countProviders" in source:
         if (
             "dataContract" not in source
@@ -354,6 +387,8 @@ def workspace_records(parent):
             intervalMs=parent["composition"]["refreshMs"],
             onFailure="clear",
         )
+    if "notifyOnSave" in parent["composition"]:
+        intent["extensions"][CELL_VIEW]["notifyOnSave"] = "same-origin"
     return dict(application=application, intent=intent)
 
 

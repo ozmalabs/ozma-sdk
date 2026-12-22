@@ -141,6 +141,11 @@ def workspace_children(pack, app):
             id=app["id"],
             title=app["title"],
             surfaces=parts,
+            **{
+                k: app["composition"][k]
+                for k in ("countPolicy", "notifyOnSave")
+                if k in app["composition"]
+            },
             **(
                 {"countProviders": app["composition"]["countProviders"]}
                 if "countProviders" in app["composition"]
@@ -170,7 +175,16 @@ def workspace_children(pack, app):
 
 def configure_summaries(db, app, pin):
     composition = app["composition"]
-    if "countProviders" not in composition:
+    providers = composition.get("countPolicy", {}).get(
+        "providers", composition.get("countProviders", [])
+    )
+    if not providers:
+        return
+    if "worker" in providers:
+        db.execute("""CREATE TABLE IF NOT EXISTS count_worker(
+            name TEXT, app TEXT, measure TEXT, pin TEXT, revision TEXT, version INTEGER, point TEXT, total INTEGER,
+            PRIMARY KEY(name,app,measure))""")
+    if "summary" not in providers:
         return
     db.execute("""CREATE TABLE IF NOT EXISTS count_sources(
         app TEXT, pin TEXT, measure TEXT, revision TEXT, PRIMARY KEY(app,pin,measure))""")
@@ -186,6 +200,44 @@ def configure_summaries(db, app, pin):
             if b["type"] == "integer"
         ],
     )
+
+
+def resolve_count(db, user, target, pin, binding, policy):
+    """Discover only approved local providers, in declared order, inside the plan transaction."""
+    for provider in policy["providers"]:
+        if provider == "collection":
+            size = db.execute(
+                "SELECT length(CAST(value AS BLOB)) FROM state WHERE name=? AND app=?",
+                (user, target),
+            ).fetchone()
+            if not size or size[0] <= policy["maxCollectionBytes"]:
+                return None
+            continue
+        table = {"worker": "count_worker", "summary": "count_summary"}[provider]
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone():
+            continue
+        row = db.execute(
+            f"""SELECT c.version,c.total FROM {table} c
+            JOIN state s ON s.name=c.name AND s.app=c.app AND s.version=c.version
+            WHERE c.name=? AND c.app=? AND c.measure=? AND c.pin=? AND c.revision=?
+            AND c.point=(SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1)""",
+            (
+                user,
+                target,
+                binding["measure"],
+                pin,
+                delivery_intent.DATA_REVISION,
+                encode([user, target]).decode(),
+            ),
+        ).fetchone()
+        if row:
+            return provider, *row
+    version = db.execute(
+        "SELECT version FROM state WHERE name=? AND app=?", (user, target)
+    ).fetchone()
+    return 'unavailable',version[0] if version else 0,None
 
 
 def admit(root, image, pin, ids, users, *, capabilities=()):
@@ -642,6 +694,26 @@ class Handler(BaseHTTPRequestHandler):
                                 selected["resource"],
                                 list(heads.items()),
                             ]
+                            if "worker" in composition.get("countPolicy", {}).get(
+                                "providers", []
+                            ):
+                                published = []
+                                if self.db.execute(
+                                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='count_worker'"
+                                ).fetchone():
+                                    for src in heads:
+                                        published.extend(
+                                            self.db.execute(
+                                                "SELECT app,measure,point FROM count_worker WHERE name=? AND app=? AND pin=? AND revision=? ORDER BY measure",
+                                                (
+                                                    self.user,
+                                                    sources[src],
+                                                    self.pin,
+                                                    delivery_intent.DATA_REVISION,
+                                                ),
+                                            )
+                                        )
+                                identity.append(published)
                             cursor = hashlib.sha256(encode(identity)).hexdigest()
                             if query["since"] == [cursor]:
                                 self.db.commit()
@@ -654,16 +726,12 @@ class Handler(BaseHTTPRequestHandler):
                             workspace["workspace"]["documentSlot"] = "primary"
                         snapshots = {}
                         readings = []
-                        prefer_summary = composition.get("countProviders") == [
-                            "summary",
-                            "collection",
-                        ]
-                        available = (
-                            prefer_summary
-                            and self.db.execute(
-                                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='count_summary'"
-                            ).fetchone()
-                        )
+                        policy = composition.get("countPolicy")
+                        if "countProviders" in composition:
+                            policy = dict(
+                                providers=composition["countProviders"],
+                                maxCollectionBytes=1048576,
+                            )
                         for binding in bindings:
                             src = binding["source"]
                             if (
@@ -671,33 +739,27 @@ class Handler(BaseHTTPRequestHandler):
                                 or src not in visible
                             ):
                                 continue
-                            count = prefer_summary and binding["type"] == "integer"
-                            if count and available:
-                                row = self.db.execute(
-                                    """SELECT c.version,c.total FROM count_summary c
-                                    JOIN state s ON s.name=c.name AND s.app=c.app AND s.version=c.version
-                                    WHERE c.name=? AND c.app=? AND c.measure=? AND c.pin=? AND c.revision=?
-                                    AND c.point=(SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1)""",
-                                    (
-                                        self.user,
-                                        sources[src],
-                                        binding["measure"],
-                                        self.pin,
-                                        delivery_intent.DATA_REVISION,
-                                        encode([self.user, sources[src]]).decode(),
-                                    ),
-                                ).fetchone()
+                            count = policy and binding["type"] == "integer"
+                            if count:
+                                row = resolve_count(
+                                    self.db,
+                                    self.user,
+                                    sources[src],
+                                    self.pin,
+                                    binding,
+                                    policy,
+                                )
                                 if row:
                                     readings.append(
                                         dict(
                                             id=binding["id"],
                                             label=binding["label"],
                                             source=src,
-                                            version=row[0],
-                                            value=row[1],
+                                            version=row[1],
+                                            value=row[2],
                                             type="integer",
                                             measure=binding["measure"],
-                                            provider="summary",
+                                            provider=row[0],
                                         )
                                     )
                                     continue

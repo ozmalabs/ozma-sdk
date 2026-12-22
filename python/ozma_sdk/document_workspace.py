@@ -164,6 +164,12 @@ def linked_values(plan):
         if type(interval) is not int or not 5000 <= interval <= 300000:
             raise ValueError("Unsupported refresh interval")
         expected.update(when="visible", intervalMs=interval, onFailure="clear")
+    if (
+        policy
+        and policy.get("notifyOnSave") == "same-origin"
+        and expected["when"] == "visible"
+    ):
+        expected["notifyOnSave"] = "same-origin"
     if policy != expected:
         raise ValueError("Unsupported linked value policy")
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)

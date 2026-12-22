@@ -30,7 +30,23 @@ def test_workspace_bindings():
     assert reordered["application"]["revision"] != parent["application"]["revision"]
     first = PROJECT["surfaces"][0]
     binding = PROJECT["bindings"][0]
-    snapshot = {k: v for k, v in PROJECT.items() if k != "refreshMs"}
+    for invalid in [
+        dict(providers=[]),
+        dict(providers=["worker", "worker"]),
+        dict(providers=["remote"]),
+        dict(maxCollectionBytes=True),
+        dict(maxCollectionBytes=-1),
+        dict(freshness="stale"),
+    ]:
+        with pytest.raises(ValueError):
+            compose_workspace(
+                dict(PROJECT, countPolicy={**PROJECT["countPolicy"], **invalid})
+            )
+    with pytest.raises(ValueError):
+        compose_workspace(dict(PROJECT, notifyOnSave="public"))
+    snapshot = {
+        k: v for k, v in PROJECT.items() if k not in ("refreshMs", "notifyOnSave")
+    }
     prior, _ = compose_workspace(snapshot)
     assert prior["application"]["revision"] != parent["application"]["revision"]
     assert prior["intent"]["extensions"]["org.ozma.workspace-cell/1"]["when"] == "open"
@@ -118,7 +134,7 @@ def test_workspace_provider_revision():
     parent, _ = compose_workspace(PROJECT)
     assert parent["composition"]["dataRevision"] == DATA_REVISION
     legacy = {
-        k: v for k, v in PROJECT.items() if k not in ("dataContract", "countProviders")
+        k: v for k, v in PROJECT.items() if k not in ("dataContract", "countPolicy")
     }
     objects = PROJECT["bindings"][-1]
     for invalid in (
@@ -239,7 +255,7 @@ def test_collection_only_workspace(tmp_path, native):
     root = tmp_path / "host"
     init(root, 10)
     image = tmp_path / "work.ozro"
-    source = {k: v for k, v in PROJECT.items() if k != "countProviders"}
+    source = {k: v for k, v in PROJECT.items() if k != "countPolicy"}
     pin = bundle(image, [source])["pin"]
     admit(
         root, image, pin, ["project"], ["alice"], capabilities=["workspace", "document"]
@@ -264,6 +280,69 @@ def test_collection_only_workspace(tmp_path, native):
         assert not db.execute(
             "SELECT 1 FROM sqlite_master WHERE name LIKE 'count_%'"
         ).fetchone()
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_worker_budget_and_revocation(tmp_path, native):
+    root = tmp_path / "host"
+    init(root, 10)
+    image = tmp_path / "worker.ozro"
+    policy = dict(
+        PROJECT["countPolicy"], providers=["worker", "collection"], maxCollectionBytes=0
+    )
+    pin = bundle(image, [dict(PROJECT, countPolicy=policy)])["pin"]
+    admit(
+        root, image, pin, ["project"], ["alice"], capabilities=["workspace", "document"]
+    )
+    command = [
+        sys.executable,
+        "-m",
+        "ozma_sdk.workspace_worker",
+        root,
+        "--user",
+        "alice",
+        "--workspace",
+        "project",
+        "--binding-id",
+        "slides",
+    ]
+    with serve(root, native) as host:
+        path = "/plan?app=project&surface=overview&view=readings&since="
+        source = call(host, "/plan?app=project&surface=briefing", "alice")
+        payload = dict(
+            principal="alice",
+            revision=source["revision"],
+            version=0,
+            value=json.dumps({"files": [dict(name="Deck", data={"slides": [{}, {}]})]}),
+        )
+        state = "/state/" + source["app"]["id"]
+        call(host, state, "alice", "PUT", payload)
+        before = call(host, path + "initial", "alice")
+        assert (
+            before["readings"][1]["provider"] == "unavailable"
+            and before["readings"][1]["value"] is None
+        )
+        assert json.loads(subprocess.check_output(command)) == {"version": 1}
+        result = call(host, path + before["cursor"], "alice")
+        assert (
+            result["readings"][1]["provider"] == "worker"
+            and result["readings"][1]["value"] == 2
+        )
+        assert call(host, path + result["cursor"], "alice", expected=204) == b""
+        call(
+            host, state, "alice", "PUT", dict(payload, version=1, value='{"files":[]}')
+        )
+        assert (
+            call(host, path + result["cursor"], "alice")["readings"][1]["provider"]
+            == "unavailable"
+        )
+        with sqlite3.connect(root / "host.sqlite") as db:
+            db.execute(
+                "DELETE FROM grants WHERE name=? AND app=?",
+                ("alice", source["app"]["id"]),
+            )
+        assert subprocess.run(command, capture_output=True).returncode != 0
+        assert len(call(host, path + "initial", "alice")["readings"]) == 1
 
 
 def test_reading_cursor_survives_host_switch(tmp_path):
