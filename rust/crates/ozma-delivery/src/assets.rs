@@ -21,6 +21,7 @@ const STYLES: &[&str] = &[
     "live.css",
     "boards.css",
     "ozagia.css",
+    "admin.css",
 ];
 const SCRIPTS: &[&str] = &[
     "offline.js",
@@ -37,6 +38,7 @@ const SCRIPTS: &[&str] = &[
     "projections.js",
     "office.js",
     "ozagia.js",
+    "admin.js",
     "suite.js",
 ];
 
@@ -57,6 +59,7 @@ fn registry() -> &'static HashMap<String, (&'static str, Vec<u8>)> {
         let mut scripts = String::new();
         for &name in STYLES.iter().chain(SCRIPTS) {
             let body: &'static [u8] = match name {
+                "admin.js" => embedded!("admin.js"), "admin.css" => embedded!("admin.css"),
                 "suite.css" => embedded!("suite.css"), "forms.css" => embedded!("forms.css"),
                 "office.css" => embedded!("office.css"), "sheets.css" => embedded!("sheets.css"),
                 "design.css" => embedded!("design.css"), "draw.css" => embedded!("draw.css"),

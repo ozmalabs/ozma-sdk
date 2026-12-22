@@ -48,6 +48,7 @@ KINDS = (
     "canvas",
     "draw",
     "ozagia",
+    "admin",
 )
 SCHEMA = "org.ozma.delivery/1"
 MAX = 65536
@@ -826,6 +827,7 @@ class Host(ThreadingHTTPServer):
                 "live.css",
                 "boards.css",
                 "ozagia.css",
+                "admin.css",
             )
         )
         scripts = "".join(
@@ -845,6 +847,7 @@ class Host(ThreadingHTTPServer):
                 "projections.js",
                 "office.js",
                 "ozagia.js",
+                "admin.js",
                 "suite.js",
             )
         )
@@ -876,7 +879,7 @@ class Host(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True, dest="action")
-    for task in ("init", "serve", "admit", "revoke", "bundle", "projection-policy"):
+    for task in ("init", "serve", "admit", "revoke", "bundle", "projection-policy", "admin-policy"):
         p = sub.add_parser(task)
         p.add_argument("root", type=Path)
         if task == "init":
@@ -896,6 +899,11 @@ def main():
             p.add_argument("--user", required=True)
             p.add_argument("--edit", action="store_true")
             p.add_argument("--control", action="store_true")
+        elif task == "admin-policy":
+            p.add_argument("--user", required=True)
+            p.add_argument("--queue", action="store_true")
+            p.add_argument("--schedule", action="store_true")
+            p.add_argument("--reconcile", action="store_true")
         else:
             p.add_argument("image", type=Path)
             p.add_argument("--pin", required=True)
@@ -925,6 +933,79 @@ def main():
             db.execute(
                 "INSERT INTO live_policy VALUES(?,1,?,?) ON CONFLICT(name) DO UPDATE SET generation=generation+1,edit=excluded.edit,control=excluded.control",
                 (a.user, int(a.edit), int(a.control)),
+            )
+            db.commit()
+    elif a.action == "admin-policy":
+        from .ozmaqueue_schedule import OzmaQueueSchedule
+        from .ozmaqueue_actions import OzmaQueueActions
+
+        queue = OzmaQueue(a.root / "host.sqlite")
+        OzmaQueueSchedule(queue)
+        OzmaQueueActions(queue)
+        with closing(connect(a.root)) as db:
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS admin_policy(
+                    name TEXT PRIMARY KEY,pin TEXT NOT NULL,queue INTEGER NOT NULL,
+                    schedule INTEGER NOT NULL,reconcile INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS admin_log(
+                    seq INTEGER PRIMARY KEY,actor TEXT,operation TEXT,target TEXT,at INTEGER
+                );
+                CREATE TRIGGER IF NOT EXISTS admin_grant_policy_cleanup_insert
+                AFTER INSERT ON grants BEGIN
+                    DELETE FROM admin_policy WHERE name=NEW.name AND (
+                        NEW.app='admin' OR NOT EXISTS (
+                            SELECT 1 FROM grants g JOIN apps a ON a.id=g.app
+                            WHERE g.name=NEW.name AND a.id='admin'
+                              AND g.capability='admin' AND a.kind='admin'
+                        )
+                    );
+                END;
+                CREATE TRIGGER IF NOT EXISTS admin_grant_policy_cleanup_update
+                AFTER UPDATE ON grants BEGIN
+                    DELETE FROM admin_policy WHERE name IN (OLD.name,NEW.name) AND (
+                        OLD.app='admin' OR NEW.app='admin' OR NOT EXISTS (
+                            SELECT 1 FROM grants g JOIN apps a ON a.id=g.app
+                            WHERE g.name=admin_policy.name AND a.id='admin'
+                              AND g.capability='admin' AND a.kind='admin'
+                        )
+                    );
+                END;
+                CREATE TRIGGER IF NOT EXISTS admin_grant_policy_cleanup_delete
+                AFTER DELETE ON grants WHEN OLD.app='admin' BEGIN
+                    DELETE FROM admin_policy WHERE name=OLD.name;
+                END;
+                CREATE TRIGGER IF NOT EXISTS admin_app_policy_cleanup_insert
+                AFTER INSERT ON apps WHEN NEW.id='admin' BEGIN
+                    DELETE FROM admin_policy;
+                END;
+                CREATE TRIGGER IF NOT EXISTS admin_app_policy_cleanup_update
+                AFTER UPDATE ON apps WHEN OLD.id='admin' OR NEW.id='admin' BEGIN
+                    DELETE FROM admin_policy;
+                END;
+                CREATE TRIGGER IF NOT EXISTS admin_app_policy_cleanup_delete
+                AFTER DELETE ON apps WHEN OLD.id='admin' BEGIN
+                    DELETE FROM admin_policy;
+                END;
+                """
+            )
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT a.pin FROM grants g JOIN apps a ON a.id=g.app "
+                "WHERE g.name=? AND a.id='admin' AND g.capability='admin' AND a.kind='admin'",
+                (a.user,),
+            ).fetchone()
+            if a.user == "guest" or not row:
+                db.rollback()
+                parser.error("user must have admin capability")
+            db.execute(
+                "INSERT OR REPLACE INTO admin_policy VALUES(?,?,?,?,?)",
+                (a.user, row[0], int(a.queue), int(a.schedule), int(a.reconcile)),
+            )
+            db.execute(
+                "INSERT INTO admin_log(actor,operation,target,at) VALUES(?,?,?,?)",
+                ("local", "config", a.user, int(time.time())),
             )
             db.commit()
     elif a.action == "revoke":

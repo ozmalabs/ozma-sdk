@@ -169,7 +169,7 @@ pub fn dispatch(
     if method != "POST" {
         return Ok(fail(403));
     }
-    if op != "invoke" || kind != "draw" || appid != "draw" {
+    if op != "invoke" || kind != appid || !matches!(appid, "draw" | "admin") {
         return Ok(fail(403));
     }
     if body.len() > 131_072 {
@@ -202,6 +202,10 @@ pub fn dispatch(
         return Ok(fail(409));
     }
     let operation = obj["operation"].as_str().unwrap();
+    if appid == "admin" {
+        return crate::admin::invoke(db, user, &pin, operation, &obj["args"])
+            .map(|v| json_reply(200, v));
+    }
     if !["live", "edit", "control"].contains(&operation) {
         return Ok(fail(404));
     }

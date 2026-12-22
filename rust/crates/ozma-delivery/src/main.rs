@@ -1,3 +1,5 @@
+mod admin;
+mod admin_view;
 mod api;
 mod assets;
 mod pack;
