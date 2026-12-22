@@ -65,8 +65,9 @@ independent owner isolation and expired attempt reconciliation.
 `test_worker_access.py` covers named HTTP workers, revocation and claim
 ownership across delivery hosts. `test_remote_maintenance.py` exercises the
 native client against both hosts, including private state, dropped replies,
-replay and uncertain-claim blocking. Automatic recovery of an unidentified
-claim requires an owner-side request identity and remains open. Timer-driven
+replay and uncertain-claim blocking. `test_worker_recovery.py` verifies
+sequenced lease recovery and all three outcome receipts across both owners.
+Legacy claims without a saved request identity require manual reconciliation. Timer-driven
 incidents, external dispatch, raw history queries and trends remain open.
 Timed quantities enforce declared age and quality
 at lookup, expire in open views and recover on refresh. Verified sensor provenance,

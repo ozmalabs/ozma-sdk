@@ -256,6 +256,24 @@ retry replaces the association. Scope withdrawal invalidates credentials;
 credential loss never implicitly retries an operation. Listing and unknown
 outcome resolution remain local. See the [worker protocol](../../../docs/delivery-ui.md#delegate-maintenance-to-a-named-worker).
 
+For recoverable claims, submit exactly `sequence` (integer 1 through 2^53−1)
+and `token` (32 fresh random bytes encoded as 43 unpadded base64url characters).
+Persist both privately before transmission. The token becomes the lease secret;
+the owner stores only its digest. Sequence numbers start at one per credential
+issuance and advance by one, including empty polls. A matching repeat MUST
+return the original still-active lease or the original empty result. A stale
+sequence, conflicting secret, skipped sequence, expired replay or advance
+while the previous lease is running MUST fail with 409. No replay can renew
+the lease. Legacy `{}` claims retain their earlier behavior.
+
+Record the latest decision and its finish receipt atomically with their
+respective queue transitions. Recheck live authority on every request. Until
+the next sequenced claim, the same credential, pin, job, token and outcome
+MUST replay the saved receipt without changing work, including a retry since
+claimed by another worker. Conflicting outcomes MUST fail. Retain at most one
+recovery record per credential and remove it on credential deletion. This
+protocol does not establish whether an external operation actually occurred.
+
 ## 3. Contract surface
 
 Register exact declarations in existing Contract IR. A conforming binding MUST provide authorised description, intent admission, at least one data operation, cancellation and terminal status. It MAY inline admission and release for a single operation. Persistent relationships additionally implement renew and close. Discovery can be local or through Fabric; knowing an identifier is sufficient to request resolution. No operation is implicitly granted by another.

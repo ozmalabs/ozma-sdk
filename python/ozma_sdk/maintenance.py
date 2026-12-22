@@ -81,12 +81,24 @@ def claim(root, principal, workspace, binding):
     return _claim((root, principal, workspace, binding))
 
 
-def _claim(scope, remote=None):
+def _claim(scope, remote=None, sequence=None, token=None):
     with _transaction(*scope, remote=remote) as (db, key, policy, now):
+        if sequence is not None:
+            digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+            replay, lease = _recover_claim(
+                db, key, remote["handle"], sequence, token, digest
+            )
+            if replay:
+                return lease
         row = db.execute(
             f"SELECT id,attempt FROM maintenance_jobs WHERE {_KEY} AND state='pending' AND available<=? ORDER BY available,id LIMIT 1",
             (*key, now),
         ).fetchone()
+        if sequence is not None:
+            db.execute(
+                "INSERT OR REPLACE INTO worker_recovery(handle,sequence,digest,job) VALUES(?,?,?,?)",
+                (remote["handle"], sequence, digest, row["id"] if row else None),
+            )
         if row is None:
             return None
         if remote is not None:
@@ -101,8 +113,9 @@ def _claim(scope, remote=None):
             db.execute(
                 f"DELETE FROM worker_leases WHERE {_KEY} AND id=?", (*key, row["id"])
             )
-        token = secrets.token_urlsafe(32)
-        digest = hashlib.sha256(token.encode()).hexdigest()
+        if sequence is None:
+            token = secrets.token_urlsafe(32)
+            digest = hashlib.sha256(token.encode()).hexdigest()
         deadline = now + policy["lease_ms"]
         db.execute(
             f"UPDATE maintenance_jobs SET state='running',attempt=attempt+1,token=?,deadline=? WHERE {_KEY} AND id=?",
@@ -115,6 +128,33 @@ def _claim(scope, remote=None):
             deadline=deadline,
             attempt=row["attempt"] + 1,
         )
+
+
+def _recover_claim(db, key, handle, sequence, token, digest):
+    """Return (replayed, lease); an empty poll is also a committed result."""
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='worker_recovery'"
+    ).fetchone():
+        raise PermissionError("sequenced worker recovery is not configured")
+    saved = db.execute(
+        "SELECT sequence,digest,job FROM worker_recovery WHERE handle=?", (handle,)
+    ).fetchone()
+    last = saved["sequence"] if saved else 0
+    replay = sequence == last
+    if sequence not in (last, last + 1) or (
+        saved and secrets.compare_digest(saved["digest"], digest) != replay
+    ):
+        raise ValueError("conflicting claim")
+    if not saved or saved["job"] is None:
+        return replay, None
+    live = db.execute(
+        f"""SELECT id,pin,deadline,attempt FROM maintenance_jobs JOIN worker_leases
+        USING(name,workspace,binding,pin,id) WHERE {_KEY} AND id=? AND state='running' AND token=? AND handle=?""",
+        (*key, saved["job"], saved["digest"], handle),
+    ).fetchone()
+    if bool(live) != replay:
+        raise ValueError("lease conflict")
+    return replay, dict(live, token=token) if live else None
 
 
 def _record(scope, pin, ident, outcome, digest, remote=None):
@@ -131,6 +171,21 @@ def _record(scope, pin, ident, outcome, digest, remote=None):
             raise PermissionError("stale pin")
         target = (*key, ident)
         where = _KEY + " AND id=?"
+        recovery = None
+        if (
+            remote is not None
+            and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='worker_recovery'"
+            ).fetchone()
+        ):
+            recovery = db.execute(
+                "SELECT outcome,receipt FROM worker_recovery WHERE handle=? AND job=? AND digest=?",
+                (remote["handle"], ident, digest),
+            ).fetchone()
+            if recovery is not None and recovery["receipt"] is not None:
+                if recovery["outcome"] != outcome:
+                    raise ValueError("conflicting finish outcome")
+                return json.loads(recovery["receipt"])
         if (
             remote is not None
             and not db.execute(
@@ -184,11 +239,18 @@ def _record(scope, pin, ident, outcome, digest, remote=None):
                 *target,
             ),
         )
-        return dict(
+        result = dict(
             db.execute(
                 f"SELECT {_FIELDS} FROM maintenance_jobs WHERE {where}", target
             ).fetchone()
         )
+        if remote is not None and recovery is not None:
+            receipt = json.dumps(result, separators=(",", ":"))
+            db.execute(
+                "UPDATE worker_recovery SET outcome=?,receipt=? WHERE handle=? AND job=? AND digest=?",
+                (outcome, receipt, remote["handle"], ident, digest),
+            )
+        return result
 
 
 def finish(root, principal, workspace, binding, pin, ident, token, outcome):
@@ -214,7 +276,19 @@ def delegated(root, secret, command, data):
     remote = {"digest": hashlib.sha256(secret.encode()).hexdigest()}
     scope = (root, None, None, None)
     if command == "claim":
-        if data != {}:
+        sequenced = (
+            isinstance(data, dict)
+            and set(data) == {"sequence", "token"}
+            and type(data["sequence"]) is int
+            and 1 <= data["sequence"] <= 2**53 - 1
+            and isinstance(data["token"], str)
+            and len(data["token"]) == 43
+            and all(
+                c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+                for c in data["token"]
+            )
+        )
+        if data != {} and not sequenced:
             raise PublicationError(400)
     elif (
         command != "finish"
@@ -230,7 +304,11 @@ def delegated(root, secret, command, data):
         raise PublicationError(400)
     try:
         if command == "claim":
-            result = _claim(scope, remote)
+            result = (
+                _claim(scope, remote, data["sequence"], data["token"])
+                if data != {}
+                else _claim(scope, remote)
+            )
         else:
             result = _record(
                 scope,

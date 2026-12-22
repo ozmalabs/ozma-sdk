@@ -38,7 +38,7 @@ pub fn execute(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
-    run(tx, scope, command, target, token, None)
+    run(tx, scope, command, target, token, None, None)
 }
 
 pub fn delegated(
@@ -48,8 +48,30 @@ pub fn delegated(
     body: &[u8],
 ) -> Result<crate::api::Reply, u16> {
     let input: Value = serde_json::from_slice(body).map_err(|_| 400u16)?;
-    let (command, target, token) = if path == "/maintenance/claim" && input == json!({}) {
-        ("claim", None, None)
+    let mut sequence = None;
+    let (command, target, token) = if path == "/maintenance/claim" {
+        if input == json!({}) {
+            ("claim", None, None)
+        } else {
+            if input.as_object().map(|v| v.len()) != Some(2) {
+                return Err(400);
+            }
+            sequence = Some(
+                input["sequence"]
+                    .as_u64()
+                    .filter(|n| *n > 0 && *n < 1 << 53)
+                    .ok_or(400u16)?,
+            );
+            let secret = input["token"]
+                .as_str()
+                .filter(|s| {
+                    s.len() == 43
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                })
+                .ok_or(400u16)?;
+            ("claim", None, Some(secret))
+        }
     } else if path == "/maintenance/finish" && input.as_object().is_some_and(|v| v.len() == 4) {
         let id = input["id"]
             .as_u64()
@@ -77,6 +99,13 @@ pub fn delegated(
     let (user,app,binding,handle,worker):(String,String,String,String,String)=tx.query_row(
         "SELECT name,workspace,binding,handle,worker FROM worker_credentials JOIN maintenance_allowed USING(name,workspace,pin,binding) WHERE digest=? AND expires>unixepoch()",
         [digest],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(|_|403u16)?;
+    if sequence.is_some()
+        && !tx
+            .table_exists(None, "worker_recovery")
+            .map_err(|_| 503u16)?
+    {
+        return Err(403);
+    }
     let mut result = run(
         tx,
         [&user, &app, &binding],
@@ -84,6 +113,7 @@ pub fn delegated(
         target,
         token,
         Some((&handle, &worker)),
+        sequence,
     )
     .map_err(|e| match e.as_str() {
         "maintenance database unavailable" | "random source unavailable" | "invalid clock" => {
@@ -106,6 +136,7 @@ fn run(
     target: Option<(&str, u64, &str)>,
     token: Option<&str>,
     remote: Option<(&str, &str)>,
+    sequence: Option<u64>,
 ) -> Result<Value, String> {
     let view = if command == "jobs" {
         "maintenance_scope JOIN maintenance_limits USING(workspace,pin,binding)"
@@ -122,6 +153,65 @@ fn run(
         .map_err(|_| "invalid clock")?
         .as_millis() as u64;
     tx.execute(&format!("UPDATE maintenance_jobs SET state='unknown',token=NULL,deadline=NULL WHERE {KEY} AND state='running' AND deadline<=?5"),(name,app,binding,&pin,now)).map_err(storage)?;
+    // One recovery record per credential. Reconstruct a live lease from the
+    // supplied secret only after matching its digest and original assignment.
+    let mut recovery = None;
+    if let (Some((handle, _)), Some(secret)) = (remote, token) {
+        if tx.table_exists(None, "worker_recovery").map_err(storage)? {
+            let digest = format!("{:x}", Sha256::digest(secret.as_bytes()));
+            let previous=tx.query_row("SELECT sequence,digest,job,outcome,receipt FROM worker_recovery WHERE handle=?",[handle],|r|Ok((r.get::<_,u64>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<u64>>(2)?,r.get::<_,Option<String>>(3)?,r.get::<_,Option<String>>(4)?))).optional().map_err(storage)?;
+            if let Some(seq) = sequence {
+                let last = previous.as_ref().map_or(0, |p| p.0);
+                if seq != last && seq != last + 1 {
+                    return Err("invalid sequence".into());
+                }
+                if let Some((_, stored, id, _, _)) = previous {
+                    let same = bool::from(stored.as_bytes().ct_eq(digest.as_bytes()));
+                    if same != (seq == last) {
+                        return Err("conflicting claim".into());
+                    }
+                    if let Some(id) = id {
+                        let live=tx.query_row(&format!("SELECT attempt,deadline FROM maintenance_jobs JOIN worker_leases USING(name,workspace,binding,pin,id) WHERE {KEY} AND id=?5 AND handle=?6 AND token=?7 AND state='running'"),(name,app,binding,&pin,id,handle,stored),|r|Ok((r.get::<_,u64>(0)?,r.get::<_,u64>(1)?))).optional().map_err(storage)?;
+                        if let Some((attempt, deadline)) = live {
+                            if !same {
+                                return Err("outstanding lease".into());
+                            }
+                            tx.commit().map_err(storage)?;
+                            return Ok(
+                                json!({"pin":pin,"id":id,"token":secret,"attempt":attempt,"deadline":deadline}),
+                            );
+                        }
+                        if same {
+                            return Err("lease no longer active".into());
+                        }
+                    } else if same {
+                        tx.commit().map_err(storage)?;
+                        return Ok(Value::Null);
+                    }
+                }
+                recovery = Some((handle, digest));
+            } else if let (
+                Some((_, stored, Some(job), saved, receipt)),
+                Some((expected, id, outcome)),
+            ) = (previous, target)
+            {
+                if job == id
+                    && expected == pin
+                    && bool::from(stored.as_bytes().ct_eq(digest.as_bytes()))
+                {
+                    if let Some(raw) = receipt {
+                        if saved.as_deref() != Some(outcome) {
+                            return Err("conflicting outcome".into());
+                        }
+                        tx.commit().map_err(storage)?;
+                        return serde_json::from_str(&raw)
+                            .map_err(|_| "maintenance database unavailable".into());
+                    }
+                    recovery = Some((handle, digest));
+                }
+            }
+        }
+    }
     let result = match command {
         "jobs" => {
             let mut stmt = tx
@@ -149,9 +239,13 @@ fn run(
                     )
                     .map_err(storage)?;
                 }
-                let mut bytes = [0u8; 32];
-                getrandom::getrandom(&mut bytes).map_err(|_| "random source unavailable")?;
-                let secret = URL_SAFE_NO_PAD.encode(bytes);
+                let secret = if let Some(s) = token {
+                    s.to_owned()
+                } else {
+                    let mut bytes = [0u8; 32];
+                    getrandom::getrandom(&mut bytes).map_err(|_| "random source unavailable")?;
+                    URL_SAFE_NO_PAD.encode(bytes)
+                };
                 let digest = format!("{:x}", Sha256::digest(secret.as_bytes()));
                 let deadline = now + lease;
                 tx.execute(&format!("UPDATE maintenance_jobs SET state='running',attempt=attempt+1,token=?6,deadline=?7 WHERE {KEY} AND id=?5"),(name,app,binding,&pin,id,digest,deadline)).map_err(storage)?;
@@ -240,6 +334,17 @@ fn run(
         }
         _ => return Err("unknown command".into()),
     };
+    if let Some((handle, digest)) = recovery {
+        if let Some(seq) = sequence {
+            tx.execute("INSERT OR REPLACE INTO worker_recovery(handle,sequence,digest,job) VALUES(?,?,?,?)",(handle,seq,digest,result["id"].as_u64())).map_err(storage)?;
+        } else if let Some((_, _, outcome)) = target {
+            tx.execute(
+                "UPDATE worker_recovery SET outcome=?,receipt=? WHERE handle=?",
+                (outcome, result.to_string(), handle),
+            )
+            .map_err(storage)?;
+        }
+    }
     tx.commit().map_err(storage)?;
     Ok(result)
 }

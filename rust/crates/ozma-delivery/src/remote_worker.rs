@@ -1,6 +1,7 @@
 //! One private durable slot per remote worker. Persist intent before sending:
 //! an ambiguous claim must never silently reserve a second job.
 use crate::worker_transport::{post, validate_origin};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -105,7 +106,7 @@ fn now() -> u64 {
 
 pub fn run(args: &[String]) -> Result<Value, String> {
     if !matches!(args.len(), 11 | 12) {
-        return Err("remote-maintenance --origin URL --credential FILE --state DIR --worker ID --pin PIN claim|status|finish OUTCOME".into());
+        return Err("remote-maintenance --origin URL --credential FILE --state DIR --worker ID --pin PIN claim|recover|status|finish OUTCOME".into());
     }
     let opts: HashMap<_, _> = args[..10]
         .as_chunks::<2>()
@@ -134,7 +135,7 @@ pub fn run(args: &[String]) -> Result<Value, String> {
     let outcome = args.get(11).map(String::as_str);
     if !matches!(
         (command, outcome),
-        ("claim" | "status", None) | ("finish", Some("retry" | "failed" | "completed"))
+        ("claim" | "recover" | "status", None) | ("finish", Some("retry" | "failed" | "completed"))
     ) {
         return Err("invalid command or outcome".into());
     }
@@ -177,16 +178,38 @@ pub fn run(args: &[String]) -> Result<Value, String> {
             public(&state)
         });
     }
-    if command == "claim" {
-        match phase {
-            "claimed" => return Ok(public(&state)),
-            "idle" | "completed" | "failed" | "pending" => (),
-            _ => return Err("unconfirmed operation; reconcile before claiming".into()),
+    if matches!(command, "claim" | "recover") {
+        const MAX_SEQUENCE: u64 = (1 << 53) - 1;
+        if command == "claim" {
+            match phase {
+                "claimed" => return Ok(public(&state)),
+                "idle" | "completed" | "failed" | "pending" => (),
+                _ => return Err("unconfirmed operation; reconcile before claiming".into()),
+            }
+            let last = state
+                .get("sequence")
+                .map_or(Some(0), Value::as_u64)
+                .filter(|v| *v < MAX_SEQUENCE)
+                .ok_or("invalid sequence")?;
+            let mut bytes = [0u8; 32];
+            getrandom::getrandom(&mut bytes).map_err(|_| "random source unavailable")?;
+            state = scope.clone();
+            state["phase"] = json!("claiming");
+            state["sequence"] = json!(last + 1);
+            state["token"] = json!(URL_SAFE_NO_PAD.encode(bytes));
+            save(&dir, &path, &state)?;
+        } else if phase != "claiming"
+            || !state["sequence"]
+                .as_u64()
+                .is_some_and(|n| (1..=MAX_SEQUENCE).contains(&n))
+            || !state["token"].as_str().is_some_and(valid_secret)
+        {
+            return Err("no recoverable claim; inspect owner before continuing".into());
         }
-        let mut intent = scope.clone();
-        intent["phase"] = json!("claiming");
-        save(&dir, &path, &intent)?;
-        let Some(lease) = post(origin, secret, "claim", &json!({}))? else {
+        let request = json!({"sequence":state["sequence"],"token":state["token"]});
+        let Some(lease) = post(origin, secret, "claim", &request)? else {
+            state = scope;
+            state["sequence"] = request["sequence"].clone();
             save(&dir, &path, &state)?;
             return Ok(Value::Null);
         };
@@ -199,12 +222,11 @@ pub fn run(args: &[String]) -> Result<Value, String> {
             || !lease["attempt"]
                 .as_u64()
                 .is_some_and(|a| (1..=10).contains(&a))
-            || !lease["token"].as_str().is_some_and(valid_secret)
+            || lease["token"] != request["token"]
             || lease["deadline"].as_u64().unwrap_or_default() <= now()
         {
             return Err("unexpected lease; reconcile with owner".into());
         }
-        state = scope;
         state["phase"] = json!("claimed");
         for k in ["id", "attempt", "deadline", "token"] {
             state[k] = lease[k].clone()

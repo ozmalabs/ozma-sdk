@@ -9,10 +9,15 @@ import secrets
 
 
 def _configure(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS worker_recovery(
+        handle TEXT PRIMARY KEY, sequence INTEGER NOT NULL, digest TEXT NOT NULL,
+        job INTEGER, outcome TEXT, receipt TEXT) WITHOUT ROWID""")
     db.execute("""CREATE TABLE IF NOT EXISTS worker_credentials(
       name TEXT,workspace TEXT,pin TEXT,binding TEXT,worker TEXT,handle TEXT UNIQUE,
       digest TEXT UNIQUE,expires INTEGER,
       PRIMARY KEY(name,workspace,pin,binding,worker)) WITHOUT ROWID""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS prune_worker_recovery AFTER DELETE ON worker_credentials BEGIN
+        DELETE FROM worker_recovery WHERE handle=OLD.handle; END""")
     db.execute("""CREATE TABLE IF NOT EXISTS worker_leases(
       name TEXT,workspace TEXT,pin TEXT,binding TEXT,id INTEGER,handle TEXT,worker TEXT,
       PRIMARY KEY(name,workspace,pin,binding,id)) WITHOUT ROWID""")

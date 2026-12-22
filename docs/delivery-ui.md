@@ -768,15 +768,16 @@ Use `Authorization: Bearer <secret>`, `Content-Type: application/json`,
 `X-Ozma-Action: 1` and a fixed content length of 1–1024 bytes. Use these
 exact POST paths without query parameters:
 
-* `/maintenance/claim` accepts `{}`. A 200 reply contains `worker`, `pin`,
+* `/maintenance/claim` accepts a sequenced request as described below, or
+  `{}` for legacy clients. A 200 reply contains `worker`, `pin`,
   `id`, `attempt`, `deadline` and a private `token`. A 204 has no body.
-  Claiming again can reserve a different job. A lost claim expires into
-  `unknown`; do not assume another claim retrieves it.
+  A repeated legacy `{}` can reserve another job. Lost legacy claims require
+  owner reconciliation after expiry.
 * `/maintenance/finish` accepts exactly `pin`, integer `id`, `token` from
   the lease and `outcome` (`completed`, `failed` or `retry`). Use the same
   bearer credential that claimed the job. A 200 receipt includes the worker
-  ID and job fields without the lease token. A repeated matching completion
-  returns the retained receipt. A 409 signals stale or mismatched work; stop
+  ID and job fields without the lease token. A matching sequenced finish
+  returns the retained receipt for any of the three outcomes. A 409 signals stale or mismatched work; stop
   and reconcile locally. A 403 requires checking the credential and authority.
 
 The worker cannot list jobs, resolve unknown outcomes, publish samples, read
@@ -792,6 +793,30 @@ its deadline, then requires local reconciliation. Removing the response grant
 invalidates its worker credentials even if the grant is later restored.
 The service authenticates possession of the bearer secret. It does not attest
 to a device or independently verify the reported operation.
+
+### Recover a delegated operation
+
+Upgrade the owner, then issue a worker credential with the updated provisioning
+tool before using the new native client. Issuance installs the bounded recovery
+table. Finish outstanding legacy work before rotating credentials. Use one
+credential per execution slot and keep the same state directory across restarts.
+The client never falls back to a legacy claim after a rejection.
+
+The native client persists a monotonically increasing `sequence` and a fresh
+private `token` before each claim. The initial sequence is 1. A repeated POST
+with the same pair retrieves the original live lease without extending its
+deadline or incrementing its attempt. An empty poll also consumes a sequence:
+repeating it returns 204 even if new work has arrived. The owner retains only
+the latest sequenced decision and finish receipt per credential. A new poll
+replaces that record. Never mix legacy and sequenced calls on a credential.
+
+If a claim reply is lost, run `remote_worker recover` using the function below.
+It resends the saved pair. If the first request never reached the owner, this
+can acquire the first lease for that request. If the lease has expired, stop
+and inspect the owner. `recover` cannot recover legacy journals lacking the
+original pair. A matching `finish` replay returns the historical receipt even
+if a different worker has since claimed the retry. This receipt describes the
+original transition, not the current job state.
 
 ### Run the native client on a separate worker
 
@@ -832,10 +857,10 @@ an archive. It is bound to origin, credential, worker ID and package pin.
 
 | Local status | Recovery procedure |
 |---|---|
-| `claiming` | The owner may have leased work. Further claims are blocked. Check the owner queue and reconcile any expired attempt locally. |
+| `claiming` | Further claims are blocked. Run `remote_worker recover` to repeat the saved request. On conflict inspect the owner queue and reconcile locally. |
 | `claimed` | Check whether work already occurred before continuing. |
 | `expired` | Stop and reconcile at the owner. |
-| `finishing` | Repeat only the same `finish` outcome. A lost completed receipt can be retrieved while retained. A lost retry or failure reply may return 409; inspect the owner before proceeding. |
+| `finishing` | Repeat only the same `finish` outcome. Sequenced claims support `completed`, `retry` and `failed` receipt retrieval while retained. On conflict inspect the owner. |
 | `completed`, `pending`, `failed` | The last reported outcome was confirmed. `pending` means the owner scheduled a retry. |
 
 If the slot cannot be reconciled through `finish`, have the owner verify the

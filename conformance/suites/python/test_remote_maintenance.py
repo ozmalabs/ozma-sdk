@@ -67,6 +67,7 @@ def test_remote_maintenance_lifecycle(native_delivery, tmp_path, native, outcome
         origin = f"http://127.0.0.1:{host.server_port}"
         empty = invoke(native_delivery, origin, credential, state, "claim", pin)
         assert empty is None
+        assert json.loads((state / "worker.json").read_text())["sequence"] == 1
         # A fresh queue cycle provides a job after the initial empty poll.
         publish_cycle(root, binding, publisher, time.time_ns() // 1_000_000)
         lease = invoke(native_delivery, origin, credential, state, "claim", pin)
@@ -75,6 +76,16 @@ def test_remote_maintenance_lifecycle(native_delivery, tmp_path, native, outcome
         assert "token" not in lease
         journal = state / "worker.json"
         assert journal.stat().st_mode & 0o777 == 0o600
+        assert json.loads(journal.read_text())["sequence"] == 2
+        # Simulate process loss after owner commit but before local lease save.
+        interrupted = json.loads(journal.read_text())
+        for field in ("deadline", "attempt", "id"):
+            interrupted.pop(field)
+        interrupted["phase"] = "claiming"
+        journal.write_text(json.dumps(interrupted))
+        assert (
+            invoke(native_delivery, origin, credential, state, "recover", pin) == lease
+        )
         assert secret not in journal.read_text()
         with pytest.raises(subprocess.CalledProcessError):
             invoke(native_delivery, origin, credential, state, "claim", "0" * 64)
@@ -94,6 +105,11 @@ def test_remote_maintenance_lifecycle(native_delivery, tmp_path, native, outcome
         assert (
             invoke(native_delivery, origin, credential, state, "status", pin) == receipt
         )
+        interrupted.pop("sequence")
+        interrupted.pop("token")
+        journal.write_text(json.dumps(interrupted))
+        with pytest.raises(subprocess.CalledProcessError):
+            invoke(native_delivery, origin, credential, state, "recover", pin)
 
 
 def test_remote_maintenance_rejects_bad_permissions_and_origin(
@@ -142,7 +158,8 @@ def test_remote_maintenance_rejects_bad_permissions_and_origin(
 @pytest.mark.parametrize(
     "fault", ["lost-claim", "lost-finish", "redirect", "oversized", "wrong-pin"]
 )
-def test_remote_worker_uncertain_reply(native_delivery, tmp_path, fault):
+@pytest.mark.parametrize("outcome", ["completed", "retry", "failed"])
+def test_remote_worker_uncertain_reply(native_delivery, tmp_path, fault, outcome):
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
     credential = tmp_path / "secret"
@@ -153,9 +170,8 @@ def test_remote_worker_uncertain_reply(native_delivery, tmp_path, fault):
 
     class Owner(BaseHTTPRequestHandler):
         def do_POST(self):
-            requests.append(
-                (self.path, self.rfile.read(int(self.headers["Content-Length"])))
-            )
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            requests.append((self.path, body))
             if (fault == "lost-claim" and len(requests) == 1) or (
                 fault == "lost-finish" and len(requests) == 2
             ):
@@ -167,10 +183,17 @@ def test_remote_worker_uncertain_reply(native_delivery, tmp_path, fault):
                 return
             data = dict(id=3, pin=pin, worker="shift-one", attempt=1)
             if self.path.endswith("claim"):
-                data.update(deadline=time.time_ns() // 1000000 + 30000, token="b" * 43)
+                claim = json.loads(body)
+                assert claim["sequence"] == 1
+                data.update(
+                    deadline=time.time_ns() // 1000000 + 30000, token=claim["token"]
+                )
             else:
                 data.update(
-                    deadline=None, finished=123, available=100, state="completed"
+                    deadline=None,
+                    finished=None if outcome == "retry" else 123,
+                    available=100,
+                    state="pending" if outcome == "retry" else outcome,
                 )
             if fault == "wrong-pin":
                 data["pin"] = "d" * 64
@@ -202,14 +225,31 @@ def test_remote_worker_uncertain_reply(native_delivery, tmp_path, fault):
             if fault == "lost-finish":
                 run("claim")
                 with pytest.raises(subprocess.CalledProcessError):
-                    run("finish", "completed")
+                    run("finish", outcome)
                 assert run("status")["state"] == "finishing"
                 with pytest.raises(subprocess.CalledProcessError):
-                    run("finish", "failed")
+                    run("finish", "completed" if outcome == "failed" else "failed")
                 with pytest.raises(subprocess.CalledProcessError):
                     run("claim")
-                assert run("finish", "completed")["state"] == "completed"
+                assert run("finish", outcome)["state"] == (
+                    "pending" if outcome == "retry" else outcome
+                )
                 assert len(requests) == 3 and requests[1] == requests[2]
+            elif fault == "lost-claim":
+                with pytest.raises(subprocess.CalledProcessError):
+                    run("claim")
+                assert run("status")["state"] == "claiming"
+                claim_request = requests[0]
+                with pytest.raises(subprocess.CalledProcessError):
+                    run("claim")
+                assert len(requests) == 1
+                lease = run("recover")
+                assert lease["id"] == 3
+                assert requests[1] == claim_request
+                assert run("claim") == lease and len(requests) == 2
+                assert run("finish", outcome)["state"] == (
+                    "pending" if outcome == "retry" else outcome
+                )
             else:
                 with pytest.raises(subprocess.CalledProcessError):
                     run("claim")
