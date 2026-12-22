@@ -1,0 +1,23 @@
+[
+  {
+    "schema":"org.ozma.workspace/1", "id":"operations", "title":"Operations",
+    "dataContract":"org.ozma.data.workspace/1", "refreshMs":10000,
+    "surfaces":[
+      {"id":"overview","title":"Overview","role":"rich-text"},
+      {"id":"inventory","title":"Inventory","role":"spreadsheet"}
+    ],
+    "bindings":[{
+      "id":"temperature","label":"Freezer 3","source":"inventory","targets":["overview"],
+      "access":"read","type":"quantity","document":"primary","row":1,"column":1,
+      "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1",
+        "unit":"Cel","scope":"warehouse-7.freezer-3","precision":5,"scale":2,"signed":true,
+        "freshness":"current","provenance":"committed-cell"}
+    },{
+      "id":"stock","label":"Stock","source":"inventory","targets":["overview"],
+      "access":"read","type":"quantity","document":"primary","row":1,"column":2,
+      "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.stock-on-hand/1",
+        "unit":"cases","scope":"warehouse-7.freezer-3","precision":9,"scale":0,"signed":false,
+        "freshness":"current","provenance":"committed-cell"}
+    }]
+  }
+]

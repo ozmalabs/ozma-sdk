@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from .ozmads_quantity import valid_decimal, valid_quantity
 
 DOCUMENTS = frozenset(("writer", "sheets", "slides", "canvas", "draw"))
 COMMANDS = json.loads(
@@ -235,10 +236,10 @@ def compose_workspace(source):
                 raise ValueError("invalid read-only binding")
             fields = b.keys() - {"id", "label", "source", "targets", "access", "type"}
             role = roles[b["source"]]
-            if b["type"] in ("literal-text", "money"):
-                if b["type"] == "money":
-                    if "dataContract" not in source or not valid_budget(b.get("measure")):
-                        raise ValueError("invalid approved budget contract")
+            if b["type"] in ("literal-text", "money", "quantity"):
+                if b["type"] != "literal-text":
+                    if "dataContract" not in source or not valid_measure(b["type"], b.get("measure")):
+                        raise ValueError("invalid decimal measurement contract")
                     fields = fields - {"measure"}
                 if (
                     fields != {"document", "row", "column"}
@@ -422,19 +423,20 @@ def valid_budget(m):
     )
 
 
+def valid_measure(kind, measure):
+    return valid_quantity(measure) if kind == "quantity" else kind == "money" and valid_budget(measure)
+
+
 def valid_amount(value, measure):
     scale = measure["scale"]
-    fraction = rf"\.[0-9]{{{scale}}}" if scale else ""
-    return isinstance(value, str) and bool(
-        re.fullmatch(r"(?:0|[1-9][0-9]{0,17})" + fraction, value)
-    )
+    return valid_decimal(value, precision=measure.get("precision", 18 + scale), scale=scale, signed=measure.get("signed", False))
 
 
 def workspace_snapshot(collection, binding, version):
     """Measure committed documents only, excluding unsaved editor defaults."""
     if binding["type"] == "literal-text":
         return cell_snapshot(collection, binding)
-    if binding["type"] == "money":
+    if binding["type"] in ("money", "quantity"):
         value = cell_snapshot(collection, binding)
         return value if valid_amount(value, binding["measure"]) else None
     if version == 0:

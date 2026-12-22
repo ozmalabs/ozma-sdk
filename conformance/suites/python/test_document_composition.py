@@ -993,7 +993,70 @@ def test_cross_package_measure(tmp_path, native):
             assert not db.execute("SELECT 1 FROM apps WHERE id='studio'").fetchone()
 
 
-def test_budget_schemas():
+@pytest.mark.parametrize("native", [False, True])
+def test_package_defined_energy(tmp_path, native):
+    examples = Path(__file__).resolve().parents[3] / "examples/delivery"
+    app = json.loads((examples / "operations.json").read_text())[0]
+    stock = app["bindings"][1]
+    energy = dict(
+        stock,
+        id="energy",
+        label="Meter",
+        column=3,
+        measure=dict(
+            stock["measure"],
+            quantity="example.meter-total/1",
+            unit="kW.h",
+            precision=38,
+            scale=6,
+        ),
+    )
+    app["bindings"].append(energy)
+    root = tmp_path / "host"
+    image = tmp_path / "energy.ozro"
+    pin = bundle(image, [app])["pin"]
+    init(root, 10)
+    admit(
+        root,
+        image,
+        pin,
+        ["operations"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    with serve(root, native) as host:
+        source = call(host, "/plan?app=operations&surface=inventory", "alice")
+        exact = "9" * 32 + ".000001"
+        for version, (count, amount) in enumerate(
+            [("125", exact), ("-1", "-" + exact), ("1.0", "1" + exact)]
+        ):
+            data = {"cells": [["-18.50", count, amount]]}
+            call(
+                host,
+                "/state/" + source["app"]["id"],
+                "alice",
+                "PUT",
+                dict(
+                    principal="alice",
+                    revision=source["revision"],
+                    version=version,
+                    value=json.dumps(
+                        {"files": [dict(name="Log", slot="primary", data=data)]}
+                    ),
+                ),
+            )
+            readings = call(host, "/plan?app=operations&surface=overview", "alice")[
+                "readings"
+            ]
+            assert readings[2]["measure"] == energy["measure"]
+            assert [r["value"] for r in readings] == [
+                "-18.50",
+                count if version == 0 else None,
+                exact if version == 0 else None,
+            ]
+
+
+def test_decimal_schemas():
     from jsonschema import Draft202012Validator
     from referencing import Registry, Resource
 
@@ -1008,44 +1071,71 @@ def test_budget_schemas():
         (s["$id"], Resource.from_contents(s)) for s in schemas
     )
     validator = Draft202012Validator(schemas[0], registry=registry)
-    for name in ("finance", "funded-project"):
+    for name in ("finance", "funded-project", "operations", "cold-store"):
         app = json.loads((sdk / "examples/delivery" / (name + ".json")).read_text())[0]
         validator.validate(app)
-        app["bindings"][0]["measure"]["scale"] = 5
+        app["bindings"][0]["measure"]["scale"] = 38
         assert not validator.is_valid(app)
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_cross_package_budget(tmp_path, native):
+@pytest.mark.parametrize("quantity", [False, True], ids=["budget", "quantity"])
+def test_cross_package_decimal(tmp_path, native, quantity):
     from ozma_sdk.delivery import stage_provider
     from ozma_sdk.delivery_intent import compose_workspace
     from ozma_sdk.workspace_access import issue, revoke
 
     examples = Path(__file__).resolve().parents[3] / "examples/delivery"
+    names = ("operations", "cold-store") if quantity else ("funded-project", "finance")
     project, finance = [
-        json.loads((examples / (x + ".json")).read_text())[0]
-        for x in ("funded-project", "finance")
+        json.loads((examples / (x + ".json")).read_text())[0] for x in names
     ]
     local, remote = tmp_path / "local", tmp_path / "remote"
     b = finance["bindings"][0]
-    for change in [
-        dict(currency="aud"),
-        dict(scale=True),
-        dict(scale=5),
-        dict(period="2026-Q5"),
-        dict(scope=""),
-        dict(freshness="stale"),
-    ]:
+    invalid = (
+        [
+            dict(quantity="unversioned"),
+            dict(precision=2),
+            dict(precision=39),
+            dict(signed=1),
+            dict(scale=False),
+            dict(unit=""),
+            dict(provenance="sensor"),
+            dict(freshness="stale"),
+        ]
+        if quantity
+        else [
+            dict(currency="aud"),
+            dict(scale=True),
+            dict(scale=5),
+            dict(period="2026-Q5"),
+            dict(scope=""),
+            dict(freshness="stale"),
+        ]
+    )
+    for change in invalid:
         with pytest.raises(ValueError):
             compose_workspace(
                 dict(finance, bindings=[dict(b, measure=dict(b["measure"], **change))])
             )
-    for key, value in [
-        ("currency", "USD"),
-        ("period", "2027-Q1"),
-        ("scope", "other"),
-        ("scale", 3),
-    ]:
+    mismatches = (
+        [
+            ("quantity", "example.air-temperature/2"),
+            ("unit", "K"),
+            ("scope", "other"),
+            ("precision", 6),
+            ("signed", False),
+            ("scale", 3),
+        ]
+        if quantity
+        else [
+            ("currency", "USD"),
+            ("period", "2027-Q1"),
+            ("scope", "other"),
+            ("scale", 3),
+        ]
+    )
+    for key, value in mismatches:
         finance["bindings"].append(
             dict(b, id=key, measure=dict(b["measure"], **{key: value}))
         )
@@ -1068,8 +1158,8 @@ def test_cross_package_budget(tmp_path, native):
 
     pin = install(local, project)
     other = install(remote, finance)
-    stage_provider(local, remote / (other + ".ozro"), other, "finance")
-    handle, token = issue(remote, "alice", "finance", "report", "allocation", 120)
+    stage_provider(local, remote / (other + ".ozro"), other, finance["id"])
+    handle, token = issue(remote, "alice", finance["id"], "report", b["id"], 120)
     secret = tmp_path / "secret"
     secret.touch(mode=0o600)
     secret.write_text(token)
@@ -1078,13 +1168,13 @@ def test_cross_package_budget(tmp_path, native):
 
         def configure(binding):
             provider = dict(
-                workspace="finance", surface="report", binding=binding, pin=other
+                workspace=finance["id"], surface="report", binding=binding, pin=other
             )
             route = dict(
                 principal="alice",
-                workspace="project",
+                workspace=project["id"],
                 surface="overview",
-                binding="budget-total",
+                binding=project["bindings"][0]["id"],
                 pin=pin,
                 provider=provider,
                 origin=f"http://127.0.0.1:{owner.server_port}",
@@ -1113,22 +1203,38 @@ def test_cross_package_budget(tmp_path, native):
                     ).returncode
                     == 2
                 )
-        configure("allocation")
+        configure(b["id"])
         from jsonschema import Draft202012Validator
 
-        offers = call(owner, "/plan?app=finance&surface=report&view=offers", "alice")
+        offers = call(
+            owner, f"/plan?app={finance['id']}&surface=report&view=offers", "alice"
+        )
         schema = (
             examples.parents[1] / "spec/schemas/display/workspace-offers-v1.schema.json"
         )
         Draft202012Validator(json.loads(schema.read_text())).validate(offers)
-        source = call(owner, "/plan?app=finance&surface=ledger", "alice")
+        source = call(
+            owner, f"/plan?app={finance['id']}&surface={b['source']}", "alice"
+        )
         with serve(local, native, workspace_routes=config) as consumer:
-            path = "/plan?app=project&surface=overview&view=readings&binding=budget-total&since="
+            path = f"/plan?app={project['id']}&surface=overview&view=readings&binding={project['bindings'][0]['id']}&since="
             initial = call(consumer, path + "initial", "alice")
             assert initial["readings"][0]["value"] is None
             cursor = initial["cursor"]
-            for version, value in enumerate(
+            values = (
                 [
+                    "-999.99",
+                    "1000.00",
+                    "-0.00",
+                    "01.20",
+                    "+1.00",
+                    "1.234",
+                    "1e3",
+                    "0.00",
+                    "-0.01",
+                ]
+                if quantity
+                else [
                     "9007199254740993.01",
                     "1.2",
                     "1.234",
@@ -1138,7 +1244,8 @@ def test_cross_package_budget(tmp_path, native):
                     "1e3",
                     "0.00",
                 ]
-            ):
+            )
+            for version, value in enumerate(values):
                 data = {"cells": [["private"], ["", value]]}
                 call(
                     owner,
@@ -1157,10 +1264,10 @@ def test_cross_package_budget(tmp_path, native):
                 result = call(consumer, path + cursor, "alice")
                 cursor = result["cursor"]
                 (reading,) = result["readings"]
-                assert reading["value"] == (value if version in (0, 7) else None)
+                assert reading["value"] == (value if version in (0, 7, 8) else None)
                 assert (
                     reading["measure"] == b["measure"]
-                    and reading["type"] == "money"
+                    and reading["type"] == b["type"]
                     and reading["provider"] == "remote"
                 )
                 assert "private" not in json.dumps(result)

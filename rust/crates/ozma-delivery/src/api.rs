@@ -72,13 +72,35 @@ pub(crate) fn collection_count(
 }
 
 pub(crate) fn valid_amount(text: &str, measure: &Value) -> bool {
-    let Some(scale @ 0..=4) = measure["scale"].as_u64() else {
+    let Some(scale) = measure["scale"].as_u64() else {
         return false;
     };
+    let (precision, signed) = match measure["schema"].as_str() {
+        Some("org.ozma.approved-budget/1") if scale <= 4 => (18 + scale, false),
+        Some("org.ozma.data.quantity/1") if measure["provenance"] == "committed-cell" => {
+            let (Some(p @ 1..=38), Some(s)) =
+                (measure["precision"].as_u64(), measure["signed"].as_bool())
+            else {
+                return false;
+            };
+            if scale >= p {
+                return false;
+            }
+            (p, s)
+        }
+        _ => return false,
+    };
+    let text = if let Some(rest) = text.strip_prefix('-') {
+        if !signed || !rest.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+            return false;
+        }
+        rest
+    } else {
+        text
+    };
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
-    measure["schema"] == "org.ozma.approved-budget/1"
-        && measure["freshness"] == "current"
-        && (1..=18).contains(&whole.len())
+    measure["freshness"] == "current"
+        && (1..=(precision - scale) as usize).contains(&whole.len())
         && (whole == "0" || !whole.starts_with('0'))
         && (scale > 0) == text.contains('.')
         && fraction.len() == scale as usize
@@ -481,8 +503,8 @@ pub fn dispatch(
                     let mut reading =
                         json!({"id":b["id"],"label":b["label"],"source":source,"version":version});
                     match (b["type"].as_str(), b["measure"].as_str()) {
-                        (Some("money"), None) if b["document"] == "primary" => {
-                            reading["type"] = json!("money");
+                        (Some("money" | "quantity"), None) if b["document"] == "primary" => {
+                            reading["type"] = b["type"].clone();
                             reading["measure"] = b["measure"].clone();
                             reading["value"] = json!(literal_cell(collection, b)
                                 .filter(|s| valid_amount(s, &b["measure"])));

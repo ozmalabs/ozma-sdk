@@ -968,7 +968,7 @@ class Handler(BaseHTTPRequestHandler):
                                             "type": binding["type"],
                                             "measure": binding["measure"],
                                         }
-                                        if binding["type"] in ("integer", "money")
+                                        if binding["type"] in ("integer", "money", "quantity")
                                         else {}
                                     ),
                                 )

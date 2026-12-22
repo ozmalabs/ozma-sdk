@@ -30,14 +30,15 @@
         "oneOf":[
           {"properties":{"type":{"const":"literal-text"},"measure":false},"required":["document","row","column"]},
           {"properties":{"type":{"const":"integer"},"measure":{"type":"string"},"document":false,"row":false,"column":false},"required":["measure"]},
-          {"properties":{"type":{"const":"money"},"measure":{"type":"object"}},"required":["document","row","column","measure"]}
+          {"properties":{"type":{"const":"money"},"measure":{"$ref":"workspace-offers-v1.schema.json#/$defs/budget"}},"required":["document","row","column","measure"]},
+          {"properties":{"type":{"const":"quantity"},"measure":{"$ref":"workspace-offers-v1.schema.json#/$defs/quantity"}},"required":["document","row","column","measure"]}
         ],
         "properties": {
           "id":{"$ref":"#/properties/surfaces/items/properties/id"},
           "label":{"type":"string","minLength":1,"maxLength":80},
           "source":{"$ref":"#/properties/surfaces/items/properties/id"},
-          "document":{"const":"primary"}, "access":{"const":"read"}, "type":{"enum":["literal-text","integer","money"]},
-          "measure":{"oneOf":[{"enum":["document-count","slide-count","object-count"]},{"$ref":"workspace-offers-v1.schema.json#/$defs/budget"}]},
+          "document":{"const":"primary"}, "access":{"const":"read"}, "type":{"enum":["literal-text","integer","money","quantity"]},
+          "measure":{"oneOf":[{"enum":["document-count","slide-count","object-count"]},{"type":"object"}]},
           "row":{"type":"integer","minimum":1,"maximum":500},
           "column":{"type":"integer","minimum":1,"maximum":100},
           "targets":{"type":"array","uniqueItems":true,"minItems":1,"maxItems":11,"items":{"$ref":"#/properties/surfaces/items/properties/id"}}

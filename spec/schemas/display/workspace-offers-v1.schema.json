@@ -4,6 +4,14 @@
   "type":"object", "additionalProperties":false,
   "required":["schema","principal","pin","workspace","surface","revision","app","access","storage","watch","offers"],
   "$defs":{"id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+    "quantity":{"type":"object","additionalProperties":false,
+      "required":["schema","quantity","unit","scope","precision","scale","signed","freshness","provenance"],
+      "properties":{"schema":{"const":"org.ozma.data.quantity/1"},
+        "quantity":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}/[1-9][0-9]{0,5}$"},
+        "unit":{"type":"string","pattern":"^[A-Za-z0-9%][A-Za-z0-9%./_-]{0,31}$"},"scope":{"$ref":"#/$defs/id"},
+        "precision":{"type":"integer","minimum":1,"maximum":38},
+        "scale":{"type":"integer","minimum":0,"maximum":37,"description":"Must be less than precision; checked during composition."},
+        "signed":{"type":"boolean"},"freshness":{"const":"current"},"provenance":{"const":"committed-cell"}}},
     "budget":{"type":"object","additionalProperties":false,"required":["schema","currency","scale","period","scope","freshness"],
       "properties":{"schema":{"const":"org.ozma.approved-budget/1"},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},
         "scale":{"type":"integer","minimum":0,"maximum":4},"scope":{"$ref":"#/$defs/id"},
@@ -21,7 +29,8 @@
       "oneOf":[
         {"properties":{"type":{"const":"literal-text"},"measure":{"type":"null"}}},
         {"properties":{"type":{"const":"integer"},"measure":{"enum":["document-count","slide-count","object-count"]}}},
-        {"properties":{"type":{"const":"money"},"measure":{"$ref":"#/$defs/budget"}}}
+        {"properties":{"type":{"const":"money"},"measure":{"$ref":"#/$defs/budget"}}},
+        {"properties":{"type":{"const":"quantity"},"measure":{"$ref":"#/$defs/quantity"}}}
       ]
     }}
   }

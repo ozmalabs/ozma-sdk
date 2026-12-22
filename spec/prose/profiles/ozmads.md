@@ -42,6 +42,32 @@ Describe physical encoding, logical type and semantic meaning separately. Preser
 
 Measurement profiles add quantity, unit identifier, axes, coordinate reference, sampling interval, uncertainty, quality flags, calibration reference and missing-value convention as applicable. A query requiring any of these fails if unavailable. A Celsius-to-Kelvin mapping distinguishes absolute values from differences; compatible units do not make ambient and junction sensors interchangeable. An array slice preserves dimension identity, order, bounds and coordinate mapping. Bulk payloads MAY reference one shared descriptor per batch or relationship.
 
+### Committed decimal quantities
+
+`org.ozma.data.quantity/1` is a narrow, read-only workspace profile. The
+[descriptor](../../schemas/display/workspace-offers-v1.schema.json#/$defs/quantity)
+is embedded in a `quantity` binding and covered by its package pin. Author and
+consumer MUST agree on every descriptor field. The versioned `quantity` name
+defines meaning in the parties' agreed vocabulary. `unit` and `scope` are
+case-sensitive identifiers. Changing the revision, quantity, unit, scope,
+precision, scale, signedness, freshness or provenance requires a new match.
+An operator explicitly selects the provider and grants remain independently
+enforced. Identical descriptors do not establish shared resource identity.
+
+The value is a canonical decimal string or null. Precision is 1–38 total
+digits. Scale is an integer from zero through precision minus one. The whole
+part MUST have 1 through precision minus scale ASCII digits without redundant
+leading zeroes. A positive scale requires a point and exactly that many
+fractional digits. Scale zero forbids a point. Only a signed, nonzero value
+may start with `-`. No whitespace, exponent, formula, rounding, binary float
+conversion or implied unit conversion is permitted. Null means unavailable.
+
+`current` reads the latest committed version at lookup. `committed-cell`
+identifies a literal from the primary spreadsheet document; the owner selects
+its coordinates. This profile provides no sample timestamp, maximum sample
+age, calibration evidence or independent sensor verification. Consumers
+requiring such evidence MUST use a different profile.
+
 ## 3. Contract surface
 
 Register exact declarations in existing Contract IR. A conforming binding MUST provide authorised description, intent admission, at least one data operation, cancellation and terminal status. It MAY inline admission and release for a single operation. Persistent relationships additionally implement renew and close. Discovery can be local or through Fabric; knowing an identifier is sufficient to request resolution. No operation is implicitly granted by another.

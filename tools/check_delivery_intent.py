@@ -647,6 +647,25 @@ def check_routing(owner, origin, budget, budget_url, out):
         capabilities=["workspace", "document"],
     )
     stage_provider(consumer, studio, studio_pin, "studio")
+
+    def install(root, name):
+        image = owner.parent / (name + ".ozro")
+        pin = bundle(
+            image,
+            json.loads((SDK / "examples/delivery" / (name + ".json")).read_text()),
+        )["pin"]
+        admit(
+            root, image, pin, [name], ["alice"], capabilities=["workspace", "document"]
+        )
+        return image, pin
+
+    _, operations_pin = install(consumer, "operations")
+    cold, cold_pin = install(owner, "cold-store")
+    stage_provider(consumer, cold, cold_pin, "cold-store")
+    _, air_token = issue(owner, "alice", "cold-store", "report", "air", 180)
+    air_secret = consumer / "air.token"
+    air_secret.touch(mode=0o600)
+    air_secret.write_text(air_token)
     handle, token = issue(owner, "alice", "studio", "review", "published-slides", 120)
     secret = consumer / "slides.token"
     secret.touch(mode=0o600)
@@ -705,6 +724,28 @@ def check_routing(owner, origin, budget, budget_url, out):
     headers["Authorization"] = (
         "Basic " + base64.b64encode(("alice:" + password).encode()).decode()
     )
+    log = owner_request("GET", "/plan?app=cold-store&surface=log", endpoint=origin)
+    owner_request(
+        "PUT",
+        "/state/" + log["app"]["id"],
+        dict(
+            principal="alice",
+            revision=log["revision"],
+            version=0,
+            value=json.dumps(
+                {
+                    "files": [
+                        dict(
+                            name="Log",
+                            slot="primary",
+                            data={"cells": [[], ["", "-18.50"]]},
+                        )
+                    ]
+                }
+            ),
+        ),
+        endpoint=origin,
+    )
     decks = owner_request("GET", "/plan?app=studio&surface=decks", endpoint=origin)
     owner_request(
         "PUT",
@@ -725,6 +766,22 @@ def check_routing(owner, origin, budget, budget_url, out):
             dict(
                 schema="org.ozma.workspace-routes/1",
                 routes=[
+                    dict(
+                        principal="alice",
+                        workspace="operations",
+                        surface="overview",
+                        binding="temperature",
+                        pin=operations_pin,
+                        provider=dict(
+                            workspace="cold-store",
+                            surface="report",
+                            binding="air",
+                            pin=cold_pin,
+                        ),
+                        origin=origin.rstrip("/"),
+                        tokenFile=air_secret.name,
+                        maxBytes=8192,
+                    ),
                     dict(
                         principal="alice",
                         workspace="project",
@@ -782,6 +839,34 @@ def check_routing(owner, origin, budget, budget_url, out):
     ) as host:
         try:
             url = json.loads(host.stdout.readline())["url"].rstrip("/")
+            headers["Authorization"] = (
+                "Basic "
+                + base64.b64encode(("alice:" + creds["alice"]).encode()).decode()
+            )
+            inventory = owner_request(
+                "GET", "/plan?app=operations&surface=inventory", endpoint=url
+            )
+            owner_request(
+                "PUT",
+                "/state/" + inventory["app"]["id"],
+                dict(
+                    principal="alice",
+                    revision=inventory["revision"],
+                    version=0,
+                    value=json.dumps(
+                        {
+                            "files": [
+                                dict(
+                                    name="Inventory",
+                                    slot="primary",
+                                    data={"cells": [["", "125"]]},
+                                )
+                            ]
+                        }
+                    ),
+                ),
+                endpoint=url,
+            )
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
                 page = browser.new_page(
@@ -809,6 +894,25 @@ def check_routing(owner, origin, budget, budget_url, out):
                     == "Briefing slides: 2 · Remote · v1"
                 )
                 page.screenshot(path=out / "remote-web.png")
+                page.locator("aside.oz-sidebar").get_by_text(
+                    "Operations", exact=True
+                ).click()
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-18.50 Cel", "125 cases"]
+                )
+                quantities = page.evaluate(
+                    "async () => (await fetch('/plan?app=operations')).json()"
+                )
+                assert air_token not in json.dumps(quantities)
+                assert (
+                    linked_values(quantities).get_first_child().get_text()
+                    == "Freezer 3: -18.50 Cel · Remote · v1"
+                )
+                page.screenshot(path=out / "quantity-web.png")
+                page.locator("aside.oz-sidebar").get_by_text(
+                    "Project Workspace"
+                ).click()
+                expect(page.locator(".oz-readings dd").last).to_have_text("2")
                 desktop(
                     url + "/login",
                     creds,
@@ -818,7 +922,13 @@ def check_routing(owner, origin, budget, budget_url, out):
                             "Project Workspace",
                             "document.querySelector('.oz-readings dd')?.textContent==='AUD 7300.50 · 2026-Q4' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
                             [],
-                        )
+                        ),
+                        (
+                            "quantity",
+                            "Operations",
+                            "document.querySelector('.oz-readings dd')?.textContent==='-18.50 Cel' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='125 cases'",
+                            [],
+                        ),
                     ],
                     out,
                 )

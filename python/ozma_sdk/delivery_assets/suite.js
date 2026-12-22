@@ -287,8 +287,7 @@
             const pair = el("div");
             pair.append(
               el("dt", "", reading.label),
-              el("dd", "", reading.value == null ? "Unavailable" : reading.type === "money"
-                ? `${reading.measure.currency} ${reading.value} · ${reading.measure.period}` : reading.value),
+              el("dd", "", displayReading(reading)),
               el(
                 "small",
                 "",
@@ -318,6 +317,12 @@
       .querySelector(".active")
       ?.scrollIntoView({ inline: "nearest", block: "nearest" });
     renderApp(content);
+  }
+  function displayReading({ value, type, measure }) {
+    if (value == null) return "Unavailable";
+    if (type === "quantity") return `${value} ${measure.unit}`;
+    if (type === "money") return `${measure.currency} ${value} · ${measure.period}`;
+    return value;
   }
   async function openApp(id, offset = state.plan?.offset || 0, surface) {
     if (state.loading || (state.saving && !state.documentFlush)) return;

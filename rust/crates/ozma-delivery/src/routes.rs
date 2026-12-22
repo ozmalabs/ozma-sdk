@@ -137,7 +137,7 @@ pub fn load(path: &Path, root: &Path, db: &Connection) -> Option<()> {
             let remote = &owner["composition"];
             if owner["kind"] != "workspace"
                 || owner["id"] != remote_app
-                || !matches!(b["type"].as_str(), Some("integer" | "money"))
+                || !matches!(b["type"].as_str(), Some("integer" | "money" | "quantity"))
                 || [comp, remote].iter().any(|c| {
                     c["dataContract"] != crate::api::DATA.0["schema"]
                         || c["dataRevision"] != crate::api::DATA.1.as_str()
@@ -340,7 +340,7 @@ impl Route {
             || (!value.is_null()
                 && if self.offer["type"] == "integer" {
                     !value.is_u64()
-                } else if self.offer["type"] == "money" {
+                } else if matches!(self.offer["type"].as_str(), Some("money" | "quantity")) {
                     !crate::api::valid_amount(value.as_str()?, &self.offer["measure"])
                 } else {
                     value.as_str()?.len() > 512

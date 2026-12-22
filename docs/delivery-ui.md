@@ -330,6 +330,40 @@ floating-point conversion, rounding or currency conversion. Missing cells,
 formulas, malformed amounts and revoked access yield an unavailable reading.
 `0.00` is a valid amount at scale 2.
 
+### Define a decimal quantity
+
+[Operations](../examples/delivery/operations.json) shows the local stock count
+alongside a temperature supplied by [Cold Store](../examples/delivery/cold-store.json).
+Both packages use the [OzmaDS quantity profile](../spec/prose/profiles/ozmads.md#committed-decimal-quantities).
+Declare a `quantity` binding on a primary spreadsheet document with `access: read`
+and the following `measure`:
+
+```json
+{
+  "schema":"org.ozma.data.quantity/1", "quantity":"example.air-temperature/1",
+  "unit":"Cel", "scope":"warehouse-7.freezer-3", "precision":5, "scale":2,
+  "signed":true, "freshness":"current", "provenance":"committed-cell"
+}
+```
+
+Stage Cold Store on the Operations host with `--workspace cold-store`. Issue
+the owner token for `--workspace cold-store --surface report --binding air`.
+Map `operations/overview` binding `temperature` to the following provider:
+
+```json
+{"workspace":"cold-store","surface":"report","binding":"air","pin":"REPLACE_WITH_COLD_STORE_PIN"}
+```
+
+Enter `-18.50` in Cold Store's Log B2 and `125` in Operations' Inventory B1.
+Overview displays `-18.50 Cel` and `125 cases`. Only the temperature is remote.
+An unsupported unit or different scope on either side prevents the mapping.
+With no route, the local temperature comes from Inventory A1. A configured
+route that fails clears the temperature without reading A1 as a substitute.
+
+For another quantity, agree on the versioned meaning, unit, scope and decimal
+rules, then change the package declarations. For example, `example.meter-total/1`
+with unit `kW.h`, precision 38, scale 6 and `signed: false` uses the same controls.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer
