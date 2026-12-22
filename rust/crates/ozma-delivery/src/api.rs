@@ -181,10 +181,19 @@ pub fn dispatch(
                     readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"version":version,"value":value}));
                 }
             }
+            if param("view") == Some("readings") {
+                return Ok(json_reply(
+                    200,
+                    json!({"principal":user,"pin":pin,"revision":rev,"app":target,"readings":readings}),
+                ));
+            }
             workspace = Some(scope);
             app = child;
             revision = rev;
-        } else if key.starts_with("surface:") || param("surface").is_some() {
+        } else if key.starts_with("surface:")
+            || param("surface").is_some()
+            || param("view") == Some("readings")
+        {
             return Err(403);
         }
         let mut stmt=db.prepare("SELECT a.id,a.title FROM grants g JOIN apps a ON a.id=g.app WHERE g.name=? AND a.resource NOT LIKE 'surface:%' ORDER BY a.id LIMIT 101 OFFSET ?").map_err(|_|503u16)?;

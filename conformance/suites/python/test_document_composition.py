@@ -30,6 +30,13 @@ def test_workspace_bindings():
     assert reordered["application"]["revision"] != parent["application"]["revision"]
     first = PROJECT["surfaces"][0]
     binding = PROJECT["bindings"][0]
+    snapshot = {k: v for k, v in PROJECT.items() if k != "refreshMs"}
+    prior, _ = compose_workspace(snapshot)
+    assert prior["application"]["revision"] != parent["application"]["revision"]
+    assert prior["intent"]["extensions"]["org.ozma.workspace-cell/1"]["when"] == "open"
+    for interval in (True, 4999, 300001, "5000"):
+        with pytest.raises(ValueError):
+            compose_workspace(dict(PROJECT, refreshMs=interval))
     for invalid in [
         {"row": 0},
         {"column": True},
@@ -70,6 +77,14 @@ def test_workspace_grants(tmp_path, native):
     with serve(root, native) as host:
         path = "/plan?app=project"
         overview = call(host, path, "alice")
+        compact = call(host, path + "&surface=overview&view=readings", "alice")
+        assert compact == dict(
+            principal="alice",
+            pin=pin,
+            app=overview["app"]["id"],
+            revision=overview["revision"],
+            readings=overview["readings"],
+        )
         budget = call(host, path + "&surface=budget", "alice")
         assert overview["workspace"]["selected"] == "overview"
         assert budget["app"]["surface"] == "spreadsheet"
@@ -139,6 +154,10 @@ def test_workspace_grants(tmp_path, native):
             "project",
         ]
         subprocess.run(revoke + ["--surface", "budget"], check=True)
+        assert (
+            call(host, path + "&surface=overview&view=readings", "alice")["readings"]
+            == []
+        )
         call(host, path + "&surface=budget", "alice", expected=403)
         call(host, state, "alice", "PUT", dict(payload, version=1), 403)
         call(host, state, "alice", expected=403)

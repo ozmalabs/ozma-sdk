@@ -143,7 +143,7 @@ def compose_workspace(source):
     import re
 
     if (
-        set(source) - {"bindings"} != {"schema", "id", "title", "surfaces"}
+        set(source) - {"bindings", "refreshMs"} != {"schema", "id", "title", "surfaces"}
         or source["schema"] != COMPOSITION
         or not isinstance(source["surfaces"], list)
         or not 2 <= len(source["surfaces"]) <= 12
@@ -230,6 +230,15 @@ def compose_workspace(source):
                 raise ValueError("invalid read-only cell binding")
             seen.add(b["id"])
         parent["composition"]["bindings"] = bindings
+    if "refreshMs" in source:
+        interval = source["refreshMs"]
+        if (
+            "bindings" not in source
+            or type(interval) is not int
+            or not 5000 <= interval <= 300000
+        ):
+            raise ValueError("invalid reading refresh interval")
+        parent["composition"]["refreshMs"] = interval
     parent.update(workspace_records(parent))
     return parent, children
 
@@ -307,6 +316,12 @@ def workspace_records(parent):
             "storage": "transient",
             "missing": "unavailable",
         }
+    if "refreshMs" in parent["composition"]:
+        intent["extensions"][CELL_VIEW].update(
+            when="visible",
+            intervalMs=parent["composition"]["refreshMs"],
+            onFailure="clear",
+        )
     return dict(application=application, intent=intent)
 
 

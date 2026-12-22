@@ -48,6 +48,8 @@
   const offline = window.ozmaOffline;
   const localKey = "ozma-device-workspace";
   async function activate(plan) {
+    state.stopReadings?.();
+    state.stopReadings = null;
     state.plan = plan;
     state.appId = plan.app.id;
     state.generation++;
@@ -65,6 +67,74 @@
         state.local = local;
     }
     shell();
+  }
+  function followReadings(plan, interval, draw) {
+    const { workspace } = plan;
+    const url = new URL("/plan", location.origin);
+    url.search = new URLSearchParams({
+      app: workspace.id,
+      surface: workspace.selected,
+      view: "readings",
+    });
+    let timer, active;
+    function pause() {
+      clearTimeout(timer);
+      active?.abort();
+      active = null;
+    }
+    async function refresh() {
+      pause();
+      if (document.hidden || !navigator.onLine) {
+        draw([]);
+        return;
+      }
+      const controller = (active = new AbortController());
+      const deadline = setTimeout(
+        () => controller.abort(),
+        Math.min(interval, 10000),
+      );
+      try {
+        const next = await request(url, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (active !== controller) return;
+        if (
+          next.principal !== plan.principal ||
+          next.pin !== plan.pin ||
+          next.app !== plan.app.id ||
+          next.revision !== plan.revision ||
+          !Array.isArray(next.readings)
+        ) {
+          draw([]);
+          stop();
+          return;
+        }
+        draw(next.readings);
+      } catch (e) {
+        if (active !== controller) return;
+        draw([]);
+        if ([401, 403, 404].includes(e.status)) stop();
+      } finally {
+        clearTimeout(deadline);
+        if (active === controller) {
+          active = null;
+          timer = setTimeout(refresh, interval);
+        }
+      }
+    }
+    function stop() {
+      pause();
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+    }
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    if (document.hidden || !navigator.onLine) draw([]);
+    else timer = setTimeout(refresh, interval);
+    return stop;
   }
   function shell() {
     root.replaceChildren();
@@ -155,22 +225,45 @@
       }
       main.append(switcher);
       const policy = workspace.intent.extensions["org.ozma.workspace-cell/1"];
+      const follow =
+        policy?.when === "visible" &&
+        policy.onFailure === "clear" &&
+        Number.isInteger(policy.intervalMs) &&
+        policy.intervalMs >= 5000 &&
+        policy.intervalMs <= 300000;
       if (
         policy?.access === "read" &&
         policy.storage === "transient" &&
-        policy.when === "open" &&
+        (policy.when === "open" || follow) &&
         state.plan.readings?.length
       ) {
         const strip = el("dl", "oz-readings");
-        strip.setAttribute("aria-label", "Linked values at open");
-        for (const reading of state.plan.readings) {
-          const pair = el("div");
-          pair.append(
-            el("dt", "", reading.label),
-            el("dd", "", reading.value ?? "Unavailable"),
-            el("small", "", `At open · v${reading.version}`),
+        strip.setAttribute("aria-label", "Linked values");
+        const draw = (readings) => {
+          strip.replaceChildren();
+          strip.hidden = !readings.length;
+          for (const reading of readings) {
+            const pair = el("div");
+            pair.append(
+              el("dt", "", reading.label),
+              el("dd", "", reading.value ?? "Unavailable"),
+              el(
+                "small",
+                "",
+                `${follow ? "Linked" : "At open"} · v${reading.version}`,
+              ),
+            );
+            strip.append(pair);
+          }
+        };
+        draw(state.plan.readings);
+        if (follow) {
+          delete state.plan.readings;
+          state.stopReadings = followReadings(
+            state.plan,
+            policy.intervalMs,
+            draw,
           );
-          strip.append(pair);
         }
         main.append(strip);
       }
@@ -235,6 +328,7 @@
     }
   }
   function showFatal(error) {
+    state.stopReadings?.();
     root.replaceChildren();
     root.className = "oz-suite";
     const box = el("div", "oz-error-panel");

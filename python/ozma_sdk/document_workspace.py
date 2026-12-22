@@ -153,12 +153,18 @@ def linked_values(plan):
     from .command_bar import Gtk
 
     policy = plan["workspace"]["intent"]["extensions"].get(CELL_VIEW)
-    if policy != {
+    expected = {
         "when": "open",
         "access": "read",
         "storage": "transient",
         "missing": "unavailable",
-    }:
+    }
+    if policy and policy.get("when") == "visible":
+        interval = policy.get("intervalMs")
+        if type(interval) is not int or not 5000 <= interval <= 300000:
+            raise ValueError("Unsupported refresh interval")
+        expected.update(when="visible", intervalMs=interval, onFailure="clear")
+    if policy != expected:
         raise ValueError("Unsupported linked value policy")
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
     for reading in plan.get("readings", []):

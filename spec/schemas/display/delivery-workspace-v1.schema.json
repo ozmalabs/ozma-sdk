@@ -5,7 +5,9 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "id", "title", "surfaces"],
+  "dependentRequired": {"refreshMs":["bindings"]},
   "properties": {
+    "refreshMs": {"type":"integer","minimum":5000,"maximum":300000},
     "schema": {"const":"org.ozma.workspace/1"},
     "id": {"type":"string", "pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
     "title": {"type":"string", "minLength":1, "maxLength":128},

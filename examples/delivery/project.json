@@ -9,6 +9,7 @@
       {"id": "design", "title": "Design", "role": "vector-canvas"},
       {"id": "briefing", "title": "Briefing", "role": "presentation"}
     ],
+    "refreshMs": 10000,
     "bindings": [
       {"id":"budget-total","label":"Budget · A1","source":"budget","document":"primary","row":1,"column":1,"type":"literal-text","access":"read","targets":["overview","briefing"]}
     ]

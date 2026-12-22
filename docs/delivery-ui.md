@@ -87,11 +87,22 @@ For example, [Project Workspace](../examples/delivery/project.json) includes:
 
 Enter a literal in Budget A1 and open Overview or Briefing. The host reads
 the committed value and source version when it resolves the target plan.
-Reopen the target to refresh it. The `org.ozma.workspace-cell/1` intent
-requires transient display. The target document and its device copy omit the
-reading. Both grants must be current. Revoking the source removes the reading
-from subsequent plans; an already displayed snapshot remains visible until
-the view is replaced.
+By default the value is a snapshot taken at open. Set `refreshMs` alongside
+`bindings` to request periodic updates while visible (5,000–300,000 ms).
+Project Workspace requests 10,000 ms. Open Overview in one window and edit
+Budget in another to see the saved value change without disturbing the editor.
+
+The browser and WebKit host use one request per visible target per interval,
+scheduled after the previous response. `/plan?app=project&surface=overview&view=readings`
+returns only principal, pin, target ID, revision and authorized readings. Both
+grants are checked again. The host clears linked values on failure, when hidden
+or offline, and on identity or package mismatch. Returning to the view or
+reconnecting requests fresh values. Revocation takes effect on the next check;
+this is polling, not an immediate invalidation channel. The separate GTK label
+helper renders a snapshot supplied by its caller and has no refresh scheduler.
+
+The `org.ozma.workspace-cell/1` intent requires transient display. The target
+document and its device copy omit the reading.
 
 Rows and columns are one-based (up to 500 × 100). Only the initial document
 of a new bound spreadsheet is marked `primary`. Renaming it preserves that
@@ -99,7 +110,7 @@ marker. Deletion, duplicate markers, legacy unmarked collections, empty cells,
 formulas and values above 512 UTF-8 bytes show as unavailable. Other documents
 never inherit the marker by position. The source writer controls the stored
 collection, including this marker. This profile has no formula evaluation,
-subscription or write-back.
+push subscription or write-back.
 
 ### Document workspace
 

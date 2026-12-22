@@ -392,14 +392,14 @@ def check(root, url, out):
         expect(page.locator(".oz-paper")).to_have_text("Shared overview")
         page.screenshot(path=out / "project-web.png")
         # A target's offline grant must never retain the source's reading.
-        page.locator('.oz-actions summary').first.click()
+        page.locator(".oz-actions summary").first.click()
         page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_text("Keep offline", exact=True).click()
         expect(page.get_by_text("Remove device copy", exact=True)).to_have_count(1)
         cached = page.evaluate("ozmaOffline.lastCollection()")
         assert cached["app"]["id"] == project["app"]["id"] and "readings" not in cached
         page.once("dialog", lambda dialog: dialog.accept())
-        page.locator('.oz-actions summary').first.click()
+        page.locator(".oz-actions summary").first.click()
         page.get_by_text("Remove device copy", exact=True).click()
         expect(page.get_by_text("Keep offline", exact=True)).to_have_count(1)
         for surface in ("overview", "budget", "design", "briefing"):
@@ -417,6 +417,51 @@ def check(root, url, out):
             )
         )
         desktop(f"http://127.0.0.1:{port}/login", creds, checks, out)
+        # A second writer changes Budget while Overview stays mounted.
+        source = api("/plan?app=project&surface=budget")
+        path = "/state/" + source["app"]["id"]
+        old = api(path)
+        collection = json.loads(old["value"])
+        collection["files"][0]["data"]["cells"][0][0] = "73"
+        api(
+            path,
+            dict(
+                principal="alice",
+                revision=source["revision"],
+                version=old["version"],
+                value=json.dumps(collection),
+            ),
+            "PUT",
+        )
+        paper = page.locator(".oz-paper")
+        original = paper.element_handle()
+        # Keep an unsaved edit through the refresh by delaying the owner receipt.
+        page.evaluate('''() => {
+            const original = window.fetch;
+            const gate = new Promise(resolve => window.releaseWrite = resolve);
+            window.fetch = async (...args) => {
+                if (args[1]?.method === 'PUT') {
+                    window.fetch = original;
+                    document.body.dataset.holdingWrite = 'true';
+                    await gate;
+                }
+                return original(...args);
+            };
+        }''')
+        paper.fill("Still editing")
+        expect(page.locator('body')).to_have_attribute('data-holding-write','true')
+        expect(page.locator(".oz-readings dd")).to_have_text("73", timeout=16000)
+        assert original.evaluate("node => node.isConnected")
+        expect(paper).to_have_text("Still editing")
+        page.evaluate('window.releaseWrite()')
+        expect(page.locator(".oz-office-status")).to_have_text("Saved")
+        with sqlite3.connect(root / "host.sqlite") as db:
+            db.execute(
+                "DELETE FROM grants WHERE name=? AND app=?",
+                ("alice", source["app"]["id"]),
+            )
+        expect(page.locator(".oz-readings dd")).to_have_count(0, timeout=16000)
+        expect(paper).to_have_text("Still editing")
         page.locator(".oz-sidebar").get_by_text("Notes", exact=True).click()
         expect(page.locator(".oz-editor")).to_have_value("Saved from desktop")
         assert api("/state/notes")["version"] == 3

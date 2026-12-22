@@ -142,6 +142,11 @@ def workspace_children(pack, app):
             title=app["title"],
             surfaces=parts,
             **(
+                {"refreshMs": app["composition"]["refreshMs"]}
+                if "refreshMs" in app["composition"]
+                else {}
+            ),
+            **(
                 {"bindings": app["composition"]["bindings"]}
                 if "bindings" in app["composition"]
                 else {}
@@ -610,6 +615,19 @@ class Handler(BaseHTTPRequestHandler):
                     elif key.startswith("surface:") or "surface" in parse_qs(url.query):
                         raise Denied(403)
                     self.db.commit()
+                    if parse_qs(url.query).get("view") == ["readings"]:
+                        if not workspace:
+                            raise Denied(403)
+                        return self.reply(
+                            200,
+                            dict(
+                                principal=self.user,
+                                pin=self.pin,
+                                revision=r.revision,
+                                app=app["id"],
+                                readings=workspace.get("readings", []),
+                            ),
+                        )
                     return self.reply(
                         200,
                         {
