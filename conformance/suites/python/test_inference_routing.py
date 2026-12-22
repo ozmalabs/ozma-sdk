@@ -18,6 +18,11 @@ class Routing(unittest.TestCase):
     def test_selection(self):
         config = routing.setup(default='local/chat', roles={'worker': 'local/code'}, routes={'design': 'other/plan'})
         rev = config['revision']
+        doc = {k: v for k, v in config.items() if k != 'revision'}
+        self.assertEqual(routing.load_setup(json.dumps(doc).encode()), config)
+        for invalid in [dict(doc, token='unexpected'), dict(doc, routes=None), dict(doc, schema='other')]:
+            with self.assertRaises(ValueError):
+                routing.load_setup(json.dumps(invalid).encode())
         self.assertEqual(routing.resolve(config, 'planner', revision=rev, route='design')['model'], 'other/plan')
         self.assertEqual(routing.resolve(config, 'worker', revision=rev)['model'], 'local/code')
         self.assertEqual(routing.resolve(config, 'reviewer', revision=rev)['model'], 'local/chat')

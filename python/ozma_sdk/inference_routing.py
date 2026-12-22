@@ -33,14 +33,19 @@ def validate_profile(row):
     return {**row, 'revision': _digest({'id': key, 'model': model})}
 
 
-def profiles(raw, *, accepted_schema=SCHEMA):
+def _document(raw):
     if not isinstance(raw, bytes) or len(raw) > MAX_BYTES:
         raise ValueError('Expected an inference profile catalog of at most 32 KiB.')
     try:
-        doc = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique)
+        return json.loads(raw.decode('utf-8'), object_pairs_hook=_unique)
     except (UnicodeError, ValueError, RecursionError) as exc:
         raise ValueError('Invalid inference profile JSON.') from exc
-    if (type(doc) is not dict or set(doc) != {'schema', 'profiles'} or doc['schema'] != accepted_schema
+
+
+def profiles(raw, *, legacy_schema=None):
+    doc = _document(raw)
+    if (type(doc) is not dict or set(doc) != {'schema', 'profiles'}
+            or (doc['schema'] != SCHEMA and (not legacy_schema or doc['schema'] != legacy_schema))
             or type(doc['profiles']) is not list or not 1 <= len(doc['profiles']) <= 32):
         raise ValueError('Expected 1–32 profiles with the configured schema.')
     result = {}
@@ -66,6 +71,14 @@ def setup(*, default=None, roles=None, routes=None):
             raise ValueError('Expected a provider/model identifier.')
     spec = {'schema': ROUTES, 'default': default, 'roles': roles.copy(), 'routes': routes.copy()}
     return {**spec, 'revision': _digest(spec)}
+
+
+def load_setup(raw):
+    doc = _document(raw)
+    if (type(doc) is not dict or set(doc) != {'schema', 'default', 'roles', 'routes'}
+            or doc['schema'] != ROUTES or type(doc['roles']) is not dict or type(doc['routes']) is not dict):
+        raise ValueError('Invalid inference routes document.')
+    return setup(default=doc['default'], roles=doc['roles'], routes=doc['routes'])
 
 
 def resolve(snapshot, role, *, revision, route=None, available=None):
