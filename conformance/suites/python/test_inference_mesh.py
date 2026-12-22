@@ -110,6 +110,97 @@ class Routing(unittest.TestCase):
         self.assertEqual(im.classify("review this diff")["task"], "diff_review")
         self.assertEqual(im.classify("hello")["task"], "general")
 
+    def test_signed_discovery(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.exceptions import InvalidSignature
+        from ozma_sdk import inference_fabric as fabric
+        from ozma_sdk.delta_ledger import Ledger
+
+        key = Ed25519PrivateKey.generate()
+        ledger = Ledger(self.db.parent / "agent.db")
+        topology = im.materialize(**spec())
+        peers = {"desk": ("host", key.public_key())}
+
+        def event(seq):
+            return fabric.advertisement(
+                ledger,
+                mesh="team",
+                system="desk",
+                sequence=seq,
+                observed_ms=9,
+                expires_ms=500,
+                offers={
+                    "one": dict(enabled=True, tokens_s=77, ttft_ms=70, switch_ms=0)
+                },
+                pools={"gpu": dict(busy=0, queue_ms=10)},
+                signer="host",
+                private_key=key,
+            )
+
+        def publish(row, expected):
+            return fabric.discover(
+                self.owner,
+                topology,
+                peers,
+                lambda _: json.dumps(row).encode(),
+                expected=expected,
+            )
+
+        rev = publish(event(2), self.rev)["revision"]
+        self.assertEqual(self.owner.snapshot("team")["offers"]["one"]["tokens_s"], 77)
+        with self.assertRaises(ValueError):
+            publish(event(1), rev)
+        fake = event(3)
+        fake["signature"] = event(1)["signature"]
+        with self.assertRaises(InvalidSignature):
+            publish(fake, rev)
+        self.assertEqual(publish(event(2), rev)["revision"], rev)
+        fabric.discover(self.owner, topology, peers, lambda _: None, expected=rev)
+        self.assertFalse(self.owner.snapshot("team")["offers"]["one"]["enabled"])
+        self.now = 600
+        with self.assertRaises(ValueError):
+            publish(event(4), rev)
+
+    def test_calibration_and_settings(self):
+        from ozma_sdk import inference_fabric as fabric
+
+        graph = self.owner.snapshot("team")
+        resource = self.resource()
+        self.assertIsNone(self.owner.settings("team", "user")["revision"])
+        for i in ("req1", "req2"):
+            resource.propose(dict(self.d, id=i), policy={"local_only": True})
+            fabric.observe(
+                self.owner,
+                "team",
+                "user",
+                i,
+                verified=True,
+                evidence="test:" + i,
+                first_ms=5,
+            )
+        with self.assertRaises(ValueError):
+            fabric.observe(
+                self.owner, "team", "user", "req2", verified=False, evidence="other"
+            )
+        self.assertEqual(
+            fabric.calibrate(self.owner, graph, since_ms=0)["graph"], graph
+        )
+        candidate = fabric.calibrate(
+            self.owner,
+            graph,
+            since_ms=0,
+            min_samples=2,
+            scarcity={
+                "gpu": dict(
+                    waiting_value=100, available_seconds=10, remaining=5, allowance=10
+                )
+            },
+        )["graph"]
+        self.assertEqual(candidate["models"]["local/chat"]["quality"]["design"], 8000)
+        self.assertEqual(candidate["offers"]["one"]["tokens_s"], 600)
+        self.assertEqual(candidate["pools"]["gpu"]["shadow_per_s"], 15)
+        self.assertEqual(self.owner.snapshot("team"), graph)
+
     def test_preference_and_lock(self):
         r = self.resource()
         self.assertEqual(r.capabilities()["revision"], self.rev)

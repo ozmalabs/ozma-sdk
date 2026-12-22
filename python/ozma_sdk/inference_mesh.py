@@ -377,16 +377,33 @@ class Mesh:
         checked = materialize(**data)
         _check(checked["revision"] == rev and self.clock() < checked["expires_ms"])
         with self._transaction() as db:
-            prior = db.execute(
-                "SELECT body FROM inference_graph WHERE mesh=?", (data["mesh"],)
-            ).fetchone()
-            if (json.loads(prior[0])["revision"] if prior else None) != expected:
-                raise ValueError("Stale graph update")
-            db.execute(
-                "INSERT OR REPLACE INTO inference_graph VALUES (?,?)",
-                (data["mesh"], json.dumps(checked)),
-            )
+            self._publish(db, checked, expected)
         return rev
+
+    def _publish(self, db, checked, expected):
+        _check(self.clock() < checked["expires_ms"])
+        prior = db.execute(
+            "SELECT body FROM inference_graph WHERE mesh=?", (checked["mesh"],)
+        ).fetchone()
+        if (json.loads(prior[0])["revision"] if prior else None) != expected:
+            raise ValueError("Stale graph update")
+        db.execute(
+            "INSERT OR REPLACE INTO inference_graph VALUES (?,?)",
+            (checked["mesh"], json.dumps(checked)),
+        )
+
+    def settings(self, mesh, principal):
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT body FROM inference_preferences WHERE mesh=? AND principal=?",
+                (_id(mesh), _id(principal)),
+            ).fetchone()
+            policy = json.loads(row[0]) if row else {}
+            return {
+                "policy": policy,
+                "revision": _digest(policy) if row else None,
+                "dimensions": list(DIMENSIONS),
+            }
 
     def preferences(self, mesh, principal, policy, *, expected):
         """Host-authenticated user settings edit; compare and swap on the prior revision."""
