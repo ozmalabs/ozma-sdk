@@ -1,0 +1,7 @@
+[
+  {"case":"duplicate-id","envelope":{"schema":"ozma.graph-workload/v1","source":"ozagia","apertureId":"mesh-a/studio","scope":"mesh-a","generation":7,"revision":12,"required":["workload-counts/v1"],"records":[{"id":"node-a","running":1,"queued":0,"attempts":1},{"id":"node-a","running":0,"queued":1,"attempts":1}]}},
+  {"case":"count-law","envelope":{"schema":"ozma.graph-workload/v1","source":"ozagia","apertureId":"mesh-a/studio","scope":"mesh-a","generation":7,"revision":12,"required":["workload-counts/v1"],"records":[{"id":"node-a","running":2,"queued":1,"attempts":2}]}},
+  {"case":"stale-generation","envelope":{"schema":"ozma.graph-workload/v1","source":"ozagia","apertureId":"mesh-a/studio","scope":"mesh-a","generation":6,"revision":12,"required":["workload-counts/v1"],"records":[]}},
+  {"case":"unsupported-required","envelope":{"schema":"ozma.graph-workload/v1","source":"ozagia","apertureId":"mesh-a/studio","scope":"mesh-a","generation":7,"revision":12,"required":["workload-counts/v2"],"records":[]}},
+  {"case":"hidden-id","envelope":{"schema":"ozma.graph-workload/v1","source":"ozagia","apertureId":"mesh-a/studio","scope":"mesh-a","generation":7,"revision":12,"required":["workload-counts/v1"],"records":[{"id":"node-secret","running":0,"queued":0,"attempts":0}]}}
+]

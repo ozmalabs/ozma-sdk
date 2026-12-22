@@ -134,7 +134,14 @@ def build(root=ROOT):
         if 'document' in row:
             data = schemas[str(index[row['id']].relative_to(root))]
             tag = data.get('properties', {}).get('schema', {}).get('const')
-            require(tag is None or tag == row['id'], f'discriminator mismatch: {row["id"]}')
+            wire_tag = data.get('x-ozma-wire-discriminator')
+            # Only this reviewed legacy identifier may differ. A document
+            # cannot self-authorize an arbitrary discriminator alias.
+            if row['id'] == 'org.ozma.graph-workload/1':
+                require(tag == wire_tag == 'ozma.graph-workload/v1', 'workload discriminator mismatch')
+            else:
+                require(wire_tag is None and (tag is None or tag == row['id']),
+                    f'discriminator mismatch: {row["id"]}')
     node(DIALECT, 'external_dialect')
     for name, data in schemas.items():
         for at, ref in references(data):

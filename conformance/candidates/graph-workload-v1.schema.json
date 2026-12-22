@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ozma.graph-workload/v1",
+  "title": "Experimental Ozma graph workload observation v1",
+  "description": "Experimental, read-only graph workload counts bound to an independently supplied observation identity and capability set.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "source", "apertureId", "scope", "generation", "revision", "required", "records"],
+  "properties": {
+    "schema": {"const": "ozma.graph-workload/v1"},
+    "source": {"type": "string", "minLength": 1},
+    "apertureId": {"type": "string", "minLength": 1},
+    "scope": {"type": "string", "minLength": 1},
+    "generation": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "required": {"type": "array", "items": {"const": "workload-counts/v1"}, "minItems": 1, "maxItems": 1},
+    "records": {
+      "type": "array", "maxItems": 4096,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "running", "queued", "attempts"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_:-]{0,63}$"},
+          "running": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "queued": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "attempts": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+        }
+      }
+    }
+  }
+}

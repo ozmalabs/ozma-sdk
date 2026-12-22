@@ -1,0 +1,7 @@
+{
+  "schema": "org.ozma.world-view/1",
+  "revision": 1,
+  "required": ["camera/v1", "environment/v1"],
+  "camera": {"zoom": 1, "panX": -100, "panY": 100, "yaw": 6.283185307179586, "pitch": -1.56},
+  "environment": {"background": "#03060b", "light": 0.2, "haze": 1}
+}

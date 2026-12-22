@@ -24,3 +24,6 @@ export * from "./adoption.js";
 export * from "./webmcp.js";
 export * from "./web-service.js";
 export * from "./detection.js";
+export * from "./graph-workload.js";
+export * from "./world-view.js";
+export * from "./authored-world.js";
