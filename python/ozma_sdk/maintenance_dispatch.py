@@ -441,7 +441,19 @@ def run(root, principal, workspace, binding, provider):
     return results
 
 
-def stop_remote(root, principal, workspace, binding, config, pin, job, revision):
+def stop_remote(
+    root,
+    principal,
+    workspace,
+    binding,
+    config,
+    pin,
+    job,
+    revision,
+    *,
+    route=None,
+    installation=None,
+):
     """Race provider acceptance against a durable cancellation; never infer success."""
     from .remote_provider import RemoteLedger, cancelled
 
@@ -478,7 +490,13 @@ def stop_remote(root, principal, workspace, binding, config, pin, job, revision)
             job=job,
             pin=pin,
         )
-        remote = RemoteLedger(config, pin, policy["receiptCapacity"])
+        from .provider_routes import RoutedLedger
+
+        remote = (
+            RoutedLedger(route, pin, policy["receiptCapacity"], installation)
+            if route
+            else RemoteLedger(config, pin, policy["receiptCapacity"])
+        )
         remote.capabilities()
         _bind(db, target[:4], remote)
         check()
@@ -552,6 +570,8 @@ def main():
     p.add_argument("--role", choices=["control", "execute"])
     p.add_argument("--ledger", type=Path)
     p.add_argument("--remote", type=Path)
+    p.add_argument("--alternate", type=Path, action="append", default=[])
+    p.add_argument("--installation")
     p.add_argument("--ozagia", type=Path)
     p.add_argument("--cpu-seconds", type=int, default=10)
     p.add_argument("--memory-mib", type=int, default=256)
@@ -561,13 +581,32 @@ def main():
     p.add_argument("--pin")
     args = p.parse_args()
     scope = (args.principal, args.workspace, args.binding)
+    if args.alternate or args.installation:
+        if (
+            not args.remote
+            or not args.installation
+            or args.command not in ("stop-remote", "run")
+        ):
+            p.error("routing requires run or stop-remote, --remote and --installation")
+        from .provider_routes import RoutedLedger
+
+        route = (args.remote, *args.alternate)
+    else:
+        route = None
     if args.command == "stop-remote":
         if not args.remote or not args.pin or not args.id or args.revision is None:
             p.error("remote, pin, id and revision required")
         print(
             json.dumps(
                 stop_remote(
-                    args.root, *scope, args.remote, args.pin, args.id, args.revision
+                    args.root,
+                    *scope,
+                    args.remote,
+                    args.pin,
+                    args.id,
+                    args.revision,
+                    route=route,
+                    installation=args.installation,
                 )
             )
         )
@@ -603,8 +642,14 @@ def main():
         if args.remote:
             from .remote_provider import RemoteLedger
 
-            provider = RemoteLedger(
-                args.remote, current["pin"], policy["receiptCapacity"]
+            provider = (
+                RoutedLedger(
+                    route, current["pin"], policy["receiptCapacity"], args.installation
+                )
+                if route
+                else RemoteLedger(
+                    args.remote, current["pin"], policy["receiptCapacity"]
+                )
             )
         elif args.ledger:
             from .maintenance_provider import LocalLedger

@@ -54,6 +54,8 @@ static const char *widget_role(GtkWidget *w, const char **label) {
     if (GTK_IS_PROGRESS_BAR(w)) return "progress";
     if (GTK_IS_TEXT_VIEW(w)) return "text-area";
     if (GTK_IS_LIST_BOX(w)) return "list";
+    if (GTK_IS_LIST_VIEW(w)) return g_object_get_data(G_OBJECT(w),"ozma-tree") ? "tree" : "list";
+    if (GTK_IS_COLUMN_VIEW(w)) return "table";
     if (GTK_IS_DROP_DOWN(w)) return "choice";
     if (GTK_IS_BOX(w) || GTK_IS_GRID(w) || GTK_IS_FRAME(w) ||
         GTK_IS_STACK(w) || GTK_IS_SCROLLED_WINDOW(w)) return "group";
@@ -65,7 +67,7 @@ static gboolean leaf_role(const char *role) {
            !strcmp(role, "toggle") || !strcmp(role, "text-input") ||
            !strcmp(role, "unsupported") || !strcmp(role, "range") ||
            !strcmp(role, "progress") || !strcmp(role, "text-area") ||
-           !strcmp(role, "list") || !strcmp(role, "choice");
+           !strcmp(role, "tree") || !strcmp(role,"table") || !strcmp(role, "list") || !strcmp(role, "choice");
 }
 
 char *ozma_gtk_capture(GtkWidget *root, GError **error) {

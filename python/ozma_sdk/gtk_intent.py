@@ -176,7 +176,10 @@ def render(records, *, dispatch=None):
                 )
             elif role == "text-input":
                 w.connect(
-                    "activate", lambda obj, k=control["id"]: dispatch(k, obj.get_text())
+                    "activate",
+                    lambda obj, k=control["id"]: (
+                        dispatch(k, obj.get_text()) if obj.get_visibility() else None
+                    ),
                 )
     return root
 
@@ -205,5 +208,67 @@ def watch(root, app_id, emit, *, bindings=None, interval_ms=250):
             return False
         return True
 
-    source = GLib.timeout_add(interval_ms, tick)
-    return lambda: GLib.source_remove(source)
+    connections = []
+    pending = None
+    stopped = False
+
+    def changed(*_):
+        nonlocal pending
+        if pending is None and not stopped:
+            pending = GLib.idle_add(flush)
+
+    def flush():
+        nonlocal pending
+        pending = None
+        if not stopped and not tick():
+            stop()
+        return False
+
+    def attach():
+        from gi.repository import Gtk
+
+        for widget, handler in connections:
+            widget.disconnect(handler)
+        connections.clear()
+        stack = [root]
+        while stack and len(connections) < 256:
+            w = stack.pop()
+            connections.append((w, w.connect("notify", changed)))
+            if isinstance(
+                w,
+                (
+                    Gtk.Window,
+                    Gtk.Box,
+                    Gtk.Grid,
+                    Gtk.Frame,
+                    Gtk.Stack,
+                    Gtk.ScrolledWindow,
+                ),
+            ):
+                child = w.get_first_child()
+                while child is not None and len(stack) < 256:
+                    stack.append(child)
+                    child = child.get_next_sibling()
+
+    def fallback():
+        if not tick():
+            stop()
+            return False
+        attach()
+        return True
+
+    def stop():
+        nonlocal stopped
+        if stopped:
+            return
+        stopped = True
+        GLib.source_remove(source)
+        if pending is not None:
+            GLib.source_remove(pending)
+        for widget, handler in connections:
+            widget.disconnect(handler)
+        connections.clear()
+
+    attach()
+    source = GLib.timeout_add(interval_ms, fallback)
+    return stop

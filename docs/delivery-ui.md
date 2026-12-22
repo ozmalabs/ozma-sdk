@@ -1067,10 +1067,14 @@ when updating shared commands. The same checks apply to recipes and bundled prof
 
 For a workspace like `examples/delivery/project.json`, replace `--documents-only`
 with `--data-only`. The Rust host checks the compiled data contract, approved
-integer count measures and read-only primary spreadsheet literals. It requires
-a count policy and at least one count. It derives summary sources and installs
-the selected worker/summary tables and revocation triggers. Incident, quantity,
-money and write bindings are outside this profile.
+integer counts, read-only spreadsheet literals, money, timed cell quantities,
+publisher quantities and their aggregate windows. If a count policy is present,
+at least one count is required. The host derives summary sources and installs
+the selected worker/summary tables and revocation triggers. Sustained-outside
+incidents can declare acknowledgment, registration, queue and dispatch policy.
+Installation does not grant publication or execution. Unknown policies and
+write bindings are refused. The SDK examples `funded-project.json`,
+`temperature-dispatch.json` and `provider-telemetry.json` exercise this path.
 
 ### Install another workspace without rebuilding the native host
 
@@ -1266,6 +1270,24 @@ group. On errors inspect authoritative state before restart. After promotion,
 set the new active configuration's expectedOwner to itself before restarting
 it and provision a fresh standby. Routing, client credentials, automatic failback,
 and geographically separated qualification are separate operator concerns.
+
+### Route clients to the active provider
+
+Use independently issued dispatch credentials for each site. For Rust dispatch,
+pass a private mode-0600 route file to `--remote` instead of a single binding:
+
+```json
+{"schema":"org.ozma.provider-route/1","pin":"PACKAGE_PIN","installation":"INSTALLATION_ID","sites":["/srv/ozma/primary.json","/srv/ozma/standby.json"]}
+```
+
+Replace the placeholders with the trusted 64-character lowercase hex values.
+The Python maintenance dispatcher accepts `--remote primary.json --alternate
+standby.json --installation INSTALLATION_ID` for `run` and `stop-remote`.
+Up to eight sites may be configured. Clients check package, installation and
+capacity before use. Unavailable sites can be skipped; a different installation
+or denied credential stops selection. After an uncertain mutation, reconciliation
+uses lookup of the original descriptor. No automatic second submission is sent
+by the routing layer. Keep the provider credentials and TLS roots private.
 
 ### Linux device qualification
 

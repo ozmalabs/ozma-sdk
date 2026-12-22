@@ -191,12 +191,36 @@ if __name__ == "__main__":
 
     assert events == [("save", None)]
     stop = toolkit.watch(
-        root, "editor", frames.append, bindings=bindings, interval_ms=50
+        root, "editor", frames.append, bindings=bindings, interval_ms=60000
     )
     update()
     stop()
     assert len(frames) == 2
     base = apply(None, frames[0])
     result = apply(base, frames[1])
+    from ozma_sdk.widget_destination import Destination
+
+    receiver = Destination(
+        toolkit,
+        "editor",
+        preserve=["name"],
+        mount=lambda old, new: None,
+        dispatch_factory=lambda records: lambda *args: events.append(args),
+    )
+    receiver.receive(frames[0])
+    old = receiver.root
+    if sys.argv[1] == "gtk":
+        old.get_first_child().get_next_sibling().set_text("local")
+    else:
+        old.findChild(Q.QLineEdit, "name").setText("local")
+    receiver.receive(frames[1])
+    assert receiver.records == result
+    if sys.argv[1] == "gtk":
+        old.get_last_child().emit("clicked")
+        assert receiver.root.get_first_child().get_next_sibling().get_text() == "local"
+    else:
+        old.findChild(Q.QPushButton, "save").click()
+        assert receiver.root.findChild(Q.QLineEdit, "name").text() == "local"
+    assert events == [("save", None)]
     assert result["intent"]["extensions"][PROFILE]["nodes"][1]["label"] == "Updated"
     print(json.dumps(base))

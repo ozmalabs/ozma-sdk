@@ -120,7 +120,8 @@ Arbitrary data-binding admission still
 requires a trusted build. GTK authors and reviews private plans and issues
 credentials. Rust and Python quorum providers support manual promotion with an
 available etcd majority. A lease supervisor can promote a preconfigured successor.
-Cross-site hardware qualification and automatic client rerouting remain open.
+Native and Python dispatch clients can follow configured sites for the same
+installation. Cross-site hardware qualification remains open.
 See the [GTK and Qt import plan](interface-intent-plan.md) for
 snapshot translation, live synchronization and remaining toolkit gaps.
 `test_native_provider.py` covers independent native hosting, binding continuity,

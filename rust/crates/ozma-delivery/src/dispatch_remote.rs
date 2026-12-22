@@ -17,6 +17,7 @@ pub struct Remote {
     pub installation: String,
     origin: Option<String>,
     credential: Value,
+    route: Option<(Vec<std::path::PathBuf>, u64)>,
 }
 
 fn load(path: &Path) -> Result<Value, String> {
@@ -138,6 +139,58 @@ impl Remote {
             return Err("invalid provider, pin, or capacity".into());
         }
         let credential = load(config)?;
+        if provider == "remote-ledger" && credential["schema"] == "org.ozma.provider-route/1" {
+            if !exact(&credential, &["schema", "installation", "pin", "sites"])
+                || credential["pin"] != pin
+            {
+                return Err("invalid route".into());
+            }
+            let installation = credential["installation"]
+                .as_str()
+                .filter(|s| valid_pin(s))
+                .ok_or("invalid installation")?;
+            let sites = credential["sites"]
+                .as_array()
+                .filter(|s| (1..=8).contains(&s.len()))
+                .ok_or("invalid site count")?
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .map(std::path::PathBuf::from)
+                        .filter(|p| p.is_absolute())
+                        .ok_or("absolute binding required")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut remote = Self::select(&sites, installation, pin, capacity)?;
+            remote.route = Some((sites, capacity));
+            return Ok(remote);
+        }
+        Self::single(credential, provider, pin, capacity)
+    }
+    fn select(
+        sites: &[std::path::PathBuf],
+        installation: &str,
+        pin: &str,
+        capacity: u64,
+    ) -> Result<Self, String> {
+        for site in sites {
+            match Self::single(load(site)?, "remote-ledger", pin, capacity) {
+                Ok(remote) if remote.installation == installation => return Ok(remote),
+                Ok(_) => return Err("provider installation changed".into()),
+                Err(e)
+                    if matches!(
+                        e.as_str(),
+                        "remote provider request failed" | "provider unavailable"
+                    ) =>
+                {
+                    continue
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err("no active provider".into())
+    }
+    fn single(credential: Value, provider: &str, pin: &str, capacity: u64) -> Result<Self, String> {
         let mut remaining = None;
         let mut installation = String::new();
         let origin = if provider == "remote-ledger" {
@@ -168,6 +221,9 @@ impl Remote {
                 "/provider/capabilities",
                 &json!({}),
             )?;
+            if matches!(status, 502..=504) {
+                return Err("provider unavailable".into());
+            }
             if status != 200
                 || !c.as_ref().is_some_and(|v| {
                     v.as_object().is_some_and(|m| m.len() == 8)
@@ -221,6 +277,7 @@ impl Remote {
             installation,
             origin,
             credential,
+            route: None,
         })
     }
     pub fn lookup(&self, descriptor: &Value) -> Result<Option<Value>, String> {
@@ -238,6 +295,29 @@ impl Remote {
             .ok_or_else(|| "missing decision".into())
     }
     fn call(&self, d: &Value, action: &str) -> Result<Option<Value>, String> {
+        if let Some((sites, capacity)) = &self.route {
+            let active = Self::select(sites, &self.installation, &self.pin, *capacity)?;
+            return match active.call(d, action) {
+                Err(e)
+                    if matches!(
+                        e.as_str(),
+                        "remote provider request failed"
+                            | "remote provider status 502"
+                            | "remote provider status 503"
+                            | "remote provider status 504"
+                    ) =>
+                {
+                    let replacement =
+                        Self::select(sites, &self.installation, &self.pin, *capacity)?;
+                    let receipt = replacement.lookup(d)?;
+                    if receipt.is_none() && action != "lookup" {
+                        return Err("provider outcome uncertain".into());
+                    }
+                    Ok(receipt)
+                }
+                other => other,
+            };
+        }
         let submit = action == "submit";
         if !valid_descriptor(d, &self.provider, &self.pin) {
             return Err("invalid maintenance descriptor".into());

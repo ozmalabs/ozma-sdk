@@ -64,12 +64,20 @@ qt_root = qt_intent.render(view, dispatch=dispatch)
 # Call stop() before destroying the GTK root.
 ```
 
-Observation samples metadata every 250 ms by default (50–60,000 ms). The
+GTK property notifications and Qt events schedule a coalesced observation on
+the UI thread. A periodic fallback checks metadata every 250 ms by default
+(50–60,000 ms). The
 initial frame starts from an empty base. Later frames use OzmaDelta JSON edits
 indexed by widget ID, including order and revision. Gaps require a fresh
 snapshot. This is sampled state: transient events between samples may be lost.
 The example shows the two APIs; across processes transport frames through an
-authenticated channel, and explicitly reconcile or remount the destination.
+authenticated channel. For automatic remounting, pass frames to
+`widget_destination.Destination(toolkit, app_id, mount=swap, dispatch_factory=bind,
+preserve=['name']).receive` on the destination UI thread. `swap(old, new)` owns
+the container and old-root disposal; `bind(records)` supplies a trusted dispatch
+function. Each valid frame rebuilds the destination tree. Previous callbacks
+are fenced after the swap. Preserve only stable, explicitly trusted entry or
+toggle names within the same principal. Leave `preserve` empty for private fields.
 Keep task policies local and approved. A matching revision checks consistency,
 not publisher identity. Only pass a trusted dispatch function. The helper calls
 `authorize(app_id, task_id, permissions)`, then `confirm(widget_id, value)` if
@@ -82,7 +90,26 @@ For same-process handoff, `widget_session.Drafts(records, ['name'])` has
 It transfers local text, selection and focus requests for explicitly named entries
 at the same revision. It refuses password entries and conflicting destination
 drafts. Never serialize this object, accept arbitrary source widgets or use it
-across principals. This facility does not persist drafts across process loss.
+across principals. For explicit restart recovery, open
+`widget_session.DraftStore(path, principal, app_id)` in a trusted local
+directory. `version, navigation = store.load(drafts)` loads a matching revision
+and field set. After capture, use `version = store.save(drafts, version, ids)`
+with up to 64 stable navigation IDs. `store.clear(version)` leaves a versioned
+tombstone. Close the store on shutdown. Stale writes fail; preserve unsaved
+local edits and review the competing version. SQLite stores text in plaintext
+with owner-only file permissions. Recheck grants before restore. Only the host
+can decide which navigation IDs remain valid.
+
+### Explicit read-only models
+
+`widget_models.render_model(model, 'gtk' or 'qt', dispatch=None)` renders
+bounded, versioned `table` (columns/rows), `tree` (nested nodes), `menu`
+(enabled items) and `document` (paragraphs of literal text runs with bold and
+italic flags) models. Supply a nonnegative integer `revision`. Menu callbacks
+receive `(revision, item_id)` for the owner to authorize. These models require
+explicitly provided data; toolkit observation does not scrape document text,
+table cells or tree members. Editable models, arbitrary rich formatting and
+native C/C++ data-model translation remain open.
 
 **Remaining gates:**
 

@@ -32,6 +32,7 @@ mod worker;
 mod worker_cli;
 mod worker_transport;
 mod workspace_install;
+mod workspace_measure;
 mod workspace_intent;
 
 use base64::{engine::general_purpose::STANDARD, Engine};

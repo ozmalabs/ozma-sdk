@@ -57,6 +57,8 @@ on:
       - 'rust/crates/ozma-widget-intent/**'
       - 'python/ozma_sdk/widget_*.py'
       - 'conformance/suites/python/test_widget_stream.py'
+      - 'conformance/suites/python/test_widget_models.py'
+      - 'conformance/suites/python/test_widget_recovery.py'
       - 'conformance/suites/python/test_workspace_data.py'
       - 'conformance/suites/python/test_native_quorum.py'
       - 'conformance/suites/python/test_native_provider.py'
@@ -156,6 +158,8 @@ on:
       - 'rust/crates/ozma-widget-intent/**'
       - 'python/ozma_sdk/widget_*.py'
       - 'conformance/suites/python/test_widget_stream.py'
+      - 'conformance/suites/python/test_widget_models.py'
+      - 'conformance/suites/python/test_widget_recovery.py'
       - 'conformance/suites/python/test_workspace_data.py'
       - 'conformance/suites/python/test_native_quorum.py'
       - 'conformance/suites/python/test_native_provider.py'
@@ -230,7 +234,7 @@ jobs:
         run: |
           cargo build --locked --release --manifest-path rust/Cargo.toml -p ozma-widget-intent
           make -C native/widget-intent check
-          xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_widget_intent.py conformance/suites/python/test_widget_stream.py
+          xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_widget_*.py
       - name: Test Rust crates
         run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue -p ozma-delivery
       - name: Build projections provider

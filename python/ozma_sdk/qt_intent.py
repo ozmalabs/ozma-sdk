@@ -192,7 +192,13 @@ def render(records, *, dispatch=None):
             elif role == "toggle":
                 w.toggled.connect(lambda value, k=key: dispatch(k, value))
             elif role == "text-input":
-                w.returnPressed.connect(lambda obj=w, k=key: dispatch(k, obj.text()))
+                w.returnPressed.connect(
+                    lambda obj=w, k=key: (
+                        dispatch(k, obj.text())
+                        if obj.echoMode() == obj.Normal
+                        else None
+                    )
+                )
     return root
 
 
@@ -206,23 +212,75 @@ def watch(root, app_id, emit, *, bindings=None, interval_ms=250):
     observer.tick()
     timer = QtCore.QTimer(root)
     timer.setInterval(interval_ms)
+    immediate = QtCore.QTimer(root)
+    immediate.setSingleShot(True)
+
+    class Filter(QtCore.QObject):
+        def eventFilter(self, obj, event):
+            if (
+                event.type()
+                in (
+                    QtCore.QEvent.EnabledChange,
+                    QtCore.QEvent.Show,
+                    QtCore.QEvent.Hide,
+                    QtCore.QEvent.LayoutRequest,
+                    QtCore.QEvent.ChildAdded,
+                    QtCore.QEvent.ChildRemoved,
+                    QtCore.QEvent.WindowTitleChange,
+                    QtCore.QEvent.UpdateRequest,
+                )
+                and not immediate.isActive()
+            ):
+                immediate.start(0)
+            return False
+
+    watcher = Filter(root)
+    from PyQt5 import QtWidgets
+
+    def attach():
+        stack = [root]
+        count = 0
+        while stack and count < 256:
+            w = stack.pop()
+            count += 1
+            w.installEventFilter(watcher)
+            if type(w) is QtWidgets.QWidget or isinstance(
+                w, (QtWidgets.QGroupBox, QtWidgets.QDialog, QtWidgets.QMainWindow)
+            ):
+                stack.extend(
+                    child
+                    for child in w.children()
+                    if isinstance(child, QtWidgets.QWidget)
+                )
+
+    attach()
 
     def tick():
         try:
-            observer.tick()
+            if observer.tick():
+                attach()
         except Exception:
             import logging
 
-            timer.stop()
+            stop()
             logging.getLogger(__name__).error(
                 "Qt observation stopped; resnapshot required"
             )
 
     timer.timeout.connect(tick)
+    immediate.timeout.connect(tick)
     timer.start()
+    stopped = False
 
     def stop():
+        nonlocal stopped
+        if stopped:
+            return
+        stopped = True
         timer.stop()
         timer.deleteLater()
+        watcher.deleteLater()
+        immediate.stop()
+        immediate.deleteLater()
 
     return stop

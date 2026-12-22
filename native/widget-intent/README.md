@@ -27,3 +27,21 @@ output; review them before sharing. Editable values and handlers are excluded.
 Native snapshots have an inspection task only. The SDK's [Python adapters](../../docs/interface-intent-plan.md)
 provide optional local binding, rendering and observation. This is a semantic
 subset; complex controls may have only a role or an unsupported diagnostic.
+
+## Render a native snapshot
+
+`ozma_gtk_render(records, dispatch, user_data, &error)` in `gtk_render.h`
+returns an owned GTK4 root. Destroy top-level windows and release the returned
+reference with `g_object_unref`. `ozmaQtRender(records, dispatch)` in
+`qt_render.h` returns a caller-owned Qt5 root. Both take the complete JSON
+record pair. Rust reconstructs the inspection records and checks every field.
+Additional Python task bindings are outside this native profile. Authenticate
+the source independently.
+
+A supplied callback receives the ID, event (`activate`, `toggle`, `submit`)
+and a string (empty, `true` or `false`, or submitted entry text). GTK also
+supplies `user_data`. Strings are borrowed during the call. Keep callback state
+alive until widget disposal. Treat events as untrusted input. The host must
+check revision, principal, permission and confirmation before effects. Do not
+log submitted text. `make check` compares a Qt → GTK → Qt round trip and checks
+exactly one button notification at each destination.

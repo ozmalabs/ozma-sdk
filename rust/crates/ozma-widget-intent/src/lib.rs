@@ -31,6 +31,9 @@ pub fn compile(id: &str, nodes: &Value) -> Option<Value> {
             || !valid(key)
             || parents.contains_key(key)
             || n["label"].as_str()?.chars().count() > 1024
+            || n["label"].as_str()?.contains('\0')
+            || !n["visible"].is_boolean()
+            || (i != 0 && role == "window")
             || !n["enabled"].is_boolean()
         {
             return None;
@@ -39,14 +42,17 @@ pub fn compile(id: &str, nodes: &Value) -> Option<Value> {
             (1, true, json!([]))
         } else {
             let p = n["parent"].as_str()?;
-            let &(depth, visible) = parents.get(p)?;
+            let &(depth, visible, parent_role) = parents.get(p)?;
+            if !matches!(parent_role, "group" | "window") {
+                return None;
+            }
             (depth + 1, visible, json!([p]))
         };
         if depth > 32 {
             return None;
         }
         let visible = visible && n["visible"].as_bool()?;
-        parents.insert(key, (depth, visible));
+        parents.insert(key, (depth, visible, role));
         let reason = match role {
             "window" | "group" | "label" => None,
             "button" | "toggle" | "text-input" => Some("unbound"),
@@ -78,6 +84,35 @@ pub fn compile(id: &str, nodes: &Value) -> Option<Value> {
     intent["revision"] = json!(revision);
     intent["application"] = json!({"id":id,"revision":revision});
     Some(json!({"application":app,"intent":intent}))
+}
+
+fn validate(records: &Value) -> Option<String> {
+    let nodes = &records["intent"]["extensions"]["org.ozma.widget-import/1"]["nodes"];
+    let expected = compile(records["application"]["app_id"].as_str()?, nodes)?;
+    if &expected != records {
+        return None;
+    }
+    Some(nodes.to_string())
+}
+/// # Safety
+/// Input must be a live NUL-terminated JSON string. Free output with ozma_widget_free.
+#[no_mangle]
+pub unsafe extern "C" fn ozma_widget_validate(records: *const c_char) -> *mut c_char {
+    if records.is_null() {
+        return std::ptr::null_mut();
+    }
+    let read = || {
+        let raw = CStr::from_ptr(records).to_bytes();
+        if raw.len() > 4_194_304 {
+            return None;
+        }
+        let value: Value = serde_json::from_slice(raw).ok()?;
+        Some(CString::new(validate(&value)?).ok()?.into_raw())
+    };
+    std::panic::catch_unwind(read)
+        .ok()
+        .flatten()
+        .unwrap_or(std::ptr::null_mut())
 }
 
 /// # Safety
@@ -112,5 +147,23 @@ pub unsafe extern "C" fn ozma_widget_compile(
 pub unsafe extern "C" fn ozma_widget_free(value: *mut c_char) {
     if !value.is_null() {
         drop(CString::from_raw(value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validate_whole_record() {
+        let nodes = json!([{"id":"save","parent":null,"label":"Save","role":"button","visible":true,"enabled":true}]);
+        let mut doc = compile("app", &nodes).unwrap();
+        assert_eq!(validate(&doc), Some(nodes.to_string()));
+        doc["application"]["tasks"]["inspect"]["operation"] = json!("execute");
+        assert!(validate(&doc).is_none());
+    }
+    #[test]
+    fn leaf_cannot_have_children() {
+        let nodes = json!([{"id":"save","parent":null,"label":"Save","role":"button","visible":true,"enabled":true},{"id":"extra","parent":"save","label":"Extra","role":"button","visible":true,"enabled":true}]);
+        assert!(compile("app", &nodes).is_none());
     }
 }
