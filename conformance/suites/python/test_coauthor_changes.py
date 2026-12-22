@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from ozma_sdk.coauthor import Document
@@ -31,17 +32,28 @@ class ChangesTests(unittest.TestCase):
             self.changes.call('/unknown', {})
 
     def test_poll_wakes_for_durable_change_and_returns_state(self):
-        initial = self.changes.changes(self.token, 0)
+        # The edit must wake an actual waiter, independently of the short
+        # heartbeat used by the separate timeout test.
+        self.changes.heartbeat = 10
+        initial = self.changes.cursor
+        waiting = threading.Event()
+        wait = self.changes.condition.wait
+
+        def signal_wait(timeout):
+            waiting.set()
+            return wait(timeout)
+
         result = []
         waiter = threading.Thread(
-            target=lambda: result.append(self.changes.changes(self.token, initial['cursor']))
+            target=lambda: result.append(self.changes.changes(self.token, initial))
         )
-        waiter.start()
-        time.sleep(0.005)
-        self.changes.call('/edit', {'token': self.token, 'revision': 0, 'start': 0, 'end': 0, 'after': 'X'})
-        waiter.join(1)
+        with patch.object(self.changes.condition, 'wait', signal_wait):
+            waiter.start()
+            self.assertTrue(waiting.wait(2))
+            self.changes.call('/edit', {'token': self.token, 'revision': 0, 'start': 0, 'end': 0, 'after': 'X'})
+            waiter.join(2)
         self.assertFalse(waiter.is_alive())
-        self.assertGreater(result[0]['cursor'], initial['cursor'])
+        self.assertGreater(result[0]['cursor'], initial)
         self.assertEqual(len(result[0]['state']['changes']), 1)
 
     def test_heartbeat_and_identical_presence(self):
