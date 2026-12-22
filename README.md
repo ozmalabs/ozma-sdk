@@ -15,6 +15,7 @@ require describing that display once, instead of writing an integration for
 every camera.
 
 **Start here:** [Run an example](#run-one-task-through-two-interfaces) ·
+[Agent instructions for building applications](AGENTS.md) ·
 [Build something](#choose-a-starting-point) · [Explore the contracts](#trace-a-contract-change) ·
 [Check implementation status](spec/README.md)
 
