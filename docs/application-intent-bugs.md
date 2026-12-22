@@ -11,7 +11,7 @@ effects.
 The new experimental `ozma.graph-workload/v1` envelope and reference validator
 define count semantics and bind source, aperture, scope, generation and revision
 to independently provided context. The candidate contract is in
-`spec/schemas/display/graph-workload-v1.schema.json`; positive and negative
+`conformance/candidates/graph-workload-v1.schema.json`; positive and negative
 interop vectors are in `conformance/golden/graph-workload-v1-{positive,negative}.json`.
 Neither a Studio TypeScript consumer nor an Ozagia producer is qualified by
 these SDK files.

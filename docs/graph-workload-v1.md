@@ -14,7 +14,7 @@ The exact envelope is
 {"schema":"ozma.graph-workload/v1","source":"...","apertureId":"...","scope":"...","generation":0,"revision":0,"required":["workload-counts/v1"],"records":[{"id":"node-a","running":0,"queued":0,"attempts":0}]}
 ```
 
-The JSON Schema at `spec/schemas/display/graph-workload-v1.schema.json` is the
+The JSON Schema at `conformance/candidates/graph-workload-v1.schema.json` is the
 structural contract. It is deliberately not entered in `spec/registry.json`:
 the current SDK registry checker requires a schema discriminator to equal its
 registry ID, while this required wire discriminator is `ozma.graph-workload/v1`

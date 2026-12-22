@@ -18,6 +18,14 @@ class GraphWorkloadTest(unittest.TestCase):
     def test_positive_shared_vector(self):
         self.assertIs(validate(self.good, EXPECTED, VISIBLE, CAPS), self.good)
 
+    def test_candidate_matches_reference_limits(self):
+        schema = json.loads((ROOT / 'candidates/graph-workload-v1.schema.json').read_text())
+        self.assertEqual(set(schema['required']), set(self.good))
+        self.assertEqual(schema['properties']['records']['maxItems'], 4096)
+        self.assertEqual(schema['properties']['schema']['const'], self.good['schema'])
+        self.good['records'][0]['id'] = 'worker:abcdef'
+        validate(self.good, EXPECTED, {'worker:abcdef', 'node-b'}, CAPS)
+
     def test_negative_shared_vectors(self):
         vectors = json.loads((ROOT / "golden/graph-workload-v1-negative.json").read_text())
         for vector in vectors:

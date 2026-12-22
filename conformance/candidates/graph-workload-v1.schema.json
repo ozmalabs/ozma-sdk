@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ozma.graph-workload/v1",
-  "title": "Ozma graph workload observation v1",
+  "title": "Experimental Ozma graph workload observation v1",
   "description": "Experimental, read-only graph workload counts bound to an independently supplied observation identity and capability set.",
   "type": "object",
   "additionalProperties": false,
