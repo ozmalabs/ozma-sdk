@@ -11,7 +11,7 @@
       s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
     return s;
   };
-  function ozmaSheets(container, data, change) {
+  function ozmaSheets(container, data, change, bind) {
     if (!container || typeof change !== "function")
       throw new TypeError("container and change callback required");
     const source = Array.isArray(data?.cells)
@@ -46,11 +46,11 @@
     container.replaceChildren(root);
     const toolbar = document.createElement("div");
     toolbar.className = "ozs-toolbar";
-    const btn = (text, fn) => {
+    const btn = (text, fn, id) => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = text;
-      b.addEventListener("click", fn);
+      b.addEventListener("click", bind(id, fn));
       toolbar.append(b);
     };
     const address = document.createElement("span");
@@ -274,20 +274,48 @@
     formula.addEventListener("change", () =>
       commit(...selected, formula.value),
     );
-    btn("+ Row", () => {
-      if (rows >= MAX_ROWS) return;
-      cells.push(Array(cols).fill(""));
-      rows++;
-      change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
-      render();
-    });
-    btn("+ Column", () => {
-      if (cols >= MAX_COLS) return;
-      cells.forEach((r) => r.push(""));
-      cols++;
-      change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
-      render();
-    });
+    btn(
+      "AutoSum",
+      () => {
+        const [r, c] = selected;
+        if (raw(r, c) !== "") return;
+        const vertical = r > 0 && raw(r - 1, c) !== "";
+        let start = vertical ? r : c;
+        while (
+          start > 0 &&
+          (vertical ? raw(start - 1, c) : raw(r, start - 1)) !== ""
+        )
+          start--;
+        if (start === (vertical ? r : c)) return;
+        const range = vertical
+          ? `${ref(start, c)}:${ref(r - 1, c)}`
+          : `${ref(r, start)}:${ref(r, c - 1)}`;
+        commit(r, c, `=SUM(${range})`);
+      },
+      "sum-contiguous-above-or-left",
+    );
+    btn(
+      "+ Row",
+      () => {
+        if (rows >= MAX_ROWS) return;
+        cells.push(Array(cols).fill(""));
+        rows++;
+        change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
+        render();
+      },
+      "append-row",
+    );
+    btn(
+      "+ Column",
+      () => {
+        if (cols >= MAX_COLS) return;
+        cells.forEach((r) => r.push(""));
+        cols++;
+        change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
+        render();
+      },
+      "append-column",
+    );
     const upload = document.createElement("input");
     upload.type = "file";
     upload.hidden = true;
@@ -322,23 +350,27 @@
         feedback.textContent = "Unable to read CSV";
       }
     });
-    btn("Import CSV", () => upload.click());
+    btn("Import CSV", () => upload.click(), "replace-grid-from-csv");
     toolbar.append(upload, feedback);
-    btn("Export CSV", () => {
-      const csv = cells
-          .map((r) =>
-            r
-              .slice(0, cols)
-              .map((v) => '"' + v.replace(/"/g, '""') + '"')
-              .join(","),
-          )
-          .join("\r\n"),
-        a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-      a.download = "spreadsheet.csv";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 0);
-    });
+    btn(
+      "Export CSV",
+      () => {
+        const csv = cells
+            .map((r) =>
+              r
+                .slice(0, cols)
+                .map((v) => '"' + v.replace(/"/g, '""') + '"')
+                .join(","),
+            )
+            .join("\r\n"),
+          a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+        a.download = "spreadsheet.csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 0);
+      },
+      "download-csv",
+    );
     function parseCSV(s) {
       const out = [];
       let row = [],

@@ -249,6 +249,17 @@ jobs:
         run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue -p ozma-delivery
       - name: Build projections provider
         run: cargo build --release --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-delivery -p ozma-queue
+      - name: Exercise document operations through all three suite layouts
+        env:
+          PYTHONPATH: python
+          OZMA_NATIVE_DELIVERY: ${{ github.workspace }}/rust/target/release/ozma-delivery
+        run: |
+          python -m pip install 'playwright>=1.51,<2'
+          python -m playwright install --with-deps chromium
+          export OZMA_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          python tools/check_office_browser.py
+          python tools/check_office_recovery.py
+          python -m pytest -q conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_workspace_install.py
       - name: Run queue and native action tests
         env:
           PYTHONPATH: python

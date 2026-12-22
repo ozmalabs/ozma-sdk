@@ -77,9 +77,12 @@
         b.type = "button";
         b.textContent = cmd.label;
         b.dataset.command = cmd.id;
-        b.addEventListener("click", () => {
+        const invoke = () => {
+          if (b.disabled) return;
           if (!cmd.confirmation || confirm(cmd)) handler();
-        });
+        };
+        b.addEventListener("click", invoke);
+        b.invokeCommand = invoke;
         buttons.set(cmd.id, b);
       }
     }
@@ -91,5 +94,82 @@
     }
     return buttons;
   }
-  window.ozmaCommandBar = Object.freeze({ resolve, mount });
+  function operations({ app }, groups) {
+    const profile = app.intent?.extensions?.["org.ozma.document-operations/1"];
+    const families = new Map(),
+      specs = new Map(),
+      callbacks = new Map();
+    const family = (name) => families.get(name) || [];
+    function add(name, id) {
+      requireBinding(typeof name === "string" && name.length && !specs.has(id));
+      families.set(name, [...family(name), id]);
+    }
+    for (const group of groups)
+      for (const item of group.commands) {
+        const legacy =
+          {
+            bold: "font",
+            italic: "font",
+            heading: "paragraph",
+            list: "paragraph",
+            undo: "history",
+            redo: "history",
+            commit: "persistence",
+          }[item.id] || "file";
+        add(profile ? profile.families[item.id] : legacy, item.id);
+        specs.set(item.id, item);
+      }
+    const byOperation = new Map();
+    if (profile) {
+      requireBinding(
+        Array.isArray(profile.operations) &&
+          Object.keys(profile.families).length === specs.size,
+      );
+      for (const spec of profile.operations) {
+        const target = `surface.${spec.id}`;
+        const task = app.application.tasks[target];
+        const controls = app.intent.controls.filter((c) => c.id === spec.id);
+        const c = controls[0];
+        requireBinding(
+          controls.length === 1 &&
+            c.target === target &&
+            c.activation === "discrete" &&
+            c.cadence === "one-shot" &&
+            c.feedback.source === "local" &&
+            c.feedback.kind === "preview" &&
+            task.contract === "org.ozma.document-surface" &&
+            task.operation === spec.operation &&
+            task.revision === "1" &&
+            task.confirmation === false &&
+            task.permissions.length === 0 &&
+            app.intent.tasks.some(
+              (t) =>
+                t.id === target &&
+                t.application_task === target &&
+                t.phase === "editing",
+            ) &&
+            !byOperation.has(spec.operation) &&
+            typeof spec.label === "string" &&
+            spec.label.length,
+        );
+        add(spec.family, spec.id);
+        specs.set(spec.id, spec);
+        byOperation.set(spec.operation, spec);
+      }
+      requireBinding(
+        Object.keys(app.application.tasks).filter((k) =>
+          k.startsWith("surface."),
+        ).length === byOperation.size,
+      );
+    }
+    function bind(operation, callback) {
+      if (!operation || !profile) return callback;
+      const spec = byOperation.get(operation);
+      requireBinding(spec && typeof callback === "function");
+      callbacks.set(spec.id, callback);
+      return callback;
+    }
+    return { family, specs, callbacks, bind };
+  }
+  window.ozmaCommandBar = Object.freeze({ resolve, mount, operations });
 })();

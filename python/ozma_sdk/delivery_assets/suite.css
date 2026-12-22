@@ -33,6 +33,51 @@ textarea {
 .oz-suite {
   min-height: 100vh;
 }
+.oz-layout-choice {
+  font:
+    500 13px system-ui,
+    sans-serif;
+  padding: 7px 9px;
+  max-width: 100%;
+  border: 1px solid #a4b4c4;
+  border-radius: 7px;
+  background: white;
+  color: #20384b;
+}
+@media (max-width: 680px) {
+  .oz-suite .oz-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .oz-suite .oz-page-head {
+    flex-basis: 60%;
+  }
+  .oz-suite .oz-principal {
+    margin-left: auto;
+    max-width: 40vw;
+  }
+}
+.oz-suite[data-layout="office"] .oz-header {
+  background: #224e91;
+  border-color: #183d78;
+  min-height: 48px;
+}
+.oz-suite[data-layout="office"] .oz-mark {
+  background: white;
+  color: #224e91;
+}
+.oz-suite[data-layout="docs"] .oz-header {
+  background: #fff;
+  border: 0;
+  color: #202124;
+}
+.oz-suite[data-layout="docs"] .oz-header :is(a, .oz-principal) {
+  color: #42546d;
+}
+.oz-suite[data-layout="docs"] .oz-mark {
+  background: #2866c7;
+  color: white;
+}
 .oz-header {
   min-height: 62px;
   display: flex;

@@ -155,6 +155,26 @@ pub fn verify(app: &Value) -> Result<(), String> {
             }
             doc["intent"]["extensions"][SAVE] = save.clone();
             base = json!({"manifest":base,"commands":templates()["commands"][surface],"workspace":"org.ozma.document-workspace/1","save":save});
+            let operations = "org.ozma.document-operations/1";
+            if app["intent"]["extensions"].get(operations).is_some() {
+                base["operations"] = doc["intent"]["extensions"][operations].clone();
+            } else {
+                // Reconstruct the original vocabulary for previously pinned packages.
+                doc["intent"]["extensions"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(operations);
+                doc["application"]["tasks"]
+                    .as_object_mut()
+                    .unwrap()
+                    .retain(|k, _| !k.starts_with("surface."));
+                for (list, key) in [("tasks", "id"), ("controls", "target")] {
+                    doc["intent"][list]
+                        .as_array_mut()
+                        .unwrap()
+                        .retain(|v| !v[key].as_str().is_some_and(|s| s.starts_with("surface.")));
+                }
+            }
             doc
         }
         _ => return Err("invalid surface".into()),

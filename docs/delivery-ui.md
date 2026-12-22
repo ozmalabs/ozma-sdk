@@ -1681,7 +1681,12 @@ conflicts suspend automatic writes. To author another policy use
 bundle. Earlier packages use the host's compatibility intent. The SDK rejects
 unsupported effects, unsafe timings and automatic device retention.
 
-**Keep offline** (under **More** in Office) opts the current browser profile into unencrypted local
+Use **Suite layout** in the header to switch Writer, Sheets, Slides and Canvas
+between **Ozma native** (default), **Office ribbon** and **Google Docs-style**.
+The preference is local to the browser profile, origin and principal. Changing it
+does not reload the active editor. See [workflow coverage](suite-layouts.md).
+
+**Keep offline** (under **More** in Ozma native or **File** in the other layouts) opts the current browser profile into unencrypted local
 storage of the whole application collection, including the plan. Anyone with
 access to that profile can read it offline. The most recently checkpointed
 collection opens on offline navigation. Remove the device copy before sharing

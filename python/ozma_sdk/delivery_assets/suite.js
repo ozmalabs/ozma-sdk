@@ -197,7 +197,30 @@
     const title = el("h1", "", workspace?.title || app.title || app.id);
     title.title = `Revision ${state.plan.revision.slice(0, 12)}`;
     top.append(title);
-    header.append(brand, top, identity);
+    const layoutKey = `ozma-suite-layout:1:${state.plan.principal || "guest"}`;
+    const style = el("select", "oz-layout-choice");
+    style.setAttribute("aria-label", "Suite layout");
+    for (const [key, label] of [
+      ["native", "Ozma native"],
+      ["office", "Office ribbon"],
+      ["docs", "Google Docs-style"],
+    ])
+      style.add(new Option(label, key));
+    try {
+      style.value = localStorage.getItem(layoutKey) || "native";
+    } catch {}
+    if (!style.value) style.value = "native";
+    root.dataset.layout = style.value;
+    style.onchange = () => {
+      root.dataset.layout = style.value;
+      try {
+        localStorage.setItem(layoutKey, style.value);
+      } catch {}
+      root
+        .querySelectorAll(".oz-office")
+        .forEach((section) => section.dispatchEvent(new Event("ozma-layout")));
+    };
+    header.append(brand, top, style, identity);
     if (state.plan.principal === "guest") {
       const login = el("a", "", "Sign in");
       login.href = "/login";

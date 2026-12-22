@@ -26,8 +26,18 @@ def check(host):
             page.locator("aside").get_by_text(title, exact=True).click()
             expect(page.locator(".oz-page-head h1")).to_have_text(title)
 
+        choice = page.get_by_label("Suite layout", exact=True)
+        select("Writer")
+        paper = page.get_by_label("Document editor", exact=True)
+        paper.fill("layout continuity")
+        paper.evaluate("e=>window.originalEditor=e")
+        for mode in ("office", "docs", "native"):
+            choice.select_option(mode)
+            assert paper.evaluate("e=>window.originalEditor===e")
+            expect(paper).to_have_text("layout continuity")
         for title in ["Writer", "Sheets", "Slides", "Canvas"]:
-            select(title)
+            if title != "Writer":
+                select(title)
             if title == "Writer":
                 editor = page.get_by_label("Document editor", exact=True)
                 expect(editor).to_be_visible()
@@ -52,20 +62,28 @@ def check(host):
                 a1.press("Enter")
             elif title == "Slides":
                 page.get_by_label("Slide title", exact=True).fill("Qualified slide")
-                page.get_by_label("Slide body", exact=True).fill("Persisted presentation")
+                page.get_by_label("Slide body", exact=True).fill(
+                    "Persisted presentation"
+                )
                 page.get_by_role("button", name="Present", exact=True).click()
-                expect(page.locator(".ozd-present-title")).to_contain_text("Qualified slide")
+                expect(page.locator(".ozd-present-title")).to_contain_text(
+                    "Qualified slide"
+                )
                 page.keyboard.press("Escape")
             else:
                 page.get_by_role("button", name="Rectangle", exact=True).click()
-            expect(page.get_by_role('button', name='Save',exact=True)).to_have_count(0)
+            expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
             expect(page.locator(".oz-office-status")).to_have_text("Saved")
             page.reload()
             select(title)
             if title == "Writer":
-                expect(page.get_by_label("Document editor", exact=True)).to_contain_text("qualification note")
+                expect(
+                    page.get_by_label("Document editor", exact=True)
+                ).to_contain_text("qualification note")
             elif title == "Slides":
-                expect(page.get_by_label("Slide title", exact=True)).to_have_value("Qualified slide")
+                expect(page.get_by_label("Slide title", exact=True)).to_have_value(
+                    "Qualified slide"
+                )
             elif title == "Canvas":
                 expect(page.locator(".ozd-shape")).to_have_count(1)
                 with page.expect_download() as download:
@@ -77,13 +95,110 @@ def check(host):
             else:
                 expect(page.get_by_label("Cell A1", exact=True)).to_have_value("42")
 
+        for mode in ("office", "docs", "native"):
+            choice.select_option(mode)
+            page.reload()
+            expect(choice).to_have_value(mode)
+            select("Writer")
+            area = page.locator(".oz-command-area")
+
+            def invoke(menu, key):
+                if mode == "native":
+                    if menu == "File":
+                        page.locator(".oz-office-bar .oz-actions summary").click()
+                    names = {
+                        "slide": "＋ Add slide",
+                        "present": "Present",
+                        "row": "+ Row",
+                        "sum": "AutoSum",
+                        "rect": "Rectangle",
+                    }
+                    if key in names:
+                        page.get_by_role("button", name=names[key], exact=True).click()
+                    else:
+                        page.locator(f'[data-command="{key}"]').click()
+                    return
+                area.get_by_text(menu, exact=True).filter(visible=True).first.click()
+                area.locator(f'[data-action="{key}"]:visible').click()
+
+            if mode == "office":
+                paper.press("Control+F1")
+                expect(area.locator(".oz-ribbon")).to_be_hidden()
+                paper.press("Control+F1")
+                expect(area.locator(".oz-ribbon")).to_be_visible()
+            elif mode == "docs":
+                paper.press("Alt+/")
+                finder = page.get_by_label("Search menus", exact=True)
+                expect(finder).to_be_focused()
+                finder.fill("Export JSON")
+                with page.expect_download() as download:
+                    finder.press("Enter")
+                assert "format this" in download.value.path().read_text()
+            paper.fill("format this")
+            paper.press("Control+a")
+            invoke("Home" if mode == "office" else "Format", "bold")
+            expect(paper.locator("b,strong")).to_have_text("format this")
+            invoke("Home" if mode == "office" else "Edit", "undo")
+            expect(paper.locator("b,strong")).to_have_count(0)
+            invoke("Home" if mode == "office" else "Edit", "redo")
+            expect(paper.locator("b,strong")).to_have_text("format this")
+            with page.expect_download() as export:
+                invoke("File", "export-json")
+            assert "format this" in export.value.path().read_text()
+            invoke("Home" if mode == "office" else "Edit", "undo")
+            expect(paper.locator("b,strong")).to_have_count(0)
+            select("Sheets")
+            a2 = page.get_by_label("Cell A2", exact=True)
+            a2.fill("8")
+            a2.press("Enter")
+            result = page.get_by_label("Cell A3", exact=True)
+            result.fill("")
+            result.press("Enter")
+            result.click()
+            invoke("Home" if mode == "office" else "Insert", "sum")
+            expect(result).to_have_value("50")
+            a2.fill("9")
+            a2.press("Enter")
+            expect(result).to_have_value("51")
+            rows = page.locator(".ozs-grid tr").count()
+            invoke("Insert", "row")
+            expect(page.locator(".ozs-grid tr")).to_have_count(rows + 1)
+            select("Slides")
+            before = page.get_by_label("Slide title", exact=True).input_value()
+            invoke("Home" if mode == "office" else "Insert", "slide")
+            expect(page.get_by_label("Slide title", exact=True)).not_to_have_value(
+                before
+            )
+            page.get_by_label("Slide title", exact=True).fill("Present " + mode)
+            invoke("Slide Show", "present")
+            expect(page.locator(".ozd-present-title")).to_have_text("Present " + mode)
+            page.keyboard.press("Escape")
+            select("Canvas")
+            expect(page.locator(".ozd-shape").first).to_be_visible()
+            shapes = page.locator(".ozd-shape").count()
+            invoke("Insert", "rect")
+            expect(page.locator(".ozd-shape")).to_have_count(shapes + 1)
+            page.set_viewport_size({"width": 320, "height": 720})
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            ), mode
+            page.set_viewport_size({"width": 1200, "height": 900})
+            print(
+                mode,
+                "format/undo/redo/export, SUM/recalculation, row, slide/present, shape passed",
+            )
+        choice.select_option("native")
+        select("Writer")
+        paper.fill("qualification note")
         page.set_viewport_size({"width": 320, "height": 720})
         for title in ["Canvas", "Sheets", "Slides", "Writer"]:
             select(title)
             expect(page.locator(".oz-office-status")).to_have_text("Saved")
             expect(page.locator("aside [aria-current=page]")).to_have_text(title)
-            expect(page.locator('input[type=file]:visible')).to_have_count(0)
-            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), title
+            expect(page.locator("input[type=file]:visible")).to_have_count(0)
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            ), title
 
         switcher = page.get_by_label("Switch document")
         more = page.locator(".oz-actions summary")

@@ -4,7 +4,7 @@
       "application": {
         "schema": "org.ozma.application/1",
         "app_id": "template",
-        "revision": "ff11f870d43d0895342d8b20cbd4ff469ae009db2408d81cf28c582a2a26e83d",
+        "revision": "2d7d465e7350c236919a254f5d26f76a731caf6cfb5e3072b9e6ff7eb10a9414",
         "state": {
           "content": {
             "owner": "service",
@@ -147,10 +147,10 @@
         "schema": "org.ozma.interface-intent/1",
         "profile_revision": "draft-1",
         "document_id": "delivery-inspect",
-        "revision": "ff11f870d43d0895342d8b20cbd4ff469ae009db2408d81cf28c582a2a26e83d",
+        "revision": "2d7d465e7350c236919a254f5d26f76a731caf6cfb5e3072b9e6ff7eb10a9414",
         "application": {
           "id": "template",
-          "revision": "ff11f870d43d0895342d8b20cbd4ff469ae009db2408d81cf28c582a2a26e83d"
+          "revision": "2d7d465e7350c236919a254f5d26f76a731caf6cfb5e3072b9e6ff7eb10a9414"
         },
         "predicate_vocabulary": "org.ozma.interface-predicate/1",
         "content": [
@@ -529,6 +529,25 @@
               "redo": "Redo"
             }
           },
+          "org.ozma.document-operations/1": {
+            "families": {
+              "new": "file",
+              "commit": "persistence",
+              "import": "file",
+              "rename": "file",
+              "export-json": "file",
+              "export-markdown": "file",
+              "print": "file",
+              "delete": "file",
+              "bold": "font",
+              "italic": "font",
+              "heading": "paragraph",
+              "list": "paragraph",
+              "undo": "history",
+              "redo": "history"
+            },
+            "operations": []
+          },
           "org.ozma.document-workspace/1": {
             "picker": "switch-document",
             "label": "Switch document",
@@ -567,7 +586,7 @@
       "application": {
         "schema": "org.ozma.application/1",
         "app_id": "template",
-        "revision": "ccbc2a9f142914f1acc89af8df2d1cdb6939410f0d138211f86250c4cee8de07",
+        "revision": "0622b35b53cf98d850ddd680db8f5f0c8e671be77438b41c9ae155e31560a4da",
         "state": {
           "content": {
             "owner": "service",
@@ -654,6 +673,41 @@
             "permissions": [],
             "confirmation": false
           },
+          "surface.sum": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "sum-contiguous-above-or-left",
+            "permissions": [],
+            "confirmation": false
+          },
+          "surface.row": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "append-row",
+            "permissions": [],
+            "confirmation": false
+          },
+          "surface.column": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "append-column",
+            "permissions": [],
+            "confirmation": false
+          },
+          "surface.csv-import": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "replace-grid-from-csv",
+            "permissions": [],
+            "confirmation": false
+          },
+          "surface.csv-export": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "download-csv",
+            "permissions": [],
+            "confirmation": false
+          },
           "document.select": {
             "contract": "org.ozma.document",
             "revision": "1",
@@ -668,10 +722,10 @@
         "schema": "org.ozma.interface-intent/1",
         "profile_revision": "draft-1",
         "document_id": "delivery-inspect",
-        "revision": "ccbc2a9f142914f1acc89af8df2d1cdb6939410f0d138211f86250c4cee8de07",
+        "revision": "0622b35b53cf98d850ddd680db8f5f0c8e671be77438b41c9ae155e31560a4da",
         "application": {
           "id": "template",
-          "revision": "ccbc2a9f142914f1acc89af8df2d1cdb6939410f0d138211f86250c4cee8de07"
+          "revision": "0622b35b53cf98d850ddd680db8f5f0c8e671be77438b41c9ae155e31560a4da"
         },
         "predicate_vocabulary": "org.ozma.interface-predicate/1",
         "content": [
@@ -794,6 +848,56 @@
             }
           },
           {
+            "id": "sum",
+            "target": "surface.sum",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "row",
+            "target": "surface.row",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "column",
+            "target": "surface.column",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "csv-import",
+            "target": "surface.csv-import",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "csv-export",
+            "target": "surface.csv-export",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
             "id": "switch-document",
             "target": "document.select",
             "arguments": [
@@ -878,6 +982,41 @@
             "role": "supporting"
           },
           {
+            "id": "surface.sum",
+            "application_task": "surface.sum",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "surface.row",
+            "application_task": "surface.row",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "surface.column",
+            "application_task": "surface.column",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "surface.csv-import",
+            "application_task": "surface.csv-import",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "surface.csv-export",
+            "application_task": "surface.csv-export",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
             "id": "document.select",
             "application_task": "document.select",
             "phase": "editing",
@@ -936,6 +1075,55 @@
               "redo": "Redo"
             }
           },
+          "org.ozma.document-operations/1": {
+            "families": {
+              "new": "file",
+              "commit": "persistence",
+              "import": "file",
+              "rename": "file",
+              "export-json": "file",
+              "delete": "file",
+              "undo": "history",
+              "redo": "history"
+            },
+            "operations": [
+              {
+                "id": "sum",
+                "label": "AutoSum",
+                "family": "aggregate",
+                "subject": "empty-cell",
+                "operation": "sum-contiguous-above-or-left"
+              },
+              {
+                "id": "row",
+                "label": "+ Row",
+                "family": "insert",
+                "subject": "grid",
+                "operation": "append-row"
+              },
+              {
+                "id": "column",
+                "label": "+ Column",
+                "family": "insert",
+                "subject": "grid",
+                "operation": "append-column"
+              },
+              {
+                "id": "csv-import",
+                "label": "Import CSV",
+                "family": "file",
+                "subject": "local-file",
+                "operation": "replace-grid-from-csv"
+              },
+              {
+                "id": "csv-export",
+                "label": "Export CSV",
+                "family": "file",
+                "subject": "grid",
+                "operation": "download-csv"
+              }
+            ]
+          },
           "org.ozma.document-workspace/1": {
             "picker": "switch-document",
             "label": "Switch document",
@@ -974,7 +1162,7 @@
       "application": {
         "schema": "org.ozma.application/1",
         "app_id": "template",
-        "revision": "895a379f278de61654255151c66b13a46cc14fdaf4e1bb0b768addd68fa2bb8e",
+        "revision": "84a7e017d88c36591387c7e90891b1af0a7dc9bea7cb11adb5ac86cf053e6c4d",
         "state": {
           "content": {
             "owner": "service",
@@ -1061,6 +1249,20 @@
             "permissions": [],
             "confirmation": false
           },
+          "surface.slide": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "insert-slide-after",
+            "permissions": [],
+            "confirmation": false
+          },
+          "surface.present": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "toggle-presentation",
+            "permissions": [],
+            "confirmation": false
+          },
           "document.select": {
             "contract": "org.ozma.document",
             "revision": "1",
@@ -1075,10 +1277,10 @@
         "schema": "org.ozma.interface-intent/1",
         "profile_revision": "draft-1",
         "document_id": "delivery-inspect",
-        "revision": "895a379f278de61654255151c66b13a46cc14fdaf4e1bb0b768addd68fa2bb8e",
+        "revision": "84a7e017d88c36591387c7e90891b1af0a7dc9bea7cb11adb5ac86cf053e6c4d",
         "application": {
           "id": "template",
-          "revision": "895a379f278de61654255151c66b13a46cc14fdaf4e1bb0b768addd68fa2bb8e"
+          "revision": "84a7e017d88c36591387c7e90891b1af0a7dc9bea7cb11adb5ac86cf053e6c4d"
         },
         "predicate_vocabulary": "org.ozma.interface-predicate/1",
         "content": [
@@ -1201,6 +1403,26 @@
             }
           },
           {
+            "id": "slide",
+            "target": "surface.slide",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "present",
+            "target": "surface.present",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
             "id": "switch-document",
             "target": "document.select",
             "arguments": [
@@ -1285,6 +1507,20 @@
             "role": "supporting"
           },
           {
+            "id": "surface.slide",
+            "application_task": "surface.slide",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "surface.present",
+            "application_task": "surface.present",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
             "id": "document.select",
             "application_task": "document.select",
             "phase": "editing",
@@ -1343,6 +1579,34 @@
               "redo": "Redo"
             }
           },
+          "org.ozma.document-operations/1": {
+            "families": {
+              "new": "file",
+              "commit": "persistence",
+              "import": "file",
+              "rename": "file",
+              "export-json": "file",
+              "delete": "file",
+              "undo": "history",
+              "redo": "history"
+            },
+            "operations": [
+              {
+                "id": "slide",
+                "label": "＋ Add slide",
+                "family": "insert",
+                "subject": "current-slide",
+                "operation": "insert-slide-after"
+              },
+              {
+                "id": "present",
+                "label": "Present",
+                "family": "present",
+                "subject": "current-slide",
+                "operation": "toggle-presentation"
+              }
+            ]
+          },
           "org.ozma.document-workspace/1": {
             "picker": "switch-document",
             "label": "Switch document",
@@ -1381,7 +1645,7 @@
       "application": {
         "schema": "org.ozma.application/1",
         "app_id": "template",
-        "revision": "9a9738a41a7b486b6c13217f8be5de56301f4c36727953ef22e26162d1cb6ef6",
+        "revision": "276f9de1623a655cced5b25fab73f9395d7e7f9f799e111ff9a82fc0f03a0879",
         "state": {
           "content": {
             "owner": "service",
@@ -1468,6 +1732,34 @@
             "permissions": [],
             "confirmation": false
           },
+          "surface.rect": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "add-rectangle",
+            "permissions": [],
+            "confirmation": false
+          },
+          "surface.ellipse": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "add-ellipse",
+            "permissions": [],
+            "confirmation": false
+          },
+          "surface.text": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "add-text",
+            "permissions": [],
+            "confirmation": false
+          },
+          "surface.svg": {
+            "contract": "org.ozma.document-surface",
+            "revision": "1",
+            "operation": "download-svg",
+            "permissions": [],
+            "confirmation": false
+          },
           "document.select": {
             "contract": "org.ozma.document",
             "revision": "1",
@@ -1482,10 +1774,10 @@
         "schema": "org.ozma.interface-intent/1",
         "profile_revision": "draft-1",
         "document_id": "delivery-inspect",
-        "revision": "9a9738a41a7b486b6c13217f8be5de56301f4c36727953ef22e26162d1cb6ef6",
+        "revision": "276f9de1623a655cced5b25fab73f9395d7e7f9f799e111ff9a82fc0f03a0879",
         "application": {
           "id": "template",
-          "revision": "9a9738a41a7b486b6c13217f8be5de56301f4c36727953ef22e26162d1cb6ef6"
+          "revision": "276f9de1623a655cced5b25fab73f9395d7e7f9f799e111ff9a82fc0f03a0879"
         },
         "predicate_vocabulary": "org.ozma.interface-predicate/1",
         "content": [
@@ -1608,6 +1900,46 @@
             }
           },
           {
+            "id": "rect",
+            "target": "surface.rect",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "ellipse",
+            "target": "surface.ellipse",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "text",
+            "target": "surface.text",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
+            "id": "svg",
+            "target": "surface.svg",
+            "activation": "discrete",
+            "cadence": "one-shot",
+            "feedback": {
+              "source": "local",
+              "kind": "preview"
+            }
+          },
+          {
             "id": "switch-document",
             "target": "document.select",
             "arguments": [
@@ -1692,6 +2024,34 @@
             "role": "supporting"
           },
           {
+            "id": "surface.rect",
+            "application_task": "surface.rect",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "surface.ellipse",
+            "application_task": "surface.ellipse",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "surface.text",
+            "application_task": "surface.text",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
+            "id": "surface.svg",
+            "application_task": "surface.svg",
+            "phase": "editing",
+            "mode": "edit",
+            "role": "supporting"
+          },
+          {
             "id": "document.select",
             "application_task": "document.select",
             "phase": "editing",
@@ -1749,6 +2109,48 @@
               "undo": "Undo",
               "redo": "Redo"
             }
+          },
+          "org.ozma.document-operations/1": {
+            "families": {
+              "new": "file",
+              "commit": "persistence",
+              "import": "file",
+              "rename": "file",
+              "export-json": "file",
+              "delete": "file",
+              "undo": "history",
+              "redo": "history"
+            },
+            "operations": [
+              {
+                "id": "rect",
+                "label": "Rectangle",
+                "family": "insert",
+                "subject": "canvas",
+                "operation": "add-rectangle"
+              },
+              {
+                "id": "ellipse",
+                "label": "Ellipse",
+                "family": "insert",
+                "subject": "canvas",
+                "operation": "add-ellipse"
+              },
+              {
+                "id": "text",
+                "label": "Text",
+                "family": "insert",
+                "subject": "canvas",
+                "operation": "add-text"
+              },
+              {
+                "id": "svg",
+                "label": "Export SVG",
+                "family": "file",
+                "subject": "canvas",
+                "operation": "download-svg"
+              }
+            ]
           },
           "org.ozma.document-workspace/1": {
             "picker": "switch-document",

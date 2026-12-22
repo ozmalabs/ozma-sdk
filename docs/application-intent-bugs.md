@@ -124,6 +124,11 @@ Native and Python dispatch clients can follow configured sites for the same
 installation. Cross-site hardware qualification remains open.
 See the [GTK and Qt import plan](interface-intent-plan.md) for
 snapshot translation, live synchronization and remaining toolkit gaps.
+Document presenters previously inferred grid, presentation and shape commands
+from toolkit controls. `org.ozma.document-operations/1` now binds those actions
+to application tasks and subjects; see [suite measurements](suite-layouts.md).
+The other editor-specific tools, such as slide theme changes and shape ordering,
+still need semantic bindings and cross-host qualification.
 The SDK now owns structured editor proposals, journaled autosave and pinned
 document differences. Remaining gaps: multi-version offline convergence,
 interactive style and tree restructuring commands, unrestricted native

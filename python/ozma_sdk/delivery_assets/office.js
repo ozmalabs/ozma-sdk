@@ -80,9 +80,11 @@
         textOnly ? "oz-save-status" : "oz-office-status",
       ),
       area = E("div", undefined, "oz-office-workspace");
-    let groups;
+    let groups, operations;
     try {
       groups = textOnly ? [] : window.ozmaCommandBar.resolve(api.plan);
+      if (!textOnly)
+        operations = window.ozmaCommandBar.operations(api.plan, groups);
     } catch {
       host.textContent = "Unsupported document controls.";
       return;
@@ -185,6 +187,10 @@
       }
       buttons.get("undo").disabled = !view.canUndo;
       buttons.get("redo").disabled = !view.canRedo;
+      for (const b of wrap.querySelectorAll(
+        '[data-action="undo"],[data-action="redo"]',
+      ))
+        b.disabled = buttons.get(b.dataset.action).disabled;
       if (["edit", "save", "receipt"].includes(event.type)) return view;
       files.replaceChildren();
       view.documents.forEach((d) => {
@@ -198,7 +204,23 @@
       files.title = selected()?.name || "No documents";
       if (event.type !== "rename") paint();
     };
+    let savedRange;
+    function rememberSelection() {
+      const paper = area.querySelector(".oz-paper");
+      const selection = window.getSelection();
+      if (
+        paper &&
+        selection?.rangeCount &&
+        paper.contains(selection.anchorNode) &&
+        paper.contains(selection.focusNode)
+      )
+        savedRange = selection.getRangeAt(0).cloneRange();
+    }
+    wrap.addEventListener("pointerdown", rememberSelection, true);
+    wrap.addEventListener("focusout", rememberSelection, true);
     const paint = () => {
+      savedRange = null;
+      operations?.callbacks.clear();
       area.replaceChildren();
       const id = view.selected;
       if (textOnly) {
@@ -215,6 +237,8 @@
         return;
       }
       if (!id) {
+        delete area.dataset.hasSurface;
+        wrap.refreshLayout?.();
         area.append(
           E("p", "Choose New to start a document or More to import one."),
         );
@@ -269,14 +293,22 @@
                 : "ozmaCanvas"
         ];
       if (typeof fn === "function" && ready && !failed)
-        fn(box, view.data, (data) => {
-          if (!box.isConnected) return;
-          apply({ type: "edit", id, data });
-        });
+        fn(
+          box,
+          view.data,
+          (data) => {
+            if (!box.isConnected) return;
+            apply({ type: "edit", id, data });
+          },
+          operations.bind,
+        );
       else
         box.textContent = failed
           ? "Unable to edit because saved content failed to load."
           : title + " editor is unavailable.";
+      if (wrap.refreshLayout && !wrap.inert && !area.dataset.hasSurface)
+        wrap.refreshLayout();
+      area.dataset.hasSurface = "true";
     };
     files.addEventListener("change", () =>
       apply({ type: "select", id: files.value }),
@@ -399,7 +431,16 @@
         action(id, () => {
           const paper = area.querySelector(".oz-paper");
           if (!paper) return;
+          rememberSelection();
           paper.focus();
+          if (
+            savedRange &&
+            paper.contains(savedRange.commonAncestorContainer)
+          ) {
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(savedRange);
+          }
           document.execCommand(command, false, value);
         });
       }
@@ -517,7 +558,172 @@
     };
     bar.append(recovery, discard, device);
     tools.addEventListener("mousedown", (e) => e.preventDefault());
-    if (!textOnly) bar.append(panel, tools);
+    if (!textOnly) {
+      bar.append(panel, tools);
+      // All layouts share the same admitted commands and editor instance.
+      const commandArea = E("div", undefined, "oz-command-area");
+      bar.after(commandArea);
+      const { family, specs, callbacks } = operations;
+      const source = (id) =>
+        buttons.get(id) || (callbacks.has(id) && specs.get(id));
+      function layout() {
+        const mode = wrap.closest(".oz-suite")?.dataset.layout || "native";
+        commandArea.replaceChildren();
+        panel.open = false;
+        panel.hidden = mode !== "native";
+        tools.hidden = mode === "office";
+        for (const id of ["new", "import"]) {
+          if (buttons.has(id)) buttons.get(id).hidden = mode !== "native";
+        }
+        if (mode === "native") return;
+        const ribbon = mode === "office";
+        const file = family("file").filter((id) => id !== "commit");
+        const history = family("history"),
+          font = family("font"),
+          paragraph = family("paragraph");
+        const contextual = [
+          ["Insert", [...family("insert"), ...family("aggregate")]],
+          ["Slide Show", family("present")],
+        ].filter(([, ids]) => ids.length);
+        const groups = ribbon
+          ? [
+              [
+                "Home",
+                [
+                  ["History", history],
+                  ["Font", font],
+                  ["Paragraph", paragraph],
+                  [
+                    "Slides",
+                    family("insert").filter(
+                      (id) => specs.get(id).subject === "current-slide",
+                    ),
+                  ],
+                  ["Editing", family("aggregate")],
+                ],
+              ],
+              ...contextual.map(([name, ids]) => [name, [[name, ids]]]),
+            ]
+          : [
+              ["Edit", history],
+              ...contextual,
+              ["Format", [...font, ...paragraph]],
+            ];
+        function addCommands(container, ids) {
+          for (const id of ids) {
+            const original = source(id);
+            if (!original) continue;
+            const button = E("button", specs.get(id).label);
+            button.type = "button";
+            button.dataset.action = id;
+            button.disabled = original.disabled;
+            button.onmousedown = (e) => e.preventDefault();
+            button.onclick = () => {
+              const target = source(id);
+              if (!target || target.disabled || wrap.inert) return;
+              if (buttons.has(id)) target.invokeCommand();
+              else callbacks.get(id)?.();
+            };
+            container.append(button);
+          }
+        }
+        const row = E("div", undefined, "oz-command-row");
+        commandArea.append(row);
+        function menu(label, ids) {
+          const entry = disclosure(label);
+          addCommands(entry.commands, ids);
+          if (!entry.commands.childElementCount) return;
+          if (label === "File") entry.commands.prepend(local);
+          row.append(entry.panel);
+        }
+        menu("File", file);
+        if (!ribbon) {
+          for (const [name, ids] of groups) menu(name, ids);
+          const finder = E("input", undefined, "oz-tool-finder");
+          finder.type = "search";
+          finder.placeholder = "Search menus (Alt+/)";
+          finder.setAttribute("aria-label", "Search menus");
+          const matches = E("div", undefined, "oz-tool-results");
+          finder.oninput = () => {
+            matches.replaceChildren();
+            const query = finder.value.trim().toLowerCase();
+            if (!query) return;
+            const ids = [
+              ...new Set([...file, ...groups.flatMap(([, ids]) => ids)]),
+            ];
+            addCommands(
+              matches,
+              ids.filter((id) =>
+                specs.get(id).label.toLowerCase().includes(query),
+              ),
+            );
+            if (!matches.childElementCount)
+              matches.textContent = "No matching commands";
+          };
+          const clear = () => {
+            finder.value = "";
+            matches.replaceChildren();
+          };
+          finder.onkeydown = (e) => {
+            if (e.key === "Escape") clear();
+            if (
+              e.key === "Enter" &&
+              matches.querySelectorAll("button").length === 1
+            )
+              matches.querySelector("button").click();
+          };
+          matches.onclick = clear;
+          row.append(finder);
+          commandArea.append(matches);
+          commandArea.append(tools);
+          return;
+        }
+        const strip = E("div", undefined, "oz-ribbon");
+        commandArea.append(strip);
+        for (const [name, sections] of groups) {
+          const tab = E("button", name);
+          tab.type = "button";
+          tab.setAttribute("aria-pressed", "false");
+          tab.onclick = () => {
+            strip.hidden = false;
+            for (const sibling of row.querySelectorAll(":scope > button"))
+              sibling.setAttribute("aria-pressed", String(sibling === tab));
+            strip.replaceChildren();
+            for (const [caption, ids] of sections) {
+              const group = E("div", undefined, "oz-ribbon-group");
+              addCommands(group, ids);
+              if (!group.childElementCount) continue;
+              group.append(E("span", caption));
+              strip.append(group);
+            }
+          };
+          row.append(tab);
+          if (name === "Home") tab.click();
+        }
+      }
+      function refreshLayout() {
+        commands.prepend(local);
+        bar.append(tools);
+        layout();
+      }
+      wrap.addEventListener("ozma-layout", refreshLayout);
+      wrap.addEventListener("keydown", (event) => {
+        if (
+          event.altKey &&
+          event.key === "/" &&
+          commandArea.querySelector("input")
+        ) {
+          event.preventDefault();
+          commandArea.querySelector("input").focus();
+        }
+        const ribbon = commandArea.querySelector(".oz-ribbon");
+        if (ribbon && event.ctrlKey && event.key === "F1") {
+          event.preventDefault();
+          ribbon.hidden = !ribbon.hidden;
+        }
+      });
+      wrap.refreshLayout = refreshLayout;
+    }
     try {
       const loaded = await api.load();
       durable = !!loaded.dirty;
@@ -538,5 +744,6 @@
       status.textContent = "Load failed: " + e.message;
     }
     wrap.inert = failed;
+    if (!failed) wrap.refreshLayout?.();
   };
 })();

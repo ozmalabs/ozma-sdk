@@ -647,7 +647,86 @@ def compose(source):
     return {**base, **records(base, save_intent=policy)}
 
 
-def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
+OPERATIONS = "org.ozma.document-operations/1"
+SURFACE_OPERATIONS = {
+    "sheets": [
+        ("sum", "AutoSum", "aggregate", "empty-cell", "sum-contiguous-above-or-left"),
+        ("row", "+ Row", "insert", "grid", "append-row"),
+        ("column", "+ Column", "insert", "grid", "append-column"),
+        ("csv-import", "Import CSV", "file", "local-file", "replace-grid-from-csv"),
+        ("csv-export", "Export CSV", "file", "grid", "download-csv"),
+    ],
+    "slides": [
+        ("slide", "＋ Add slide", "insert", "current-slide", "insert-slide-after"),
+        ("present", "Present", "present", "current-slide", "toggle-presentation"),
+    ],
+    "canvas": [
+        ("rect", "Rectangle", "insert", "canvas", "add-rectangle"),
+        ("ellipse", "Ellipse", "insert", "canvas", "add-ellipse"),
+        ("text", "Text", "insert", "canvas", "add-text"),
+        ("svg", "Export SVG", "file", "canvas", "download-svg"),
+    ],
+}
+
+
+def document_operations(adapter, groups):
+    """Semantic command families, independent of the host's layout preference."""
+    families = {
+        "bold": "font",
+        "italic": "font",
+        "heading": "paragraph",
+        "list": "paragraph",
+        "undo": "history",
+        "redo": "history",
+        "commit": "persistence",
+    }
+    return {
+        "families": {
+            c["id"]: families.get(c["id"], "file")
+            for g in groups
+            for c in g["commands"]
+        },
+        "operations": [
+            dict(id=k, label=label, family=family, subject=subject, operation=op)
+            for k, label, family, subject, op in SURFACE_OPERATIONS.get(adapter, ())
+        ],
+    }
+
+
+def bind_operations(application, intent, profile):
+    intent["extensions"][OPERATIONS] = profile
+    for op in profile["operations"]:
+        target = "surface." + op["id"]
+        application["tasks"][target] = dict(
+            contract="org.ozma.document-surface",
+            revision="1",
+            operation=op["operation"],
+            permissions=[],
+            confirmation=False,
+        )
+        intent["tasks"].append(
+            dict(
+                id=target,
+                application_task=target,
+                phase="editing",
+                mode="edit",
+                role="supporting",
+            )
+        )
+        intent["controls"].append(
+            dict(
+                id=op["id"],
+                target=target,
+                activation="discrete",
+                cadence="one-shot",
+                feedback=dict(source="local", kind="preview"),
+            )
+        )
+
+
+def records(
+    app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE, operations=True
+):
     role, name = app["kind"], app["id"]
     if role == "document":
         surface = app.get("surface")
@@ -686,6 +765,8 @@ def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
         base = {"manifest": base, "save": save_intent}
     if groups:
         base = {"manifest": base, "commands": groups}
+        if operations:
+            base['operations']=document_operations(adapter,groups)
         if workspace:
             base["workspace"] = WORKSPACE
             if save_intent is not None:
@@ -788,6 +869,8 @@ def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
         )
     if groups:
         bind_commands(application, intent, groups)
+        if operations:
+            bind_operations(application,intent,base['operations'])
         if workspace:
             application["state"]["selection"] = {
                 "owner": "local",
@@ -845,6 +928,7 @@ def verify(app):
     expected = records(
         app,
         legacy=not app["intent"].get("groups"),
+        operations=OPERATIONS in extensions,
         workspace=WORKSPACE in extensions,
         save_intent=extensions.get(SAVE_INTENT),
     )

@@ -40,7 +40,7 @@
   function emit(data, change) {
     if (typeof change === "function") change(copy(data));
   }
-  window.ozmaSlides = function (container, data, change) {
+  window.ozmaSlides = function (container, data, change, bind) {
     let doc =
       data && Array.isArray(data.slides)
         ? copy(data)
@@ -71,20 +71,27 @@
       toolbar.replaceChildren();
       toolbar.append(
         node("strong", "ozd-brand", "Slides"),
-        button("＋ Add slide", () => {
-          doc.slides.splice(selected + 1, 0, freshSlide(doc.slides.length + 1));
-          selected++;
-          update();
-        }),
+        button(
+          "＋ Add slide",
+          bind("insert-slide-after", () => {
+            doc.slides.splice(
+              selected + 1,
+              0,
+              freshSlide(doc.slides.length + 1),
+            );
+            selected++;
+            update();
+          }),
+        ),
         button("←", () => move(-1), "ozd-button"),
         button("→", () => move(1), "ozd-button"),
         button(
           "Present",
-          () => {
+          bind("toggle-presentation", () => {
             presenting = !presenting;
             render();
             if (presenting) stage.focus();
-          },
+          }),
           "ozd-button ozd-primary",
         ),
       );
@@ -256,7 +263,7 @@
       destroy: () => container.removeEventListener("keydown", keys),
     };
   };
-  window.ozmaCanvas = function (container, data, change) {
+  window.ozmaCanvas = function (container, data, change, bind) {
     let doc =
       data && Array.isArray(data.items)
         ? copy(data)
@@ -327,11 +334,18 @@
         bar.append(
           button(
             n,
-            () => {
-              tool = t;
-              if (t !== "select") add(t);
-              else render();
-            },
+            bind(
+              {
+                rect: "add-rectangle",
+                ellipse: "add-ellipse",
+                text: "add-text",
+              }[t],
+              () => {
+                tool = t;
+                if (t !== "select") add(t);
+                else render();
+              },
+            ),
             tool === t ? "ozd-button ozd-active" : "ozd-button",
           ),
         ),
@@ -348,7 +362,11 @@
           },
           "ozd-button",
         ),
-        button("Export SVG", exportSvg, "ozd-button ozd-primary"),
+        button(
+          "Export SVG",
+          bind("download-svg", exportSvg),
+          "ozd-button ozd-primary",
+        ),
       );
       board.replaceChildren();
       const svg = svgEl("svg", {
