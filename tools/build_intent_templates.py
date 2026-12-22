@@ -34,8 +34,8 @@ def build():
             "widgets": [],
         }
         docs[surface] = records(app, save_intent=DEFAULT_SAVE)
-        prior[surface] = records(app, save_intent=DEFAULT_SAVE, operations='v1')
-        second[surface] = records(app, save_intent=DEFAULT_SAVE, operations='v2')
+        prior[surface] = records(app, save_intent=DEFAULT_SAVE, operations="v1")
+        second[surface] = records(app, save_intent=DEFAULT_SAVE, operations="v2")
     parent = {
         "id": "template",
         "kind": "workspace",
@@ -52,6 +52,28 @@ def build():
         "documents": docs,
         "previousDocuments": prior,
         "secondDocuments": second,
+        "thirdCanvas": records(
+            dict(
+                id="template",
+                title="Template",
+                kind="document",
+                surface="vector-canvas",
+                files=[],
+                widgets=[],
+            ),
+            operations="v3",
+        ),
+        "thirdWriter": records(
+            dict(
+                id="template",
+                title="Template",
+                kind="document",
+                surface="rich-text",
+                files=[],
+                widgets=[],
+            ),
+            operations="v3",
+        ),
         "parent": workspace_records(parent),
         "commands": {k: document_commands(SURFACES[k]) for k in docs},
         "dataRevision": DATA_REVISION,

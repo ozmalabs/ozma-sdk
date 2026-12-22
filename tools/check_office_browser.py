@@ -126,6 +126,9 @@ def check(host):
                         "clear": "Clear formatting",
                         "numbered": "Numbered list",
                         "comment": "Add comment",
+                        "suggest": "Suggest replacement",
+                        "suggestions": "Suggestions",
+                        "align-shapes": "Align left edges",
                         "review": "Review comments",
                         "checkpoint": "Name version",
                         "versions": "Version history",
@@ -260,6 +263,48 @@ def check(host):
             invoke("History", "versions")
             page.once("dialog", lambda d: d.accept())
             panel.get_by_text("Restore", exact=True).last.click()
+            for decision in ["Reject", "Accept"]:
+                paper.press("Control+a")
+                page.once("dialog", lambda d: d.accept("proposed " + mode))
+                invoke("Review", "suggest")
+                expect(panel).to_contain_text("proposed " + mode)
+                expect(paper).to_have_text("format this")
+                expect(page.locator(".oz-office-status")).to_have_text("Saved")
+                page.reload()
+                select("Writer")
+                invoke("Review", "suggestions")
+                page.once("dialog", lambda d: d.dismiss())
+                panel.get_by_text(decision, exact=True).last.click()
+                expect(panel.get_by_text("pending", exact=True)).to_have_count(1)
+                page.once("dialog", lambda d: d.accept())
+                panel.get_by_text(decision, exact=True).last.click()
+                expect(paper).to_have_text(
+                    "format this" if decision == "Reject" else "proposed " + mode
+                )
+                expect(
+                    panel.get_by_text(decision.lower() + "ed", exact=True).last
+                ).to_be_visible()
+            invoke("History", "versions")
+            page.once("dialog", lambda d: d.accept())
+            panel.get_by_text("Restore", exact=True).last.click()
+            paper.press("Control+a")
+            paper.press("Backspace")
+            paper.press_sequentially("first")
+            paper.press("Enter")
+            paper.press_sequentially("second")
+            paper.press("Control+a")
+            invoke(formatting, "align-center")
+            centered = paper.locator("[data-align=center]").filter(
+                has_text=re.compile("^(first|second)$")
+            )
+            expect(centered).to_have_text(["first", "second"])
+            expect(page.locator(".oz-office-status")).to_have_text("Saved")
+            page.reload()
+            select("Writer")
+            expect(centered).to_have_text(["first", "second"])
+            invoke("History", "versions")
+            page.once("dialog", lambda d: d.accept())
+            panel.get_by_text("Restore", exact=True).last.click()
             select("Sheets")
             a2 = page.get_by_label("Cell A2", exact=True)
             a2.fill("8")
@@ -354,6 +399,20 @@ def check(host):
             expect(page.locator(".ozd-shape").last).to_have_class(
                 re.compile("ozd-selected")
             )
+
+            def positions():
+                return page.locator(".ozd-shape").evaluate_all(
+                    "items=>items.map(i=>i.transform.baseVal[0].matrix.e)"
+                )
+
+            before = positions()
+            assert before[-1] != before[-2]
+            for index in (shapes + 1, shapes + 2):
+                page.get_by_label(
+                    f"Select layer {index} for alignment", exact=True
+                ).check()
+            invoke("Arrange", "align-shapes")
+            assert positions() == before[:-2] + [min(before[-2:])] * 2
             page.set_viewport_size({"width": 320, "height": 720})
             assert page.evaluate(
                 "document.documentElement.scrollWidth <= innerWidth"

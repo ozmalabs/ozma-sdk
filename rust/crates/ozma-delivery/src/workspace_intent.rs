@@ -149,14 +149,25 @@ pub fn verify(app: &Value) -> Result<(), String> {
                 ["edition"]
                 .as_u64()
             {
-                Some(3) => "documents",
+                Some(3 | 4) => "documents",
                 Some(2) => "secondDocuments",
                 _ => "previousDocuments",
             };
-            let mut doc = templates()[vocabulary]
-                .get(surface)
-                .ok_or("unsupported surface")?
-                .clone();
+            let mut doc = if matches!(surface, "rich-text" | "vector-canvas")
+                && app["intent"]["extensions"]["org.ozma.document-operations/1"]["edition"] == 3
+            {
+                templates()[if surface == "rich-text" {
+                    "thirdWriter"
+                } else {
+                    "thirdCanvas"
+                }]
+                .clone()
+            } else {
+                templates()[vocabulary]
+                    .get(surface)
+                    .ok_or("unsupported surface")?
+                    .clone()
+            };
             let save = &app["intent"]["extensions"][SAVE];
             if !valid_save(save) {
                 return Err("invalid save intent".into());

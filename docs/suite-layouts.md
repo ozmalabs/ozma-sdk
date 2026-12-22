@@ -136,6 +136,95 @@ preview, checks authorization against the proposed model, then transactionally
 writes only the left store. The other store remains a separate branch. Exchange
 and retention remain operator-managed. See `test_widget_merge.py` for examples.
 
+### Writer edition 4: shared formatting and suggested edits
+
+Writer now declares text ranges as `start` and `end` in UTF-16 code units
+over concatenated text leaves, excluding block separators. End is exclusive.
+Font family, font size and suggested replacement also require `value`.
+The renderer maps the DOM selection to these arguments. The shared reducer
+returns detached runs, and the host restores the selection after painting.
+Canvas also uses edition 4; Sheets and Slides retain edition 3. Older Writer packages retain their own
+task sets. Rebuild an old package to expose suggestion decisions.
+
+In **Review** (or the native editing tools), select text and choose **Suggest
+replacement**. Review the quote and proposed text in **Suggestions**. Acceptance
+and rejection require separate confirmation against the selected suggestion.
+Pending proposals are stored with the document. A single edit before the range
+shifts the offsets; overlap invalidates the anchor. This uses a common prefix
+and suffix, so multiple edits may conservatively invalidate a larger interval.
+Reviewers should inspect ambiguous repeated text. A displayed author in the
+document remains editable. Use the separate `review_owner.ReviewOwner` API for
+host-authenticated comments, replies and resolution. Its session resolver and
+policy callback are trusted host dependencies; it does not authenticate labels
+inside imported documents or replicate receipts through document export.
+
+The browser test adds four outcomes per layout: an inert proposed replacement,
+pending state recovered after reload, rejection retaining the original, and
+acceptance replacing the selection. It also dismisses each confirmation before
+approving and checks that the suggestion remained pending. The seven formatting
+outcomes from edition 3 now exercise the shared reducer. They count only once.
+Two additional outcomes cover centering two paragraphs across a reload and
+aligning two shapes while leaving other shapes unchanged. This brings the
+benchmark to 50 outcomes per layout. In Canvas, check the layers to include
+and choose **Align left edges** under Arrange or in the native toolbar. Only
+visible layers participate. This selection is local to the mounted Canvas.
+
+### Connected private stores
+
+`widget_replication.ReplicaPair` takes two distinct trusted stores in the same
+principal and application scope, a list of up to 128 document IDs, a private
+conflict directory and `authorize(principal, app_id, action, side, key)`.
+Only `True` permits the action. Call `tick(connected=...)` from the host event
+loop. Each eligible tick checks one document in round-robin order, transfers a
+pinned OzmaPack when one side is absent or one version behind, and stops on
+divergence or missing history. Pending drafts never leave the device. The host
+can call `heartbeat(side,key)` and `present(side,key)` for opt-in presence;
+observations expire after three intervals and permissions are checked again on
+read. This API takes already connected store handles. It does not start a public
+listener, authenticate a remote peer or automatically merge conflicts.
+
+### Retained revisions
+
+For a new document, use `widget_history.History(store).commit` from version
+zero for every save. `revision(id, version)` reconstructs earlier models from
+digest-checked reversible deltas. `merge(id, peer, base_version, expected_version,
+authorize)` compares two branches with a matching retained base and commits
+disjoint cell or run changes to the local branch. The caller needs trusted read
+access to both stores. Writes require explicit policy approval. Conflicts leave
+both stores intact. History stops at 50 entries or the byte budget; there is no
+automatic compaction. Snapshot replication returns `history-required` for
+divergent history-managed documents so it cannot silently break their chains.
+
+### Native Writer controls
+
+`writer_operations.WriterOperations(app, data, owner, authorize=policy)` uses
+the same seven formatting operations in JavaScriptCore. Call `dispatch` with
+the operation, start, end and optional font value. `wire_writer_buttons` takes
+a mapping of operations to GTK4 or PyQt5 buttons, the adapter and a selection
+callback. The owner must verify the stored version and accept the result with
+`True`. Suggestion decisions and Canvas alignment still require the browser
+presenter or the GTK/WebKit shell.
+
+### Office XML interchange
+
+`widget_ooxml.export_ooxml(model, 'docx'|'xlsx', authorized=True)` exports
+document paragraphs with bold and italic runs or a table of literal strings.
+`import_ooxml(raw, authorized=True)` reads the canonical SDK profile only.
+Both directions require explicit authorization. The importer rejects compressed
+parts, unknown relationships, active content and general third-party files.
+Use a separate application policy before passing `authorized=True`. These
+APIs operate on widget models and are separate from the browser file menus.
+
+### Slide interchange
+
+`slide_interchange.export_odp(slides, authorized=True)` accepts one to 100
+explicit `{title, body}` pairs. The corresponding importer accepts only the
+canonical literal profile. `export_pptx` additionally requires `converter` to
+be the absolute path of a trusted LibreOffice executable. It converts only
+the internally generated ODP in a temporary profile. No uploaded presentation
+is passed to the converter. Both exports omit themes and speaker notes by
+requiring an explicit literal projection. PPTX import is outside this profile.
+
 ## Reference behavior and gaps
 
 * [Word Home and Font](https://support.microsoft.com/en-us/word/word-for-new-users)

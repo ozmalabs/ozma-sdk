@@ -123,6 +123,7 @@
     if (profile) {
       requireBinding(
         Array.isArray(profile.operations) &&
+          [undefined, 2, 3, 4].includes(profile.edition) &&
           Object.keys(profile.families).length === specs.size,
       );
       for (const spec of profile.operations) {
@@ -130,8 +131,47 @@
         const task = app.application.tasks[target];
         const controls = app.intent.controls.filter((c) => c.id === spec.id);
         const c = controls[0];
+        const rangeAction =
+          profile.edition === 4 &&
+          [
+            "font-size",
+            "font-family",
+            "align-left",
+            "align-center",
+            "align-right",
+            "indent-paragraph",
+            "outdent-paragraph",
+            "suggest",
+          ].includes(spec.operation);
+        const expectedArgs =
+          spec.family === "context"
+            ? ["id"]
+            : spec.subject === "cell-range"
+              ? ["row", "column", "endRow", "endColumn"]
+              : rangeAction
+                ? ["start", "end"]
+                : [];
+        if (
+          rangeAction &&
+          ["font-size", "font-family", "suggest"].includes(spec.operation)
+        )
+          expectedArgs.push("value");
+        const args = c?.arguments ?? [];
+        if (spec.subject === "shape-set") expectedArgs.push("ids");
         requireBinding(
           controls.length === 1 &&
+            Array.isArray(args) &&
+            args.length === expectedArgs.length &&
+            args.every(
+              (arg, index) =>
+                arg.name === expectedArgs[index] &&
+                arg.type ===
+                  (arg.name === "ids"
+                    ? "string-list"
+                    : arg.name === "value"
+                      ? "string"
+                      : "integer"),
+            ) &&
             c.target === target &&
             c.activation === "discrete" &&
             c.cadence === "one-shot" &&
@@ -144,6 +184,8 @@
               [
                 "delete-slide",
                 "restore-version",
+                "accept",
+                "reject",
                 "delete-row",
                 "delete-column",
               ].includes(spec.operation) &&
@@ -175,6 +217,18 @@
       const invoke = (...args) => {
         if (callbacks.get(spec.id) !== invoke) return;
         let question = `${spec.label}?`;
+        if (spec.subject === "shape-set") {
+          const ids = selection();
+          if (
+            !Array.isArray(ids) ||
+            ids.length < 2 ||
+            ids.length > 256 ||
+            new Set(ids).size !== ids.length ||
+            ids.some((id) => typeof id !== "string" || !id || id.length > 128)
+          )
+            return;
+          args = [Object.freeze([...ids])];
+        }
         if (spec.subject === "cell-range") {
           const range = selection();
           if (!range) return;
@@ -203,7 +257,7 @@
           app.application.tasks[`surface.${spec.id}`].confirmation &&
           !window.confirm(
             spec.family === "context"
-              ? `${spec.label} version #${args[0]}?`
+              ? `${spec.label} ${spec.subject === "suggestion" ? "suggestion" : "version"} #${args[0]}?`
               : question,
           )
         )

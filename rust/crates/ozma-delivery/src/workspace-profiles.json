@@ -50,9 +50,9 @@
       ]
     ],
     "resources": {
-      "app:freezer-dispatch": "f425b15006787ae94cd1b942ea8279ff47f709768f3379eb33cd89bc3fe939bf",
+      "app:freezer-dispatch": "4ee288fe5a4e4c7d6d5ede5ff0d3c073a9fbafd16c891ff4519fce82f072a378",
       "surface:freezer-dispatch:log": "0ea784d9a0cf0033832869eb6fba0551c54d86c592b282c7415a7b8f53c9cb43",
-      "surface:freezer-dispatch:overview": "e81c7cd37c7442ea1008fd5cebcd29f651cc535c1adffc7e0692094f3085f642"
+      "surface:freezer-dispatch:overview": "0f8a6d9bb8794c3a1fd95c55f0ab4c21ac2a1b7a4c1ec59fb62802bb01ad29a6"
     }
   },
   "provider-telemetry": {
@@ -64,9 +64,9 @@
     ],
     "policy": [],
     "resources": {
-      "app:provider-telemetry": "26d32370cf27ff1b750bca9767658fd7ef18e3e5f0aff8d09932881b4de03d64",
+      "app:provider-telemetry": "69352e71c4e3fd8a86ecb1064d629ced67ba1f192a658c159d669708c942fb0f",
       "surface:provider-telemetry:ledger": "87bdd4cd3ce0021184d346a48a2996aabeabbd30470a105b83ed498177beecd3",
-      "surface:provider-telemetry:overview": "9561210f700e6c4eba9a5dda1b1dabd2541a775b6d57b50c7351a6df21aa468c"
+      "surface:provider-telemetry:overview": "e90bacbb736d5303165726e972eec4a9be633003ebd13f82a7564d75a40f1644"
     }
   }
 }

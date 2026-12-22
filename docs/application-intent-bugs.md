@@ -161,6 +161,16 @@ interruption without disclosing a revoked source.
 Use the [agent instructions and issue template](../AGENTS.md). These are local
 SDK bug records. No external tracker ticket is implied.
 
+### Selection and review follow-up — partial
+
+Writer edition 4 carries UTF-16 selection bounds into the shared formatting
+reducer. Canvas edition 4 binds a set of layer IDs for left-edge alignment.
+Remaining shared work includes persistent selections across sessions, editing
+at ambiguous block boundaries, a general set of shape transformations and
+authenticated reviewer receipts in the browser. The private store review API
+is separate from the browser's editable suggestion history. Connected store
+replication needs a host scheduler and authenticated peer handles.
+
 ## INTENT-001 — Document admission depends on editor kinds — fixed for single document surfaces
 
 `org.ozma.document/1` admits an application by role without registering its

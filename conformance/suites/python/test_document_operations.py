@@ -9,7 +9,7 @@ from ozma_sdk.delivery_intent import DOCUMENTS, OPERATIONS, records, verify
 @pytest.mark.parametrize("edition", [2, 3])
 def test_operations_are_bound_to_unique_controls_and_tasks(kind, edition):
     app = {"id": kind, "kind": kind, "title": kind.title()}
-    app.update(records(app, operations="v2" if edition == 2 else True))
+    app.update(records(app, operations=f"v{edition}"))
 
     profile = app["intent"]["extensions"][OPERATIONS]
     assert profile["edition"] == edition
@@ -29,6 +29,62 @@ def test_operations_are_bound_to_unique_controls_and_tasks(kind, edition):
         assert sum(c["target"] == task_id for c in controls.values()) == 1
         assert sum(t["application_task"] == task_id for t in task_records.values()) == 1
     assert verify(app)
+
+
+def test_writer_ranges_and_suggestion_decisions():
+    app = dict(id="writer", kind="writer", title="Writer")
+    app.update(records(app))
+    verify(app)
+    assert app["intent"]["extensions"][OPERATIONS]["edition"] == 4
+    controls = {c["id"]: c for c in app["intent"]["controls"]}
+    assert [a["name"] for a in controls["suggest"]["arguments"]] == [
+        "start",
+        "end",
+        "value",
+    ]
+    for key in ("accept", "reject"):
+        tampered = deepcopy(app)
+        tampered["application"]["tasks"]["surface." + key]["confirmation"] = False
+        with pytest.raises(ValueError):
+            verify(tampered)
+
+
+def test_browser_refuses_wrong_selection_contract():
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if not shutil.which("node"):
+        pytest.skip("Node required")
+    app = dict(id="writer", kind="writer", title="Writer")
+    app.update(records(app))
+    script = (
+        Path(__file__).resolve().parents[3]
+        / "python/ozma_sdk/delivery_assets/command_bar.js"
+    )
+    subprocess.run(
+        [
+            "node",
+            "-e",
+            """
+    global.window=global;
+    require(process.argv[1]);
+    const plan=JSON.parse(require('fs').readFileSync(0,'utf8'));
+    const groups=ozmaCommandBar.resolve(plan);
+    const operations=ozmaCommandBar.operations(plan,groups);
+    const assert=require('node:assert/strict');
+    assert(operations.bind.supports('suggest'));
+    const control=plan.app.intent.controls.find(c=>c.id==='suggest');
+    control.arguments[0].type='string';
+    assert.throws(()=>ozmaCommandBar.operations(plan,groups));
+    """,
+            str(script),
+        ],
+        input=json.dumps({"app": app}),
+        text=True,
+        check=True,
+    )
 
 
 def test_edition_two_rejects_substitution_and_forged_delete_confirmation():

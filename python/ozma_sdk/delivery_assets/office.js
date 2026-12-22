@@ -308,10 +308,10 @@
           apply({
             type: "edit",
             id,
-            data: {
+            data: window.ozmaReanchor(view.data, {
               ...(view.data?.review ? { review: view.data.review } : {}),
               runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
-            },
+            }),
           });
         });
         area.append(paper);
@@ -471,52 +471,66 @@
         }
         document.execCommand(command, false, value);
       };
-      const selectedBlock = () => {
+      function writerData() {
         const paper = area.querySelector(".oz-paper");
+        return {
+          runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
+          ...(view.data?.review ? { review: view.data.review } : {}),
+          ...(view.data?.suggestions
+            ? { suggestions: view.data.suggestions }
+            : {}),
+        };
+      }
+      function offsets(paper) {
         rememberSelection();
-        const node = savedRange?.commonAncestorContainer;
-        let block =
-          node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
-        while (block && block.parentElement !== paper)
-          block = block.parentElement;
-        if (!paper || !node || !paper.contains(node)) return null;
-        if (!block || !block.matches("p,div,h1,h2,h3,ul,ol")) {
-          editSelection("formatBlock", "p");
-          rememberSelection();
-          const anchor = savedRange?.startContainer;
-          block =
-            anchor?.parentElement?.closest("p") || paper.querySelector("p");
-        }
-        return block && paper.contains(block) ? block : null;
-      };
-      const formatSelection = (key, value) => {
+        if (!savedRange || !paper.contains(savedRange.commonAncestorContainer))
+          throw Error();
+        const prefix = document.createRange();
+        prefix.selectNodeContents(paper);
+        prefix.setEnd(savedRange.startContainer, savedRange.startOffset);
+        const start = prefix.toString().length;
+        return { start, end: start + savedRange.toString().length };
+      }
+      function restoreRange({ start, end }) {
         const paper = area.querySelector(".oz-paper");
-        if (!paper || !savedRange || savedRange.collapsed) return;
-        paper.focus();
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(savedRange);
-        const span = E("span");
-        span.dataset[key] = value;
-        if (key === "font") span.style.fontFamily = value;
-        if (key === "size") span.style.fontSize = value;
-        try {
-          savedRange.surroundContents(span);
-        } catch {
-          return;
+        const reader = document.createTreeWalker(paper, NodeFilter.SHOW_TEXT);
+        const span = document.createRange();
+        let at = 0,
+          started = false;
+        while (reader.nextNode()) {
+          const node = reader.currentNode,
+            limit = at + node.length;
+          if (!started && start <= limit) {
+            span.setStart(node, start - at);
+            started = true;
+          }
+          if (end <= limit) {
+            span.setEnd(node, end - at);
+            paper.focus();
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(span);
+            savedRange = span.cloneRange();
+            return;
+          }
+          at = limit;
         }
-        paper.dispatchEvent(new Event("input", { bubbles: true }));
-      };
-      const paragraphFormat = (key, value) => {
-        const block = selectedBlock();
-        if (!block) return;
-        if (value === null) delete block.dataset[key];
-        else block.dataset[key] = value;
-        if (key === "align") block.style.textAlign = value || "";
-        if (key === "indent")
-          block.style.marginInlineStart = value ? `${Number(value) * 2}em` : "";
-        block.dispatchEvent(new Event("input", { bubbles: true }));
-      };
+      }
+      function transform(type, value) {
+        try {
+          const range = offsets(area.querySelector(".oz-paper"));
+          const next = window.ozmaWriterEdit(writerData(), {
+            type,
+            ...range,
+            ...(value === undefined ? {} : { value }),
+          });
+          apply({ type: "edit", id: view.selected, data: next });
+          paint();
+          restoreRange(range);
+        } catch {
+          report("Select a supported text range or paragraph.");
+        }
+      }
       for (const [id, command, value] of [
         ["bold", "bold"],
         ["italic", "italic"],
@@ -536,13 +550,11 @@
       function review(event) {
         const paper = area.querySelector(".oz-paper");
         if (!paper) return;
-        const data = {
-          runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
-        };
-        if (view.data?.review) data.review = view.data.review;
+        const data = writerData();
         let next;
         try {
           next = window.ozmaReview(data, event);
+          if (event.type === "restore") next = window.ozmaReanchor(data, next);
         } catch {
           report("Review unavailable. Check the entry and document limits.");
           return;
@@ -617,35 +629,93 @@
           reviewPanel.append(row);
         }
       }
+      function showSuggestions() {
+        reviewPanel.hidden = false;
+        const close = E("button", "Close");
+        close.onclick = () => (reviewPanel.hidden = true);
+        reviewPanel.replaceChildren(E("strong", "Suggestions"), close);
+        const base = JSON.stringify(view.data),
+          selected = view.selected;
+        const items = view.data?.suggestions;
+        if (!Array.isArray(items) || !items.length) {
+          reviewPanel.append(E("p", "No suggestions"));
+          return;
+        }
+        for (const item of items.slice(0, 256)) {
+          const row = E("div");
+          row.append(
+            E(
+              "span",
+              `${item.author}: “${item.quote}” → “${item.replacement}”`,
+            ),
+            E("span", item.status),
+          );
+          if (item.status === "pending")
+            for (const key of ["accept", "reject"]) {
+              const button = E("button", operations.specs.get(key).label);
+              button.onclick = () => {
+                if (
+                  selected !== view.selected ||
+                  base !== JSON.stringify(view.data)
+                )
+                  return showSuggestions();
+                admitted.get(key)(item.id);
+              };
+              row.append(button);
+            }
+          reviewPanel.append(row);
+        }
+      }
+      function suggest(event) {
+        try {
+          const next = window.ozmaSuggest(writerData(), event);
+          apply({ type: "edit", id: view.selected, data: next });
+          if (event.type === "accept") paint();
+          showSuggestions();
+        } catch {
+          report(
+            "Suggestion unavailable. Check the selected text and current document.",
+          );
+        }
+      }
       const actions = {
-        "align-left": () => paragraphFormat("align", "left"),
-        "align-center": () => paragraphFormat("align", "center"),
-        "align-right": () => paragraphFormat("align", "right"),
-        "indent-paragraph": () => {
-          const block = selectedBlock();
-          if (block)
-            paragraphFormat(
-              "indent",
-              String(Math.min(8, Number(block.dataset.indent || 0) + 1)),
-            );
+        suggest: () => {
+          let range;
+          try {
+            range = offsets(area.querySelector(".oz-paper"));
+          } catch {
+            return report("Select text to replace.");
+          }
+          if (range.start === range.end)
+            return report("Select text to replace.");
+          const replacement = prompt("Suggested replacement");
+          if (replacement !== null)
+            suggest({
+              type: "suggest",
+              ...range,
+              replacement,
+              author: api.plan.principal || "Guest",
+            });
         },
-        "outdent-paragraph": () => {
-          const block = selectedBlock();
-          if (block)
-            paragraphFormat(
-              "indent",
-              Number(block.dataset.indent || 0) > 1
-                ? String(Number(block.dataset.indent) - 1)
-                : null,
-            );
-        },
+        suggestions: showSuggestions,
+        accept: (id) => suggest({ type: "accept", id }),
+        reject: (id) => suggest({ type: "reject", id }),
+        ...Object.fromEntries(
+          [
+            "align-left",
+            "align-center",
+            "align-right",
+            "indent-paragraph",
+            "outdent-paragraph",
+          ].map((type) => [type, () => transform(type)]),
+        ),
         "font-family": () => {
           const value = prompt("Font family (Arial, Georgia, or monospace)");
-          if (fonts.has(value)) formatSelection("font", value);
+          if (fonts.has(value)) transform("font-family", value);
         },
         "font-size": () => {
           const value = prompt("Font size (12, 16, 24, or 32 px)");
-          if (sizes.has(`${value}px`)) formatSelection("size", `${value}px`);
+          if (sizes.has(`${value}px`)) transform("font-size", `${value}px`);
         },
         "underline-selection": () => editSelection("underline"),
         "strike-selection": () => editSelection("strikeThrough"),

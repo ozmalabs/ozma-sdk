@@ -84,7 +84,10 @@
     }
     const slideActions = new Map();
     function navigate(direction) {
-      selected = Math.max(0, Math.min(doc.slides.length - 1, selected + direction));
+      selected = Math.max(
+        0,
+        Math.min(doc.slides.length - 1, selected + direction),
+      );
       render();
     }
     function render() {
@@ -122,8 +125,10 @@
         ["Delete slide", "delete-slide", deleteSlide],
       ].forEach(([label, operation, action]) => {
         if (supported(operation)) {
-          const invoke = bind(operation, () => { if (!presenting) action(); });
-          slideActions.set(operation,invoke);
+          const invoke = bind(operation, () => {
+            if (!presenting) action();
+          });
+          slideActions.set(operation, invoke);
           toolbar.append(button(label, invoke, "ozd-button"));
         }
       });
@@ -337,6 +342,7 @@
       it.text = String(it.text || "");
     }
     doc.items.forEach(safe);
+    const marked = new Set();
     function item(type, x, y) {
       return {
         id:
@@ -423,6 +429,30 @@
         });
       }
       board.replaceChildren();
+      if (bind.supports("align-shapes")) {
+        const ids = () =>
+          doc.items
+            .filter((it) => it.visible !== false && marked.has(it.id))
+            .map((it) => it.id);
+        bar.append(
+          button(
+            "Align left edges",
+            bind(
+              "align-shapes",
+              (keys) => {
+                const chosen = doc.items.filter((it) => keys.includes(it.id));
+                if (chosen.length !== keys.length) return;
+                remember();
+                const left = Math.min(...chosen.map((it) => it.x));
+                for (const it of chosen) it.x = left;
+                changed();
+              },
+              ids,
+            ),
+            "ozd-button",
+          ),
+        );
+      }
       const svg = svgEl("svg", {
         viewBox: "0 0 900 600",
         role: "img",
@@ -563,6 +593,19 @@
       const list = node("div", "ozd-layer-list");
       doc.items.forEach((it, i) => {
         const row = node("div", "ozd-layer-row");
+        if (bind.supports("align-shapes")) {
+          const check = node("input");
+          check.type = "checkbox";
+          check.checked = marked.has(it.id);
+          check.disabled = it.visible === false;
+          check.setAttribute(
+            "aria-label",
+            `Select layer ${i + 1} for alignment`,
+          );
+          check.onchange = () =>
+            check.checked ? marked.add(it.id) : marked.delete(it.id);
+          row.append(check);
+        }
         row.append(
           button(
             it.type + " " + (i + 1),
