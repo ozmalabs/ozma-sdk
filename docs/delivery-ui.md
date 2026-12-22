@@ -550,6 +550,38 @@ the minimum count is satisfied. The current reading has its own freshness
 deadline and can remain available. Consumers trust the owner to check gaps
 between samples, since individual timestamps stay on the owner.
 
+### Detect sustained excursions
+
+[Freezer Watch](../examples/delivery/temperature-sustained.json) shows the
+current observation, a count of exceptions and whether all qualifying samples
+are on the same side of the allowed interval. Bundle and admit
+`temperature-sustained`, then issue the publisher token for `overview` binding
+`air`. Use `excursion` for a delegated read of the condition alone.
+
+The condition's measure adds the following to the input descriptor:
+
+```json
+{
+  "statistic": "sustained-outside",
+  "range": {"lower": "-20.00", "upper": "-16.00"},
+  "window": {"durationMs": 60000, "minSamples": 3, "maxGapMs": 25000}
+}
+```
+
+| Observations in the last minute | Result |
+|---|---|
+| Three readings of −15.00 at ages 45, 25 and 5 seconds | Sustained |
+| Those readings plus a new reading of −16.00 | Not sustained |
+| Readings of −21.00, −15.00 and −21.00 at the same three ages | Not sustained |
+| All readings above the upper bound, but a 30-second gap | Unavailable |
+
+The endpoints are inside the allowed interval. A result of **Not sustained**
+can include an unsafe current temperature. Check the current reading and
+exception count separately. **Unavailable** means the owner cannot establish
+the result. The sampling policy cannot establish what happened between
+observations. This read-only evaluation neither records incidents nor sends
+notifications or control commands.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer

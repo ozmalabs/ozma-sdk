@@ -335,6 +335,8 @@
   }
   function displayReading({ value, type, measure }) {
     if (value == null) return "Unavailable";
+    if (measure?.statistic === "sustained-outside")
+      return value === true ? "Sustained" : value === false ? "Not sustained" : "Unavailable";
     if (measure?.statistic === "outside-count")
       return `${value} ${value === "1" ? "sample" : "samples"}`;
     if (type === "quantity") return `${value} ${measure.unit}`;

@@ -184,7 +184,9 @@ def linked_values(plan):
         if reading.get("type") == "money" and reading["value"] is not None:
             text = f"{reading['measure']['currency']} {text} · {reading['measure']['period']}"
         elif reading.get("type") == "quantity" and reading["value"] is not None:
-            if reading['measure'].get('statistic') == 'outside-count':
+            if reading['measure'].get('statistic') == 'sustained-outside':
+                text = 'Sustained' if text is True else 'Not sustained' if text is False else 'Unavailable'
+            elif reading['measure'].get('statistic') == 'outside-count':
                 text = f"{text} {'sample' if text == '1' else 'samples'}"
             else:
                 text = f"{text} {reading['measure']['unit']}"

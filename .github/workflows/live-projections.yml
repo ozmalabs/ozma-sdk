@@ -23,6 +23,8 @@ on:
       - 'examples/delivery/temperature-history.json'
       - 'examples/delivery/temperature-window.json'
       - 'examples/delivery/temperature-conditions.json'
+      - 'examples/delivery/temperature-sustained.json'
+      - 'conformance/suites/python/test_sustained_conditions.py'
       - 'examples/delivery/operations.json'
       - 'examples/delivery/cold-store.json'
       - 'python/ozma_sdk/workspace_access.py'
@@ -75,6 +77,8 @@ on:
       - 'examples/delivery/temperature-history.json'
       - 'examples/delivery/temperature-window.json'
       - 'examples/delivery/temperature-conditions.json'
+      - 'examples/delivery/temperature-sustained.json'
+      - 'conformance/suites/python/test_sustained_conditions.py'
       - 'examples/delivery/operations.json'
       - 'examples/delivery/cold-store.json'
       - 'python/ozma_sdk/workspace_access.py'
@@ -136,4 +140,4 @@ jobs:
           PYTHONPATH: python
           OZMA_PROJECTION_PROVIDER: ${{ github.workspace }}/rust/target/release/ozma-projections
           OZMA_NATIVE_DELIVERY: ${{ github.workspace }}/rust/target/release/ozma-delivery
-        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py conformance/suites/python/test_native_delivery.py conformance/suites/python/test_native_admin.py conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_document_workspace.py conformance/suites/python/test_document_composition.py
+        run: python -m pytest -q conformance/suites/python/test_delivery_live.py conformance/suites/python/test_delivery.py conformance/suites/python/test_native_delivery.py conformance/suites/python/test_native_admin.py conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_document_workspace.py conformance/suites/python/test_document_composition.py conformance/suites/python/test_sustained_conditions.py

@@ -19,6 +19,10 @@ def valid_window(m):
             or (type(w["maxGapMs"]) is int and 1 <= w["maxGapMs"] <= w["durationMs"])
         )
         and type(w["minSamples"]) is int
+        and (
+            m.get("statistic") != "sustained-outside"
+            or (w["minSamples"] >= 2 and "maxGapMs" in w)
+        )
         and type(m.get("retention")) is int
         and 1 <= w["minSamples"] <= m["retention"]
     )
@@ -59,7 +63,11 @@ def valid_quantity(m):
             | (
                 {"publisher", "retention"}
                 | ({"statistic"} if "statistic" in m else set())
-                | ({"range"} if m.get("statistic") == "outside-count" else set())
+                | (
+                    {"range"}
+                    if m.get("statistic") in ("outside-count", "sustained-outside")
+                    else set()
+                )
                 | ({"window"} if "window" in m and valid_window(m) else set())
                 if m.get("provenance") == "publisher"
                 else set()
@@ -78,7 +86,14 @@ def valid_quantity(m):
                         type(m["retention"]) is int
                         and 2 <= m["retention"] <= 256
                         and m.get("statistic", "mean")
-                        in ("minimum", "maximum", "mean", "outside-count")
+                        in (
+                            "minimum",
+                            "maximum",
+                            "mean",
+                            "outside-count",
+                            "sustained-outside",
+                        )
+                        and (m.get("statistic") != "sustained-outside" or "window" in m)
                     )
                 )
                 and isinstance(m["publisher"], str)

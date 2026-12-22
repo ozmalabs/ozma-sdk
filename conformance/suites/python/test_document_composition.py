@@ -1076,6 +1076,12 @@ def test_decimal_schemas():
         (s["$id"], Resource.from_contents(s)) for s in schemas
     )
     validator = Draft202012Validator(schemas[0], registry=registry)
+    watch = json.loads(
+        (sdk / "examples/delivery/temperature-sustained.json").read_text()
+    )[0]
+    validator.validate(watch)
+    del watch["bindings"][-1]["measure"]["window"]["maxGapMs"]
+    assert not validator.is_valid(watch)
     conditions = json.loads(
         (sdk / "examples/delivery/temperature-conditions.json").read_text()
     )[0]
@@ -1606,7 +1612,8 @@ def test_publisher_outside_count(tmp_path, native):
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_remote_condition_count(tmp_path, native):
+@pytest.mark.parametrize("sustained", [False, True])
+def test_remote_condition_count(tmp_path, native, sustained):
     from ozma_sdk.workspace_access import issue
     from ozma_sdk.delivery import stage_provider
 
@@ -1616,6 +1623,8 @@ def test_remote_condition_count(tmp_path, native):
             / "examples/delivery/temperature-conditions.json"
         ).read_text()
     )[0]
+    if sustained:
+        app["bindings"][-1]["measure"]["statistic"] = "sustained-outside"
     for b in app["bindings"][1:]:
         b["measure"]["window"] = dict(durationMs=12000, minSamples=3, maxGapMs=5000)
 
@@ -1678,20 +1687,28 @@ def test_remote_condition_count(tmp_path, native):
                 (2000, "-20.00"),
                 (100, "-18.00"),
             ]:
-                send(age, value)
+                send(age, "-15.00" if sustained and age < 10000 else value)
             path = "/plan?app=site&surface=overview&view=readings&binding=exceptions&since="
             result = call(local, path + "initial", "alice")
             (only,) = result["readings"]
             assert (
-                only["value"] == "1"
+                (only["value"] is False if sustained else only["value"] == "1")
                 and only["provider"] == "remote"
                 and only["expiresAtMs"] == now + 2000
             )
             assert call(local, path + result["cursor"], "alice", expected=204) == b""
             time.sleep(max(0, (now + 2050 - time.time_ns() // 1000000) / 1000))
             changed = call(local, path + result["cursor"], "alice")["readings"][0]
-            assert changed["value"] == "0" and changed["expiresAtMs"] == now + 4900
+            assert (
+                changed["value"] is True if sustained else changed["value"] == "0"
+            ) and changed["expiresAtMs"] == now + 4900
             assert changed["version"] == only["version"]
+            if sustained:
+                send(0, "-16.00")
+                assert (
+                    call(local, path + "initial", "alice")["readings"][0]["value"]
+                    is False
+                )
 
 
 @pytest.mark.parametrize("native", [False, True])

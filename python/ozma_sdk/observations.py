@@ -112,11 +112,13 @@ def aggregate(values, measure):
     """Exact scaled integers; ties round to the nearest even last digit."""
     numbers = [int(v.replace(".", "")) for v in values]
     op = measure["statistic"]
-    if op == "outside-count":
+    if op in ("outside-count", "sustained-outside"):
         lower, upper = (
             int(measure["range"][k].replace(".", "")) for k in ("lower", "upper")
         )
-        return str(sum(not lower <= n <= upper for n in numbers))
+        if op == "outside-count":
+            return str(sum(not lower <= n <= upper for n in numbers))
+        return all(n < lower for n in numbers) or all(n > upper for n in numbers)
     if op == "mean":
         total = sum(numbers)
         q, r = divmod(total, len(numbers))

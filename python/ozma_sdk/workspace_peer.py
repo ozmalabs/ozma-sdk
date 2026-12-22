@@ -331,6 +331,9 @@ class WorkspacePeer:
                     (reading,) = data["readings"]
                     value = reading["value"]
                     measure = self.offer["measure"]
+                    statistic = (
+                        measure.get("statistic") if isinstance(measure, dict) else None
+                    )
                     if (
                         isinstance(measure, dict)
                         and measure.get("statistic") == "outside-count"
@@ -361,7 +364,8 @@ class WorkspacePeer:
                                 )
                                 or (
                                     value is not None
-                                    and measure.get("statistic") != "outside-count"
+                                    and statistic
+                                    not in ("outside-count", "sustained-outside")
                                     and not valid_amount(value, self.offer["measure"])
                                 )
                             )
@@ -373,6 +377,8 @@ class WorkspacePeer:
                             and not (
                                 type(value) is int and value >= 0
                                 if self.offer["type"] == "integer"
+                                else type(value) is bool
+                                if statistic == "sustained-outside"
                                 else isinstance(value, str)
                                 and len(value.encode()) <= 512
                             )

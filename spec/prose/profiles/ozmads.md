@@ -106,7 +106,8 @@ Replacement, insertion and eviction MUST be atomic. Rejected publications
 and credential rotation do not advance the window. A derived binding names
 its raw publisher binding in `input` and MUST match its source, target and
 measure except for the extra `statistic` field. That field is part of the
-offer and MUST be `minimum`, `maximum`, `mean` or `outside-count`. Derived bindings are read-only.
+offer and MUST be `minimum`, `maximum`, `mean`, `outside-count` or
+`sustained-outside`. Derived bindings are read-only.
 By default they return null until N samples exist and whenever the newest sample is
 unavailable. Their version, observation time, quality and expiry follow the
 newest sample. The arithmetic mean weights samples equally and rounds once
@@ -134,7 +135,7 @@ identity covers window membership as well as publication version. A deadline
 can change the result without a write; a native watch can also wake when a
 discarded sample leaves the interval. No discarded values need to be stored.
 
-### Sampling gaps and exception counts
+### Sampling gaps, exception counts and sustained excursions
 
 An elapsed window MAY additionally require integer `maxGapMs` G from 1 through
 D. The first timestamp MUST be within G of the left boundary. Successive
@@ -145,14 +146,24 @@ checks every interval; the consumer checks the visible endpoints and deadline.
 This requirement concerns accepted observations, not sensor availability
 between them.
 
-`outside-count` requires a `range` with exactly `lower` and `upper`, canonical
+`outside-count` and `sustained-outside` require a `range` with exactly `lower` and `upper`, canonical
 decimals in the input representation with lower ≤ upper. The raw binding
-omits `range`. Only samples strictly below or above those bounds count.
+omits `range`. For `outside-count` only samples strictly below or above those bounds count.
 The result MUST be a canonical unsigned integer string no greater than the
 number of contributing samples. A valid zero is distinct from null. The
 measure describes the inputs; the result unit is samples. Both range and
 gap policy participate in exact offer matching. No alarm or write action is
 implied by a nonzero result.
+
+`sustained-outside` MUST have an elapsed `window` with `maxGapMs` and
+`minSamples` of at least two. Apply freshness, retention and coverage checks
+first. Insufficient evidence yields JSON null. Otherwise return JSON true if
+every qualifying observation is strictly below `lower` or every observation
+is strictly above `upper`; return JSON false in all other cases, including a
+mixture of opposite excursions. Strings and numeric substitutes for booleans
+MUST be rejected. The source unit applies to the bounds, not to the boolean.
+The result is recomputed from the current window and has no latched state or
+external effect. A transition to false does not establish equipment safety.
 
 ## 3. Contract surface
 

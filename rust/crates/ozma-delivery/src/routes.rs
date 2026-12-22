@@ -340,6 +340,8 @@ impl Route {
             || (!value.is_null()
                 && if self.offer["type"] == "integer" {
                     !value.is_u64()
+                } else if self.offer["measure"]["statistic"] == "sustained-outside" {
+                    !value.is_boolean()
                 } else if self.offer["measure"]["statistic"] == "outside-count" {
                     let count = value.as_str()?.parse::<u64>().ok()?;
                     let limit = if self.offer["measure"].get("window").is_some() {

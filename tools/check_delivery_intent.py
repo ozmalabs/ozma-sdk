@@ -674,6 +674,22 @@ def check_routing(owner, origin, budget, budget_url, out):
         return image, pin
 
     _, operations_pin = install(consumer, "operations")
+    watch_image = owner.parent / "freezer-watch.ozro"
+    watch_pin = bundle(
+        watch_image,
+        json.loads((SDK / "examples/delivery/temperature-sustained.json").read_text()),
+    )["pin"]
+    admit(
+        consumer,
+        watch_image,
+        watch_pin,
+        ["temperature-sustained"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    _, watch_token = issue(
+        consumer, "alice", "temperature-sustained", "overview", "air", 180, publish=True
+    )
     conditions = owner.parent / "conditions.ozro"
     condition_pin = bundle(
         conditions,
@@ -989,7 +1005,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                 )
                 now = time.time_ns() // 1000000
 
-                def publish_sample(age, value):
+                def publish_sample(age, value, credential=condition_token):
                     owner_request(
                         "POST",
                         "/observations",
@@ -1000,7 +1016,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                             value=value,
                         ),
                         endpoint=url,
-                        auth=dict(headers, Authorization="Bearer " + condition_token),
+                        auth=dict(headers, Authorization="Bearer " + credential),
                     )
 
                 for age, value in [
@@ -1028,6 +1044,30 @@ def check_routing(owner, origin, budget, budget_url, out):
                     in linked_values(condition_plan).get_last_child().get_text()
                 )
                 page.screenshot(path=out / "conditions-web.png")
+                page.locator("aside.oz-sidebar").get_by_text(
+                    "Freezer Watch", exact=True
+                ).click()
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["Unavailable"] * 3
+                )
+                for age in [45000, 25000, 5000]:
+                    publish_sample(age, "-15.00", watch_token)
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-15.00 Cel", "3 samples", "Sustained"]
+                )
+                page.screenshot(path=out / "sustained-web.png")
+                publish_sample(100, "-16.00", watch_token)
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-16.00 Cel", "3 samples", "Not sustained"]
+                )
+                watch_plan = page.evaluate(
+                    "async () => (await fetch('/plan?app=temperature-sustained')).json()"
+                )
+                assert (
+                    "Not sustained"
+                    in linked_values(watch_plan).get_last_child().get_text()
+                )
+                page.screenshot(path=out / "cleared-web.png")
                 publish(0, "-18.50")
                 page.locator("aside.oz-sidebar").get_by_text(
                     "Operations", exact=True
@@ -1059,6 +1099,12 @@ def check_routing(owner, origin, budget, budget_url, out):
                             "conditions",
                             "Freezer Checks",
                             "document.querySelectorAll('.oz-readings dd')[2]?.textContent==='2 samples'",
+                            [],
+                        ),
+                        (
+                            "sustained",
+                            "Freezer Watch",
+                            "document.querySelectorAll('.oz-readings dd')[2]?.textContent==='Not sustained'",
                             [],
                         ),
                         (

@@ -36,13 +36,13 @@ pub fn publish(db: &mut Connection, digest: &str, body: &[u8]) -> Result<Reply, 
     Ok(json_reply(200, json!({"version":version+1})))
 }
 
-fn aggregate(values: &[i128], m: &Value) -> Option<String> {
+fn aggregate(values: &[i128], m: &Value) -> Option<Value> {
     let n = values.len() as i128;
     if n == 0 {
         return None;
     }
     let result = match m["statistic"].as_str()? {
-        "outside-count" => {
+        "outside-count" | "sustained-outside" => {
             let bound = |key: &str| {
                 let s = m["range"][key].as_str()?;
                 if !valid_amount(s, m) {
@@ -54,13 +54,18 @@ fn aggregate(values: &[i128], m: &Value) -> Option<String> {
             if lower > upper {
                 return None;
             }
-            return Some(
+            if m["statistic"] == "sustained-outside" {
+                return Some(json!(
+                    values.iter().all(|&v| v < lower) || values.iter().all(|&v| v > upper)
+                ));
+            }
+            return Some(Value::String(
                 values
                     .iter()
                     .filter(|&&v| v < lower || v > upper)
                     .count()
                     .to_string(),
-            );
+            ));
         }
         "minimum" => *values.iter().min()?,
         "maximum" => *values.iter().max()?,
@@ -89,7 +94,7 @@ fn aggregate(values: &[i128], m: &Value) -> Option<String> {
     if result < 0 {
         digits.insert(0, '-');
     }
-    Some(digits)
+    Some(Value::String(digits))
 }
 
 fn now() -> Option<u64> {
@@ -212,9 +217,9 @@ pub fn read(db: &Connection, user: &str, app: &str, pin: &str, b: &Value) -> Res
                     }
                     aggregate(&values, &b["measure"]).ok_or(502u16)?
                 } else {
-                    value
+                    Value::String(value)
                 };
-                result["value"] = json!(value);
+                result["value"] = value;
                 result["quality"] = json!(quality);
                 result["observedAtMs"] = json!(stamp);
                 result["expiresAtMs"] = json!(end);

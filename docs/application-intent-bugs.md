@@ -51,8 +51,11 @@ restart. `test_publisher_watch_and_expiry` covers native owner notifications.
 sample counts, exact decimal statistics and delegated aggregate reads. Elapsed
 windows enforce minimum counts and withhold truncated results; see
 `test_window_retention_boundary`. Freezer Checks adds maximum sampling gaps
-and counts out-of-range observations. Sustained condition detection, raw
-history queries and trends remain open.
+and counts out-of-range observations. Freezer Watch and
+`test_sustained_conditions.py` cover sampled same-side excursions, while
+`test_remote_condition_count` checks scoped boolean results across hosts.
+Durable incident state, governed responses, raw history queries and trends
+remain open.
 Timed quantities enforce declared age and quality
 at lookup, expire in open views and recover on refresh. Verified sensor provenance,
 more than two remote bindings per target, remote wakeups through

@@ -6,7 +6,10 @@
   "$defs":{"id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
     "threshold":{"type":"string","maxLength":40,"pattern":"^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$","description":"Composition checks scale, precision, signedness, canonical zero and bound ordering."},
     "quantity":{"type":"object","additionalProperties":false,
-      "allOf":[{"if":{"required":["statistic"],"properties":{"statistic":{"const":"outside-count"}}},"then":{"required":["range"]},"else":{"properties":{"range":false}}}],
+      "allOf":[
+        {"if":{"required":["statistic"],"properties":{"statistic":{"enum":["outside-count","sustained-outside"]}}},"then":{"required":["range"]},"else":{"properties":{"range":false}}},
+        {"if":{"required":["statistic"],"properties":{"statistic":{"const":"sustained-outside"}}},"then":{"required":["window"],"properties":{"window":{"required":["maxGapMs"],"properties":{"minSamples":{"minimum":2}}}}}}
+      ],
       "if":{"properties":{"provenance":{"const":"publisher"}}},
       "then":{"required":["publisher","retention"],"properties":{"freshness":{"type":"object"}}},
       "else":{"properties":{"publisher":false,"retention":false,"statistic":false}},
@@ -21,7 +24,7 @@
         "precision":{"type":"integer","minimum":1,"maximum":38},
         "scale":{"type":"integer","minimum":0,"maximum":37,"description":"Must be less than precision; checked during composition."},
         "signed":{"type":"boolean"},"freshness":{"oneOf":[{"const":"current"},{"type":"object","additionalProperties":false,
-          "required":["maxAgeMs","quality"],"properties":{"maxAgeMs":{"type":"integer","minimum":1000,"maximum":86400000},"quality":{"enum":["good","verified"]}}}]},"provenance":{"enum":["committed-cell","publisher"]},"publisher":{"$ref":"#/$defs/id"},"retention":{"oneOf":[{"const":"latest"},{"type":"integer","minimum":2,"maximum":256}]},"statistic":{"enum":["minimum","maximum","mean","outside-count"]}}},
+          "required":["maxAgeMs","quality"],"properties":{"maxAgeMs":{"type":"integer","minimum":1000,"maximum":86400000},"quality":{"enum":["good","verified"]}}}]},"provenance":{"enum":["committed-cell","publisher"]},"publisher":{"$ref":"#/$defs/id"},"retention":{"oneOf":[{"const":"latest"},{"type":"integer","minimum":2,"maximum":256}]},"statistic":{"enum":["minimum","maximum","mean","outside-count","sustained-outside"]}}},
     "budget":{"type":"object","additionalProperties":false,"required":["schema","currency","scale","period","scope","freshness"],
       "properties":{"schema":{"const":"org.ozma.approved-budget/1"},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},
         "scale":{"type":"integer","minimum":0,"maximum":4},"scope":{"$ref":"#/$defs/id"},
