@@ -55,6 +55,9 @@ def _flatpak(raw):
 
 def inspect(pack, expected, ecosystem):
     """Read declarations from the pinned snapshot, never the live source tree."""
+    if ecosystem == 'appimage':
+        from .ozmapack_appimage import inspect_appimage
+        return inspect_appimage(pack, expected)
     if not expected or ecosystem not in ('snap', 'flatpak'):
         raise ValueError('expected generation and ecosystem')
     pack.verify(expected=expected)
@@ -73,6 +76,8 @@ def inspect(pack, expected, ecosystem):
 
 
 def capture(root, destination, ecosystem, *, expected_name=None):
+    if ecosystem not in ('snap', 'flatpak'):
+        raise ValueError('expected a staged Snap or Flatpak tree')
     root = Path(root).resolve(strict=True)
     dest = Path(destination)
     if dest.resolve().is_relative_to(root):

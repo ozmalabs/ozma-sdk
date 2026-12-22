@@ -1,4 +1,4 @@
-# Snap and Flatpak inventory for OzmaPack
+# Snap, Flatpak and AppImage inventory for OzmaPack
 
 The experimental Python adapter takes a stable, externally staged application
 tree. Use an unprivileged offline worker with bounded CPU, memory and disk.
@@ -19,6 +19,31 @@ subset of upstream syntax. Treat all fields as untrusted display data.
 No exported command, hook or permission is applied. The snapshot does not
 certify publisher identity, dependency completeness, ownership or xattrs.
 Never promote a backup tree directly into an executable release.
+
+## Type 2 AppImage import
+
+Use a host-approved SHA-256 obtained independently from the file. In the
+same restricted Linux worker, install `squashfs-tools` (tested with 4.6.1):
+
+```sh
+PYTHONPATH=python python3 -m ozma_sdk.ozmapack_appimage Viewer.AppImage NEW.pack \
+  --sha256 "$APPROVED_DIGEST" --architecture x86_64
+```
+
+The adapter stores the complete original bytes under `compat:appimage`,
+including the runtime and any embedded signatures. It accepts little-endian
+ELF64 x86_64 or aarch64 Type 2 layouts up to 8 GiB with SquashFS immediately
+after the section table. Budget space for the input copy, snapshot and
+verification copy. Type 1 ISO images and other layouts are unsupported.
+`unsquashfs` lists the root `AppRun` entry without mounting, extracting the
+tree or executing the runtime. Symlinks remain unresolved. This checks the
+inventory shape only; it does not prove executability, validate every filesystem
+entry, authenticate embedded signatures or follow update URLs. Reapprove each
+new digest. Never use the digest as a persistent publisher identity.
+
+The test suite accepts `APPIMAGE_TEST_RUNTIME` pointing to an upstream
+[Type 2 x86-64 runtime](https://github.com/AppImage/type2-runtime) for fixture
+construction. It never executes that file.
 
 ## Offline signed Flatpak application import
 
