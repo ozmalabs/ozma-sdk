@@ -5,6 +5,7 @@ import pytest
 
 from ozma_sdk.ozmapack_flatpak import import_app
 from ozma_sdk.ozmapack import Package
+from ozma_sdk.ozmapack_guest import stage
 
 
 @pytest.mark.skipif(not all(shutil.which(tool) for tool in ('gpg', 'ostree', 'flatpak')),
@@ -27,6 +28,7 @@ def test_signed_local_repository(tmp_path):
                                     'runtime=org.example.Runtime/x86_64/stable\ncommand=viewer\n'
                                     '\n[Extension org.example.Extension]\ndirectory=extensions/example\n')
     (build / 'files/bin/viewer').write_bytes(b'fixture')
+    (build / 'files/bin/viewer').chmod(0o755)
     repo = tmp_path / 'repo'
     ref = 'app/org.example.Viewer/x86_64/stable'
     subprocess.run(['flatpak', 'build-export', '--arch=x86_64', '--gpg-sign=publisher',
@@ -61,6 +63,12 @@ def test_signed_local_repository(tmp_path):
     combined = tmp_path / 'combined.pack'
     report = import_app(repo, combined, ref=ref, commit=commit, keyring=key, runtime_commit=pin)
     assert report['upstream']['closure_verified']
+    root = tmp_path / 'guest'
+    assert stage(combined, report['generation'], root, 'flatpak', 'bin/viewer') == '/app/bin/viewer'
+    assert (root / 'usr/bin/tool').read_bytes() == b'runtime'
+    assert (root / 'app/bin/viewer').read_bytes() == b'fixture'
+    with pytest.raises(ValueError, match='undeclared'):
+        stage(combined, report['generation'], tmp_path / 'missing', 'flatpak', 'bin/other')
     with Package.open(combined) as pack:
         item = pack.resolve('compat:flatpak-runtime', at=report['generation'])
         nested = tmp_path / 'nested.pack'

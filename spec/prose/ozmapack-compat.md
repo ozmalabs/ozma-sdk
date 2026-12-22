@@ -47,6 +47,29 @@ construction. It never executes that file.
 
 ### Explicit guest staging
 
+For a small, separately approved CLI experiment the Python SDK exposes
+`ozma_sdk.ozmapack_guest.stage(pack_path, generation, root, ecosystem, command)`.
+Use a new directory under a private parent and the exact head retained from
+the authenticated importer. The result is an absolute **guest** command path.
+The function publishes an inert directory atomically on Linux. Host launchers
+must independently authorize the identity, generation and command. A pack
+alone cannot demonstrate how it was imported or whether it is still current.
+
+* `flatpak` requires the declared `bin/COMMAND` and an x86-64 direct runtime
+  captured by the signed importer. Only regular files and directories below
+  `files/` are projected into `app/` and `usr/`. The app and runtime together
+  may contain up to 8192 projected entries and 64 MiB of payload. The nested
+  runtime pack is separately limited to 64 MiB. Symlinks, special files and
+  unsupported names fail staging. Extensions remain inert.
+* `snap` stages a `compat:snap` image up to 64 MiB as `image.snap`. Only new
+  Store imports can list eligible simple `bin/NAME` commands in the pinned
+  resource metadata. The development subset excludes classic/devmode, base
+  dependencies, hooks declared in metadata, layouts and interface requests.
+  Older packs need a fresh authenticated import. Extraction belongs inside
+  the disposable guest. The SDK does not mount or launch the image.
+
+The existing AppImage API remains separate:
+
 `stage_guest_image(pack, destination, generation=..., sha256=...,
 architecture=..., max_bytes=...)` restores a non-executable copy into a
 host-owned directory. It checks the generation, size budget and approved

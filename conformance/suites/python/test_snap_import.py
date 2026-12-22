@@ -8,6 +8,7 @@ import pytest
 
 from ozma_sdk.ozmapack_snap import import_snap, import_store_snap
 from ozma_sdk.ozmapack import Package
+from ozma_sdk.ozmapack_guest import stage
 
 
 @pytest.mark.skipif(not os.getenv('OZMA_STORE_FIXTURE'), reason='requires downloaded hello-world_29 and snapd helper')
@@ -17,6 +18,10 @@ def test_store_import(tmp_path):
     pins = dict(expected_name='hello-world', expected_snap_id='buPKUD3TKqCOgLEjjHx5kSiCpIs5cMuQ')
     result = import_store_snap(source, bundle, tmp_path / 'good', **pins)
     assert result['store']['revision'] == 29 and result['grants'] == []
+    assert stage(tmp_path / 'good', result['generation'], tmp_path / 'guest', 'snap', 'bin/echo') == '/tmp/snap/bin/echo'
+    assert (tmp_path / 'guest/image.snap').read_bytes() == source.read_bytes()
+    with pytest.raises(ValueError, match='undeclared'):
+        stage(tmp_path / 'good', result['generation'], tmp_path / 'missing', 'snap', 'bin/missing')
     changed = tmp_path / 'changed'
     changed.write_bytes(source.read_bytes() + b'!')
     for image, expected in [(changed, pins), (source, dict(pins, expected_name='other'))]:
