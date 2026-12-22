@@ -330,6 +330,25 @@ in the capability, operation and evidence schemas.
   positive `cancelledAtMs` replacing `acceptedAtMs`. Preserve either decision
   independently of owner retention. Never infer cancellation from a timeout.
 
+### Evidence distribution and planned transfer
+
+`org.ozma.provider-evidence/1` is the `provider-evidence` resource of a pinned
+read-only OzmaPack image. Its `metadata` fixes installation and remote capacity;
+`before` and `after` are SHA-256 hex digests over canonical JSON maps from
+operation ID to a pair of canonical descriptor and receipt strings. `edits`
+uses OzmaDelta JSON differences: single ID path, empty before list, one after
+value. Reject replacements, deletions, unknown bases, invalid decisions and
+results exceeding the ledger capacity. Commit only an exact result or verify
+an already-applied identical increment. The package pin must be trusted.
+
+`org.ozma.provider-transfer/1` records the original installation, prepared
+destination nonce, device and inode, decision count and canonical map digest.
+Commit source retirement and revoke all provider credentials before copying
+the final snapshot. Only the designated prepared database may activate the
+verified snapshot. Require fresh destination credentials. Failed transfers
+must preserve the fence and be resumable against the same target. The profile
+does not authorize disconnected promotion of an evidence copy.
+
 ## 3. Contract surface
 
 Register exact declarations in existing Contract IR. A conforming binding MUST provide authorised description, intent admission, at least one data operation, cancellation and terminal status. It MAY inline admission and release for a single operation. Persistent relationships additionally implement renew and close. Discovery can be local or through Fabric; knowing an identifier is sufficient to request resolution. No operation is implicitly granted by another.

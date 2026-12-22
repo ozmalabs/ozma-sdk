@@ -1,0 +1,118 @@
+{
+  "application": {
+    "schema": "org.ozma.application/1",
+    "app_id": "profile",
+    "revision": "1f3b4e099887c1e1f8401d53f08fbbd05dbb645c84143da820def15d432ed45b",
+    "state": {
+      "content": {
+        "owner": "service",
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+    "tasks": {
+      "inspect": {
+        "contract": "org.ozma.delivery",
+        "revision": "1",
+        "operation": "state.read",
+        "permissions": [
+          "contacts"
+        ],
+        "confirmation": false
+      },
+      "save": {
+        "contract": "org.ozma.delivery",
+        "revision": "1",
+        "operation": "state.put",
+        "permissions": [
+          "contacts"
+        ],
+        "confirmation": false,
+        "updates": "content"
+      }
+    }
+  },
+  "intent": {
+    "schema": "org.ozma.interface-intent/1",
+    "profile_revision": "draft-1",
+    "document_id": "delivery-inspect",
+    "revision": "1f3b4e099887c1e1f8401d53f08fbbd05dbb645c84143da820def15d432ed45b",
+    "application": {
+      "id": "profile",
+      "revision": "1f3b4e099887c1e1f8401d53f08fbbd05dbb645c84143da820def15d432ed45b"
+    },
+    "predicate_vocabulary": "org.ozma.interface-predicate/1",
+    "content": [
+      {
+        "id": "content",
+        "entity": {
+          "type": "application",
+          "scope": "delivery",
+          "id": "profile"
+        },
+        "role": "address-book",
+        "visibility": [
+          "visible"
+        ],
+        "attention": {
+          "audience": "principal",
+          "urgency": "primary"
+        }
+      }
+    ],
+    "controls": [
+      {
+        "id": "open",
+        "target": "inspect",
+        "activation": "discrete",
+        "cadence": "one-shot",
+        "feedback": {
+          "source": "service",
+          "kind": "confirmed"
+        }
+      },
+      {
+        "id": "commit",
+        "target": "save",
+        "activation": "discrete",
+        "cadence": "one-shot",
+        "arguments": [
+          {
+            "name": "version",
+            "type": "integer"
+          },
+          {
+            "name": "value",
+            "type": "string"
+          }
+        ],
+        "feedback": {
+          "source": "service",
+          "kind": "confirmed"
+        }
+      }
+    ],
+    "tasks": [
+      {
+        "id": "inspect",
+        "application_task": "inspect",
+        "phase": "view",
+        "mode": "read",
+        "role": "primary"
+      },
+      {
+        "id": "save",
+        "application_task": "save",
+        "phase": "editing",
+        "mode": "edit",
+        "role": "primary",
+        "completion_events": [
+          "owner-committed"
+        ]
+      }
+    ],
+    "groups": [],
+    "rules": []
+  }
+}

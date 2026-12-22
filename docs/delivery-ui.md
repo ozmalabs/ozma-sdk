@@ -934,6 +934,95 @@ checks actor, project, exact request and target, and verifies the turn with
 the agent service. Recovery depends on the retained idempotency window and
 current authority. Missing evidence leaves the operation unknown.
 
+### Provision a simple application on a native host
+
+Start with an initialized host, existing users and an authenticated OzmaPack
+pin obtained through a trusted channel. `admit` selects one self-contained
+manifest (up to 64 MiB per image); it creates no grants. Use `notes`,
+`markdown`, `contacts`, `calendar` with default generated records, or a plain
+`calculator` manifest. The generated reference profiles are reproduced by
+`PYTHONPATH=python python3 tools/build_native_profiles.py` from the SDK checkout.
+Other kinds, custom save intent, files, workspace composition and privileged
+capabilities still use the full Python admission path.
+
+```bash
+ozma-delivery provision admit "$ROOT" notes.ozro "$PIN" team-notes
+ozma-delivery provision inspect "$ROOT" "$PIN" team-notes
+ozma-delivery provision grant "$ROOT" team-notes "$PIN" alice
+ozma-delivery provision upgrade "$ROOT" updated.ozro "$NEW_PIN" team-notes "$PIN"
+ozma-delivery provision revoke "$ROOT" team-notes "$NEW_PIN" alice
+```
+
+Grant and revoke operate on view-only entries. Upgrades require the expected
+previous pin and unchanged application ID and kind. Existing privileged grants
+block the upgrade. A pin authenticates only what the operator trusts it to
+identify; the native loader reads the selected resource, not every unused
+resource in the package.
+
+### Select, replicate and distribute provider evidence
+
+```bash
+ozma-delivery provider select "$PIN" --capacity 64 --minimum 8 --prefer-loopback site.json alternate.json
+ozma-delivery provider replicate service.sqlite baseline.sqlite
+python -m ozma_sdk.provider_pack export baseline.sqlite first.ozro
+python -m ozma_sdk.provider_pack apply first.ozro "$FIRST_PIN" receiving.sqlite
+ozma-delivery provider replicate service.sqlite later.sqlite
+python -m ozma_sdk.provider_pack export later.sqlite increment.ozro --base baseline.sqlite
+python -m ozma_sdk.provider_pack apply increment.ozro "$INCREMENT_PIN" receiving.sqlite
+```
+
+Select only before binding. Selection considers up to eight private bindings;
+ties use input order. Keep the baseline unchanged. Each export requires a new
+image path and prints its pin. Communicate pins independently of the media.
+The delta contains only new decisions. Applying requires the exact predecessor
+or an exact replay. Neither evidence files nor replicas carry provider credentials.
+Treat them as private operational records. Replicas cannot issue credentials or
+serve as automatic replacements for a lost authority.
+
+### Planned provider handoff
+
+Stop dispatch timers and quiesce both provider services. Back up the ledger;
+use trusted local filesystems with SQLite locking and stable device/inode IDs.
+The operator must have both databases available on one system. Record the
+source `installation` from `provider status`. The destination must be new.
+
+```bash
+python -m ozma_sdk.provider_transfer prepare next.sqlite
+# Save the returned target value as TARGET. Keep the prepared file in place.
+python -m ozma_sdk.provider_transfer move service.sqlite next.sqlite handoff-copy.sqlite "$INSTALLATION" "$TARGET"
+```
+
+**The move permanently retires the source before activating the destination.**
+It revokes the old credentials and blocks new registrations and credential
+issuance there. A failed copy can leave both sides unavailable. Correct the
+copy problem and repeat the move with the same source, prepared destination,
+installation and target value. After success issue new credentials on the
+destination, update the operator binding, verify status and resume dispatch.
+The destination preserves the installation ID and all decisions. Never start
+a restored pre-transfer backup alongside the new owner. This protocol assumes
+trusted operators and intact databases; it cannot fence independent clones or
+recover an unavailable source without an external ownership decision.
+
+### Provider Capacity workspace
+
+Bundle and admit [Provider Capacity](../examples/delivery/provider-telemetry.json)
+with workspace and document grants. Issue individual publish-only credentials
+through `ozma_sdk.workspace_access issue` for `provider-telemetry`, surface
+`overview`, and each desired binding. Store a private 0600 JSON array with
+entries such as `{"metric":"used-slots","token":"<issued token>"}`. Supported
+bindings are `used-slots`, `remaining-slots`, `database-bytes`, `cancellations`,
+`active-credentials` and `retired`. The last is 1 after source retirement.
+
+```bash
+python -m ozma_sdk.provider_telemetry service.sqlite "$ROOT" --tokens telemetry.json
+```
+
+Each invocation samples once and publishes individual observations. Use an
+operator timer for continued publication. Readings refresh every five seconds
+and expire after one minute. The native Administration Queue tab also shows
+bound installation and package prefixes with scope counts. Use the full IDs
+from operator commands when authorizing migration.
+
 ### Run a worker without Python
 
 After package admission and grant provisioning, the same release binary that

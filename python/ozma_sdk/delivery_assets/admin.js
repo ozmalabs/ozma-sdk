@@ -169,6 +169,10 @@
       const perms = new Set(data.permissions || []),
         can = (p) => perms.has(p);
       if (tab === "Queue") {
+        if (data.provider_installations?.length) {
+          body.append(el('h2','Bound provider installations'));
+          body.append(table(data.provider_installations,[['Workspace',x=>x.workspace],['Binding',x=>x.binding],['Installation',x=>x.installation.slice(0,16)],['Package',x=>x.pin.slice(0,16)],['Scopes',x=>x.scopes]]));
+        }
         const overview = data.provider_overview;
         if (overview) {
           body.append(el("h2", "Provider queues"));

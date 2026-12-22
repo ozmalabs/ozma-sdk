@@ -75,6 +75,11 @@ provider acceptance followed by owner rollback, and descriptor mismatches.
 `test_remote_dispatch.py` covers independent ledger credentials, interrupted
 acceptance and cancellation, retained controls and console-format native fixtures.
 Remote ledger cancellation prevents a future registration when it wins the race.
+`test_provider_transfer.py` covers a planned source retirement, retry after
+copy failure and exact-base OzmaPack evidence deltas. Provider Capacity uses
+shared read-only quantity bindings. Disconnected promotion, graphical credential
+and migration controls, and native admission of privileged workspace packages
+remain open; provisioning currently supports five simple view-only profiles.
 `test_native_provider.py` covers independent native hosting, binding continuity,
 abrupt process restart and offline evidence replication. Direct-session lookup
 requires a compatible console and a retained, independently confirmed turn.

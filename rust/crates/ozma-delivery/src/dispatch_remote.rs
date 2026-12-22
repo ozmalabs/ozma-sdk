@@ -109,6 +109,12 @@ fn request(
 }
 
 impl Remote {
+    pub fn is_loopback(&self) -> bool {
+        self.origin
+            .as_ref()
+            .and_then(|s| s.parse::<ureq::http::Uri>().ok())
+            .is_some_and(|u| u.host() == Some("127.0.0.1"))
+    }
     pub fn open(config: &Path, provider: &str, pin: &str, capacity: u64) -> Result<Self, String> {
         if !matches!(provider, "remote-ledger" | "ozagia-console")
             || !valid_pin(pin)

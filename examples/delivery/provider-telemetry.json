@@ -1,0 +1,15 @@
+[
+  {
+    "schema":"org.ozma.workspace/1", "id":"provider-telemetry", "title":"Provider Capacity",
+    "dataContract":"org.ozma.data.workspace/1", "refreshMs":5000,
+    "surfaces":[{"id":"overview","title":"Provider capacity","role":"rich-text"},{"id":"ledger","title":"Provider ledger","role":"spreadsheet"}],
+    "bindings":[
+      {"id":"retired","label":"Installation retired (1 = yes)","source":"ledger","targets":["overview"],"access":"read","type":"quantity","measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.provider-retired/1","unit":"flag","scope":"provider-ledger","precision":1,"scale":0,"signed":false,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"local-provider-ledger","retention":"latest"}},
+      {"id":"active-credentials","label":"Active credentials","source":"ledger","targets":["overview"],"access":"read","type":"quantity","measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.provider-credentials/1","unit":"credential","scope":"provider-ledger","precision":6,"scale":0,"signed":false,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"local-provider-ledger","retention":"latest"}},
+      {"id":"cancellations","label":"Cancelled registrations","source":"ledger","targets":["overview"],"access":"read","type":"quantity","measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.provider-cancellations/1","unit":"slot","scope":"provider-ledger","precision":6,"scale":0,"signed":false,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"local-provider-ledger","retention":"latest"}},
+      {"id":"used-slots","label":"Used slots","source":"ledger","targets":["overview"],"access":"read","type":"quantity","measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.provider-used-slots/1","unit":"slot","scope":"provider-ledger","precision":6,"scale":0,"signed":false,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"local-provider-ledger","retention":"latest"}},
+      {"id":"remaining-slots","label":"Remaining slots","source":"ledger","targets":["overview"],"access":"read","type":"quantity","measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.provider-remaining-slots/1","unit":"slot","scope":"provider-ledger","precision":6,"scale":0,"signed":false,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"local-provider-ledger","retention":"latest"}},
+      {"id":"database-bytes","label":"Database bytes","source":"ledger","targets":["overview"],"access":"read","type":"quantity","measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.provider-database-bytes/1","unit":"byte","scope":"provider-ledger","precision":18,"scale":0,"signed":false,"freshness":{"maxAgeMs":60000,"quality":"good"},"provenance":"publisher","publisher":"local-provider-ledger","retention":"latest"}}
+    ]
+  }
+]

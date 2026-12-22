@@ -1,0 +1,146 @@
+{
+  "application": {
+    "schema": "org.ozma.application/1",
+    "app_id": "profile",
+    "revision": "b7cd8015cb06fbef4db6aeea17e114f987c696f7e6a458d383424364ee84b11a",
+    "state": {
+      "content": {
+        "owner": "service",
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+    "tasks": {
+      "inspect": {
+        "contract": "org.ozma.delivery",
+        "revision": "1",
+        "operation": "state.read",
+        "permissions": [
+          "notes"
+        ],
+        "confirmation": false
+      },
+      "save": {
+        "contract": "org.ozma.delivery",
+        "revision": "1",
+        "operation": "state.put",
+        "permissions": [
+          "notes"
+        ],
+        "confirmation": false,
+        "updates": "content"
+      }
+    }
+  },
+  "intent": {
+    "schema": "org.ozma.interface-intent/1",
+    "profile_revision": "draft-1",
+    "document_id": "delivery-inspect",
+    "revision": "b7cd8015cb06fbef4db6aeea17e114f987c696f7e6a458d383424364ee84b11a",
+    "application": {
+      "id": "profile",
+      "revision": "b7cd8015cb06fbef4db6aeea17e114f987c696f7e6a458d383424364ee84b11a"
+    },
+    "predicate_vocabulary": "org.ozma.interface-predicate/1",
+    "content": [
+      {
+        "id": "content",
+        "entity": {
+          "type": "application",
+          "scope": "delivery",
+          "id": "profile"
+        },
+        "role": "plain-text",
+        "visibility": [
+          "visible"
+        ],
+        "attention": {
+          "audience": "principal",
+          "urgency": "primary"
+        }
+      }
+    ],
+    "controls": [
+      {
+        "id": "open",
+        "target": "inspect",
+        "activation": "discrete",
+        "cadence": "one-shot",
+        "feedback": {
+          "source": "service",
+          "kind": "confirmed"
+        }
+      },
+      {
+        "id": "commit",
+        "target": "save",
+        "activation": "discrete",
+        "cadence": "one-shot",
+        "arguments": [
+          {
+            "name": "version",
+            "type": "integer"
+          },
+          {
+            "name": "value",
+            "type": "string"
+          }
+        ],
+        "feedback": {
+          "source": "service",
+          "kind": "confirmed"
+        }
+      }
+    ],
+    "tasks": [
+      {
+        "id": "inspect",
+        "application_task": "inspect",
+        "phase": "view",
+        "mode": "read",
+        "role": "primary"
+      },
+      {
+        "id": "save",
+        "application_task": "save",
+        "phase": "editing",
+        "mode": "edit",
+        "role": "primary",
+        "completion_events": [
+          "owner-committed"
+        ]
+      }
+    ],
+    "groups": [],
+    "rules": [],
+    "extensions": {
+      "org.ozma.document-save/1": {
+        "task": "save",
+        "control": "commit",
+        "trigger": {
+          "afterIdleMs": 600,
+          "maxWaitMs": 5000
+        },
+        "flushOn": [
+          "leave",
+          "hidden",
+          "reconnect",
+          "close",
+          "shortcut"
+        ],
+        "retryOn": [
+          "edit",
+          "reconnect",
+          "explicit"
+        ],
+        "conflict": "retain-and-stop",
+        "completion": "owner-committed",
+        "recovery": {
+          "storage": "device-opt-in",
+          "afterIdleMs": 120
+        }
+      }
+    }
+  }
+}

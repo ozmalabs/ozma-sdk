@@ -79,6 +79,12 @@ fn build(db: &Connection) -> rusqlite::Result<Value> {
     )?;
     Ok({
         let mut value = json!({"apps":apps,"grants":grants,"channels":channels,"items":items,"more":more,"schedules":schedules,"actions":actions,"routes":routes,"audit":audit,"metrics":{"rss_kib":rss,"threads":threads,"db_bytes":db_bytes,"active_leases":leases}});
+        if table_exists(db, "dispatch_installations")? {
+            let installations=collect(db,"SELECT workspace,binding,installation,pin,count(*) FROM dispatch_installations GROUP BY 1,2,3,4 ORDER BY 1,2,3 LIMIT 100",|r|Ok(json!({"workspace":r.get::<_,String>(0)?,"binding":r.get::<_,String>(1)?,"installation":r.get::<_,String>(2)?,"pin":r.get::<_,String>(3)?,"scopes":r.get::<_,u64>(4)?})))?;
+            if !installations.is_empty() {
+                value["provider_installations"] = json!(installations);
+            }
+        }
         if let Some(overview) = provider_overview {
             value["provider_overview"] = overview;
         }

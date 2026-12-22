@@ -7,10 +7,14 @@ mod dispatch_cli;
 mod dispatch_remote;
 mod dispatch_stop;
 mod incidents;
+mod install;
 mod observations;
 mod pack;
+mod provider_replica;
+mod provider_select;
 mod provider_server;
 mod provider_store;
+mod provision;
 mod remote_worker;
 mod routes;
 mod service_ledger;
@@ -367,6 +371,27 @@ async fn process(
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let command = match args.get(1).map(String::as_str) {
+        Some("provision")
+            if args
+                .get(2)
+                .is_some_and(|a| matches!(a.as_str(), "admit" | "upgrade")) =>
+        {
+            Some(install::run(&args[2..]))
+        }
+        Some("provision") => Some(provision::run(&args[2..])),
+        Some("provider") if args.get(2).is_some_and(|a| a == "replicate") => {
+            Some(match &args[3..] {
+                [src, dst] => provider_replica::replicate(
+                    std::path::Path::new(src),
+                    std::path::Path::new(dst),
+                )
+                .map(|v| println!("{v}")),
+                _ => Err("expected replicate SOURCE DESTINATION".into()),
+            })
+        }
+        Some("provider") if args.get(2).is_some_and(|a| a == "select") => {
+            Some(provider_select::run(&args[3..]))
+        }
         Some("provider") => Some(provider_server::run(&args[2..])),
         Some("dispatch") if args.get(2).is_some_and(|a| a == "stop-remote") => {
             Some(dispatch_stop::run(&args[3..]))

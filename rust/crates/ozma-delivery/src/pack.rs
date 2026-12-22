@@ -95,7 +95,10 @@ pub fn manifest(root: &Path, pin: &str, key: &str) -> Result<(Value, String, Str
     if !valid_pin(pin) {
         return Err(404u16);
     }
-    let disk = Disk(File::open(root.join(format!("{pin}.ozro"))).map_err(|_| 404u16)?);
+    inspect_file(&root.join(format!("{pin}.ozro")), pin, key)
+}
+pub fn inspect_file(path: &Path, pin: &str, key: &str) -> Result<(Value, String, String), u16> {
+    let disk = Disk(File::open(path).map_err(|_| 404u16)?);
     let mut page = [0; PAGE];
     let image = image(&disk, pin, &mut page)?;
     let head = image.head();
