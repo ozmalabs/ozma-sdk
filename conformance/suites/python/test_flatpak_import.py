@@ -80,11 +80,25 @@ def test_signed_local_repository(tmp_path):
     (extension / 'export').mkdir()
     (extension / 'usr').mkdir()
     (extension / 'files/data').write_bytes(b'extension')
-    (extension / 'metadata').write_text(f'[Runtime]\nname=org.example.Extension\n[ExtensionOf]\nref={ref}\n')
+    (extension / 'metadata').write_text(f'[Runtime]\nname=org.example.Extension\n[ExtensionOf]\nref={ref}\n'
+                                        '\n[Extension org.example.Nested]\ndirectory=extensions/nested\n')
     subprocess.run(['flatpak', 'build-export', '--runtime', '--arch=x86_64', '--gpg-sign=publisher',
                     f'--gpg-homedir={home}', repo, extension, 'stable'], check=True)
     extension_ref = 'runtime/org.example.Extension/x86_64/stable'
     extension_pin = subprocess.check_output(['ostree', f'--repo={repo}', 'rev-parse', extension_ref], text=True).strip()
+    nested_extension = tmp_path / 'nested-extension'
+    (nested_extension / 'files').mkdir(parents=True)
+    (nested_extension / 'files/payload').write_bytes(b'nested')
+    (nested_extension / 'export').mkdir()
+    (nested_extension / 'metadata').write_text('[Runtime]\nname=org.example.Nested\n'
+                                               f'[ExtensionOf]\nref={extension_ref}\n')
+    subprocess.run(['flatpak', 'build-export', '--runtime', '--arch=x86_64', '--gpg-sign=publisher',
+                    f'--gpg-homedir={home}', repo, nested_extension, 'stable'], check=True)
+    nested_ref = 'runtime/org.example.Nested/x86_64/stable'
+    nested_pin = subprocess.check_output(['ostree', f'--repo={repo}', 'rev-parse', nested_ref], text=True).strip()
+    with pytest.raises(ValueError, match='missing explicit pin'):
+        import_app(repo, tmp_path / 'missing-child.pack', ref=ref, commit=commit, keyring=key,
+                   runtime_commit=pin, extension_commits={extension_ref: extension_pin})
     with pytest.raises(ValueError, match='not declared'):
         import_app(repo, tmp_path / 'undeclared.pack', ref=ref, commit=commit, keyring=key,
                    runtime_commit=pin, extension_commits={'runtime/org.unknown.Extension/x86_64/stable': extension_pin})
@@ -93,12 +107,17 @@ def test_signed_local_repository(tmp_path):
                    runtime_commit=pin, extension_commits={extension_ref: '0' * 64})
     extended = tmp_path / 'extended.pack'
     extended_report = import_app(repo, extended, ref=ref, commit=commit, keyring=key,
-                                 runtime_commit=pin, extension_commits={extension_ref: extension_pin})
+                                 runtime_commit=pin, extension_commits={nested_ref: nested_pin,
+                                                                       extension_ref: extension_pin})
     assert extended_report['extension_closure'][0]['commit'] == extension_pin
     projected = tmp_path / 'with-extension'
     stage(extended, extended_report['generation'], projected, 'flatpak', 'bin/viewer',
           extensions=['org.example.Extension'])
     assert (projected / 'app/extensions/example/data').read_bytes() == b'extension'
+    nested_projected = tmp_path / 'with-nested'
+    stage(extended, extended_report['generation'], nested_projected, 'flatpak', 'bin/viewer',
+          extensions=['org.example.Nested'])
+    assert (nested_projected / 'app/extensions/nested/payload').read_bytes() == b'nested'
     with Package.open(extended) as pack:
         assert pack.head == extended_report['generation']
         item = pack.resolve('compat:flatpak-extension/org.example.Extension', at=pack.head)
@@ -111,11 +130,12 @@ def test_signed_local_repository(tmp_path):
                      repo / 'objects' / commit[:2] / (commit[2:] + '.commitmeta'),
                      repo / 'objects' / pin[:2] / (pin[2:] + '.commitmeta'),
                      repo / 'objects' / extension_pin[:2] / (extension_pin[2:] + '.commitmeta'),
+                     repo / 'objects' / nested_pin[:2] / (nested_pin[2:] + '.commitmeta'),
                      next((repo / 'objects').glob('*/*.filez'))):
         original = artifact.read_bytes()
         artifact.write_bytes(b'corrupt')
         with pytest.raises(subprocess.CalledProcessError):
             import_app(repo, rejected, ref=ref, commit=commit, keyring=key, runtime_commit=pin,
-                       extension_commits={extension_ref: extension_pin})
+                       extension_commits={extension_ref: extension_pin, nested_ref: nested_pin})
         assert not rejected.exists()
         artifact.write_bytes(original)

@@ -115,26 +115,39 @@ def exercise(tmp, binary):
         capture(bundle, source, version='1.0.0', profile='minimal', arch='x86_64', private_key=signing)
         runtime_head = bundle.head
     payload = (tmp / 'bundle.pack').read_bytes()
-    runtime = {"runtime/bundle-1.0.0.pack": payload,
-               "runtime/index.json": json.dumps({"schema": "org.ozma.runtime-bundles/1", "bundles": [
-                   {"version": "1.0.0", "target": "runtime/bundle-1.0.0.pack",
-                    "length": len(payload), "sha256": sha(payload)}]}).encode()}
+    with Package.create(tmp / 'other.pack') as bundle:
+        capture(bundle, source, version='1.0.0', profile='gtk3', arch='x86_64', private_key=signing)
+    other = (tmp / 'other.pack').read_bytes()
+    runtime = {"runtime/bundle-1.0.0.pack": payload, 'runtime/gtk3.pack': other,
+                "runtime/index.json": json.dumps({"schema": "org.ozma.runtime-bundles/1", "bundles": [
+                    {'version':'1.0.0','target':'runtime/gtk3.pack','profile':'gtk3','arch':'x86_64',
+                     'length':len(other),'sha256':sha(other)},
+                    {"version": "1.0.0", "target": "runtime/bundle-1.0.0.pack",
+                     "profile": "minimal", "arch": "x86_64",
+                     "length": len(payload), "sha256": sha(payload)}]}).encode()}
     publish(tmp / "repo", keys, 2, files)
     publish(tmp / "runtime-repo", keys, 2, files, runtime=runtime)
     anchor = tmp / "anchor"
     anchor.write_bytes((tmp / "repo/metadata/1.root.json").read_bytes())
 
-    def runtime_fetch(minimum="1.0.0"):
-        result = subprocess.run([binary, "runtime", tmp / "runtime-repo", anchor, tmp / "runtime-state", minimum],
+    def runtime_fetch(minimum="1.0.0", *selection):
+        result = subprocess.run([binary, "runtime", tmp / "runtime-repo", anchor, tmp / "runtime-state", minimum, *selection],
                                 capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         record = json.loads(result.stdout)
         assert record["version"] == "1.0.0" and Path(record["path"]).read_bytes() == payload
         return record
 
-    first = runtime_fetch()
+    first = runtime_fetch("1.0.0", "--profile", "minimal", "--arch", "x86_64")
+    denied_identity = subprocess.run([binary, "runtime", tmp / "runtime-repo", anchor, tmp / "runtime-state", "1.0.0", "--profile", "full"], capture_output=True, text=True)
+    assert denied_identity.returncode and "no runtime version" in denied_identity.stderr
     (tmp / 'runtime-repo/targets' / f'{sha(payload)}.runtime/bundle-1.0.0.pack').unlink()
-    second = runtime_fetch()
+    base_args = [binary, 'runtime', tmp/'runtime-repo', anchor, tmp/'runtime-state', '1.0.0']
+    assert subprocess.run(base_args, capture_output=True).returncode
+    gtk = json.loads(subprocess.check_output([*base_args,'--profile','gtk3']))
+    assert Path(gtk['path']).read_bytes() == other
+    second = runtime_fetch('1.0.0','--profile','minimal')
+    assert Path(gtk['path']).exists()
     assert first == second and Path(first["path"]).stat().st_mode & 0o777 == 0o600
     with Package.open(first['path']) as bundle:
         bundle.verify(expected=runtime_head)
@@ -143,7 +156,7 @@ def exercise(tmp, binary):
         assert (staged/'fixture').read_bytes() == (source/'fixture').read_bytes()
     Path(first['path']).write_bytes(b'corrupt')
     for minimum in ('1.0.0', '2.0.0'):
-        denied = subprocess.run([binary, 'runtime', tmp/'runtime-repo', anchor, tmp/'runtime-state', minimum],
+        denied = subprocess.run([binary, 'runtime', tmp/'runtime-repo', anchor, tmp/'runtime-state', minimum,'--profile','minimal'],
                                 capture_output=True, text=True)
         assert denied.returncode and ('cache' if minimum == '1.0.0' else 'minimum') in denied.stderr
 

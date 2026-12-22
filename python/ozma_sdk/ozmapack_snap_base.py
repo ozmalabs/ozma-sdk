@@ -13,7 +13,8 @@ import tempfile
 from .ozmapack import Package
 
 _SAFE_COMPONENT = re.compile(r"[A-Za-z0-9_.+@-]{1,255}\Z")
-_FORBIDDEN = {'hooks', 'layout', 'plugs', 'slots', 'environment', 'assumes'}
+_FORBIDDEN = {'hooks', 'layout', 'plugs', 'slots', 'environment', 'assumes',
+              'epoch', 'system-usernames', 'components'}
 
 
 def _simple_path(value):
@@ -47,7 +48,7 @@ def _chain_path(item):
 def validated_chains(doc):
     """Return command -> chain for strict, non-privileged app command chains."""
     if (not isinstance(doc, dict) or doc.get('confinement', 'strict') != 'strict'
-            or any(k in doc for k in _FORBIDDEN - {'assumes'})
+            or any(k in doc for k in _FORBIDDEN - {'assumes', 'confinement'})
             or doc.get('assumes', []) not in ([], ['command-chain'])):
         return {}
     base = doc.get('base')
@@ -61,7 +62,8 @@ def validated_chains(doc):
         if not isinstance(app, dict) or set(app) - {'command-chain', 'command', 'environment'}:
             return {}
         if 'environment' in app:
-            # An alternate entry point with a private environment is never eligible.
+            # Private per-app environment makes only that alternate entry point
+            # ineligible; no environment is ever carried into the guest.
             continue
         if set(app) != {'command-chain', 'command'}:
             return {}

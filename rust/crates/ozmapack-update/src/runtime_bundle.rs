@@ -1,5 +1,5 @@
 //! TUF-authorized runtime bundle retrieval and immutable local caching.
-use anyhow::{Context, Result, ensure};
+use anyhow::{ensure, Context, Result};
 use futures_util::TryStreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -34,6 +34,10 @@ struct Manifest {
 struct Entry {
     version: String,
     target: String,
+    #[serde(default)]
+    profile: Option<String>,
+    #[serde(default)]
+    arch: Option<String>,
     length: u64,
     sha256: String,
 }
@@ -102,6 +106,17 @@ pub async fn fetch_runtime_bundle(
     cache: &Path,
     minimum: &str,
 ) -> Result<RuntimeBundle> {
+    fetch_runtime_bundle_for(repo, cache, minimum, None, None).await
+}
+
+/// Fetch a bundle matching the optional profile and architecture constraints.
+pub async fn fetch_runtime_bundle_for(
+    repo: &Repository,
+    cache: &Path,
+    minimum: &str,
+    profile: Option<&str>,
+    arch: Option<&str>,
+) -> Result<RuntimeBundle> {
     let manifest_bytes = tuf_bytes(repo, "runtime/index.json", MANIFEST_LIMIT as u64).await?;
     let manifest: Manifest = serde_json::from_slice(&manifest_bytes)?;
     ensure!(
@@ -111,11 +126,14 @@ pub async fn fetch_runtime_bundle(
     let min = version_key(minimum)?;
     let mut entries = Vec::new();
     let mut seen_versions = std::collections::HashSet::new();
+    let mut retained = std::collections::HashSet::new();
     for entry in manifest.bundles {
         ensure!(
             entry.target.starts_with("runtime/")
                 && (9..=256).contains(&entry.target.len())
-                && entry.target[8..].bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                && entry.target[8..]
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
                 && !matches!(&entry.target[8..], "." | ".." | "index.json")
                 && entry.length > 0
                 && entry.length <= BUNDLE_LIMIT
@@ -124,14 +142,22 @@ pub async fn fetch_runtime_bundle(
         );
         let key = version_key(&entry.version)?;
         ensure!(
-            seen_versions.insert(key.clone()),
+            seen_versions.insert((entry.profile.clone(), entry.arch.clone(), key.clone())),
             "ambiguous runtime version"
         );
-        if key >= min {
+        retained.insert(entry.sha256.clone());
+        if key >= min
+            && profile.is_none_or(|v| entry.profile.as_deref() == Some(v))
+            && arch.is_none_or(|v| entry.arch.as_deref() == Some(v))
+        {
             entries.push((key, entry));
         }
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
+    ensure!(
+        entries.len() < 2 || entries[entries.len() - 1].0 != entries[entries.len() - 2].0,
+        "specify runtime profile and architecture"
+    );
     let (_, entry) = entries.pop().context("no runtime version meets minimum")?;
     // Verify the exact target's current TUF metadata before considering a cache hit.
     let auth_name = TargetName::new(&entry.target)?;
@@ -201,6 +227,7 @@ pub async fn fetch_runtime_bundle(
         }
         Err(e) => return Err(e.into()),
     }
+    gc_cache(cache, &retained)?;
     Ok(RuntimeBundle {
         version: entry.version,
         target: entry.target,
@@ -208,6 +235,33 @@ pub async fn fetch_runtime_bundle(
         sha256: entry.sha256,
         length: entry.length,
     })
+}
+
+// Only remove verified regular objects with canonical digest names. Leave unknown,
+// malformed, and non-regular entries untouched rather than following or deleting them.
+fn gc_cache(cache: &Path, keep: &std::collections::HashSet<String>) -> Result<()> {
+    for item in fs::read_dir(cache)? {
+        let item = item?;
+        let name = item.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if keep.contains(name) || !valid_digest(name) {
+            continue;
+        }
+        let path = item.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if !meta.is_file() || meta.file_type().is_symlink() {
+            continue;
+        }
+        // Delete only objects whose content agrees with their address.
+        if let Ok(mut file) = File::open(&path) {
+            let mut hash = Sha256::new();
+            if std::io::copy(&mut file, &mut hash).is_ok() && hex::encode(hash.finalize()) == name {
+                fs::remove_file(path)?;
+            }
+        }
+    }
+    File::open(cache)?.sync_all()?;
+    Ok(())
 }
 
 fn verify_file(path: &Path, length: u64, expected: &str) -> Result<bool> {
@@ -264,5 +318,23 @@ mod tests {
         assert!(verify_file(&path, 16, &hash).unwrap());
         assert!(verify_file(&path, 15, &hash).is_err());
         assert!(!verify_file(&path, 16, &hex::encode(Sha256::digest(b"other"))).unwrap());
+    }
+
+    #[test]
+    fn gc_removes_only_verified_addressed_objects() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = b"old verified object";
+        let digest = hex::encode(Sha256::digest(bytes));
+        fs::write(dir.path().join(&digest), bytes).unwrap();
+        fs::write(dir.path().join("unknown"), bytes).unwrap();
+        gc_cache(
+            dir.path(),
+            &std::collections::HashSet::from([digest.clone()]),
+        )
+        .unwrap();
+        assert!(dir.path().join(&digest).exists());
+        gc_cache(dir.path(), &Default::default()).unwrap();
+        assert!(!dir.path().join(digest).exists());
+        assert!(dir.path().join("unknown").exists());
     }
 }

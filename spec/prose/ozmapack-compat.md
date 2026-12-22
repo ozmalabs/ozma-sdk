@@ -83,9 +83,13 @@ Staging verifies the base against Store assertions and publishes both images
 offline Core repository loader and lock. Publish a terminating `runtime`
 delegation for `runtime/*` alongside `core`. Its `runtime/index.json` has
 schema `org.ozma.runtime-bundles/1` and a `bundles` array of `version`,
-`target`, `length` and lowercase `sha256` values. Use one profile and
-architecture per index and numeric dotted versions. The updater chooses the
-highest eligible version. Both index and payload must be delegated targets.
+`target`, `length` and lowercase `sha256` values. Publish `profile` and `arch`
+on each entry for consumers using `--profile minimal --arch x86_64`. A missing
+field cannot satisfy a filter. The updater chooses the highest eligible numeric
+dotted version and rejects a tie. Both index and payload must be delegated targets.
+After a successful fetch it preserves every digest in the current index across
+profiles and removes obsolete regular cache files only when their content
+matches their digest name. Use separate state directories per repository.
 Private `STATE/runtime-cache/SHA256` objects are verified against refreshed
 metadata even when the payload is already cached. The JSON result contains
 the selected version, target, digest, length and cache path. Verify identity
@@ -135,8 +139,12 @@ keys, not a specific upstream author. The report is not a signed credential.
 
 This path accepts neither bundle files nor remote URLs. It does not enforce
 repository freshness, retain OSTree signatures in the converted tree,
-authorize execution or resolve recursive dependencies. Supply `runtime_commit`
-and optional `extension_commits` to pin direct dependencies. Without a runtime
+authorize execution or discover dependencies on the network. Supply `runtime_commit`
+and `extension_commits` mapping full refs to commits. At most eight signed
+extensions are admitted. Every nested extension declared by a selected extension
+requires a pin. Cycles, conflicting parents and unresolved refs fail import.
+Guest projection accepts only new destinations below `/app/extensions/`.
+Without a runtime
 pin `closure_verified` remains false. Run `PYTHONPATH=python python3 -m pytest conformance/suites/python/test_flatpak_import.py`
 with `flatpak`, `ostree` and `gpg` installed for the signed repository fixture.
 

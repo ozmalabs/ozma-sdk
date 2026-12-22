@@ -103,6 +103,7 @@ def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None
             if not isinstance(extension_commits, dict):
                 raise ValueError('extension_commits must be a mapping')
             declarations = {}
+            extension_parents = {}
             owners = [(ref, inventory['declarations'])]
             if runtime_commit is not None:
                 owners.append((runtime_ref, cfg))
@@ -112,8 +113,9 @@ def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None
                     if match:
                         branch = parser[section].get('version', owner.split('/')[-1])
                         declarations.setdefault((match.group(1), branch), set()).add(owner)
-            resolved = []
-            names = set()
+            if len(extension_commits) > 8:
+                raise ValueError('too many pinned extensions')
+            requested = {}
             for extension_ref, extension_commit in extension_commits.items():
                 if not isinstance(extension_ref, str) or not isinstance(extension_commit, str):
                     raise ValueError('invalid extension pin')
@@ -124,39 +126,78 @@ def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None
                         not re.fullmatch(r'[0-9a-f]{64}', extension_commit)):
                     raise ValueError('invalid extension ref or pin')
                 ext_name = parts[1]
-                if ext_name in names or (ext_name, parts[3]) not in declarations:
+                if any(p[1] == ext_name for _,p in requested.values()):
                     raise ValueError('extension not declared by enrolled metadata')
-                names.add(ext_name)
-                run('pull', '--untrusted', '--bareuseronly-files', '--disable-static-deltas', 'enrolled', extension_ref)
-                if run('rev-parse', f'enrolled:{extension_ref}') != extension_commit.encode():
-                    raise ValueError('unexpected OSTree extension commit')
-                if run('show', '--print-metadata-key=xa.ref', extension_commit) != repr(extension_ref).encode():
-                    raise ValueError('signed Flatpak extension ref mismatch')
-                ext_tree = work / ('extension-' + hashlib.sha256(extension_ref.encode()).hexdigest())
-                run('checkout', '--user-mode', '--force-copy', extension_commit, str(ext_tree))
-                if not (ext_tree / 'files').is_dir() or (ext_tree / 'files').is_symlink():
-                    raise ValueError('missing extension tree')
-                ext_snapshot = work / ('extension-' + hashlib.sha256(extension_ref.encode()).hexdigest() + '.pack')
-                backup(ext_tree, ext_snapshot)
-                with Package.open(ext_snapshot) as pack:
-                    pack.verify(expected=pack.head)
-                    meta = pack.resolve('entry:metadata', at=pack.head)
-                    if meta.kind != 'file' or not 0 < meta.size <= 262144:
-                        raise ValueError('invalid extension metadata')
-                    ext_cfg = configparser.ConfigParser(interpolation=None, delimiters=('=',), strict=True)
-                    ext_cfg.optionxform = str
-                    ext_cfg.read_string(meta.read(0, meta.size).decode('utf-8'))
-                    if (ext_cfg.defaults() or 'Application' in ext_cfg or 'Runtime' not in ext_cfg or
-                            ext_cfg['Runtime'].get('name') != ext_name or 'ExtensionOf' not in ext_cfg or
-                            ext_cfg['ExtensionOf'].get('ref') not in declarations[ext_name, parts[3]]):
-                        raise ValueError('extension runtime identity mismatch')
-                    generation = pack.head
-                with Package.open(snapshot, writable=True) as app_pack:
-                    with app_pack.workspace(expected=app_pack.head) as workspace, ext_snapshot.open('rb') as stream:
-                        workspace.put('compat:flatpak-extension/' + ext_name, stream, kind='org.ozma.ozmapack/1')
-                    app_pack.verify(expected=app_pack.head)
-                    inventory['generation'] = app_pack.head
-                resolved.append(dict(ref=extension_ref, commit=extension_commit, generation=generation))
+                requested[extension_ref] = (extension_commit, parts)
+            resolved = []
+            visited = set()
+            pending = list(requested)
+            verified_metadata = dict((owner, parser) for owner, parser in owners)
+            while pending:
+                progress = False
+                for extension_ref in pending[:]:
+                    extension_commit, parts = requested[extension_ref]
+                    ext_name, branch = parts[1], parts[3]
+                    parents = declarations.get((ext_name, branch), set())
+                    if (ext_name, branch) in extension_parents:
+                        parents = {extension_parents[ext_name, branch]}
+                    if not parents:
+                        continue
+                    if not parents.issubset(verified_metadata):
+                        continue
+                    pending.remove(extension_ref)
+                    progress = True
+                    if len(visited) >= 8:
+                        raise ValueError('extension closure exceeds bounds')
+                    visited.add(extension_ref)
+                    run('pull', '--untrusted', '--bareuseronly-files', '--disable-static-deltas', 'enrolled', extension_ref)
+                    if run('rev-parse', f'enrolled:{extension_ref}') != extension_commit.encode():
+                        raise ValueError('unexpected OSTree extension commit')
+                    if run('show', '--print-metadata-key=xa.ref', extension_commit) != repr(extension_ref).encode():
+                        raise ValueError('signed Flatpak extension ref mismatch')
+                    suffix = hashlib.sha256(extension_ref.encode()).hexdigest()
+                    ext_tree = work / ('extension-' + suffix)
+                    run('checkout', '--user-mode', '--force-copy', extension_commit, str(ext_tree))
+                    if not (ext_tree / 'files').is_dir() or (ext_tree / 'files').is_symlink():
+                        raise ValueError('missing extension tree')
+                    ext_snapshot = work / ('extension-' + suffix + '.pack')
+                    backup(ext_tree, ext_snapshot)
+                    with Package.open(ext_snapshot) as pack:
+                        pack.verify(expected=pack.head)
+                        meta = pack.resolve('entry:metadata', at=pack.head)
+                        if meta.kind != 'file' or not 0 < meta.size <= 262144:
+                            raise ValueError('invalid extension metadata')
+                        ext_cfg = configparser.ConfigParser(interpolation=None, delimiters=('=',), strict=True)
+                        ext_cfg.optionxform = str
+                        ext_cfg.read_string(meta.read(0, meta.size).decode('utf-8'))
+                        if (ext_cfg.defaults() or 'Application' in ext_cfg or 'Runtime' not in ext_cfg or
+                                ext_cfg['Runtime'].get('name') != ext_name or 'ExtensionOf' not in ext_cfg or
+                                ext_cfg['ExtensionOf'].get('ref') not in parents):
+                            raise ValueError('extension runtime identity mismatch')
+                        generation = pack.head
+                    verified_metadata[extension_ref] = ext_cfg
+                    for section in ext_cfg:
+                        match = re.fullmatch(r'Extension ([A-Za-z0-9_.-]+)', section)
+                        if match:
+                            child = match.group(1)
+                            child_branch = ext_cfg[section].get('version', branch)
+                            child_ref = f'runtime/{child}/{arch}/{child_branch}'
+                            if child_ref in visited or (child,child_branch) in extension_parents or (child,child_branch) in declarations:
+                                raise ValueError('cyclic or ambiguous extension dependency')
+                            extension_parents[child, child_branch] = extension_ref
+                            if child_ref not in requested:
+                                raise ValueError('missing explicit pin for nested extension')
+                    with Package.open(snapshot, writable=True) as app_pack:
+                        with app_pack.workspace(expected=app_pack.head) as workspace, ext_snapshot.open('rb') as stream:
+                            parent = ext_cfg['ExtensionOf']['ref']
+                            section = verified_metadata[parent]['Extension ' + ext_name]
+                            workspace.put('compat:flatpak-extension/' + ext_name, stream, kind='org.ozma.ozmapack/1',
+                                          metadata={'directory':section.get('directory'), 'parent':parent})
+                        app_pack.verify(expected=app_pack.head)
+                        inventory['generation'] = app_pack.head
+                    resolved.append(dict(ref=extension_ref, commit=extension_commit, generation=generation))
+                if not progress:
+                    raise ValueError('extension not declared by enrolled metadata')
             inventory['extension_closure'] = resolved
         inventory['upstream'] = dict(ref=ref, commit=commit,
                                      keyring_sha256=identity,

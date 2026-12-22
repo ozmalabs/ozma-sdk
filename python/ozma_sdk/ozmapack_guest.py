@@ -23,7 +23,8 @@ def stage(pack_path, generation, root, ecosystem, command, *, extensions=()):
     """Project an exact pack head into a new directory owned by the caller.
 
     The caller must independently approve the importer result and executable.
-    Only files/ from the app and its direct runtime are eligible. Snap extraction
+    Only files/ from the app, direct runtime and explicitly selected signed
+    extensions are eligible. Snap extraction
     is deferred to an unprivileged guest process.
     """
     if ecosystem not in ('flatpak', 'snap') or not generation:
@@ -37,6 +38,7 @@ def stage(pack_path, generation, root, ecosystem, command, *, extensions=()):
     if root.exists() or root.is_symlink():
         raise ValueError('expected a new empty guest root')
     total = count = 0
+    seen_paths = set()
 
     def project(pack, base):
         nonlocal total, count
@@ -48,6 +50,10 @@ def stage(pack_path, generation, root, ecosystem, command, *, extensions=()):
             if count > 8192 or total > MAX_BYTES or item.representation_id != 'native':
                 raise ValueError('guest projection outside bounds')
             dest = base / _path(item.resource_id[len('entry:files/'):])
+            relative = dest.relative_to(tree).as_posix()
+            if relative in seen_paths:
+                raise ValueError('overlapping guest projection')
+            seen_paths.add(relative)
             dest.parent.mkdir(parents=True, exist_ok=True)
             if item.kind == 'directory':
                 dest.mkdir(exist_ok=False)
@@ -94,13 +100,16 @@ def stage(pack_path, generation, root, ecosystem, command, *, extensions=()):
             # Each extension needs an explicit app-owned directory in the signed
             # metadata. Never overlay existing files, libraries or launchers.
             for index, name in enumerate(extensions):
+                item = pack.resolve('compat:flatpak-extension/' + name, at=generation)
                 section = declarations.get('Extension ' + name, {})
-                directory = _path(section.get('directory'))
+                directory = section.get('directory',item.metadata.get('directory'))
+                directory = _path(directory)
                 if not directory.startswith('extensions/'):
                     raise ValueError('unsupported extension destination')
+                if directory.endswith('/') or directory == 'extensions':
+                    raise ValueError('invalid extension destination')
                 destination = tree / 'app' / directory
                 destination.mkdir(parents=True, exist_ok=False)
-                item = pack.resolve('compat:flatpak-extension/' + name, at=generation)
                 if item.kind != 'org.ozma.ozmapack/1' or not 0 < item.size <= MAX_BYTES:
                     raise ValueError('invalid guest extension')
                 extension = Path(work) / f'extension-{index}.pack'
