@@ -679,6 +679,9 @@ def test_routed_workspace(tmp_path, native, native_consumer):
     secret.write_text(token)
     secret.chmod(0o600)
     config = tmp_path / "routes.json"
+    # Native startup checks host migrations before validating the routes file.
+    with Host(local, 0):
+        pass
 
     def save(host, count, version=0):
         source = call(host, "/plan?app=project&surface=briefing", "alice")
