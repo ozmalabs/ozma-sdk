@@ -147,7 +147,7 @@ class DocumentHeader:
         self.changed(snapshot)
 
 
-def linked_values(plan):
+def linked_values(plan, acknowledge=None):
     """Render only transient, owner-filtered readings; never request source state."""
     from .delivery_intent import CELL_VIEW
     from .command_bar import Gtk
@@ -184,9 +184,15 @@ def linked_values(plan):
         if reading.get("type") == "money" and reading["value"] is not None:
             text = f"{reading['measure']['currency']} {text} · {reading['measure']['period']}"
         elif reading.get("type") == "quantity" and reading["value"] is not None:
-            if reading['measure'].get('statistic') == 'sustained-outside':
-                text = 'Sustained' if text is True else 'Not sustained' if text is False else 'Unavailable'
-            elif reading['measure'].get('statistic') == 'outside-count':
+            if reading["measure"].get("statistic") == "sustained-outside":
+                text = (
+                    "Sustained"
+                    if text is True
+                    else "Not sustained"
+                    if text is False
+                    else "Unavailable"
+                )
+            elif reading["measure"].get("statistic") == "outside-count":
                 text = f"{text} {'sample' if text == '1' else 'samples'}"
             else:
                 text = f"{text} {reading['measure']['unit']}"
@@ -194,6 +200,45 @@ def linked_values(plan):
         suffix = f" · {'Remote' if reading.get('provider') == 'remote' else 'At open'} · v{reading['version']}"
         label = Gtk.Label(label=prefix + str(text) + suffix, wrap=True)
         root.append(label)
+        incident = reading.get("incident")
+        if incident:
+            status = Gtk.Label(
+                label=f"Incident {incident['id']} · {incident['status']} · {'Acknowledged' if incident['acknowledged'] else 'Unacknowledged'}"
+            )
+            root.append(status)
+            if incident["canAcknowledge"] and acknowledge:
+                payload = dict(
+                    principal=plan["principal"],
+                    workspace=plan["workspace"]["id"],
+                    pin=plan["pin"],
+                    binding=reading["id"],
+                    id=incident["id"],
+                )
+                ack = Gtk.Button(label="Acknowledge")
+
+                def submit(button, body=payload, output=status):
+                    button.set_sensitive(False)
+
+                    def complete(receipt):
+                        if (
+                            receipt
+                            and receipt.get("id") == body["id"]
+                            and receipt.get("acknowledged") is True
+                        ):
+                            output.set_text(
+                                f"Incident {body['id']} · {receipt['status']} · Acknowledged"
+                            )
+                            button.set_visible(False)
+                        else:
+                            output.set_text(
+                                f"Incident {body['id']} · Acknowledgement unconfirmed"
+                            )
+                            button.set_sensitive(True)
+
+                    acknowledge(body, complete)
+
+                ack.connect("clicked", submit)
+                root.append(ack)
         if "expiresAtMs" in reading:
             import time
             from gi.repository import GLib

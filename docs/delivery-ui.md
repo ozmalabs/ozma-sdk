@@ -582,6 +582,51 @@ the result. The sampling policy cannot establish what happened between
 observations. This read-only evaluation neither records incidents nor sends
 notifications or control commands.
 
+### Record and acknowledge incidents
+
+Bundle and admit [Freezer Incidents](../examples/delivery/temperature-incidents.json)
+as `freezer-incidents` with workspace and document grants. Issue a publisher
+credential for `overview` / `air` as above. The `excursion` binding opts into
+local recording with this field alongside `measure`:
+
+```json
+"incident": {
+  "schema": "org.ozma.incident/1",
+  "trigger": "publication",
+  "retention": 8,
+  "acknowledgement": "explicit"
+}
+```
+
+Each accepted publication evaluates the condition in the same transaction.
+Three high readings aged 45, 25 and 5 seconds open incident 3. Another high
+reading leaves it open. A new reading of −16.00 makes the condition false and
+marks the incident recovered. A gap giving an unavailable result preserves
+the incident. Time alone can change the displayed condition but never updates
+the incident. Recovery means the sampled condition stopped qualifying; check
+the current temperature separately before drawing safety conclusions.
+
+The owner shows the latest incident even after recovery. A local operator
+can grant or withdraw permission to acknowledge it independently of reading
+and publishing permissions. Run the first command to allow the button, and
+the second to revoke access:
+
+```sh
+python -m ozma_sdk.incidents grant "$ROOT" --principal alice --workspace freezer-incidents --binding excursion
+python -m ozma_sdk.incidents revoke "$ROOT" --principal alice --workspace freezer-incidents --binding excursion
+```
+
+The control sends authenticated `POST /incidents/ack` with the usual
+`X-Ozma-Action: 1` header and a JSON object (at most 1024 bytes) containing
+`principal`, `workspace`, `binding`, package `pin` and integer incident `id`.
+On success the owner returns the incident receipt. Retrying the same latest ID
+preserves the original acknowledgement timestamp. On 409 refresh the reading
+and review the new incident. On 403 check grants and package identity.
+Acknowledgement does not clear the condition or send any external command.
+The owner retains up to eight incidents here, including unacknowledged ones;
+older records are evicted. Only the latest can be acknowledged. Delegated
+readers see the condition alone. Keep the input and condition local.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer

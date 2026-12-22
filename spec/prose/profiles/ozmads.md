@@ -165,6 +165,30 @@ MUST be rejected. The source unit applies to the bounds, not to the boolean.
 The result is recomputed from the current window and has no latched state or
 external effect. A transition to false does not establish equipment safety.
 
+### Owner-local publication incidents
+
+A local publisher `sustained-outside` binding MAY include an `incident`
+object with exactly `schema: org.ozma.incident/1`, `trigger: publication`,
+`acknowledgement: explicit` and integer `retention` in 1..64. This policy
+belongs to the pinned composition and MUST NOT enter a delegated offer.
+Neither the input nor this derived binding can be routed to another owner.
+
+For each principal, workspace, package pin and binding, the owner MUST
+evaluate the post-publication window atomically with acceptance. True opens
+one incident if none is open; false recovers the open incident; null preserves
+state. Reads and clock changes produce no transitions. Opening and recovery
+use the triggering observation's timestamp and input version. The opening
+version is the incident ID within this scope. Keep the newest `retention`
+records, regardless of acknowledgement, and expose only the latest in the
+local reading. Delegated readings and their cursors MUST omit incident state.
+
+Acknowledgement requires the current workspace and both document grants plus
+an explicit principal, pin, workspace and binding grant. Only the latest ID
+may be acknowledged, open or recovered. Record the first acknowledgement
+using owner time and preserve it on retries and recovery. A new incident
+starts unacknowledged. Local conditional reads MUST reflect incident changes
+and acknowledge permission. No external operation is authorized by this policy.
+
 ## 3. Contract surface
 
 Register exact declarations in existing Contract IR. A conforming binding MUST provide authorised description, intent admission, at least one data operation, cancellation and terminal status. It MAY inline admission and release for a single operation. Persistent relationships additionally implement renew and close. Discovery can be local or through Fabric; knowing an identifier is sufficient to request resolution. No operation is implicitly granted by another.

@@ -36,6 +36,10 @@ class BindingScope:
                     raise PermissionError("workspace mismatch")
                 children = workspace_children(image, app)
                 composition = app["composition"]
+                self.incident_local = any(
+                    "incident" in item and binding in (item["id"], item["input"])
+                    for item in composition.get("bindings", [])
+                )
                 b = next(
                     (
                         b

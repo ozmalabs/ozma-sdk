@@ -79,7 +79,7 @@ def publish(db, token, sample):
     row = (
         available(db)
         and db.execute(
-            """SELECT name,workspace,pin,measure,stamp,version FROM observations o
+            """SELECT name,workspace,pin,measure,stamp,version,binding FROM observations o
         WHERE digest=? AND expires>unixepoch() AND 3=(SELECT count(*) FROM grants g JOIN apps a ON a.id=g.app
         WHERE g.name=o.name AND a.pin=o.pin AND g.capability=a.kind AND ((a.id=o.workspace AND a.kind='workspace')
         OR (a.id IN(o.source_app,o.target_app) AND a.kind='document')))""",
@@ -88,7 +88,7 @@ def publish(db, token, sample):
     )
     if not row:
         raise PublicationError(403)
-    user, app, pin, raw, previous, version = row
+    user, app, pin, raw, previous, version, binding = row
     m = json.loads(raw)
     if (
         not isinstance(sample, dict)
@@ -104,6 +104,9 @@ def publish(db, token, sample):
         "UPDATE observations SET value=?,stamp=?,quality=?,version=version+1 WHERE digest=?",
         (sample["value"], sample["observedAtMs"], sample["quality"], digest),
     )
+    from .incidents import transition
+
+    transition(db, user, app, pin, binding, version + 1, sample["observedAtMs"])
     db.commit()
     return user, app, pin, version + 1
 

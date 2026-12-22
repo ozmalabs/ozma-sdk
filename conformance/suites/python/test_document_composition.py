@@ -1076,6 +1076,10 @@ def test_decimal_schemas():
         (s["$id"], Resource.from_contents(s)) for s in schemas
     )
     validator = Draft202012Validator(schemas[0], registry=registry)
+    incidents=json.loads((sdk/'examples/delivery/temperature-incidents.json').read_text())[0]
+    validator.validate(incidents)
+    incidents['bindings'][-1]['incident']['retention']=65
+    assert not validator.is_valid(incidents)
     watch = json.loads(
         (sdk / "examples/delivery/temperature-sustained.json").read_text()
     )[0]

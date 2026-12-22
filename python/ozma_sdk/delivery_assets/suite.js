@@ -307,6 +307,30 @@
                 `${reading.provider === "remote" ? "Remote" : follow ? "Linked" : "At open"} · v${reading.version}`,
               ),
             );
+            if (reading.incident) {
+              const incident = reading.incident;
+              const label = `Incident ${incident.id} · ${incident.status}`;
+              const status = el("span", "oz-incident", label + (incident.acknowledged ? " · Acknowledged" : " · Unacknowledged"));
+              status.setAttribute("role", "status");
+              pair.append(status);
+              if (incident.canAcknowledge) {
+                const body = JSON.stringify({principal: state.plan.principal, workspace: workspace.id,
+                  pin: state.plan.pin, binding: reading.id, id: incident.id});
+                const ack = button("Acknowledge", async () => {
+                  ack.disabled = true;
+                  try {
+                    const receipt = await request("/incidents/ack", {method: "POST", headers: actionHeaders, body});
+                    if (receipt.id !== incident.id || !receipt.acknowledged) throw new Error();
+                    status.textContent = `Incident ${receipt.id} · ${receipt.status} · Acknowledged`;
+                    ack.remove();
+                  } catch (error) {
+                    status.textContent = label + (error.status === 403 ? " · Permission denied" : " · Acknowledgement unconfirmed");
+                    ack.disabled = [403,409].includes(error.status);
+                  }
+                });
+                pair.append(ack);
+              }
+            }
             strip.append(pair);
           }
         };

@@ -337,6 +337,8 @@ def admit(root, image, pin, ids, users, *, capabilities=()):
                             [(u, child["id"]) for u in users],
                         )
                     configure_summaries(db,app,pin)
+                    from .incidents import configure
+                    configure(db,app,pin)
             dest = root / (pin + ".ozro")
             if not dest.exists():
                 os.link(staged, dest)
@@ -656,6 +658,27 @@ class Handler(BaseHTTPRequestHandler):
             )
             return self.reply(200, dict(version=version))
         self.user = self.identity()
+        if self.command == "POST" and self.path == "/incidents/ack":
+            from .incidents import acknowledge
+
+            if (
+                self.user == "guest"
+                or len(self.headers.get_all("Authorization", [])) != 1
+            ):
+                raise Denied(403)
+            if (
+                self.headers.get("Transfer-Encoding")
+                or len(self.headers.get_all("Content-Length", [])) != 1
+            ):
+                raise Denied(400)
+            length = int(self.headers["Content-Length"])
+            if not 1 <= length <= 1024:
+                raise Denied(413)
+            self.op = "incident.ack"
+            return self.reply(
+                200,
+                acknowledge(self.db, self.user, json.loads(self.rfile.read(length))),
+            )
         if path == "/login" and self.user == "guest":
             raise Denied(401)
         if (
@@ -981,6 +1004,17 @@ class Handler(BaseHTTPRequestHandler):
                                             self.db, self.user, name, self.pin, binding
                                         )
                                     )
+                                    if "incident" in binding and not self.headers.get(
+                                        "Authorization", ""
+                                    ).startswith("Bearer "):
+                                        from .incidents import latest
+
+                                        incident = latest(
+                                            self.db,
+                                            (self.user, name, self.pin, binding["id"]),
+                                        )
+                                        if incident:
+                                            readings[-1]["incident"] = incident
                                 continue
                             count = policy and binding["type"] == "integer"
                             if count:
@@ -1051,6 +1085,21 @@ class Handler(BaseHTTPRequestHandler):
                         if cursor and has_samples:
                             stamps = [
                                 [r["id"], r.get("observedAtMs")]
+                                + (
+                                    [
+                                        [
+                                            r["incident"][k]
+                                            for k in (
+                                                "id",
+                                                "recoveredVersion",
+                                                "acknowledgedAtMs",
+                                                "canAcknowledge",
+                                            )
+                                        ]
+                                    ]
+                                    if "incident" in r
+                                    else []
+                                )
                                 + (
                                     [r.get("firstObservedAtMs"), r.get("sampleCount")]
                                     if "window" in r["measure"]

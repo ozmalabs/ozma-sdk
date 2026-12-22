@@ -2,6 +2,7 @@ mod admin;
 mod admin_view;
 mod api;
 mod assets;
+mod incidents;
 mod observations;
 mod pack;
 mod routes;

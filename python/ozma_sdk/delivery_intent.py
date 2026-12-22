@@ -235,6 +235,22 @@ def compose_workspace(source):
             ):
                 raise ValueError("invalid read-only binding")
             fields = b.keys() - {"id", "label", "source", "targets", "access", "type"}
+            incident = b.get("incident")
+            if "incident" in b:
+                if (
+                    not isinstance(incident, dict)
+                    or set(incident) != {"schema", "trigger", "retention", "acknowledgement"}
+                    or incident["schema"] != "org.ozma.incident/1"
+                    or incident["trigger"] != "publication"
+                    or type(incident["retention"]) is not int
+                    or not 1 <= incident["retention"] <= 64
+                    or incident["acknowledgement"] != "explicit"
+                    or b["type"] != "quantity"
+                    or not isinstance(b.get("measure"), dict)
+                    or b["measure"].get("provenance") != "publisher"
+                    or b["measure"].get("statistic") != "sustained-outside"
+                ):
+                    raise ValueError("invalid incident binding policy")
             role = roles[b["source"]]
             if (
                 b["type"] == "quantity"
@@ -242,7 +258,7 @@ def compose_workspace(source):
                 and b["measure"].get("provenance") == "publisher"
             ):
                 if (
-                    fields
+                    fields - {"incident"}
                     != (
                         {"measure", "input"}
                         if "statistic" in b["measure"]
@@ -315,6 +331,7 @@ def compose_workspace(source):
                 raise ValueError(
                     "aggregate requires a matching local publisher binding"
                 )
+        # Pin incident policy in the package. Offers expose the measure only.
         parent["composition"]["bindings"] = bindings
     if "countPolicy" in source:
         policy = source["countPolicy"]

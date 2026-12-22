@@ -677,19 +677,22 @@ def check_routing(owner, origin, budget, budget_url, out):
     watch_image = owner.parent / "freezer-watch.ozro"
     watch_pin = bundle(
         watch_image,
-        json.loads((SDK / "examples/delivery/temperature-sustained.json").read_text()),
+        json.loads((SDK / "examples/delivery/temperature-incidents.json").read_text()),
     )["pin"]
     admit(
         consumer,
         watch_image,
         watch_pin,
-        ["temperature-sustained"],
+        ["freezer-incidents"],
         ["alice"],
         capabilities=["workspace", "document"],
     )
     _, watch_token = issue(
-        consumer, "alice", "temperature-sustained", "overview", "air", 180, publish=True
+        consumer, "alice", "freezer-incidents", "overview", "air", 180, publish=True
     )
+    from ozma_sdk.incidents import set_ack
+
+    set_ack(consumer, "alice", "freezer-incidents", "excursion", True)
     conditions = owner.parent / "conditions.ozro"
     condition_pin = bundle(
         conditions,
@@ -1045,7 +1048,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                 )
                 page.screenshot(path=out / "conditions-web.png")
                 page.locator("aside.oz-sidebar").get_by_text(
-                    "Freezer Watch", exact=True
+                    "Freezer Incidents", exact=True
                 ).click()
                 expect(page.locator(".oz-readings dd")).to_have_text(
                     ["Unavailable"] * 3
@@ -1055,17 +1058,36 @@ def check_routing(owner, origin, budget, budget_url, out):
                 expect(page.locator(".oz-readings dd")).to_have_text(
                     ["-15.00 Cel", "3 samples", "Sustained"]
                 )
+                incident_status = page.locator(".oz-incident")
+                expect(incident_status).to_have_text(
+                    "Incident 3 · open · Unacknowledged"
+                )
                 page.screenshot(path=out / "sustained-web.png")
+                watch_plan = page.evaluate(
+                    "async () => (await fetch('/plan?app=freezer-incidents')).json()"
+                )
+
+                def acknowledge(body, complete):
+                    complete(
+                        owner_request("POST", "/incidents/ack", body, endpoint=url)
+                    )
+
+                native_incident = linked_values(watch_plan, acknowledge)
+                page.get_by_role("button", name="Acknowledge", exact=True).click()
+                expect(incident_status).to_have_text("Incident 3 · open · Acknowledged")
+                # Repeat from a previously rendered GTK control; the receipt must be idempotent.
+                native_incident.get_last_child().emit("clicked")
+                assert (
+                    native_incident.get_last_child().get_prev_sibling().get_text()
+                    == "Incident 3 · open · Acknowledged"
+                )
+                page.screenshot(path=out / "acknowledged-web.png")
                 publish_sample(100, "-16.00", watch_token)
                 expect(page.locator(".oz-readings dd")).to_have_text(
                     ["-16.00 Cel", "3 samples", "Not sustained"]
                 )
-                watch_plan = page.evaluate(
-                    "async () => (await fetch('/plan?app=temperature-sustained')).json()"
-                )
-                assert (
-                    "Not sustained"
-                    in linked_values(watch_plan).get_last_child().get_text()
+                expect(incident_status).to_have_text(
+                    "Incident 3 · recovered · Acknowledged"
                 )
                 page.screenshot(path=out / "cleared-web.png")
                 publish(0, "-18.50")
@@ -1103,8 +1125,8 @@ def check_routing(owner, origin, budget, budget_url, out):
                         ),
                         (
                             "sustained",
-                            "Freezer Watch",
-                            "document.querySelectorAll('.oz-readings dd')[2]?.textContent==='Not sustained'",
+                            "Freezer Incidents",
+                            "document.querySelector('.oz-incident')?.textContent==='Incident 3 · recovered · Acknowledged'",
                             [],
                         ),
                         (

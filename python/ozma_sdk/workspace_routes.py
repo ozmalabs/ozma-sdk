@@ -71,6 +71,10 @@ class ReadingRoutes:
                 timeout=2,
                 provider=route.get("provider"),
             )
+            if peer._scope.incident_local:
+                raise ValueError(
+                    "incident policy requires a local publication source and condition"
+                )
             if peer.pin != route["pin"]:
                 raise ValueError("route package mismatch")
             group[peer.binding] = (peer, threading.Lock())

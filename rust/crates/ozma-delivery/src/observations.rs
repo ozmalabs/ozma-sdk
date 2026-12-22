@@ -31,6 +31,7 @@ pub fn publish(db: &mut Connection, digest: &str, body: &[u8]) -> Result<Reply, 
         (value, stamp, quality, digest),
     )
     .map_err(|_| 503u16)?;
+    crate::incidents::transition(&tx, digest, version + 1, stamp)?;
     tx.commit().map_err(|_| 503u16)?;
     let _ = crate::SAVES.send((user, source));
     Ok(json_reply(200, json!({"version":version+1})))

@@ -190,6 +190,9 @@ pub fn dispatch(
     {
         return Err(403);
     }
+    if method == "POST" && target == "/incidents/ack" {
+        return crate::incidents::acknowledge(db, user, body);
+    }
     if get && (path == "/" || path == "/plan" || path == "/login") {
         let request_target = target;
         let appid = match param("app") {
@@ -508,7 +511,15 @@ pub fn dispatch(
                         if b["input"].as_str().and_then(route).is_some() {
                             readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"type":"quantity","measure":b["measure"],"provider":"unavailable","value":null,"version":0}));
                         } else {
-                            readings.push(crate::observations::read(&db, user, appid, &pin, b)?);
+                            let mut reading = crate::observations::read(&db, user, appid, &pin, b)?;
+                            if b.get("incident").is_some() && observation.delegation.is_none() {
+                                if let Some(info) =
+                                    crate::incidents::latest(&db, [user, appid, &pin, key])?
+                                {
+                                    reading["incident"] = info;
+                                }
+                            }
+                            readings.push(reading);
                         }
                         continue;
                     }
@@ -642,7 +653,21 @@ pub fn dispatch(
                         .iter()
                         .filter(|r| r["measure"]["freshness"].is_object())
                         .map(|r| {
-                            if r["measure"].get("window").is_some() {
+                            if let Some(i) = r.get("incident") {
+                                json!([
+                                    r["id"],
+                                    r["observedAtMs"],
+                                    [
+                                        i["id"],
+                                        i["recoveredVersion"],
+                                        i["acknowledgedAtMs"],
+                                        i["canAcknowledge"]
+                                    ],
+                                    r["firstObservedAtMs"],
+                                    r["sampleCount"],
+                                    r["version"]
+                                ])
+                            } else if r["measure"].get("window").is_some() {
                                 json!([
                                     r["id"],
                                     r["observedAtMs"],

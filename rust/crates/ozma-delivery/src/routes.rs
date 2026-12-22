@@ -105,6 +105,13 @@ pub fn load(path: &Path, root: &Path, db: &Connection) -> Option<()> {
         }
         let (parent, _, _) = crate::pack::manifest(root, pin, &format!("app:{app}")).ok()?;
         let comp = &parent["composition"];
+        if comp["bindings"]
+            .as_array()?
+            .iter()
+            .any(|v| v.get("incident").is_some() && (v["id"] == key || v["input"] == key))
+        {
+            return None;
+        }
         let b = comp["bindings"].as_array()?.iter().find(|b| {
             b["id"] == key
                 && b["targets"]
