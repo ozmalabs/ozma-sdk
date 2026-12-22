@@ -257,6 +257,8 @@ jobs:
           python -m pip install 'playwright>=1.51,<2'
           python -m playwright install --with-deps chromium
           export OZMA_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          node tools/check_review.cjs
+          python -m pytest -q conformance/suites/python/test_document_operations.py
           python tools/check_office_browser.py
           python tools/check_office_recovery.py
           python -m pytest -q conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_workspace_install.py

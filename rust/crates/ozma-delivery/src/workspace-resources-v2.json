@@ -1,0 +1,12 @@
+{
+  "freezer-dispatch": {
+    "app:freezer-dispatch": "efb138cbc2c4452d21df8b9aa4769058ff73c0842f22640bf23359bc0b35e745",
+    "surface:freezer-dispatch:log": "f6bb03d6586ac1ec43a2269c4cc6cc52e8ac015a6ae2a33620f43f06c5392684",
+    "surface:freezer-dispatch:overview": "87b4ac8292fc9c3a159b147ef954e3e3390dfe3b921e7477dda5e9cd492c8967"
+  },
+  "provider-telemetry": {
+    "app:provider-telemetry": "b47e3e832c5217628582cfcc1a2fed1083bf176d1a77abd1ccbd3dfb02803687",
+    "surface:provider-telemetry:ledger": "c590b662c99385e6aa30ff3fc872e917e9ebc8a3bf28d0ef258faa1bdaf49da9",
+    "surface:provider-telemetry:overview": "dd1ea2915d046f8cc468d8615dc9fe9dde5346c8a9e6b85f92d47b18bc33a67a"
+  }
+}

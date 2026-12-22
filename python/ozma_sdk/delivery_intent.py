@@ -144,12 +144,21 @@ DATA_REVISION = hashlib.sha256(DATA_BYTES).hexdigest()
 
 
 def _valid_dispatch(policy):
-    limits={'maxConcurrent':8,'maxPerRun':16,'receiptCapacity':1024}
-    return (isinstance(policy,dict) and set(policy)=={'schema','operation','provider','evidence','controls',*limits}
-        and policy['schema']=='org.ozma.maintenance-dispatch/1'
-        and policy['operation']=='record-service-request' and policy['provider'] in ('local-ledger','remote-ledger','ozagia-console')
-        and policy['evidence']=='accepted' and policy['controls']==['suspend','resume','cancel']
-        and all(type(policy[k]) is int and 1<=policy[k]<=limit for k,limit in limits.items()))
+    limits = {"maxConcurrent": 8, "maxPerRun": 16, "receiptCapacity": 1024}
+    return (
+        isinstance(policy, dict)
+        and set(policy)
+        == {"schema", "operation", "provider", "evidence", "controls", *limits}
+        and policy["schema"] == "org.ozma.maintenance-dispatch/1"
+        and policy["operation"] == "record-service-request"
+        and policy["provider"] in ("local-ledger", "remote-ledger", "ozagia-console")
+        and policy["evidence"] == "accepted"
+        and policy["controls"] == ["suspend", "resume", "cancel"]
+        and all(
+            type(policy[k]) is int and 1 <= policy[k] <= limit
+            for k, limit in limits.items()
+        )
+    )
 
 
 def compose_workspace(source):
@@ -248,9 +257,16 @@ def compose_workspace(source):
             if "incident" in b:
                 if (
                     not isinstance(incident, dict)
-                    or set(incident) not in (
+                    or set(incident)
+                    not in (
                         {"schema", "trigger", "retention", "acknowledgement"},
-                        {"schema", "trigger", "retention", "acknowledgement", "response"},
+                        {
+                            "schema",
+                            "trigger",
+                            "retention",
+                            "acknowledgement",
+                            "response",
+                        },
                     )
                     or incident["schema"] != "org.ozma.incident/1"
                     or incident["trigger"] != "publication"
@@ -266,8 +282,7 @@ def compose_workspace(source):
                             or incident["response"].get("on") != "open"
                             or incident["response"].get("operation")
                             != "request-maintenance"
-                            or incident["response"].get("provider")
-                            != "local-register"
+                            or incident["response"].get("provider") != "local-register"
                             or set(incident["response"])
                             not in (
                                 {"schema", "on", "operation", "provider"},
@@ -277,14 +292,28 @@ def compose_workspace(source):
                                 "queue" in incident["response"]
                                 and (
                                     not isinstance(incident["response"]["queue"], dict)
-                                    or set(incident["response"]["queue"]) - {'dispatch'}
-                                    != {"schema", "capacity", "leaseMs", "maxAttempts", "retryMs"}
-                                    or ('dispatch' in incident['response']['queue'] and not _valid_dispatch(incident['response']['queue']['dispatch']))
+                                    or set(incident["response"]["queue"]) - {"dispatch"}
+                                    != {
+                                        "schema",
+                                        "capacity",
+                                        "leaseMs",
+                                        "maxAttempts",
+                                        "retryMs",
+                                    }
+                                    or (
+                                        "dispatch" in incident["response"]["queue"]
+                                        and not _valid_dispatch(
+                                            incident["response"]["queue"]["dispatch"]
+                                        )
+                                    )
                                     or incident["response"]["queue"].get("schema")
                                     != "org.ozma.maintenance-queue/1"
                                     or any(
-                                        type(incident["response"]["queue"].get(key)) is not int
-                                        or not low <= incident["response"]["queue"][key] <= high
+                                        type(incident["response"]["queue"].get(key))
+                                        is not int
+                                        or not low
+                                        <= incident["response"]["queue"][key]
+                                        <= high
                                         for key, low, high in (
                                             ("capacity", 1, 256),
                                             ("leaseMs", 1000, 300000),
@@ -371,7 +400,11 @@ def compose_workspace(source):
             if "input" not in b:
                 continue
             raw = by_id.get(b["input"]) if isinstance(b["input"], str) else None
-            expected = {k: v for k, v in b["measure"].items() if k not in ("statistic", "window", "range")}
+            expected = {
+                k: v
+                for k, v in b["measure"].items()
+                if k not in ("statistic", "window", "range")
+            }
             if (
                 not raw
                 or raw["type"] != "quantity"
@@ -540,17 +573,27 @@ def valid_budget(m):
 
 
 def valid_measure(kind, measure):
-    return valid_quantity(measure) if kind == "quantity" else kind == "money" and valid_budget(measure)
+    return (
+        valid_quantity(measure)
+        if kind == "quantity"
+        else kind == "money" and valid_budget(measure)
+    )
 
 
 def valid_amount(value, measure):
     scale = measure["scale"]
-    return valid_decimal(value, precision=measure.get("precision", 18 + scale), scale=scale, signed=measure.get("signed", False))
+    return valid_decimal(
+        value,
+        precision=measure.get("precision", 18 + scale),
+        scale=scale,
+        signed=measure.get("signed", False),
+    )
 
 
 def cell_observation(collection, binding):
     def cell(key):
         return cell_snapshot(collection, dict(binding, column=binding[key]))
+
     stamp = cell("timestampColumn")
     if not stamp or not re.fullmatch(r"[1-9][0-9]{0,14}", stamp):
         return None
@@ -669,7 +712,55 @@ SURFACE_OPERATIONS = {
 }
 
 
-def document_operations(adapter, groups):
+EXTENDED_OPERATIONS = {
+    "writer": [
+        ("underline", "Underline", "font", "text-selection", "underline-selection"),
+        ("strike", "Strikethrough", "font", "text-selection", "strike-selection"),
+        (
+            "numbered",
+            "Numbered list",
+            "paragraph",
+            "paragraph-selection",
+            "numbered-list",
+        ),
+        ("clear", "Clear formatting", "font", "text-selection", "clear-formatting"),
+        ("comment", "Add comment", "review", "text-selection", "comment-selection"),
+        ("review", "Review comments", "review", "document", "review-comments"),
+        ("checkpoint", "Name version", "versions", "document", "name-version"),
+        ("versions", "Version history", "versions", "document", "version-history"),
+        ("resolve", "Resolve", "context", "comment", "resolve-comment"),
+        ("restore", "Restore", "context", "named-version", "restore-version"),
+    ],
+    "sheets": [
+        (key, label, "aggregate", "empty-cell", key + "-contiguous")
+        for key, label in [
+            ("average", "Average"),
+            ("minimum", "Minimum"),
+            ("maximum", "Maximum"),
+            ("count", "Count"),
+        ]
+    ],
+    "slides": [
+        (key, label, "organize", "current-slide", operation)
+        for key, label, operation in [
+            ("duplicate", "Duplicate slide", "duplicate-slide"),
+            ("earlier", "Move earlier", "move-slide-earlier"),
+            ("later", "Move later", "move-slide-later"),
+            ("remove", "Delete slide", "delete-slide"),
+        ]
+    ],
+    "canvas": [
+        (key, label, "arrange", "selected-shape", operation)
+        for key, label, operation in [
+            ("duplicate", "Duplicate shape", "duplicate-shape"),
+            ("front", "Bring to front", "bring-to-front"),
+            ("back", "Send to back", "send-to-back"),
+        ]
+    ],
+}
+
+
+def document_operations(adapter, groups, extended=True):
     """Semantic command families, independent of the host's layout preference."""
     families = {
         "bold": "font",
@@ -680,7 +771,11 @@ def document_operations(adapter, groups):
         "redo": "history",
         "commit": "persistence",
     }
+    entries = list(SURFACE_OPERATIONS.get(adapter, ()))
+    if extended:
+        entries.extend(EXTENDED_OPERATIONS.get(adapter, ()))
     return {
+        **({"edition": 2} if extended else {}),
         "families": {
             c["id"]: families.get(c["id"], "file")
             for g in groups
@@ -688,7 +783,7 @@ def document_operations(adapter, groups):
         },
         "operations": [
             dict(id=k, label=label, family=family, subject=subject, operation=op)
-            for k, label, family, subject, op in SURFACE_OPERATIONS.get(adapter, ())
+            for k, label, family, subject, op in entries
         ],
     }
 
@@ -702,7 +797,7 @@ def bind_operations(application, intent, profile):
             revision="1",
             operation=op["operation"],
             permissions=[],
-            confirmation=False,
+            confirmation=op["operation"] in ("delete-slide", "restore-version"),
         )
         intent["tasks"].append(
             dict(
@@ -717,6 +812,11 @@ def bind_operations(application, intent, profile):
             dict(
                 id=op["id"],
                 target=target,
+                **(
+                    {"arguments": [{"name": "id", "type": "integer"}]}
+                    if op["family"] == "context"
+                    else {}
+                ),
                 activation="discrete",
                 cadence="one-shot",
                 feedback=dict(source="local", kind="preview"),
@@ -766,7 +866,9 @@ def records(
     if groups:
         base = {"manifest": base, "commands": groups}
         if operations:
-            base['operations']=document_operations(adapter,groups)
+            base["operations"] = document_operations(
+                adapter, groups, operations != "v1"
+            )
         if workspace:
             base["workspace"] = WORKSPACE
             if save_intent is not None:
@@ -870,7 +972,7 @@ def records(
     if groups:
         bind_commands(application, intent, groups)
         if operations:
-            bind_operations(application,intent,base['operations'])
+            bind_operations(application, intent, base["operations"])
         if workspace:
             application["state"]["selection"] = {
                 "owner": "local",
@@ -928,7 +1030,14 @@ def verify(app):
     expected = records(
         app,
         legacy=not app["intent"].get("groups"),
-        operations=OPERATIONS in extensions,
+        operations=(
+            False
+            if OPERATIONS not in extensions
+            else "v1"
+            if isinstance(extensions[OPERATIONS], dict)
+            and "edition" not in extensions[OPERATIONS]
+            else True
+        ),
         workspace=WORKSPACE in extensions,
         save_intent=extensions.get(SAVE_INTENT),
     )

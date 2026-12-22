@@ -140,7 +140,8 @@
             task.contract === "org.ozma.document-surface" &&
             task.operation === spec.operation &&
             task.revision === "1" &&
-            task.confirmation === false &&
+            task.confirmation ===
+              ["delete-slide", "restore-version"].includes(spec.operation) &&
             task.permissions.length === 0 &&
             app.intent.tasks.some(
               (t) =>
@@ -166,9 +167,28 @@
       if (!operation || !profile) return callback;
       const spec = byOperation.get(operation);
       requireBinding(spec && typeof callback === "function");
-      callbacks.set(spec.id, callback);
-      return callback;
+      const invoke = (...args) => {
+        if (callbacks.get(spec.id) !== invoke) return;
+        if (
+          spec.family === "context" &&
+          (args.length !== 1 || !Number.isSafeInteger(args[0]) || args[0] < 1)
+        )
+          return;
+        if (
+          app.application.tasks[`surface.${spec.id}`].confirmation &&
+          !window.confirm(
+            spec.family === "context"
+              ? `${spec.label} version #${args[0]}?`
+              : `${spec.label}?`,
+          )
+        )
+          return;
+        return callback(...args);
+      };
+      callbacks.set(spec.id, invoke);
+      return invoke;
     }
+    bind.supports = (operation) => byOperation.has(operation);
     return { family, specs, callbacks, bind };
   }
   window.ozmaCommandBar = Object.freeze({ resolve, mount, operations });

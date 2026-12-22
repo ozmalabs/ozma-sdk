@@ -1641,6 +1641,7 @@ class Host(ThreadingHTTPServer):
                 "projections.js",
                 "command_bar.js",
                 "workspace.js",
+                "review.js",
                 "office.js",
                 "ozagia.js",
                 "admin.js",

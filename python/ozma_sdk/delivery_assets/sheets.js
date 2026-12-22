@@ -50,7 +50,7 @@
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = text;
-      b.addEventListener("click", bind(id, fn));
+      b.addEventListener("click", id ? bind(id, fn) : fn);
       toolbar.append(b);
     };
     const address = document.createElement("span");
@@ -91,7 +91,7 @@
         let expr = text
           .slice(1)
           .replace(
-            /\b(SUM|AVERAGE)\(\s*([A-Z]+\d+)\s*:\s*([A-Z]+\d+)\s*\)/gi,
+            /\b(SUM|AVERAGE|MIN|MAX|COUNT)\(\s*([A-Z]+\d+)\s*:\s*([A-Z]+\d+)\s*\)/gi,
             (_, fn, a, b) => {
               const p = parseRef(a),
                 q = parseRef(b),
@@ -109,12 +109,19 @@
                   if (v !== "" && Number.isFinite(Number(v)))
                     values.push(Number(v));
                 }
-              return String(
-                fn.toUpperCase() === "SUM"
-                  ? values.reduce((a, b) => a + b, 0)
-                  : values.length
+              const op = fn.toUpperCase();
+              if (op === "SUM")
+                return String(values.reduce((a, b) => a + b, 0));
+              if (op === "AVERAGE")
+                return String(
+                  values.length
                     ? values.reduce((a, b) => a + b, 0) / values.length
                     : 0,
+                );
+              if (op === "COUNT") return String(values.length);
+              if (!values.length) return "0";
+              return String(
+                op === "MIN" ? Math.min(...values) : Math.max(...values),
               );
             },
           );
@@ -274,24 +281,35 @@
     formula.addEventListener("change", () =>
       commit(...selected, formula.value),
     );
+    function applyContiguous(operation) {
+      const [r, c] = selected;
+      if (raw(r, c) !== "") return;
+      const vertical = r > 0 && raw(r - 1, c) !== "";
+      let start = vertical ? r : c;
+      while (
+        start > 0 &&
+        (vertical ? raw(start - 1, c) : raw(r, start - 1)) !== ""
+      )
+        start--;
+      if (start === (vertical ? r : c)) return;
+      const range = vertical
+        ? `${ref(start, c)}:${ref(r - 1, c)}`
+        : `${ref(r, start)}:${ref(r, c - 1)}`;
+      commit(r, c, `=${operation}(${range})`);
+    }
+    const contiguousOps = [
+      ["Average", "AVERAGE", "average-contiguous"],
+      ["Minimum", "MIN", "minimum-contiguous"],
+      ["Maximum", "MAX", "maximum-contiguous"],
+      ["Count", "COUNT", "count-contiguous"],
+    ];
+    for (const [label, operation, id] of contiguousOps) {
+      if (typeof bind?.supports === "function" && bind.supports(id))
+        btn(label, () => applyContiguous(operation), id);
+    }
     btn(
       "AutoSum",
-      () => {
-        const [r, c] = selected;
-        if (raw(r, c) !== "") return;
-        const vertical = r > 0 && raw(r - 1, c) !== "";
-        let start = vertical ? r : c;
-        while (
-          start > 0 &&
-          (vertical ? raw(start - 1, c) : raw(r, start - 1)) !== ""
-        )
-          start--;
-        if (start === (vertical ? r : c)) return;
-        const range = vertical
-          ? `${ref(start, c)}:${ref(r - 1, c)}`
-          : `${ref(r, start)}:${ref(r, c - 1)}`;
-        commit(r, c, `=SUM(${range})`);
-      },
+      () => applyContiguous("SUM"),
       "sum-contiguous-above-or-left",
     );
     btn(

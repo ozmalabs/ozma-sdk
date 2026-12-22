@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
-@pytest.mark.parametrize("operations", [False, True])
+@pytest.mark.parametrize("operations", [False, "v1", True])
 def test_independent_document_admission(tmp_path, operations):
     from ozma_sdk.delivery import Package, export, encode, SCHEMA, delivery_intent
 
@@ -34,14 +34,14 @@ def test_independent_document_admission(tmp_path, operations):
     )
     for change in ["permission", "control", "revision", "save", "surface", "valid"]:
         app, children = delivery_intent.compose_workspace(source)
-        if not operations:
+        if operations is not True:
             for member, child in zip(
                 app["composition"]["members"], children, strict=True
             ):
                 child.update(
                     delivery_intent.records(
                         child,
-                        operations=False,
+                        operations=operations,
                         save_intent=child["intent"]["extensions"][
                             delivery_intent.SAVE_INTENT
                         ],

@@ -108,6 +108,24 @@
     display: none;
   }
 }
+.oz-review {
+  background: white;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  max-height: 36vh;
+  overflow-y: auto;
+}
+.oz-review > div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+.oz-review > button { margin: 0 0 8px 12px; }
 .oz-office {
   --office-ink: var(--ink);
   --office-muted: var(--muted);

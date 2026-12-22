@@ -41,6 +41,41 @@ in Microsoft 365 or Google Workspace.
 | Presentation displays the new title | Slide Show → Present | Slide Show → Present | Present |
 | Canvas gains one rectangle | Insert → Rectangle | Insert → Rectangle | Rectangle |
 
+### Edition 2 measurements
+
+The same browser test now checks these additional results in every layout.
+Count one outcome per numbered item. The ten baseline outcomes plus these
+twenty give 30 per layout, 90 across all three. These are functional checks
+against a selected vocabulary. They do not measure market-wide feature parity.
+
+| Editor | Additional outcomes | Entry points |
+|---|---|---|
+| Writer | 1 underline selection, 2 strike selection, 3 clear formatting, 4 numbered list | Home / Format / editing tools |
+| Writer review | 5 comment on selected text, 6 resolve it, 7 reopen comments after reload, 8 save a named version, 9 restore its content after an intervening edit and reload | Review and History / editing tools |
+| Sheets | 10 average = 25.5, 11 minimum = 9, 12 maximum = 42, 13 numeric count = 2 for 42 and 9 | Home / Insert / spreadsheet tools |
+| Slides | 14 duplicate with independent title, 15 move earlier, 16 move later, 17 decline deletion without losing the duplicate, 18 confirm deletion while preserving the original | Slide / slide tools |
+| Canvas | 19 duplicate a selected shape, 20 move the selected copy to the back and back to the front | Arrange / shape tools |
+
+Edition 2 extends the original `org.ozma.document-operations/1` profile.
+`resolve-comment` and `restore-version` take an integer object ID. Opening a
+panel and acting on a specific entry are separate operations. Restore and
+slide deletion require confirmation. Local review changes use the same save,
+undo and recovery path as document edits. Reverting content keeps review
+metadata. The original and edition 1 packages retain their admitted vocabulary.
+
+Comments retain a literal quote, not a live range after subsequent edits.
+Review data travels with the document, including JSON exports. Anyone with
+document read access can see it. There is no separate reviewer identity or
+live shared thread. Limits are 256 comments, ten named run snapshots and
+256 KiB of UTF-8 review JSON. Snapshots are user-created, not an audit log.
+The aggregate buttons use a contiguous range above or to the left of an empty
+cell. Arbitrary multi-range selection and full spreadsheet compatibility
+remain open. The independent GTK presenter does not implement this full set.
+
+Run `node tools/check_review.cjs` for the headless review reducer and
+`PYTHONPATH=python python3 -m pytest -q conformance/suites/python/test_document_operations.py`
+for revision, operation, confirmation and downgrade rejection tests.
+
 The test also checks switching without remounting Writer, retention of text,
 preference after reload, narrow-screen overflow, Ctrl+F1 ribbon collapse and
 expand, and Alt+/ command search followed by an actual download. The native

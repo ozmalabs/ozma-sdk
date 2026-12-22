@@ -145,7 +145,15 @@ pub fn verify(app: &Value) -> Result<(), String> {
         Some("workspace") => parent(app)?,
         Some("document") => {
             let surface = app["surface"].as_str().ok_or("missing surface")?;
-            let mut doc = templates()["documents"]
+            let vocabulary = if app["intent"]["extensions"]["org.ozma.document-operations/1"]
+                .get("edition")
+                .is_some()
+            {
+                "documents"
+            } else {
+                "previousDocuments"
+            };
+            let mut doc = templates()[vocabulary]
                 .get(surface)
                 .ok_or("unsupported surface")?
                 .clone();

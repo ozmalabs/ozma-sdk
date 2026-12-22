@@ -87,16 +87,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .as_object()
             .ok_or("invalid profile")?;
         // Choose one complete approved resource set; never mix generations.
-        let previous: Value;
+        let previous: [Value; 2];
         if tail.is_empty()
             && !resources.iter().all(|(key, digest)| {
                 crate::pack::inspect_checked(&stage, pin, key, digest.as_str()).is_ok()
             })
         {
-            previous = serde_json::from_str(include_str!("workspace-resources-v1.json"))
-                .map_err(|_| "invalid previous resources")?;
-            resources = previous[app]
-                .as_object()
+            previous = [
+                include_str!("workspace-resources-v2.json"),
+                include_str!("workspace-resources-v1.json"),
+            ]
+            .map(|raw| serde_json::from_str(raw).expect("compiled profile"));
+            resources = previous
+                .iter()
+                .filter_map(|set| set[app].as_object())
+                .find(|set| {
+                    set.iter().all(|(key, digest)| {
+                        crate::pack::inspect_checked(&stage, pin, key, digest.as_str()).is_ok()
+                    })
+                })
                 .ok_or("unsupported workspace resource")?;
         }
         let mut entries = Vec::new();

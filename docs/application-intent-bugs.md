@@ -129,6 +129,11 @@ from toolkit controls. `org.ozma.document-operations/1` now binds those actions
 to application tasks and subjects; see [suite measurements](suite-layouts.md).
 The other editor-specific tools, such as slide theme changes and shape ordering,
 still need semantic bindings and cross-host qualification.
+Edition 2 covers bounded review, named text snapshots, selection formatting,
+range aggregates, slide management and shape stacking. Remaining shared gaps
+include live anchor remapping, attributed discussion, revision branching,
+multi-range selection, reference-aware row insertion, Office file interchange
+and independent native editing parity. See the [outcome matrix](suite-layouts.md).
 The SDK now owns structured editor proposals, journaled autosave and pinned
 document differences. Remaining gaps: multi-version offline convergence,
 interactive style and tree restructuring commands, unrestricted native

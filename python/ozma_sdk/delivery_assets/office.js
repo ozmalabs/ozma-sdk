@@ -44,6 +44,9 @@
     "i",
     "strong",
     "em",
+    "u",
+    "s",
+    "strike",
     "ul",
     "ol",
     "li",
@@ -220,7 +223,12 @@
     wrap.addEventListener("focusout", rememberSelection, true);
     const paint = () => {
       savedRange = null;
-      operations?.callbacks.clear();
+      const reviewPanel = wrap.querySelector(".oz-review");
+      if (reviewPanel) {
+        reviewPanel.hidden = true;
+        reviewPanel.replaceChildren();
+      }
+      if (kind !== "writer") operations?.callbacks.clear();
       area.replaceChildren();
       const id = view.selected;
       if (textOnly) {
@@ -273,6 +281,7 @@
             type: "edit",
             id,
             data: {
+              ...(view.data?.review ? { review: view.data.review } : {}),
               runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
             },
           });
@@ -422,28 +431,152 @@
         download(text, "text/markdown", ".md");
       });
     if (kind === "writer") {
+      const editSelection = (command, value) => {
+        const paper = area.querySelector(".oz-paper");
+        if (!paper) return;
+        rememberSelection();
+        paper.focus();
+        if (savedRange && paper.contains(savedRange.commonAncestorContainer)) {
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(savedRange);
+        }
+        document.execCommand(command, false, value);
+      };
       for (const [id, command, value] of [
         ["bold", "bold"],
         ["italic", "italic"],
         ["heading", "formatBlock", "h2"],
         ["list", "insertUnorderedList"],
       ]) {
-        action(id, () => {
-          const paper = area.querySelector(".oz-paper");
-          if (!paper) return;
-          rememberSelection();
-          paper.focus();
-          if (
-            savedRange &&
-            paper.contains(savedRange.commonAncestorContainer)
-          ) {
-            const selection = window.getSelection();
-            selection.removeAllRanges();
-            selection.addRange(savedRange);
-          }
-          document.execCommand(command, false, value);
-        });
+        action(id, () => editSelection(command, value));
       }
+      const admitted = new Map();
+      const reviewPanel = E("section", undefined, "oz-review");
+      reviewPanel.hidden = true;
+      area.before(reviewPanel);
+      const report = (message) => {
+        reviewPanel.hidden = false;
+        reviewPanel.replaceChildren(E("p", message));
+      };
+      function review(event) {
+        const paper = area.querySelector(".oz-paper");
+        if (!paper) return;
+        const data = {
+          runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
+        };
+        if (view.data?.review) data.review = view.data.review;
+        let next;
+        try {
+          next = window.ozmaReview(data, event);
+        } catch {
+          report("Review unavailable. Check the entry and document limits.");
+          return;
+        }
+        apply({ type: "edit", id: view.selected, data: next });
+        if (event.type === "restore") paint();
+        inspect(
+          ["comment", "resolve"].includes(event.type) ? "comments" : "versions",
+        );
+      }
+      function inspect(key) {
+        const comments = key === "comments";
+        reviewPanel.hidden = false;
+        const close = E("button", "Close");
+        close.onclick = () => (reviewPanel.hidden = true);
+        reviewPanel.replaceChildren(
+          E("strong", comments ? "Comments" : "Named versions"),
+          close,
+        );
+        const items = view.data?.review?.[key];
+        if (!Array.isArray(items) || !items.length) {
+          reviewPanel.append(E("p", "No entries"));
+          return;
+        }
+        const selected = view.selected,
+          base = JSON.stringify(view.data);
+        for (const item of items.slice(0, 256)) {
+          const row = E("div");
+          row.append(
+            E("span", comments ? `“${item.quote}” — ${item.text}` : item.name),
+          );
+          if (comments && item.resolved) row.append(E("span", "Resolved"));
+          else {
+            const button = E("button", comments ? "Resolve" : "Restore");
+            button.onclick = () => {
+              if (
+                selected !== view.selected ||
+                base !== JSON.stringify(view.data)
+              ) {
+                inspect(key);
+                return;
+              }
+              admitted.get(comments ? "resolve-comment" : "restore-version")?.(
+                item.id,
+              );
+            };
+            row.append(button);
+          }
+          reviewPanel.append(row);
+        }
+      }
+      const actions = {
+        "underline-selection": () => editSelection("underline"),
+        "strike-selection": () => editSelection("strikeThrough"),
+        "numbered-list": () => editSelection("insertOrderedList"),
+        "clear-formatting": () => editSelection("removeFormat"),
+        "comment-selection": () => {
+          const quote = savedRange?.toString();
+          if (!quote?.trim()) {
+            report("Select text to comment on.");
+            return;
+          }
+          const text = prompt("Comment");
+          if (text?.trim()) review({ type: "comment", quote, text });
+        },
+        "review-comments": () => inspect("comments"),
+        "name-version": () => {
+          const name = prompt("Version name");
+          if (name?.trim()) review({ type: "checkpoint", name });
+        },
+        "version-history": () => inspect("versions"),
+        "resolve-comment": (id) => review({ type: "resolve", id }),
+        "restore-version": (id) => review({ type: "restore", id }),
+      };
+      for (const spec of operations.specs.values()) {
+        if (!Object.hasOwn(actions, spec.operation)) continue;
+        const callback = operations.bind(
+          spec.operation,
+          actions[spec.operation],
+        );
+        admitted.set(spec.operation, callback);
+        if (spec.family === "context") continue;
+        const button = E("button", spec.label);
+        button.type = "button";
+        button.onclick = callback;
+        tools.append(button);
+      }
+      wrap.addEventListener("keydown", (event) => {
+        if (
+          !(event.ctrlKey || event.metaKey) ||
+          !event.target.closest(".oz-paper")
+        )
+          return;
+        const key = event.key.toLowerCase();
+        const op =
+          event.shiftKey && event.code === "Digit7"
+            ? "numbered-list"
+            : key === "u"
+              ? "underline-selection"
+              : event.altKey && key === "m"
+                ? "comment-selection"
+                : null;
+        if (op && admitted.has(op)) {
+          event.preventDefault();
+          rememberSelection();
+          admitted.get(op)();
+        }
+      });
       action("print", () => window.print());
     }
     for (const type of ["undo", "redo"])
@@ -584,6 +717,10 @@
         const contextual = [
           ["Insert", [...family("insert"), ...family("aggregate")]],
           ["Slide Show", family("present")],
+          ["Slide", family("organize")],
+          ["Arrange", family("arrange")],
+          ["Review", family("review")],
+          ["History", family("versions")],
         ].filter(([, ids]) => ids.length);
         const groups = ribbon
           ? [
