@@ -106,6 +106,13 @@ def desktop(url, creds, checks, out):
         ImageGrab.grab(bbox=(0, 0, 1100, 720), xdisplay="").save(
             out / f"{name}-desktop.png"
         )
+        if name == "quantity":
+            until(
+                "document.querySelector('.oz-readings dd')?.textContent==='Unavailable' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='125 cases'"
+            )
+            ImageGrab.grab(bbox=(0, 0, 1100, 720), xdisplay="").save(
+                out / "expired-desktop.png"
+            )
         if name == "notes":
             until(
                 """(()=>{const area=document.querySelector('.oz-editor'); if(area.value!=='Inspect notes from Chromium')return false;area.value='Saved from desktop';area.dispatchEvent(new Event('input'));return true})()"""
@@ -650,10 +657,13 @@ def check_routing(owner, origin, budget, budget_url, out):
 
     def install(root, name):
         image = owner.parent / (name + ".ozro")
-        pin = bundle(
-            image,
-            json.loads((SDK / "examples/delivery" / (name + ".json")).read_text()),
-        )["pin"]
+        definition = json.loads(
+            (SDK / "examples/delivery" / (name + ".json")).read_text()
+        )
+        definition[0]["bindings"][0]["measure"]["freshness"]["maxAgeMs"] = 7000
+        if name == "operations":
+            definition[0]["refreshMs"] = 5000
+        pin = bundle(image, definition)["pin"]
         admit(
             root, image, pin, [name], ["alice"], capabilities=["workspace", "document"]
         )
@@ -687,12 +697,14 @@ def check_routing(owner, origin, budget, budget_url, out):
         "X-Ozma-Action": "1",
     }
 
-    def owner_request(method, path, body=None, endpoint=budget_url):
+    def owner_request(method, path, body=None, endpoint=budget_url, auth=None):
         conn = http.client.HTTPConnection(
             "127.0.0.1", urlsplit(endpoint).port, timeout=5
         )
         try:
-            conn.request(method, path, json.dumps(body) if body else None, headers)
+            conn.request(
+                method, path, json.dumps(body) if body else None, auth or headers
+            )
             response = conn.getresponse()
             assert response.status == 200
             return json.loads(response.read())
@@ -724,28 +736,28 @@ def check_routing(owner, origin, budget, budget_url, out):
     headers["Authorization"] = (
         "Basic " + base64.b64encode(("alice:" + password).encode()).decode()
     )
+    import time
+
     log = owner_request("GET", "/plan?app=cold-store&surface=log", endpoint=origin)
-    owner_request(
-        "PUT",
-        "/state/" + log["app"]["id"],
-        dict(
-            principal="alice",
-            revision=log["revision"],
-            version=0,
-            value=json.dumps(
-                {
-                    "files": [
-                        dict(
-                            name="Log",
-                            slot="primary",
-                            data={"cells": [[], ["", "-18.50"]]},
-                        )
-                    ]
-                }
+    owner_headers = headers.copy()
+
+    def publish(version, value):
+        data = {"cells": [[], ["", value, str(time.time_ns() // 1000000), "good"]]}
+        owner_request(
+            "PUT",
+            "/state/" + log["app"]["id"],
+            dict(
+                principal="alice",
+                revision=log["revision"],
+                version=version,
+                value=json.dumps(
+                    {"files": [dict(name="Log", slot="primary", data=data)]}
+                ),
             ),
-        ),
-        endpoint=origin,
-    )
+            endpoint=origin,
+            auth=owner_headers,
+        )
+
     decks = owner_request("GET", "/plan?app=studio&surface=decks", endpoint=origin)
     owner_request(
         "PUT",
@@ -894,6 +906,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                     == "Briefing slides: 2 · Remote · v1"
                 )
                 page.screenshot(path=out / "remote-web.png")
+                publish(0, "-18.50")
                 page.locator("aside.oz-sidebar").get_by_text(
                     "Operations", exact=True
                 ).click()
@@ -904,15 +917,12 @@ def check_routing(owner, origin, budget, budget_url, out):
                     "async () => (await fetch('/plan?app=operations')).json()"
                 )
                 assert air_token not in json.dumps(quantities)
+                native_values = linked_values(quantities)
                 assert (
-                    linked_values(quantities).get_first_child().get_text()
+                    native_values.get_first_child().get_text()
                     == "Freezer 3: -18.50 Cel · Remote · v1"
                 )
                 page.screenshot(path=out / "quantity-web.png")
-                page.locator("aside.oz-sidebar").get_by_text(
-                    "Project Workspace"
-                ).click()
-                expect(page.locator(".oz-readings dd").last).to_have_text("2")
                 desktop(
                     url + "/login",
                     creds,
@@ -932,6 +942,20 @@ def check_routing(owner, origin, budget, budget_url, out):
                     ],
                     out,
                 )
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["Unavailable", "125 cases"]
+                )
+                assert "Unavailable" in native_values.get_first_child().get_text()
+                page.screenshot(path=out / "expired-web.png")
+                publish(1, "-17.25")
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-17.25 Cel", "125 cases"], timeout=12000
+                )
+                page.screenshot(path=out / "recovered-web.png")
+                page.locator("aside.oz-sidebar").get_by_text(
+                    "Project Workspace"
+                ).click()
+                expect(page.locator(".oz-readings dd").last).to_have_text("2")
                 revoke(owner, handle)
                 expect(page.locator(".oz-readings dd").last).to_have_text(
                     "Unavailable", timeout=16000

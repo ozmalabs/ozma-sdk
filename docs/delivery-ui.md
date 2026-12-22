@@ -342,7 +342,8 @@ and the following `measure`:
 {
   "schema":"org.ozma.data.quantity/1", "quantity":"example.air-temperature/1",
   "unit":"Cel", "scope":"warehouse-7.freezer-3", "precision":5, "scale":2,
-  "signed":true, "freshness":"current", "provenance":"committed-cell"
+  "signed":true, "freshness":{"maxAgeMs":30000,"quality":"good"},
+  "provenance":"committed-cell"
 }
 ```
 
@@ -354,11 +355,35 @@ Map `operations/overview` binding `temperature` to the following provider:
 {"workspace":"cold-store","surface":"report","binding":"air","pin":"REPLACE_WITH_COLD_STORE_PIN"}
 ```
 
-Enter `-18.50` in Cold Store's Log B2 and `125` in Operations' Inventory B1.
-Overview displays `-18.50 Cel` and `125 cases`. Only the temperature is remote.
-An unsupported unit or different scope on either side prevents the mapping.
+Enter `125` in Operations' Inventory B1. Cold Store's binding specifies
+`column: 2`, `timestampColumn: 3` and `qualityColumn: 4` on row 2. Enter
+`-18.50` in Log B2, the observation time as Unix milliseconds in C2 and
+`good` in D2. For a demonstration, obtain a current timestamp with
+`python3 -c 'import time; print(time.time_ns() // 1000000)'`. Commit the row
+and open Overview within 30 seconds of that timestamp. Overview displays
+`-18.50 Cel` and `125 cases`. Only the temperature is remote.
+A different unit, scope, age limit or required quality prevents the mapping.
 With no route, the local temperature comes from Inventory A1. A configured
 route that fails clears the temperature without reading A1 as a substitute.
+
+### Expiry and recovery
+
+The value, timestamp and quality must occupy three distinct columns of the
+same row. Only the selected measurement and its sample metadata are shared.
+`maxAgeMs` accepts 1,000–86,400,000 milliseconds. `quality` requires an exact
+match to `good` or `verified`, as asserted by the publisher. Neither label
+proves calibration or device identity. Keep host and display clocks synchronized.
+
+The owner and consumer check age independently. An expired, future-dated,
+malformed or wrong-quality sample displays as unavailable. The browser, WebKit
+and independent GTK label use the absolute expiry time, so refreshing the
+same version cannot extend the deadline. Timers run when the UI event loop
+can process them. The browser and WebKit fetch new samples at the declared
+visible refresh interval. A standalone GTK label needs a new plan to show a
+replacement. The deadline can precede the next refresh; choose an interval
+shorter than the sample lifetime to reduce gaps. Saving unrelated data does
+not renew a sample. Quantities using `freshness: "current"` keep the original
+committed-value behavior and omit both metadata columns.
 
 For another quantity, agree on the versioned meaning, unit, scope and decimal
 rules, then change the package declarations. For example, `example.meter-total/1`

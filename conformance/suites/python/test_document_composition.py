@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -1002,7 +1003,7 @@ def test_package_defined_energy(tmp_path, native):
         stock,
         id="energy",
         label="Meter",
-        column=3,
+        column=5,
         measure=dict(
             stock["measure"],
             quantity="example.meter-total/1",
@@ -1030,7 +1031,11 @@ def test_package_defined_energy(tmp_path, native):
         for version, (count, amount) in enumerate(
             [("125", exact), ("-1", "-" + exact), ("1.0", "1" + exact)]
         ):
-            data = {"cells": [["-18.50", count, amount]]}
+            data = {
+                "cells": [
+                    ["-18.50", count, str(time.time_ns() // 1000000), "good", amount]
+                ]
+            }
             call(
                 host,
                 "/state/" + source["app"]["id"],
@@ -1092,6 +1097,17 @@ def test_cross_package_decimal(tmp_path, native, quantity):
     ]
     local, remote = tmp_path / "local", tmp_path / "remote"
     b = finance["bindings"][0]
+    if quantity:
+        finance.update(refreshMs=10000, watchReadings="prefer-owner")
+        for binding in [project["bindings"][0], b]:
+            binding["measure"]["freshness"]["maxAgeMs"] = 2000
+        for bad in [
+            dict(timestampColumn=2),
+            dict(qualityColumn=3),
+            dict(timestampColumn=0),
+        ]:
+            with pytest.raises(ValueError):
+                compose_workspace(dict(finance, bindings=[dict(b, **bad)]))
     invalid = (
         [
             dict(quantity="unversioned"),
@@ -1101,6 +1117,8 @@ def test_cross_package_decimal(tmp_path, native, quantity):
             dict(scale=False),
             dict(unit=""),
             dict(provenance="sensor"),
+            dict(freshness=dict(maxAgeMs=999, quality="good")),
+            dict(freshness=dict(maxAgeMs=2000, quality="bad")),
             dict(freshness="stale"),
         ]
         if quantity
@@ -1125,6 +1143,7 @@ def test_cross_package_decimal(tmp_path, native, quantity):
             ("scope", "other"),
             ("precision", 6),
             ("signed", False),
+            ("freshness", dict(maxAgeMs=3000, quality="good")),
             ("scale", 3),
         ]
         if quantity
@@ -1213,6 +1232,8 @@ def test_cross_package_decimal(tmp_path, native, quantity):
             examples.parents[1] / "spec/schemas/display/workspace-offers-v1.schema.json"
         )
         Draft202012Validator(json.loads(schema.read_text())).validate(offers)
+        if quantity:
+            assert offers["watch"] is False
         source = call(
             owner, f"/plan?app={finance['id']}&surface={b['source']}", "alice"
         )
@@ -1245,8 +1266,9 @@ def test_cross_package_decimal(tmp_path, native, quantity):
                     "0.00",
                 ]
             )
-            for version, value in enumerate(values):
-                data = {"cells": [["private"], ["", value]]}
+
+            def update(version, value, stamp, quality):
+                data = {"cells": [["private"], ["", value, str(stamp), quality]]}
                 call(
                     owner,
                     "/state/" + source["app"]["id"],
@@ -1261,6 +1283,9 @@ def test_cross_package_decimal(tmp_path, native, quantity):
                         ),
                     ),
                 )
+
+            for version, value in enumerate(values):
+                update(version, value, time.time_ns() // 1000000, "good")
                 result = call(consumer, path + cursor, "alice")
                 cursor = result["cursor"]
                 (reading,) = result["readings"]
@@ -1272,6 +1297,35 @@ def test_cross_package_decimal(tmp_path, native, quantity):
                 )
                 assert "private" not in json.dumps(result)
             assert call(consumer, path + cursor, "alice", expected=204) == b""
+            if quantity:
+                assert (
+                    reading["quality"] == "good"
+                    and reading["expiresAtMs"] == reading["observedAtMs"] + 2000
+                )
+                time.sleep(
+                    max(
+                        0,
+                        (reading["expiresAtMs"] - time.time_ns() // 1000000 + 10)
+                        / 1000,
+                    )
+                )
+                expired = call(consumer, path + cursor, "alice")
+                assert (
+                    expired["readings"][0]["value"] is None
+                    and expired["cursor"] != cursor
+                )
+                cursor = expired["cursor"]
+                assert call(consumer, path + cursor, "alice", expected=204) == b""
+                for index, (offset, quality) in enumerate(
+                    [(60000, "good"), (-60000, "good"), (0, "bad"), (0, "good")],
+                    len(values),
+                ):
+                    update(index, "-12.50", time.time_ns() // 1000000 + offset, quality)
+                    result = call(consumer, path + cursor, "alice")
+                    cursor = result["cursor"]
+                    assert result["readings"][0]["value"] == (
+                        "-12.50" if offset == 0 and quality == "good" else None
+                    )
             assert revoke(remote, handle)
             assert (
                 call(consumer, path + cursor, "alice")["readings"][0]["value"] is None

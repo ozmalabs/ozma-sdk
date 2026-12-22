@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .ozmapack import Package
+from .ozmads_quantity import timed, observation
 from .ozmapack_ro import Image, export
 from . import ozmapack_widget
 from . import delivery_records
@@ -877,8 +878,17 @@ class Handler(BaseHTTPRequestHandler):
                                     ["remote", remote_id, remote[1] if remote else None]
                                 )
                             cursor = hashlib.sha256(encode(identity)).hexdigest()
-                            if query["since"] == [cursor] and all(
-                                results.get(k) for k in routed
+                            conditional = all(results.get(k) for k in routed)
+                            has_samples = any(
+                                timed(b.get("measure"))
+                                and b["source"] in visible
+                                and selected["id"] in b["targets"]
+                                for b in bindings
+                            )
+                            if (
+                                not has_samples
+                                and query["since"] == [cursor]
+                                and conditional
                             ):
                                 self.db.commit()
                                 return self.reply(204, b"", "application/octet-stream")
@@ -918,6 +928,16 @@ class Handler(BaseHTTPRequestHandler):
                                         version=remote[0]["version"] if remote else 0,
                                     )
                                 )
+                                if remote and timed(binding.get("measure")):
+                                    sample = observation(
+                                        binding["measure"],
+                                        remote[0].get("observedAtMs"),
+                                        remote[0].get("quality"),
+                                    )
+                                    if sample:
+                                        readings[-1].update(sample)
+                                    else:
+                                        readings[-1]["value"] = None
                                 continue
                             count = policy and binding["type"] == "integer"
                             if count:
@@ -968,11 +988,35 @@ class Handler(BaseHTTPRequestHandler):
                                             "type": binding["type"],
                                             "measure": binding["measure"],
                                         }
-                                        if binding["type"] in ("integer", "money", "quantity")
+                                        if binding["type"]
+                                        in ("integer", "money", "quantity")
                                         else {}
                                     ),
                                 )
                             )
+                            if (
+                                timed(binding.get("measure"))
+                                and readings[-1]["value"] is not None
+                            ):
+                                sample = delivery_intent.cell_observation(
+                                    collection, binding
+                                )
+                                if sample:
+                                    readings[-1].update(sample)
+                                else:
+                                    readings[-1]["value"] = None
+                        if cursor and has_samples:
+                            stamps = [
+                                [r["id"], r.get("observedAtMs")]
+                                for r in readings
+                                if timed(r.get("measure"))
+                            ]
+                            cursor = hashlib.sha256(
+                                encode([cursor, stamps])
+                            ).hexdigest()
+                            if query["since"] == [cursor] and conditional:
+                                self.db.commit()
+                                return self.reply(204, b"", "application/octet-stream")
                         if readings:
                             workspace["readings"] = readings
                         r = image.resolve(selected["resource"])

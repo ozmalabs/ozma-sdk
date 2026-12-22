@@ -280,14 +280,27 @@
       ) {
         const strip = el("dl", "oz-readings");
         strip.setAttribute("aria-label", "Linked values");
+        const deadlines = [];
+        function cancelExpiry() {
+          for (const timer of deadlines) clearTimeout(timer);
+          deadlines.length = 0;
+        }
         const draw = (readings) => {
+          cancelExpiry();
           strip.replaceChildren();
           strip.hidden = !readings.length;
           for (const reading of readings) {
             const pair = el("div");
+            const value = el("dd", "", displayReading(reading));
+            if (reading.expiresAtMs != null) {
+              const remaining = reading.expiresAtMs - Date.now();
+              const expire = () => { value.textContent = "Unavailable"; };
+              if (remaining <= 0) expire();
+              else deadlines.push(setTimeout(expire, remaining));
+            }
             pair.append(
               el("dt", "", reading.label),
-              el("dd", "", displayReading(reading)),
+              value,
               el(
                 "small",
                 "",
@@ -298,12 +311,14 @@
           }
         };
         draw(state.plan.readings);
+        state.stopReadings = cancelExpiry;
         if (follow) {
-          state.stopReadings = followReadings(
+          const stop = followReadings(
             state.plan,
             policy.intervalMs,
             draw,
           );
+          state.stopReadings = () => { stop(); cancelExpiry(); };
           delete state.plan.readings;
         }
         main.append(strip);

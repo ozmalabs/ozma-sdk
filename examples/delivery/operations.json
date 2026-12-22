@@ -9,9 +9,10 @@
     "bindings":[{
       "id":"temperature","label":"Freezer 3","source":"inventory","targets":["overview"],
       "access":"read","type":"quantity","document":"primary","row":1,"column":1,
+      "timestampColumn":3,"qualityColumn":4,
       "measure":{"schema":"org.ozma.data.quantity/1","quantity":"example.air-temperature/1",
         "unit":"Cel","scope":"warehouse-7.freezer-3","precision":5,"scale":2,"signed":true,
-        "freshness":"current","provenance":"committed-cell"}
+        "freshness":{"maxAgeMs":30000,"quality":"good"},"provenance":"committed-cell"}
     },{
       "id":"stock","label":"Stock","source":"inventory","targets":["overview"],
       "access":"read","type":"quantity","document":"primary","row":1,"column":2,

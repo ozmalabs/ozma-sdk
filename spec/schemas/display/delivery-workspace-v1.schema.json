@@ -27,6 +27,9 @@
       "items": {
         "type":"object", "additionalProperties":false,
         "required":["id","label","source","targets","access","type"],
+        "if":{"required":["measure"],"properties":{"measure":{"type":"object","required":["freshness"],"properties":{"freshness":{"type":"object"}}}}},
+        "then":{"required":["timestampColumn","qualityColumn"]},
+        "else":{"properties":{"timestampColumn":false,"qualityColumn":false}},
         "oneOf":[
           {"properties":{"type":{"const":"literal-text"},"measure":false},"required":["document","row","column"]},
           {"properties":{"type":{"const":"integer"},"measure":{"type":"string"},"document":false,"row":false,"column":false},"required":["measure"]},
@@ -41,6 +44,8 @@
           "measure":{"oneOf":[{"enum":["document-count","slide-count","object-count"]},{"type":"object"}]},
           "row":{"type":"integer","minimum":1,"maximum":500},
           "column":{"type":"integer","minimum":1,"maximum":100},
+          "timestampColumn":{"type":"integer","minimum":1,"maximum":100},
+          "qualityColumn":{"type":"integer","minimum":1,"maximum":100},
           "targets":{"type":"array","uniqueItems":true,"minItems":1,"maxItems":11,"items":{"$ref":"#/properties/surfaces/items/properties/id"}}
         }
       }

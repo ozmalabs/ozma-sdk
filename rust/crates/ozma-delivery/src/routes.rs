@@ -348,6 +348,17 @@ impl Route {
         {
             return None;
         }
-        Some(json!({"cursor":cursor,"value":value,"version":reading["version"].as_u64()?}))
+        let mut result =
+            json!({"cursor":cursor,"value":value,"version":reading["version"].as_u64()?});
+        if self.offer["measure"]["freshness"].is_object() && !value.is_null() {
+            let stamp = reading["observedAtMs"].as_u64()?;
+            let end = crate::api::expiry(&self.offer["measure"], stamp, &reading["quality"])?;
+            if reading["expiresAtMs"] != end {
+                return None;
+            }
+            result["observedAtMs"] = json!(stamp);
+            result["quality"] = reading["quality"].clone();
+        }
+        Some(result)
     }
 }

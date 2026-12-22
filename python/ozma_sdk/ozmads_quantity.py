@@ -1,6 +1,7 @@
 """Exact decimal quantities for committed, read-only OzmaDS observations."""
 
 import re
+import time
 
 SCHEMA = "org.ozma.data.quantity/1"
 
@@ -21,7 +22,7 @@ def valid_quantity(m):
             "provenance",
         }
         and m["schema"] == SCHEMA
-        and m["freshness"] == "current"
+        and (m["freshness"] == "current" or valid_policy(m["freshness"]))
         and m["provenance"] == "committed-cell"
         and type(m["signed"]) is bool
         and type(m["precision"]) is int
@@ -37,6 +38,31 @@ def valid_quantity(m):
             )
         )
     )
+
+
+def valid_policy(policy):
+    return (
+        isinstance(policy, dict)
+        and set(policy) == {"maxAgeMs", "quality"}
+        and type(policy["maxAgeMs"]) is int
+        and 1000 <= policy["maxAgeMs"] <= 86400000
+        and policy["quality"] in ("good", "verified")
+    )
+
+
+def timed(measure):
+    return isinstance(measure, dict) and isinstance(measure.get("freshness"), dict)
+
+
+def observation(measure, timestamp, quality):
+    """Derive the absolute deadline locally; never extend it on refresh."""
+    policy = measure["freshness"]
+    if type(timestamp) is not int or quality != policy["quality"]:
+        return None
+    expires = timestamp + policy["maxAgeMs"]
+    if not timestamp <= time.time_ns() // 1_000_000 < expires:
+        return None
+    return dict(observedAtMs=timestamp, quality=quality, expiresAtMs=expires)
 
 
 def valid_decimal(value, *, precision, scale, signed):

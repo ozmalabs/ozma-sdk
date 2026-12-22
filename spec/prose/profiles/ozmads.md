@@ -64,9 +64,23 @@ conversion or implied unit conversion is permitted. Null means unavailable.
 
 `current` reads the latest committed version at lookup. `committed-cell`
 identifies a literal from the primary spreadsheet document; the owner selects
-its coordinates. This profile provides no sample timestamp, maximum sample
-age, calibration evidence or independent sensor verification. Consumers
-requiring such evidence MUST use a different profile.
+its coordinates. A quantity MAY instead require a `freshness` object containing
+an integer `maxAgeMs` (1000–86400000) and exact `quality` (`good` or `verified`).
+For this form the binding MUST declare `timestampColumn` and `qualityColumn`
+distinct from each other and the value column. All three cells are literals
+from the same primary document, row and committed version. Coordinates are
+local; the freshness policy is part of the cross-package identity.
+
+The timestamp is a positive canonical decimal Unix millisecond string. A
+non-null reading MUST carry integer `observedAtMs`, integer `expiresAtMs`
+and the matching quality. The deadline equals `observedAtMs + maxAgeMs`.
+Owners and consumers MUST independently require `observedAtMs <= now <
+expiresAtMs`. An unavailable observation returns null. The conditional cursor
+includes each timed binding's ID and visible timestamp or null, so a deadline
+can change the response without an edit. Timed readings use periodic conditional
+refresh and local display expiry. A 204 response MUST NOT reset the deadline.
+Timestamps and quality are owner assertions. This profile assumes synchronized
+clocks and supplies neither calibration evidence nor independent sensor verification.
 
 ## 3. Contract surface
 
