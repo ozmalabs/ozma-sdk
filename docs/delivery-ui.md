@@ -37,13 +37,23 @@ identifies an immutable payload; only a matching successful receipt marks that
 generation saved. Later edits stay dirty. Conflicts preserve local changes.
 Tickets and selection IDs are local bookkeeping, never authorization tokens.
 
-The workspace schedules a save after 600 ms without edits or after five seconds
-of continuous editing. Only one write runs at a time. The browser flushes before
-app navigation, on tab hide and on reconnect. Ctrl/Command+S flushes immediately.
-Conflicts suspend automatic retries. The browser offers a JSON download of the
-whole pending collection and a confirmed discard/reload. Unsent edits live in
-memory; keep the window open until Saved. These editors do not persist private
-drafts to browser storage automatically.
+`org.ozma.document-save/1` binds the commit control to the service save task.
+The [default intent](../python/ozma_sdk/contracts/document-save.json) requests
+600 ms idle, a five-second deadline during continuous editing, and flush on
+departure, hiding, reconnect, close or shortcut. Retry events are separate;
+conflicts suspend automatic writes. To author another policy use
+`records(app, save_intent=policy)` and include both returned records in the
+bundle. Earlier packages use the host's compatibility intent. The SDK rejects
+unsupported effects, unsafe timings and automatic device retention.
+
+**More → Keep offline** opts the current browser profile into unencrypted local
+storage of the whole application collection, including the plan. Anyone with
+access to that profile can read it offline. The most recently checkpointed
+collection opens on offline navigation. Remove the device copy before sharing
+a profile. Without consent, unsent edits live only in memory. Conflicts offer
+a JSON download and confirmed discard. The independent GTK adapter consumes
+the timing policy; device storage and browser lifecycle events are browser-only.
+See [known limitations](application-intent-bugs.md).
 
 ### Document commands
 

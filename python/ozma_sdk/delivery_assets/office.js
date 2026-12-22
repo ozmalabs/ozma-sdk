@@ -121,21 +121,60 @@
     const selected = () => view.documents.find((d) => d.id === view.selected);
     const handlers = new Map();
     const action = (id, fn) => handlers.set(id, fn);
-    let timer, inFlight;
-    async function flush() {
+    let timer,
+      inFlight,
+      checkpointTimer,
+      checkpointId = 0,
+      durable = false;
+    function showStatus() {
+      status.textContent =
+        view.failed && durable && !view.conflict
+          ? "Saved on this device — waiting to sync"
+          : view.status;
+      status.classList.toggle(
+        "oz-bad",
+        view.failed && (!durable || view.conflict),
+      );
+    }
+    async function checkpoint() {
+      clearTimeout(checkpointTimer);
+      if (!api.enabled || !wrap.isConnected) return;
+      const token = ++checkpointId;
+      try {
+        await api.checkpoint(
+          dispatch({ type: "export" }).payload,
+          view.dirty,
+          view.conflict,
+        );
+        if (token !== checkpointId) return;
+        durable = true;
+        device.textContent = "";
+      } catch {
+        if (token !== checkpointId) return;
+        durable = false;
+        device.textContent =
+          "Device copy unavailable. Check storage or other tabs.";
+      }
+      showStatus();
+    }
+    async function flush(reason = "timer") {
       if (!ready || failed || !wrap.isConnected) return false;
+      if (reason !== "timer" && !view.flushOn.includes(reason))
+        return !view.dirty;
       clearTimeout(timer);
       while (view.dirty) {
         if (view.conflict) return false;
         if (!inFlight) {
           const { ticket, payload } = apply({ type: "save" });
-          inFlight = api
-            .save(payload)
+          inFlight = checkpoint()
+            .then(() => api.save(payload))
             .catch(() => ({ ok: false }))
             .then((result) => {
-              inFlight = null;
               apply({ type: "receipt", ticket, ...result });
-              return result.ok;
+              return checkpoint().then(() => {
+                inFlight = null;
+                return result.ok;
+              });
             });
         }
         if (!(await inFlight)) return false;
@@ -145,8 +184,17 @@
     }
     const apply = (event) => {
       view = dispatch(event);
-      status.textContent = view.status;
-      status.classList.toggle("oz-bad", view.failed);
+      if (
+        api.enabled &&
+        view.dirty &&
+        !["load", "select", "save", "receipt"].includes(event.type)
+      ) {
+        durable = false;
+        checkpointId++;
+        clearTimeout(checkpointTimer);
+        checkpointTimer = setTimeout(checkpoint, view.checkpointAfter);
+      }
+      showStatus();
       clearTimeout(timer);
       if (view.saveAfter !== null) timer = setTimeout(flush, view.saveAfter);
       api.pending(view.dirty ? flush : null);
@@ -276,11 +324,11 @@
       area.querySelector(".oz-paper")?.focus();
     });
     action("import", () => importer.click());
-    action("commit", flush);
+    action("commit", () => flush("explicit"));
     wrap.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        flush();
+        flush(view.failed ? "explicit" : "shortcut");
       }
     });
     action("rename", () => {
@@ -387,6 +435,48 @@
     save.className = "oz-office-save";
     const recovery = E("button", "Download unsaved documents");
     const discard = E("button", "Discard and reload");
+    const device = E("span", "", "oz-bad");
+    device.setAttribute("role", "status");
+    const local = E("button");
+    function localLabel() {
+      local.textContent = api.enabled ? "Remove device copy" : "Keep offline";
+      local.hidden = !api.available && !api.enabled;
+    }
+    async function removeLocal() {
+      clearTimeout(checkpointTimer);
+      checkpointId++;
+      await api.remove();
+      durable = false;
+      device.textContent = "";
+      localLabel();
+      showStatus();
+    }
+    local.onclick = async () => {
+      if (inFlight || !ready) return;
+      if (
+        !confirm(
+          api.enabled
+            ? "Remove this application’s device copy? Unsynced edits will remain only in this window."
+            : "Keep all documents in this application unencrypted in this browser profile? Anyone using the profile can access them offline.",
+        )
+      )
+        return;
+      wrap.inert = true;
+      try {
+        if (api.enabled) await removeLocal();
+        else {
+          await api.enable(dispatch({ type: "export" }).payload, view.dirty);
+          localLabel();
+          await checkpoint();
+        }
+      } catch {
+        device.textContent =
+          "Could not update device storage. Check other tabs and browser settings.";
+      } finally {
+        wrap.inert = false;
+      }
+    };
+    commands.prepend(local);
     recovery.hidden = discard.hidden = true;
     recovery.onclick = () => {
       const a = E("a");
@@ -399,7 +489,7 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
-    discard.onclick = () => {
+    discard.onclick = async () => {
       if (
         !view.failed ||
         !confirm(
@@ -408,16 +498,33 @@
       )
         return;
       clearTimeout(timer);
+      if (!navigator.onLine) {
+        device.textContent = "Reconnect before discarding changes.";
+        return;
+      }
+      if (api.enabled) {
+        try {
+          await removeLocal();
+        } catch {
+          device.textContent =
+            "Device copy changed in another tab. Reload to inspect it.";
+          return;
+        }
+      }
       api.pending(null);
       api.reload();
     };
-    bar.append(recovery, discard);
+    bar.append(recovery, discard, device);
     tools.addEventListener("mousedown", (e) => e.preventDefault());
     bar.append(panel, tools);
     try {
-      const raw = await api.load();
+      const loaded = await api.load();
+      durable = !!loaded.dirty;
+      localLabel();
+      if (api.enabled && !api.available)
+        device.textContent = "Device copy unavailable. Check other tabs.";
       ready = true;
-      apply({ type: "load", raw, title });
+      apply({ type: "load", ...loaded, title, saveIntent: api.saveIntent });
     } catch (e) {
       failed = true;
       status.textContent = "Load failed: " + e.message;

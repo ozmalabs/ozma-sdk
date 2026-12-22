@@ -149,8 +149,76 @@
       return false;
     }
   }
-  async function clear() {
-    return transaction("readwrite", (store) => store.clear());
+  async function clear(plan) {
+    const id = await currentKey(plan);
+    return transaction("readwrite", (store) => store.delete(id));
   }
-  window.ozmaOffline = Object.freeze({ remember, draft, restore, sync, clear });
+  // Office collections use a separate key namespace. Every mutation compares
+  // the generation seen by this tab inside the same IndexedDB transaction.
+  const pointer = "ozma-office-last";
+  function collection(plan) {
+    const id = key(plan.principal, "office:" + plan.app.id);
+    let generation = null,
+      tail = Promise.resolve();
+    const read = () => transaction("readonly", (store) => store.get(id));
+    function update(next) {
+      const run = tail.then(async () => {
+        const token = next ? crypto.randomUUID() : null;
+        await transaction("readwrite", (store) => {
+          const get = store.get(id);
+          get.onsuccess = () => {
+            if ((get.result?.generation ?? null) !== generation) {
+              store.transaction.abort();
+              return;
+            }
+            if (!next) store.delete(id);
+            else
+              store.put({
+                ...next,
+                plan,
+                principal: id[0],
+                appId: id[1],
+                generation: token,
+              });
+          };
+        });
+        generation = token;
+        if (next) localStorage.setItem(pointer, JSON.stringify(id));
+        else if (localStorage.getItem(pointer) === JSON.stringify(id))
+          localStorage.removeItem(pointer);
+      });
+      tail = run.catch(() => {});
+      return run;
+    }
+    return {
+      async open() {
+        const row = await read();
+        generation = row?.generation ?? null;
+        return row;
+      },
+      async enable(version, value, dirty) {
+        await navigator.serviceWorker.register("/sw.js");
+        await navigator.serviceWorker.ready;
+        await update({ version, value, dirty });
+      },
+      write: (version, value, dirty, conflict) =>
+        update({ version, value, dirty, conflict }),
+      remove: () => update(null),
+    };
+  }
+  async function lastCollection() {
+    const id = JSON.parse(localStorage.getItem(pointer));
+    if (!Array.isArray(id) || !id[1]?.startsWith("office:")) return null;
+    const row = await transaction("readonly", (store) => store.get(id));
+    return row?.plan;
+  }
+  window.ozmaOffline = Object.freeze({
+    remember,
+    draft,
+    restore,
+    sync,
+    clear,
+    collection,
+    lastCollection,
+  });
 })();

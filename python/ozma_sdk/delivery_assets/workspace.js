@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Shared, synchronous document transitions. The host owns I/O and confirmation.
 function createOzmaWorkspace() {
+  let policy;
   let docs,
     selected = null,
     next = 0,
@@ -49,6 +50,28 @@ function createOzmaWorkspace() {
     switch (e.type) {
       case "load": {
         if (docs) throw new Error("Already loaded");
+        policy = e.saveIntent;
+        if (
+          policy?.task !== "save" ||
+          policy.control !== "commit" ||
+          policy.conflict !== "retain-and-stop" ||
+          policy.completion !== "owner-committed" ||
+          !Number.isInteger(policy.trigger?.afterIdleMs) ||
+          !Number.isInteger(policy.trigger.maxWaitMs) ||
+          policy.trigger.afterIdleMs < 100 ||
+          policy.trigger.maxWaitMs > 60000 ||
+          policy.trigger.afterIdleMs > policy.trigger.maxWaitMs ||
+          !Array.isArray(policy.flushOn) ||
+          !policy.flushOn.includes("leave") ||
+          !Array.isArray(policy.retryOn) ||
+          !policy.retryOn.includes("explicit") ||
+          (policy.recovery !== null &&
+            (policy.recovery?.storage !== "device-opt-in" ||
+              !Number.isInteger(policy.recovery.afterIdleMs) ||
+              policy.recovery.afterIdleMs < 50 ||
+              policy.recovery.afterIdleMs > policy.trigger.afterIdleMs))
+        )
+          throw new Error("Unsupported save intent");
         const files = e.raw
           ? JSON.parse(e.raw).files
           : [{ name: e.title + " document", data: null }];
@@ -65,6 +88,11 @@ function createOzmaWorkspace() {
           throw new Error("Invalid document collection");
         docs = files.map((f) => entry(f.name, f.data));
         selected = docs[0]?.id ?? null;
+        if (e.dirty) {
+          changes++;
+          conflict = !!e.conflict;
+          if (conflict) failure = "Conflict — recovered draft retained";
+        }
         break;
       }
       case "select":
@@ -157,9 +185,16 @@ function createOzmaWorkspace() {
     const dirty = changes !== saved;
     // Coalesce bursts, but keep making progress during continuous editing.
     // On failure only a fresh edit, explicit retry or reconnect may restart I/O.
-    if (before !== changes && !conflict) {
+    if (
+      before !== changes &&
+      !conflict &&
+      (!failure || policy.retryOn.includes("edit"))
+    ) {
       firstEdit ??= now;
-      due = Math.min(firstEdit + 5000, now + 600);
+      due = Math.min(
+        firstEdit + policy.trigger.maxWaitMs,
+        now + policy.trigger.afterIdleMs,
+      );
     }
     return {
       documents: docs.map(({ id, name }) => ({ id, name })),
@@ -169,6 +204,8 @@ function createOzmaWorkspace() {
       dirty,
       conflict,
       failed: !!failure,
+      flushOn: conflict ? [] : failure ? policy.retryOn : policy.flushOn,
+      checkpointAfter: policy.recovery?.afterIdleMs ?? null,
       saveAfter: pending || due === null ? null : Math.max(0, due - now),
       ticket: pending?.ticket ?? null,
       payload,

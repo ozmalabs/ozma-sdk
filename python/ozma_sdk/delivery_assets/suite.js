@@ -135,7 +135,7 @@
       state.loading = true;
       root.inert = true;
       try {
-        if (!(await state.documentFlush())) return;
+        if (!(await state.documentFlush("leave"))) return;
       } finally {
         state.loading = false;
         root.inert = false;
@@ -150,6 +150,10 @@
       const plan = await request(url);
       await activate(plan);
     } catch (e) {
+      if (!navigator.onLine && !id) {
+        const cached = await offline.lastCollection().catch(() => null);
+        if (cached) return activate(cached);
+      }
       if (!navigator.onLine && localStorage.getItem(localKey)) {
         const local = await offline.restore(
           ...JSON.parse(localStorage.getItem(localKey)),
@@ -311,13 +315,83 @@
   }
   function documentOwner() {
     const generation = state.generation;
+    const plan = state.plan;
+    const saveIntent =
+      plan.app.intent?.extensions?.["org.ozma.document-save/1"] ??
+      plan.legacySave;
+    const cache =
+      saveIntent?.recovery?.storage === "device-opt-in" &&
+      window.isSecureContext &&
+      "serviceWorker" in navigator &&
+      "indexedDB" in window
+        ? offline.collection(plan)
+        : null;
+    let local,
+      unavailable = false;
     return {
-      plan: state.plan,
+      plan,
+      saveIntent,
+      get enabled() {
+        return !!local;
+      },
+      get available() {
+        return !!cache && !unavailable;
+      },
+      async enable(value, dirty) {
+        await cache.enable(state.version, value, dirty);
+        local = {};
+      },
+      async remove() {
+        await cache.remove();
+        local = null;
+      },
+      checkpoint(value, dirty, conflict) {
+        if (generation !== state.generation) throw new Error("Stale workspace");
+        return cache.write(state.version, value, dirty, conflict);
+      },
       async load() {
+        if (cache) {
+          try {
+            local = await cache.open();
+          } catch {
+            unavailable = true;
+          }
+        }
+        if (generation !== state.generation) throw new Error("Stale workspace");
+        const incompatible =
+          local &&
+          (local.plan.pin !== plan.pin ||
+            local.plan.revision !== plan.revision);
+        if (!navigator.onLine && local && !incompatible) {
+          state.version = local.version;
+          return {
+            raw: local.value,
+            dirty: local.dirty,
+            conflict: local.conflict,
+          };
+        }
         await loadState();
         if (generation !== state.generation || state.loadError)
           throw new Error(state.loadError || "State unavailable");
-        return state.value || "";
+        if (local?.dirty && local.value !== state.value) {
+          return {
+            raw: local.value,
+            dirty: true,
+            conflict:
+              local.conflict || incompatible || local.version !== state.version,
+          };
+        }
+        if (
+          local &&
+          (local.dirty || incompatible || local.version !== state.version)
+        ) {
+          try {
+            await cache.write(state.version, state.value, false);
+          } catch {
+            unavailable = true;
+          }
+        }
+        return { raw: state.value || "" };
       },
       reload() {
         if (generation === state.generation) openApp(state.appId);
@@ -561,7 +635,7 @@
               return;
             clearTimeout(state.timer);
             state.pending = null;
-            await offline.clear();
+            await offline.clear(plan);
             localStorage.removeItem(localKey);
             location.reload();
           }),
@@ -766,16 +840,13 @@
       out,
     );
   }
-  function flushDocument() {
-    state.documentFlush?.();
-  }
-  window.addEventListener("online", flushDocument);
+  window.addEventListener("online", () => state.documentFlush?.("reconnect"));
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) flushDocument();
+    if (document.hidden) state.documentFlush?.("hidden");
   });
   window.addEventListener("beforeunload", (e) => {
     if (state.documentFlush || state.pending || state.saving) {
-      flushDocument();
+      state.documentFlush?.("close");
       e.preventDefault();
       e.returnValue = "";
     }

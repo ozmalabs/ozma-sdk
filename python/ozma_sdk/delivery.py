@@ -151,7 +151,8 @@ def bundle(path, apps, files=()):
             for app in apps:
                 validate(app)
                 if app['kind'] in delivery_intent.ROLES:
-                    app = {**app, **delivery_intent.records(app)}
+                    policy=app.get('intent',{}).get('extensions',{}).get(delivery_intent.SAVE_INTENT,delivery_intent.DEFAULT_SAVE)
+                    app = {**app, **delivery_intent.records(app,save_intent=policy)}
                     validate(app)
                 w.put("app:" + app["id"], encode(app), kind=SCHEMA)
             for name, rel, data in files:
@@ -429,6 +430,7 @@ class Handler(BaseHTTPRequestHandler):
                         {
                             "schema": SCHEMA,
                             "app": app,
+                            **({'legacySave':delivery_intent.DEFAULT_SAVE} if app['kind'] in delivery_intent.DOCUMENTS and delivery_intent.SAVE_INTENT not in app.get('intent',{}).get('extensions',{}) else {}),
                             **({'legacyCommands': delivery_intent.COMMANDS} if app['kind'] in delivery_intent.DOCUMENTS and not app.get('intent',{}).get('groups') else {}),
                             "apps": apps[:100],
                             "more": len(apps) > 100,

@@ -118,7 +118,7 @@ def document_controls(app, raw, save, confirm, changed):
     on the GTK thread. Bind selection to this workspace instance only.
     """
     from .command_bar import build
-    from .delivery_intent import resolve_commands
+    from .delivery_intent import resolve_commands, SAVE_INTENT, DEFAULT_SAVE
     from gi.repository import GLib
 
     machine = Workspace()
@@ -135,9 +135,9 @@ def document_controls(app, raw, save, confirm, changed):
         if timer is not None:
             GLib.source_remove(timer)
             timer = None
-        if view['saveAfter'] is not None:
-            timer = GLib.timeout_add(view['saveAfter'], autosave)
-        buttons['commit'].set_visible(view['failed'] and not view['conflict'])
+        if view["saveAfter"] is not None:
+            timer = GLib.timeout_add(view["saveAfter"], autosave)
+        buttons["commit"].set_visible(view["failed"] and not view["conflict"])
         buttons["commit"].set_sensitive(view["ticket"] is None)
         buttons["delete"].set_sensitive(view["selected"] is not None)
         buttons["undo"].set_sensitive(view["canUndo"])
@@ -153,8 +153,8 @@ def document_controls(app, raw, save, confirm, changed):
         return view
 
     def commit():
-        current=machine.dispatch({'type':'snapshot'})
-        if not current['dirty'] or current['conflict'] or current['ticket'] is not None:
+        current = machine.dispatch({"type": "snapshot"})
+        if not current["dirty"] or current["conflict"] or current["ticket"] is not None:
             return
         pending = dispatch({"type": "save"})
 
@@ -212,5 +212,12 @@ def document_controls(app, raw, save, confirm, changed):
             groups.append({**group, "commands": available})
     bar, buttons = build(groups, handlers, guard)
     header.root.append(bar)
-    dispatch({"type": "load", "title": app["title"], "raw": raw})
+    dispatch(
+        {
+            "type": "load",
+            "title": app["title"],
+            "raw": raw,
+            "saveIntent": app["intent"]["extensions"].get(SAVE_INTENT, DEFAULT_SAVE),
+        }
+    )
     return header, buttons, dispatch

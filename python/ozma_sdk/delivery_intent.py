@@ -88,9 +88,50 @@ ROLES = {
 
 
 WORKSPACE = "org.ozma.document-workspace/1"
+SAVE_INTENT = "org.ozma.document-save/1"
+DEFAULT_SAVE = json.loads(
+    (Path(__file__).parent / "contracts/document-save.json").read_text()
+)
 
 
-def records(app, *, legacy=False, workspace=True):
+def validate_save(policy):
+    def fields(value, keys):
+        if not isinstance(value, dict) or set(value) != set(keys):
+            raise ValueError("invalid save intent fields")
+
+    fields(policy, DEFAULT_SAVE)
+    for key in ("task", "control", "conflict", "completion"):
+        if policy[key] != DEFAULT_SAVE[key]:
+            raise ValueError("unsupported save obligation")
+    for key in ("flushOn", "retryOn"):
+        events = policy[key]
+        if (
+            not isinstance(events, list)
+            or any(e not in DEFAULT_SAVE[key] for e in events)
+            or len(events) != len(set(events))
+        ):
+            raise ValueError("unsupported save event")
+    if "leave" not in policy["flushOn"] or "explicit" not in policy["retryOn"]:
+        raise ValueError("missing safe navigation or retry")
+    trigger = policy["trigger"]
+    fields(trigger, DEFAULT_SAVE["trigger"])
+    if (
+        not all(type(n) is int for n in trigger.values())
+        or not 100 <= trigger["afterIdleMs"] <= trigger["maxWaitMs"] <= 60000
+    ):
+        raise ValueError("invalid save timing")
+    recovery = policy["recovery"]
+    if recovery is not None:
+        fields(recovery, DEFAULT_SAVE["recovery"])
+        if (
+            recovery["storage"] != "device-opt-in"
+            or type(recovery["afterIdleMs"]) is not int
+            or not 50 <= recovery["afterIdleMs"] <= trigger["afterIdleMs"]
+        ):
+            raise ValueError("invalid draft recovery")
+
+
+def records(app, *, legacy=False, workspace=True, save_intent=DEFAULT_SAVE):
     role, name = app["kind"], app["id"]
     if role not in ROLES:
         raise ValueError("unsupported presentation")
@@ -100,6 +141,9 @@ def records(app, *, legacy=False, workspace=True):
         base = {"manifest": base, "commands": groups}
         if workspace:
             base["workspace"] = WORKSPACE
+            if save_intent is not None:
+                validate_save(save_intent)
+                base["save"] = save_intent
     revision = hashlib.sha256(
         json.dumps(
             base, sort_keys=True, separators=(",", ":"), allow_nan=False
@@ -234,6 +278,8 @@ def records(app, *, legacy=False, workspace=True):
                 "label": "Switch document",
                 "save": "commit",
             }
+    if groups and workspace and save_intent is not None:
+        intent["extensions"][SAVE_INTENT] = json.loads(json.dumps(save_intent))
     return {"application": application, "intent": intent}
 
 
@@ -244,7 +290,10 @@ def verify(app):
     if not isinstance(extensions, dict):
         raise ValueError("invalid extensions")
     expected = records(
-        app, legacy=not app["intent"].get("groups"), workspace=WORKSPACE in extensions
+        app,
+        legacy=not app["intent"].get("groups"),
+        workspace=WORKSPACE in extensions,
+        save_intent=extensions.get(SAVE_INTENT),
     )
     for key, record in expected.items():
         if json.dumps(app.get(key), sort_keys=True) != json.dumps(

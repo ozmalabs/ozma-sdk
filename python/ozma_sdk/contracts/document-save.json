@@ -1,0 +1,10 @@
+{
+  "task": "save",
+  "control": "commit",
+  "trigger": {"afterIdleMs": 600, "maxWaitMs": 5000},
+  "flushOn": ["leave", "hidden", "reconnect", "close", "shortcut"],
+  "retryOn": ["edit", "reconnect", "explicit"],
+  "conflict": "retain-and-stop",
+  "completion": "owner-committed",
+  "recovery": {"storage": "device-opt-in", "afterIdleMs": 120}
+}

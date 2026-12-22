@@ -6,7 +6,41 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from ozma_sdk.delivery_intent import records, verify, WORKSPACE
+from ozma_sdk.delivery_intent import (
+    records,
+    verify,
+    WORKSPACE,
+    DEFAULT_SAVE,
+    SAVE_INTENT,
+)
+
+
+def test_save_intent_revision_and_safety():
+    base = dict(id="writer", kind="writer", title="Writer")
+    original = records(base)
+    altered = records(
+        base,
+        save_intent={
+            **DEFAULT_SAVE,
+            "recovery": None,
+            "trigger": {"afterIdleMs": 2000, "maxWaitMs": 3000},
+        },
+    )
+    assert verify({**base, **altered}) == verify({**base, **original})
+    assert original["application"]["revision"] != altered["application"]["revision"]
+    altered["intent"]["extensions"][SAVE_INTENT]["trigger"]["afterIdleMs"] = 1500
+    with pytest.raises(ValueError):
+        verify({**base, **altered})
+    for invalid in [
+        {"task": "delete"},
+        {"conflict": "overwrite"},
+        {"flushOn": []},
+        {"retryOn": ["always"]},
+        {"recovery": {"storage": "automatic", "afterIdleMs": 100}},
+        {"trigger": {"afterIdleMs": 0, "maxWaitMs": 10}},
+    ]:
+        with pytest.raises(ValueError):
+            records(base, save_intent={**DEFAULT_SAVE, **invalid})
 
 
 def test_workspace_profile_and_prior_revision():
@@ -29,11 +63,20 @@ def test_document_transitions():
     script = r"""
     const assert=require('node:assert/strict');
     require(process.argv[1]);
+    const saveIntent=JSON.parse(process.argv[2]);
+    const custom=createOzmaWorkspace();
+    custom({type:'load',title:'Custom',saveIntent:{...saveIntent,trigger:{afterIdleMs:1900,maxWaitMs:2500},recovery:null,retryOn:['explicit']}});
+    const edited=custom({type:'new'});
+    assert.equal(edited.saveAfter,1900);
+    assert.equal(edited.checkpointAfter,null);
+    const attempt=custom({type:'save'});
+    custom({type:'receipt',ticket:attempt.ticket,ok:false});
+    assert.equal(custom({type:'new'}).saveAfter,null);
     const run=createOzmaWorkspace();
     let clock=1000;
     Date.now=()=>clock;
     const continuous=createOzmaWorkspace();
-    const id=continuous({type:'load',title:'Continuous'}).selected;
+    const id=continuous({type:'load',title:'Continuous',saveIntent}).selected;
     for(let i=0;i<=10;i++) {
       clock=1000+i*500;
       assert.equal(continuous({type:'edit',id,data:i}).saveAfter,Math.min(600,6000-clock));
@@ -42,8 +85,8 @@ def test_document_transitions():
     assert.equal(write.saveAfter,null);
     continuous({type:'receipt',ticket:write.ticket,ok:false,conflict:true});
     assert.equal(continuous({type:'edit',id,data:11}).saveAfter,null);
-    assert.throws(()=>run({type:'load',raw:'{}'}));
-    const first=run({type:'load',raw:'',title:'Test'}).selected;
+    assert.throws(()=>run({type:'load',raw:'{}',saveIntent}));
+    const first=run({type:'load',raw:'',title:'Test',saveIntent}).selected;
     run({type:'edit',id:first,data:'early'});
     const sent=run({type:'save'});
     assert.throws(()=>run({type:'save'}));
@@ -69,5 +112,7 @@ def test_document_transitions():
     assert.equal(run({type:'snapshot'}).canUndo,false);
     console.log(sent.payload);
     """
-    value = subprocess.check_output(["node", "-e", script, source], text=True)
+    value = subprocess.check_output(
+        ["node", "-e", script, source, json.dumps(DEFAULT_SAVE)], text=True
+    )
     assert json.loads(value) == {"files": [{"name": "Test document", "data": "early"}]}
