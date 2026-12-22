@@ -8,5 +8,9 @@ license.workspace = true
 miniz_oxide = { version="0.8.9", default-features=false, optional=true }
 sha2 = { version="0.10.9", default-features=false }
 
+[[example]]
+name = "verified-copy"
+required-features = ["deflate"]
+
 [features]
 deflate = ["dep:miniz_oxide"]

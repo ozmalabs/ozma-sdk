@@ -92,3 +92,4 @@ range decoder that checks the selected revision and traversed blocks. Verify
 generation membership separately before trusting a package from another host.
 
 See also the [draft distribution and update process](ozmapack-update.md).
+The [Snap and Flatpak adapter](ozmapack-compat.md) captures staged trees for offline inventory.
