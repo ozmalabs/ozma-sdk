@@ -20,6 +20,9 @@ class GraphWorkloadTest(unittest.TestCase):
 
     def test_candidate_matches_reference_limits(self):
         schema = json.loads((ROOT / 'candidates/graph-workload-v1.schema.json').read_text())
+        registered = json.loads((ROOT.parent / 'spec/schemas/core/graph-workload-v1.schema.json').read_text())
+        self.assertEqual(registered['properties'], schema['properties'])
+        self.assertEqual(registered['x-ozma-wire-discriminator'], self.good['schema'])
         self.assertEqual(set(schema['required']), set(self.good))
         self.assertEqual(schema['properties']['records']['maxItems'], 4096)
         self.assertEqual(schema['properties']['schema']['const'], self.good['schema'])

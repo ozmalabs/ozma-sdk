@@ -14,13 +14,12 @@ The exact envelope is
 {"schema":"ozma.graph-workload/v1","source":"...","apertureId":"...","scope":"...","generation":0,"revision":0,"required":["workload-counts/v1"],"records":[{"id":"node-a","running":0,"queued":0,"attempts":0}]}
 ```
 
-The JSON Schema at `conformance/candidates/graph-workload-v1.schema.json` is the
-structural contract. It is deliberately not entered in `spec/registry.json`:
-the current SDK registry checker requires a schema discriminator to equal its
-registry ID, while this required wire discriminator is `ozma.graph-workload/v1`
-and registry IDs use a different namespace convention. This is an open
-registry/index integration gap, not permission to alter the requested wire
-envelope. The semantic validator additionally requires unique
+The canonical registered JSON Schema is `spec/schemas/core/graph-workload-v1.schema.json`.
+The pre-registry candidate remains at `conformance/candidates/graph-workload-v1.schema.json`
+as the wire-v1 reference. Registry identity is `org.ozma.graph-workload/1`; the
+schema's explicit `x-ozma-wire-discriminator` bridge preserves the required wire
+literal `ozma.graph-workload/v1` while keeping ordinary schema discriminators
+strictly checked. The semantic validator additionally requires unique
 record IDs, each ID in the separately supplied visible-ID set, exact equality
 of `source`, `apertureId`, `scope`, `generation`, and `revision` to separately
 supplied expected identity, and support for every capability in `required`.
@@ -37,6 +36,7 @@ an identity label, not authentication evidence. Empty records are allowed.
 ## Validation and interop vectors
 
 Python reference implementation: `python/ozma_sdk/graph_workload.py`.
+Independent TypeScript SDK validator: `typescript/src/graph-workload.ts`.
 From the repository root:
 
 ```sh
@@ -49,8 +49,8 @@ The canonical positive vector is
 `source=ozagia`, `apertureId=mesh-a/studio`, `scope=mesh-a`, generation 7,
 revision 12, visible IDs `node-a` and `node-b`, and supported capability
 `workload-counts/v1`. These paths are intended to be consumed unchanged by
-the independent Studio TypeScript and Ozagia Python implementations. The
-reference tests also cover duplicate JSON keys, bool-as-integer confusion,
+the independent Studio TypeScript and Ozagia Python implementations.
+Both implementations consume the shared negatives. Reference tests also cover duplicate JSON keys, bool-as-integer confusion,
 identity drift and missing capability.
 
 ## Qualification boundary

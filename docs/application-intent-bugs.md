@@ -1,6 +1,6 @@
 # Application intent SDK bugs
 
-## GRAPH-001 — Shared graph workload contract has no qualified presentation consumer — open
+## GRAPH-001 — Shared graph workload contract has no qualified presentation consumer — open (validator partial)
 
 **Outcome:** users of graph observations should be able to distinguish running,
 queued and total attempts for each currently visible graph identity; doing
@@ -16,12 +16,10 @@ interop vectors are in `conformance/golden/graph-workload-v1-{positive,negative}
 Neither a Studio TypeScript consumer nor an Ozagia producer is qualified by
 these SDK files.
 
-The schema is not in `spec/registry.json` because the current graph indexer
-requires a schema's `properties.schema.const` to equal its registry ID. That
-rule cannot represent this explicitly requested wire literal alongside the
-registry's current `org.ozma.*` naming convention without conflating the two
-identities. SDK registry/index support for a schema ID distinct from its wire
-discriminator is also required before this contract can be indexed normally.
+The schema is now registered as `org.ozma.graph-workload/1`; its explicit
+`x-ozma-wire-discriminator` bridge preserves `ozma.graph-workload/v1`. Python
+and TypeScript validators consume the shared vectors. This is validator/schema
+evidence only, not a qualified presentation consumer.
 
 **Remaining reproduction:** provide an envelope with valid counts, then change
 the graph generation or remove an ID from the independently visible set. A

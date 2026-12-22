@@ -3,6 +3,7 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.graph-workload/1","owner":"core","status":"draft","document":"schemas/core/graph-workload-v1.schema.json","description":"Read-only graph workload observation bound to independently supplied identity and capability context."},
     {"id":"org.ozma.change-resource/1","owner":"core","status":"draft","document":"schemas/core/change-resource-draft-1.schema.json","description":"Versioned resources and recursive proposals under pinned review policy."},
     {"id":"org.ozma.meta-change/1","owner":"core","status":"draft","document":"schemas/core/meta-change-draft-1.schema.json","description":"Reviewable group of pinned ledger points and nested meta-change revisions."},
     {"id":"org.ozma.delta-workflow/1","owner":"core","status":"draft","document":"schemas/core/delta-workflow-draft-1.schema.json","description":"Portable OzmaDelta workflow dependency and compensation bindings."},
