@@ -1,4 +1,4 @@
-"""One SQLite observation and one publisher grant per pinned binding."""
+"""Latest or bounded SQLite observations and one publisher grant per pinned binding."""
 
 import hashlib
 import json
@@ -9,13 +9,27 @@ from .ozmads_quantity import observation
 
 def provision(db, scope, digest, handle, ttl):
     m = scope.offer["measure"]
-    if scope.offer["type"] != "quantity" or m["provenance"] != "publisher":
+    if (
+        scope.offer["type"] != "quantity"
+        or m["provenance"] != "publisher"
+        or "statistic" in m
+    ):
         raise ValueError("binding does not accept published observations")
     db.execute("""CREATE TABLE IF NOT EXISTS observations(
         name TEXT, workspace TEXT, binding TEXT, pin TEXT, source_app TEXT, target_app TEXT,
         measure TEXT, digest TEXT UNIQUE, handle TEXT UNIQUE, expires INTEGER,
         version INTEGER DEFAULT 0, value TEXT, stamp INTEGER DEFAULT 0, quality TEXT,
         PRIMARY KEY(name,workspace,binding,pin))""")
+    if m["retention"] != "latest":
+        # The same trigger runs inside both hosts' publication transactions.
+        db.execute("""CREATE TABLE IF NOT EXISTS observation_history(
+          name TEXT, workspace TEXT, binding TEXT, pin TEXT, version INTEGER, stamp INTEGER, value TEXT,
+          PRIMARY KEY(name,workspace,binding,pin,version)) WITHOUT ROWID""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS retain_observations AFTER UPDATE OF version ON observations
+          WHEN json_type(NEW.measure,'$.retention')='integer' BEGIN
+          INSERT INTO observation_history VALUES(NEW.name,NEW.workspace,NEW.binding,NEW.pin,NEW.version,NEW.stamp,NEW.value);
+          DELETE FROM observation_history WHERE name=NEW.name AND workspace=NEW.workspace AND binding=NEW.binding
+            AND pin=NEW.pin AND version<=NEW.version-json_extract(NEW.measure,'$.retention'); END""")
     for event in ("DELETE", "UPDATE"):
         db.execute(f"""CREATE TRIGGER IF NOT EXISTS revoke_observation_{event}
             AFTER {event} ON grants BEGIN UPDATE observations SET digest=NULL,handle=NULL,expires=0
@@ -87,18 +101,49 @@ def publish(db, token, sample):
     return user, app, pin, version + 1
 
 
+def aggregate(values, measure):
+    """Exact scaled integers; ties round to the nearest even last digit."""
+    numbers = [int(v.replace(".", "")) for v in values]
+    op = measure["statistic"]
+    if op == "mean":
+        total = sum(numbers)
+        q, r = divmod(total, len(numbers))
+        result = q + int(2 * r > len(numbers) or (2 * r == len(numbers) and q % 2))
+    else:
+        result = (min if op == "minimum" else max)(numbers)
+    scale = measure["scale"]
+    digits = str(abs(result)).zfill(scale + 1)
+    return ("-" if result < 0 else "") + (
+        digits[:-scale] + "." + digits[-scale:] if scale else digits
+    )
+
+
 def read(db, user, app, pin, binding):
+    key = (user, app, binding.get("input", binding["id"]), pin)
     row = (
         available(db)
         and db.execute(
             "SELECT version,value,stamp,quality FROM observations WHERE name=? AND workspace=? AND binding=? AND pin=?",
-            (user, app, binding["id"], pin),
+            key,
         ).fetchone()
     )
     version, value, stamp, quality = row or (0, None, 0, None)
     metadata = (
         observation(binding["measure"], stamp, quality) if value is not None else None
     )
+    if metadata and "input" in binding:
+        m = binding["measure"]
+        values = [
+            r[0]
+            for r in db.execute(
+                "SELECT value FROM observation_history WHERE name=? AND workspace=? AND binding=? AND pin=? ORDER BY version DESC LIMIT ?",
+                (*key, m["retention"]),
+            )
+        ]
+        if len(values) == m["retention"]:
+            value = aggregate(values, m)
+        else:
+            metadata = None
     return dict(
         id=binding["id"],
         label=binding["label"],

@@ -674,6 +674,22 @@ def check_routing(owner, origin, budget, budget_url, out):
         return image, pin
 
     _, operations_pin = install(consumer, "operations")
+    monitor = owner.parent / "monitor.ozro"
+    monitor_pin = bundle(
+        monitor,
+        json.loads((SDK / "examples/delivery/temperature-history.json").read_text()),
+    )["pin"]
+    admit(
+        consumer,
+        monitor,
+        monitor_pin,
+        ["temperature-history"],
+        ["alice"],
+        capabilities=["workspace", "document"],
+    )
+    _, monitor_token = issue(
+        consumer, "alice", "temperature-history", "overview", "air", 180, publish=True
+    )
     cold, cold_pin = install(owner, "cold-store")
     stage_provider(consumer, cold, cold_pin, "cold-store")
     _, air_token = issue(owner, "alice", "cold-store", "report", "air", 180)
@@ -910,6 +926,36 @@ def check_routing(owner, origin, budget, budget_url, out):
                     == "Briefing slides: 2 · Remote · v1"
                 )
                 page.screenshot(path=out / "remote-web.png")
+                page.locator("aside.oz-sidebar").get_by_text(
+                    "Temperature Monitor"
+                ).click()
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["Unavailable"] * 4
+                )
+                stamp = time.time_ns() // 1000000 - 1000
+                for i, value in enumerate(["-18.00", "-17.00", "-19.00", "-16.00"]):
+                    owner_request(
+                        "POST",
+                        "/observations",
+                        dict(
+                            publisher="freezer-3-probe",
+                            observedAtMs=stamp + i,
+                            quality="good",
+                            value=value,
+                        ),
+                        endpoint=url,
+                        auth=dict(headers, Authorization="Bearer " + monitor_token),
+                    )
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["-16.00 Cel", "-19.00 Cel", "-16.00 Cel", "-17.50 Cel"]
+                )
+                summary = page.evaluate(
+                    "async () => (await fetch('/plan?app=temperature-history')).json()"
+                )
+                assert (
+                    "-17.50 Cel" in linked_values(summary).get_last_child().get_text()
+                )
+                page.screenshot(path=out / "history-web.png")
                 publish(0, "-18.50")
                 page.locator("aside.oz-sidebar").get_by_text(
                     "Operations", exact=True
@@ -941,6 +987,12 @@ def check_routing(owner, origin, budget, budget_url, out):
                             "quantity",
                             "Operations",
                             "document.querySelector('.oz-readings dd')?.textContent==='-18.50 Cel' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='125 cases'",
+                            [],
+                        ),
+                        (
+                            "history",
+                            "Temperature Monitor",
+                            "Array.from(document.querySelectorAll('.oz-readings dd'),el=>el.textContent).join(',')==='-16.00 Cel,-19.00 Cel,-16.00 Cel,-17.50 Cel'",
                             [],
                         ),
                     ],

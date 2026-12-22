@@ -435,7 +435,7 @@ and repeated or older otherwise-valid timestamps 409. A rejected publication
 leaves the previous sample unchanged. Each accepted write replaces one row
 per principal, workspace, binding and package pin. Expired values are hidden;
 the last sample remains stored, including its timestamp for replay checks.
-There is no history or automatic removal of retired package rows.
+`retention: "latest"` keeps no history. Retired package rows require explicit cleanup.
 
 Use `workspace_access revoke` with the handle before rotating an active token.
 Revocation stops new writes. An accepted reading remains visible to authorized
@@ -445,6 +445,45 @@ and configure the route as above using a **separate** token issued without
 supports bounded `watch=1` waits for publication and expiry. Python owners and
 routed plans continue to refresh periodically. The publisher name is an
 operator-authorized identity; it provides no hardware attestation.
+
+### Retain a bounded sample window
+
+[Temperature Monitor](../examples/delivery/temperature-history.json) uses
+`retention: 4` for the `air` publisher and three read-only statistics. Bundle
+and admit `temperature-history` with workspace and document capabilities.
+Issue the publisher token as above using `--workspace temperature-history
+--surface overview --binding air --publish`. Submit four samples with strictly
+increasing timestamps. For example:
+
+| Accepted values (Cel) | Current | Minimum | Maximum | Mean |
+|---|---:|---:|---:|---:|
+| -18.00, -17.00, -19.00 | -19.00 | unavailable | unavailable | unavailable |
+| add -16.00 | -16.00 | -19.00 | -16.00 | -17.50 |
+| add -20.00 | -20.00 | -20.00 | -16.00 | -18.00 |
+
+Choose an integer retention of 2–256 accepted samples. On each publication
+SQLite inserts the sample and evicts older rows in the same transaction as
+the latest observation. The limit applies per principal, pinned workspace
+and input binding. The history table uses SQLite JSON functions. It is
+created at publisher provisioning, so use the updated SDK to issue the token.
+
+To declare a statistic, copy the input binding, give it its own ID and label,
+set `input` to the publisher binding ID and add `statistic` to the copied
+measure. Supported operations are `minimum`, `maximum` and `mean`. The other
+measurement fields, source and target must match. A statistic cannot be an
+input or receive publications. A mean uses the declared decimal scale and
+rounds halfway cases to the even last digit.
+
+The window counts observations regardless of elapsed time. Freshness applies
+to the newest sample. If it expires, all statistics clear until a new sample
+arrives. Earlier retained samples can still contribute after a gap. Use this
+only when the last N readings are meaningful regardless of their spacing.
+
+To share only the mean, issue a **read** credential for `average` and route
+that binding. The owner computes it; retained rows never travel in the plan.
+Routing `air` alone leaves its local statistics unavailable. Each remote
+statistic needs its own route and credential. Consider what successive
+results can reveal about the underlying values before sharing.
 
 ### Delegate one reading
 

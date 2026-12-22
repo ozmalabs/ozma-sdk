@@ -24,6 +24,7 @@ def valid_quantity(m):
             }
             | (
                 {"publisher", "retention"}
+                | ({"statistic"} if "statistic" in m else set())
                 if m.get("provenance") == "publisher"
                 else set()
             )
@@ -35,7 +36,14 @@ def valid_quantity(m):
             or (
                 m["provenance"] == "publisher"
                 and valid_policy(m["freshness"])
-                and m["retention"] == "latest"
+                and (
+                    (m["retention"] == "latest" and "statistic" not in m)
+                    or (
+                        type(m["retention"]) is int
+                        and 2 <= m["retention"] <= 256
+                        and m.get("statistic", "mean") in ("minimum", "maximum", "mean")
+                    )
+                )
                 and isinstance(m["publisher"], str)
                 and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", m["publisher"])
             )

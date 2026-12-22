@@ -501,7 +501,11 @@ pub fn dispatch(
                         continue;
                     }
                     if b["type"] == "quantity" && b["measure"]["provenance"] == "publisher" {
-                        readings.push(crate::observations::read(&db, user, appid, &pin, b)?);
+                        if b["input"].as_str().and_then(route).is_some() {
+                            readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"type":"quantity","measure":b["measure"],"provider":"unavailable","value":null,"version":0}));
+                        } else {
+                            readings.push(crate::observations::read(&db, user, appid, &pin, b)?);
+                        }
                         continue;
                     }
                     if let Some(order) = providers.filter(|_| b["type"] == "integer") {

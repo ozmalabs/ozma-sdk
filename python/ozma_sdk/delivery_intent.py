@@ -242,7 +242,12 @@ def compose_workspace(source):
                 and b["measure"].get("provenance") == "publisher"
             ):
                 if (
-                    fields != {"measure"}
+                    fields
+                    != (
+                        {"measure", "input"}
+                        if "statistic" in b["measure"]
+                        else {"measure"}
+                    )
                     or "dataContract" not in source
                     or not valid_quantity(b["measure"])
                     or len(b["targets"]) != 1
@@ -258,8 +263,14 @@ def compose_workspace(source):
                         raise ValueError("invalid decimal measurement contract")
                     fields = fields - {"measure"}
                     if timed(b["measure"]):
-                        cols = [b.get(k) for k in ("column", "timestampColumn", "qualityColumn")]
-                        if any(type(c) is not int or not 1 <= c <= 100 for c in cols) or len(set(cols)) != 3:
+                        cols = [
+                            b.get(k)
+                            for k in ("column", "timestampColumn", "qualityColumn")
+                        ]
+                        if (
+                            any(type(c) is not int or not 1 <= c <= 100 for c in cols)
+                            or len(set(cols)) != 3
+                        ):
                             raise ValueError("expected distinct observation columns")
                         fields -= {"timestampColumn", "qualityColumn"}
                 if (
@@ -288,6 +299,22 @@ def compose_workspace(source):
                 ):
                     raise ValueError("unsupported collection measure")
             seen.add(b["id"])
+        by_id = {b["id"]: b for b in bindings}
+        for b in bindings:
+            if "input" not in b:
+                continue
+            raw = by_id.get(b["input"]) if isinstance(b["input"], str) else None
+            expected = {k: v for k, v in b["measure"].items() if k != "statistic"}
+            if (
+                not raw
+                or raw["type"] != "quantity"
+                or raw["source"] != b["source"]
+                or raw["targets"] != b["targets"]
+                or raw["measure"] != expected
+            ):
+                raise ValueError(
+                    "aggregate requires a matching local publisher binding"
+                )
         parent["composition"]["bindings"] = bindings
     if "countPolicy" in source:
         policy = source["countPolicy"]

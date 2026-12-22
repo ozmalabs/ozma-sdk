@@ -82,9 +82,9 @@ refresh and local display expiry. A 204 response MUST NOT reset the deadline.
 Timestamps and quality are owner assertions. This profile assumes synchronized
 clocks and supplies neither calibration evidence nor independent sensor verification.
 
-### Latest published observations
+### Published observations and bounded statistics
 
-`provenance: "publisher"` requires a `publisher` identifier, `retention: "latest"`
+`provenance: "publisher"` requires a `publisher` identifier, `retention` (`"latest"` or an integer from 2 through 256)
 and a bounded freshness object. The binding has one target and no cell or
 document coordinates. Its source and target identify required local grants.
 An authorized route may supply an exactly matching descriptor. The two
@@ -99,6 +99,20 @@ retains the latest sample across credential changes. The observation version
 is independent of document versions. Conditional cursors cover this version
 and the currently visible timestamp. A native owner may wait for a change up
 to the earliest applicable observation, credential or request deadline.
+
+Integer retention N additionally preserves the last N accepted samples per
+principal, package pin, workspace and input binding in publication order.
+Replacement, insertion and eviction MUST be atomic. Rejected publications
+and credential rotation do not advance the window. A derived binding names
+its raw publisher binding in `input` and MUST match its source, target and
+measure except for the extra `statistic` field. That field is part of the
+offer and MUST be `minimum`, `maximum` or `mean`. Derived bindings are read-only.
+They return null until N samples exist and whenever the newest sample is
+unavailable. Their version, observation time, quality and expiry follow the
+newest sample. The arithmetic mean weights samples equally and rounds once
+to the declared scale, ties to even. Membership has no time cutoff. A remote
+input requires separately authorized owner-side statistics; a consumer MUST
+NOT substitute local history or infer samples from polling.
 
 ## 3. Contract surface
 

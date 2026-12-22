@@ -963,11 +963,26 @@ class Handler(BaseHTTPRequestHandler):
                                 binding["type"] == "quantity"
                                 and binding["measure"]["provenance"] == "publisher"
                             ):
-                                readings.append(
-                                    observations.read(
-                                        self.db, self.user, name, self.pin, binding
+                                if binding.get("input") in group:
+                                    # A remote input needs its own separately authorized remote statistic.
+                                    readings.append(
+                                        dict(
+                                            id=binding["id"],
+                                            label=binding["label"],
+                                            source=src,
+                                            type="quantity",
+                                            measure=binding["measure"],
+                                            provider="unavailable",
+                                            value=None,
+                                            version=0,
+                                        )
                                     )
-                                )
+                                else:
+                                    readings.append(
+                                        observations.read(
+                                            self.db, self.user, name, self.pin, binding
+                                        )
+                                    )
                                 continue
                             count = policy and binding["type"] == "integer"
                             if count:
