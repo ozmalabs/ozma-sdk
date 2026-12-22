@@ -4,6 +4,7 @@ import subprocess
 import pytest
 
 from ozma_sdk.ozmapack_flatpak import import_app
+from ozma_sdk.ozmapack import Package
 
 
 @pytest.mark.skipif(not all(shutil.which(tool) for tool in ('gpg', 'ostree', 'flatpak')),
@@ -40,14 +41,40 @@ def test_signed_local_repository(tmp_path):
     result = import_app(repo, dest, ref=ref, commit=commit, keyring=key)
     assert result['upstream']['commit'] == commit
     assert result['grants'] == [] and not result['upstream']['closure_verified']
+    with pytest.raises(subprocess.CalledProcessError):
+        import_app(repo, tmp_path / 'bad-runtime.pack', ref=ref, commit=commit,
+                   keyring=key, runtime_commit='0' * 64)
+    assert not (tmp_path / 'bad-runtime.pack').exists()
+    runtime = tmp_path / 'runtime'
+    (runtime / 'files').mkdir(parents=True)
+    (runtime / 'export').mkdir()
+    (runtime / 'usr/bin').mkdir(parents=True)
+    (runtime / 'usr/bin/tool').write_bytes(b'runtime')
+    (runtime / 'metadata').write_text('[Runtime]\nname=org.example.Runtime\n')
+    subprocess.run(['flatpak', 'build-export', '--runtime', '--arch=x86_64', '--gpg-sign=publisher',
+                    f'--gpg-homedir={home}', repo, runtime, 'stable'], check=True)
+    runtime_ref = 'runtime/org.example.Runtime/x86_64/stable'
+    pin = subprocess.check_output(['ostree', f'--repo={repo}', 'rev-parse', runtime_ref], text=True).strip()
+    with pytest.raises(ValueError, match='unexpected OSTree runtime'):
+        import_app(repo, tmp_path / 'wrong.pack', ref=ref, commit=commit, keyring=key, runtime_commit='0'*64)
+    combined = tmp_path / 'combined.pack'
+    report = import_app(repo, combined, ref=ref, commit=commit, keyring=key, runtime_commit=pin)
+    assert report['upstream']['closure_verified']
+    with Package.open(combined) as pack:
+        item = pack.resolve('compat:flatpak-runtime', at=report['generation'])
+        nested = tmp_path / 'nested.pack'
+        nested.write_bytes(item.read(0, item.size))
+    with Package.open(nested) as pack:
+        assert pack.resolve('entry:files/bin/tool', at=report['runtime_closure']['generation']).read(0, 7) == b'runtime'
     assert dest.exists()
     rejected = tmp_path / 'rejected.pack'
     for artifact in (repo / 'summary.sig',
                      repo / 'objects' / commit[:2] / (commit[2:] + '.commitmeta'),
+                     repo / 'objects' / pin[:2] / (pin[2:] + '.commitmeta'),
                      next((repo / 'objects').glob('*/*.filez'))):
         original = artifact.read_bytes()
         artifact.write_bytes(b'corrupt')
         with pytest.raises(subprocess.CalledProcessError):
-            import_app(repo, rejected, ref=ref, commit=commit, keyring=key)
+            import_app(repo, rejected, ref=ref, commit=commit, keyring=key, runtime_commit=pin)
         assert not rejected.exists()
         artifact.write_bytes(original)

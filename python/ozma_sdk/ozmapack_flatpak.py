@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Verify an offline Flatpak application commit before inventory capture."""
 import argparse
+import configparser
 import hashlib
 import json
 import os
@@ -10,9 +11,12 @@ import subprocess
 import tempfile
 
 from .ozmapack_compat import capture
+from .ozmapack import Package
+from .ozmapack_backup import backup
 
 
-def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None):
+def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None,
+               runtime_commit=None):
     """The host supplies the approved full ref, commit and enrolled public keys."""
     if not re.fullmatch(r'app/[A-Za-z0-9_.-]+/[A-Za-z0-9_]+/[A-Za-z0-9_][A-Za-z0-9_.-]*', ref):
         raise ValueError('expected full Flatpak application ref')
@@ -61,9 +65,43 @@ def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None
         runtime = inventory['declarations']['Application'].get('runtime', '')
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/' + re.escape(arch) + r'/[A-Za-z0-9_.-]+', runtime):
             raise ValueError('missing or incompatible runtime declaration')
+        if runtime_commit is not None:
+            if not re.fullmatch(r'[0-9a-f]{64}', runtime_commit):
+                raise ValueError('expected pinned runtime OSTree commit')
+            runtime_ref = 'runtime/' + runtime
+            run('pull', '--untrusted', '--bareuseronly-files', '--disable-static-deltas',
+                'enrolled', runtime_ref)
+            if run('rev-parse', f'enrolled:{runtime_ref}') != runtime_commit.encode():
+                raise ValueError('unexpected OSTree runtime commit')
+            if run('show', '--print-metadata-key=xa.ref', runtime_commit) != repr(runtime_ref).encode():
+                raise ValueError('signed Flatpak runtime ref mismatch')
+            runtime_tree = work / 'runtime'
+            run('checkout', '--user-mode', '--force-copy', runtime_commit, str(runtime_tree))
+            if not (runtime_tree / 'files').is_dir() or (runtime_tree / 'files').is_symlink():
+                raise ValueError('missing runtime tree')
+            runtime_snapshot = work / 'runtime.snapshot'
+            backup(runtime_tree, runtime_snapshot)
+            with Package.open(runtime_snapshot) as runtime_pack:
+                runtime_pack.verify(expected=runtime_pack.head)
+                metadata = runtime_pack.resolve('entry:metadata', at=runtime_pack.head)
+                if metadata.kind != 'file' or not 0 < metadata.size <= 262144:
+                    raise ValueError('invalid runtime metadata')
+                cfg = configparser.ConfigParser(interpolation=None, delimiters=('=',), strict=True)
+                cfg.optionxform = str
+                cfg.read_string(metadata.read(0, metadata.size).decode('utf-8'))
+                if (cfg.defaults() or 'Application' in cfg or 'Runtime' not in cfg or
+                        cfg['Runtime'].get('name') != runtime.split('/')[0]):
+                    raise ValueError('runtime identity mismatch')
+                generation = runtime_pack.head
+            with Package.open(snapshot, writable=True) as app_pack:
+                with app_pack.workspace(expected=app_pack.head) as workspace, runtime_snapshot.open('rb') as stream:
+                    workspace.put('compat:flatpak-runtime', stream, kind='org.ozma.ozmapack/1')
+                inventory['generation'] = app_pack.head
+                app_pack.verify(expected=app_pack.head)
+            inventory['runtime_closure'] = dict(ref=runtime_ref, commit=runtime_commit, generation=generation)
         inventory['upstream'] = dict(ref=ref, commit=commit,
                                      keyring_sha256=identity,
-                                     runtime=runtime, closure_verified=False)
+                                     runtime=runtime, closure_verified=runtime_commit is not None)
         os.link(snapshot, destination)
         return inventory
 
@@ -72,6 +110,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--runtime-commit')
     for arg in ('ref', 'commit', 'keyring'):
         parser.add_argument('--' + arg, required=True)
     print(json.dumps(import_app(**vars(parser.parse_args())), sort_keys=True))
