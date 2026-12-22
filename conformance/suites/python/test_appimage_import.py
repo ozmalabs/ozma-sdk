@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 from ozma_sdk import Package
-from ozma_sdk.ozmapack_appimage import RESOURCE, import_appimage
+from ozma_sdk.ozmapack_appimage import RESOURCE, import_appimage, stage_guest_image
 from ozma_sdk.ozmapack_compat import inspect
 
 
@@ -55,6 +55,20 @@ def test_inventory(tmp_path, entry):
     assert result['declarations']['app_run'] == entry
     assert result['grants'] == []
     with Package.open(dest) as pack:
+        out = tmp_path / 'guest'
+        pins = dict(generation=result['generation'], sha256=digest,
+                    architecture='x86_64', max_bytes=image.stat().st_size)
+        for change in [dict(sha256='0' * 64), dict(generation='0' * 64),
+                       dict(architecture='aarch64'), dict(max_bytes=1)]:
+            with pytest.raises(ValueError):
+                stage_guest_image(pack, out, **{**pins, **change})
+            assert not out.exists()
+        if entry == 'symlink':
+            with pytest.raises(ValueError, match='unsupported guest entry'):
+                stage_guest_image(pack, out, **pins)
+        else:
+            stage_guest_image(pack, out, **pins)
+            assert out.read_bytes() == image.read_bytes() and out.stat().st_mode & 0o111 == 0
         assert inspect(pack, result['generation'], 'appimage') == result
         with pack.resolve(RESOURCE).open() as f:
             assert f.read() == image.read_bytes()

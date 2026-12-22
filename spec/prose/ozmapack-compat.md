@@ -45,6 +45,16 @@ The test suite accepts `APPIMAGE_TEST_RUNTIME` pointing to an upstream
 [Type 2 x86-64 runtime](https://github.com/AppImage/type2-runtime) for fixture
 construction. It never executes that file.
 
+### Explicit guest staging
+
+`stage_guest_image(pack, destination, generation=..., sha256=...,
+architecture=..., max_bytes=...)` restores a non-executable copy into a
+host-owned directory. It checks the generation, size budget and approved
+digest before running the metadata inspector, then checks the architecture
+and requires a regular `AppRun`. Publication refuses existing destinations.
+The caller owns launch policy and cleanup. Inventory reports are never
+authorization. The SDK does not run the AppImage.
+
 ## Offline signed Flatpak application import
 
 On Linux with `ostree` (tested with 2024.5), use a local archive repository

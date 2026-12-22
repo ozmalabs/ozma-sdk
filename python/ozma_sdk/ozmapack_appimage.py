@@ -58,13 +58,42 @@ def _inspect_file(path, generation):
                 disposition='inventory-only', grants=[])
 
 
-def inspect_appimage(pack, expected):
+def _resource(pack, expected):
     if not expected:
         raise ValueError('missing generation')
     pack.verify(expected=expected)
     resource = pack.resolve(RESOURCE, at=expected)
     if resource.kind != 'org.ozma.appimage/1' or not 0 < resource.size <= MAX_BYTES:
         raise ValueError('invalid AppImage resource')
+    return resource
+
+
+def stage_guest_image(pack, destination, *, generation, sha256, architecture, max_bytes):
+    """Publish a non-executable copy for a separately authorized disposable guest."""
+    if not re.fullmatch('[a-f0-9]{64}', sha256) or architecture not in ARCHES.values():
+        raise ValueError('invalid guest pins')
+    resource = _resource(pack, generation)
+    if resource.size > max_bytes:
+        raise ValueError('guest image budget exceeded')
+    with tempfile.TemporaryDirectory(dir=Path(destination).parent) as tmp:
+        path = Path(tmp) / 'image'
+        resource.restore(path)
+        path.chmod(0o600)
+        with path.open('rb') as stream:
+            digest = hashlib.sha256()
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+        if digest.hexdigest() != sha256:
+            raise ValueError('guest digest mismatch')
+        info = _inspect_file(path, generation)['declarations']
+        if info['architecture'] != architecture or info['app_run'] != 'file':
+            raise ValueError('unsupported guest entry or architecture')
+        os.link(path, destination)
+        return info
+
+
+def inspect_appimage(pack, expected):
+    resource = _resource(pack, expected)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / 'image'
         resource.restore(path)
