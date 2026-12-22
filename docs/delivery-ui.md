@@ -74,6 +74,29 @@ copies on a device remain readable offline. Switching to another surface
 requires connectivity. The native GTK selector emits the same stable choice
 IDs; the full desktop workspace still uses WebKit.
 
+### Show counts from another surface
+
+Declare a read-only `integer` binding with a `measure` in the workspace's
+`bindings` array. For example, Project Workspace displays this count beside
+the budget reading in Overview:
+
+```json
+{"id":"slides","label":"Briefing slides","source":"briefing",
+ "measure":"slide-count","type":"integer","access":"read","targets":["overview"]}
+```
+
+`slide-count` totals saved slides across all documents on a presentation
+surface. `document-count` counts saved documents on any supported document
+surface. Both include the measure and integer type in the response. A new
+collection returns zero. A saved blank document with null data counts as one
+document and contributes no slides. Invalid slide lists return an unavailable
+slide count. Editor defaults are excluded until committed. No document names,
+slide text or other source content accompany these counts.
+
+Counts and literals share the 16-binding limit, refresh policy, authorization
+and cursor protocol below. Removing access to one source leaves other allowed
+readings in place. Measures are a fixed vocabulary; expressions are rejected.
+
 ### Read a spreadsheet value from another surface
 
 The optional workspace `bindings` array declares up to 16 read-only snapshots.

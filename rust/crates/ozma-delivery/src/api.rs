@@ -32,6 +32,28 @@ fn fail(code: u16) -> Reply {
     json_reply(code, json!({"error":"request denied"}))
 }
 
+fn collection_count(collection: &Value, measure: &str, version: i64) -> Option<usize> {
+    if version == 0 {
+        return Some(0);
+    }
+    let docs = collection["files"].as_array()?;
+    if measure == "document-count" {
+        return Some(docs.len());
+    }
+    let mut total = 0;
+    for doc in docs {
+        if doc["data"].is_null() {
+            continue;
+        }
+        let slides = doc["data"]["slides"].as_array()?;
+        if !slides.iter().all(Value::is_object) {
+            return None;
+        }
+        total += slides.len();
+    }
+    Some(total)
+}
+
 fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
     let mut docs = collection["files"]
         .as_array()?
@@ -172,7 +194,7 @@ pub fn dispatch(
                 let mut snapshots = std::collections::HashMap::new();
                 for b in bindings {
                     let source = b["source"].as_str().ok_or(502u16)?;
-                    if source == id {
+                    if source == id && b["document"] == "primary" {
                         scope["documentSlot"] = json!("primary");
                     }
                     if !b["targets"]
@@ -184,10 +206,7 @@ pub fn dispatch(
                     let Some(target) = authorized.get(source) else {
                         continue;
                     };
-                    if b["type"] != "literal-text"
-                        || b["access"] != "read"
-                        || b["document"] != "primary"
-                    {
+                    if b["access"] != "read" {
                         return Err(502);
                     }
                     if let std::collections::hash_map::Entry::Vacant(entry) =
@@ -205,8 +224,21 @@ pub fn dispatch(
                         entry.insert((version, serde_json::from_str(&raw).unwrap_or(Value::Null)));
                     }
                     let (version, collection) = &snapshots[source];
-                    let value = literal_cell(collection, b);
-                    readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"version":version,"value":value}));
+                    let mut reading =
+                        json!({"id":b["id"],"label":b["label"],"source":source,"version":version});
+                    match (b["type"].as_str(), b["measure"].as_str()) {
+                        (Some("literal-text"), None) if b["document"] == "primary" => {
+                            reading["value"] = json!(literal_cell(collection, b))
+                        }
+                        (Some("integer"), Some(measure @ ("document-count" | "slide-count"))) => {
+                            reading["value"] =
+                                json!(collection_count(collection, measure, *version));
+                            reading["measure"] = json!(measure);
+                            reading["type"] = json!("integer");
+                        }
+                        _ => return Err(502),
+                    }
+                    readings.push(reading);
                 }
             }
             if param("view") == Some("readings") {

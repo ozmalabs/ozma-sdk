@@ -607,7 +607,11 @@ class Handler(BaseHTTPRequestHandler):
                             if query["since"] == [cursor]:
                                 self.db.commit()
                                 return self.reply(204, b"", "application/octet-stream")
-                        if any(b["source"] == selected["id"] for b in bindings):
+                        if any(
+                            b["source"] == selected["id"]
+                            and b.get("document") == "primary"
+                            for b in bindings
+                        ):
                             workspace["workspace"]["documentSlot"] = "primary"
                         snapshots = {}
                         readings = []
@@ -634,8 +638,16 @@ class Handler(BaseHTTPRequestHandler):
                                     label=binding["label"],
                                     source=src,
                                     version=version,
-                                    value=delivery_intent.cell_snapshot(
-                                        collection, binding
+                                    value=delivery_intent.workspace_snapshot(
+                                        collection, binding, version
+                                    ),
+                                    **(
+                                        {
+                                            "type": "integer",
+                                            "measure": binding["measure"],
+                                        }
+                                        if binding["type"] == "integer"
+                                        else {}
                                     ),
                                 )
                             )

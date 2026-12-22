@@ -58,6 +58,60 @@ def test_workspace_bindings():
             compose_workspace({**PROJECT, "surfaces": parts})
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_collection_measures(tmp_path, native):
+    from ozma_sdk.delivery_intent import compose_workspace
+
+    slides = PROJECT["bindings"][1]
+    docs = dict(slides, id="docs", measure="document-count", label="Decks")
+    for change in [
+        dict(source="budget"),
+        dict(row=2),
+        dict(measure="eval"),
+        dict(type="literal-text"),
+    ]:
+        with pytest.raises(ValueError):
+            compose_workspace(dict(PROJECT, bindings=[dict(slides, **change)]))
+    root = tmp_path / "host"
+    init(root, 10)
+    image = tmp_path / "counts.ozro"
+    pin = bundle(image, [dict(PROJECT, bindings=[slides, docs])])["pin"]
+    admit(
+        root, image, pin, ["project"], ["alice"], capabilities=["workspace", "document"]
+    )
+    with serve(root, native) as host:
+        path = "/plan?app=project&surface=overview&view=readings&since="
+        source = call(host, "/plan?app=project&surface=briefing", "alice")
+        assert "documentSlot" not in source["workspace"]
+        current = call(host, path + "initial", "alice")
+        assert [r["value"] for r in current["readings"]] == [0, 0]
+        for version, (data, expected) in enumerate(
+            [
+                (
+                    [{"slides": [{"title": "private"}, {}]}, None, {"slides": [{}]}],
+                    [3, 3],
+                ),
+                ([{"slides": [1]}], [None, 1]),
+                ([], [0, 0]),
+            ]
+        ):
+            files = [dict(name="secret", data=d) for d in data]
+            payload = dict(
+                principal="alice",
+                revision=source["revision"],
+                version=version,
+                value=json.dumps(dict(files=files)),
+            )
+            call(host, "/state/" + source["app"]["id"], "alice", "PUT", payload)
+            current = call(host, path + current["cursor"], "alice")
+            assert [r["value"] for r in current["readings"]] == expected
+            assert all(r["type"] == "integer" for r in current["readings"])
+            assert "private" not in json.dumps(current) and "secret" not in json.dumps(
+                current
+            )
+            assert call(host, path + current["cursor"], "alice", expected=204) == b""
+
+
 def test_reading_cursor_survives_host_switch(tmp_path):
     root = tmp_path / "host"
     init(root, 10)
@@ -204,17 +258,21 @@ def test_workspace_grants(tmp_path, native):
         assert current["readings"][0]["value"] == "0"
         assert call(host, changes + current["cursor"], "alice", expected=204) == b""
         subprocess.run(revoke + ["--surface", "budget"], check=True)
-        assert call(host, changes + current["cursor"], "alice")["readings"] == []
+        remaining = [overview["readings"][1]]
+        assert call(host, changes + current["cursor"], "alice")["readings"] == remaining
         assert (
             call(host, path + "&surface=overview&view=readings", "alice")["readings"]
-            == []
+            == remaining
         )
         call(host, path + "&surface=budget", "alice", expected=403)
         call(host, state, "alice", "PUT", dict(payload, version=1), 403)
         call(host, state, "alice", expected=403)
         for surface in ("overview", "briefing"):
             plan = call(host, path + "&surface=" + surface, "alice")
-            assert "readings" not in plan and "Budget" not in json.dumps(plan)
+            assert plan.get("readings", []) == (
+                remaining if surface == "overview" else []
+            )
+            assert "Budget" not in json.dumps(plan)
         assert call(host, state, "bob")["version"] == 0
         subprocess.run(revoke, check=True)
         call(host, "/state/" + overview["app"]["id"], "alice", expected=403)

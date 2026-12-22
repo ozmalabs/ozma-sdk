@@ -377,7 +377,7 @@ def check(root, url, out):
         cell.press("Enter")
         nav.get_by_text("Overview").click()
         expect(page.locator(".oz-paper")).to_have_text("Shared overview")
-        expect(page.locator(".oz-readings dd")).to_have_text("42")
+        expect(page.locator(".oz-readings dd")).to_have_text(["42", "0"])
         from ozma_sdk.document_workspace import linked_values
 
         native_readings = linked_values(api("/plan?app=project"))
@@ -388,8 +388,14 @@ def check(root, url, out):
         nav.get_by_text("Briefing").click()
         expect(nav.locator(".active")).to_have_text("Briefing")
         expect(page.locator(".oz-readings dd")).to_have_text("42")
+        page.get_by_role("button", name="＋ Add slide").click()
         nav.get_by_text("Overview").click()
         expect(page.locator(".oz-paper")).to_have_text("Shared overview")
+        expect(page.locator(".oz-readings dd")).to_have_text(["42", "2"])
+        assert (
+            linked_values(api("/plan?app=project")).get_last_child().get_text()
+            == "Briefing slides: 2 · At open · v1"
+        )
         page.screenshot(path=out / "project-web.png")
         # A target's offline grant must never retain the source's reading.
         page.locator(".oz-actions summary").first.click()
@@ -406,7 +412,7 @@ def check(root, url, out):
             plan = api("/plan?app=project&surface=" + surface)
             verify(plan["app"])
             assert api("/state/" + plan["app"]["id"])["version"] == int(
-                surface in ("overview", "budget")
+                surface in ("overview", "budget", "briefing")
             )
         checks.append(
             (
@@ -450,12 +456,12 @@ def check(root, url, out):
         }""")
         paper.fill("Still editing")
         expect(page.locator("body")).to_have_attribute("data-holding-write", "true")
-        expect(page.locator(".oz-readings dd")).to_have_text("73", timeout=16000)
+        expect(page.locator(".oz-readings dd")).to_have_text(["73", "2"], timeout=16000)
         assert original.evaluate("node => node.isConnected")
         expect(paper).to_have_text("Still editing")
         page.evaluate("window.releaseWrite()")
         expect(page.locator(".oz-office-status")).to_have_text("Saved")
-        reading = page.locator(".oz-readings dd").element_handle()
+        reading = page.locator(".oz-readings dd").first.element_handle()
         with page.expect_response(
             lambda r: "view=readings&since=" in r.url and r.status == 204, timeout=16000
         ):
@@ -464,13 +470,13 @@ def check(root, url, out):
         page.context.set_offline(True)
         expect(page.locator(".oz-readings dd")).to_have_count(0)
         page.context.set_offline(False)
-        expect(page.locator(".oz-readings dd")).to_have_text("73")
+        expect(page.locator(".oz-readings dd")).to_have_text(["73", "2"])
         with sqlite3.connect(root / "host.sqlite") as db:
             db.execute(
                 "DELETE FROM grants WHERE name=? AND app=?",
                 ("alice", source["app"]["id"]),
             )
-        expect(page.locator(".oz-readings dd")).to_have_count(0, timeout=16000)
+        expect(page.locator(".oz-readings dd")).to_have_text(["2"], timeout=16000)
         expect(paper).to_have_text("Still editing")
         page.locator(".oz-sidebar").get_by_text("Notes", exact=True).click()
         expect(page.locator(".oz-editor")).to_have_value("Saved from desktop")

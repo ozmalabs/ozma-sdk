@@ -193,32 +193,16 @@ def compose_workspace(source):
         for b in bindings:
             if (
                 not isinstance(b, dict)
-                or set(b)
-                != {
-                    "id",
-                    "label",
-                    "source",
-                    "document",
-                    "row",
-                    "column",
-                    "targets",
-                    "access",
-                    "type",
-                }
+                or not {"id", "label", "source", "targets", "access", "type"}
+                <= b.keys()
                 or not isinstance(b["id"], str)
                 or not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,39}", b["id"])
                 or b["id"] in seen
                 or not isinstance(b["label"], str)
                 or not 1 <= len(b["label"]) <= 80
                 or not isinstance(b["source"], str)
-                or roles.get(b["source"]) != "spreadsheet"
-                or b["document"] != "primary"
+                or b["source"] not in roles
                 or b["access"] != "read"
-                or b["type"] != "literal-text"
-                or type(b["row"]) is not int
-                or not 1 <= b["row"] <= 500
-                or type(b["column"]) is not int
-                or not 1 <= b["column"] <= 100
                 or not isinstance(b["targets"], list)
                 or not 1 <= len(b["targets"]) < len(roles)
                 or any(
@@ -227,7 +211,29 @@ def compose_workspace(source):
                 )
                 or len(set(b["targets"])) != len(b["targets"])
             ):
-                raise ValueError("invalid read-only cell binding")
+                raise ValueError("invalid read-only binding")
+            fields = b.keys() - {"id", "label", "source", "targets", "access", "type"}
+            role = roles[b["source"]]
+            if b["type"] == "literal-text":
+                if (
+                    fields != {"document", "row", "column"}
+                    or role != "spreadsheet"
+                    or b["document"] != "primary"
+                    or type(b["row"]) is not int
+                    or not 1 <= b["row"] <= 500
+                    or type(b["column"]) is not int
+                    or not 1 <= b["column"] <= 100
+                ):
+                    raise ValueError("invalid cell binding")
+            elif (
+                b["type"] != "integer"
+                or fields != {"measure"}
+                or not (
+                    b["measure"] == "document-count"
+                    or (b["measure"] == "slide-count" and role == "presentation")
+                )
+            ):
+                raise ValueError("unsupported collection measure")
             seen.add(b["id"])
         parent["composition"]["bindings"] = bindings
     if "refreshMs" in source:
@@ -323,6 +329,30 @@ def workspace_records(parent):
             onFailure="clear",
         )
     return dict(application=application, intent=intent)
+
+
+def workspace_snapshot(collection, binding, version):
+    """Measure committed documents only, excluding unsaved editor defaults."""
+    if binding["type"] == "literal-text":
+        return cell_snapshot(collection, binding)
+    if version == 0:
+        return 0
+    files = collection.get("files") if isinstance(collection, dict) else None
+    if not isinstance(files, list):
+        return None
+    if binding["measure"] == "document-count":
+        return len(files)
+    total = 0
+    for doc in files:
+        data = doc.get("data") if isinstance(doc, dict) else None
+        if data is None:
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("slides"), list):
+            return None
+        if any(not isinstance(slide, dict) for slide in data["slides"]):
+            return None
+        total += len(data["slides"])
+    return total
 
 
 def cell_snapshot(collection, binding):
