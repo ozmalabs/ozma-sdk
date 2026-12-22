@@ -90,3 +90,6 @@ Package ID `vector`, one transaction with empty evidence object, resource
 Python provides the writer and full verifier. Rust `ozmapack` is an independent
 range decoder that checks the selected revision and traversed blocks. Verify
 generation membership separately before trusting a package from another host.
+
+See also the [draft distribution and update process](ozmapack-update.md).
+The [compatibility adapters](ozmapack-compat.md) capture Snap, Flatpak and AppImage content for offline inventory.

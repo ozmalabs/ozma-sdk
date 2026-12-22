@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: MIT
+"""Verify an offline Flatpak application commit before inventory capture."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+from .ozmapack_compat import capture
+
+
+def import_app(source, destination, *, ref, commit, keyring, keyring_sha256=None):
+    """The host supplies the approved full ref, commit and enrolled public keys."""
+    if not re.fullmatch(r'app/[A-Za-z0-9_.-]+/[A-Za-z0-9_]+/[A-Za-z0-9_][A-Za-z0-9_.-]*', ref):
+        raise ValueError('expected full Flatpak application ref')
+    if not re.fullmatch(r'[0-9a-f]{64}', commit):
+        raise ValueError('expected pinned OSTree commit')
+    _, name, arch, _ = ref.split('/')
+    source = Path(source).resolve(strict=True)
+    destination = Path(destination)
+    if destination.resolve().is_relative_to(source):
+        raise ValueError('output inside source')
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        work = Path(tmp).resolve()
+        repo = work / 'repo'
+        tree = work / 'tree'
+        with Path(keyring).open('rb') as keys:
+            public = keys.read(4 * 1024 * 1024 + 1)
+        if not public or len(public) > 4 * 1024 * 1024:
+            raise ValueError('invalid enrollment')
+        identity = hashlib.sha256(public).hexdigest()
+        if keyring_sha256 is not None and identity != keyring_sha256:
+            raise ValueError('enrolled keyring changed')
+        (work / 'keys').write_bytes(public)
+        env = dict(PATH=os.environ['PATH'], HOME=str(work), LC_ALL='C',
+                   OSTREE_GPG_HOME=str(work / 'empty'))
+        (work / 'empty').mkdir()
+
+        def run(*args):
+            return subprocess.run(['ostree', f'--repo={repo}', *args], check=True,
+                                  stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                  env=env, timeout=180).stdout.strip()
+
+        run('init', '--mode=bare-user-only')
+        run('remote', 'add', '--set=gpg-verify=true', '--set=gpg-verify-summary=true',
+            f'--gpg-import={work / "keys"}', 'enrolled', source.as_uri())
+        run('pull', '--untrusted', '--bareuseronly-files', '--disable-static-deltas',
+            'enrolled', ref)
+        if run('rev-parse', f'enrolled:{ref}') != commit.encode():
+            raise ValueError('unexpected OSTree commit')
+        if run('show', '--print-metadata-key=xa.ref', commit) != repr(ref).encode():
+            raise ValueError('signed Flatpak ref mismatch')
+        run('checkout', '--user-mode', '--force-copy', commit, str(tree))
+        if not (tree / 'files').is_dir() or (tree / 'files').is_symlink():
+            raise ValueError('missing application tree')
+        snapshot = work / 'snapshot'
+        inventory = capture(tree, snapshot, 'flatpak', expected_name=name)
+        runtime = inventory['declarations']['Application'].get('runtime', '')
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+/' + re.escape(arch) + r'/[A-Za-z0-9_.-]+', runtime):
+            raise ValueError('missing or incompatible runtime declaration')
+        inventory['upstream'] = dict(ref=ref, commit=commit,
+                                     keyring_sha256=identity,
+                                     runtime=runtime, closure_verified=False)
+        os.link(snapshot, destination)
+        return inventory
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path)
+    parser.add_argument('destination', type=Path)
+    for arg in ('ref', 'commit', 'keyring'):
+        parser.add_argument('--' + arg, required=True)
+    print(json.dumps(import_app(**vars(parser.parse_args())), sort_keys=True))
