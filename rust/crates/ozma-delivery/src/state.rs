@@ -74,6 +74,7 @@ pub fn put(
             return Err(400);
         }
     }
+    let mut document = None;
     if collection {
         let office: Value = serde_json::from_str(value).map_err(|_| 400u16)?;
         if !office.is_object()
@@ -91,6 +92,9 @@ pub fn put(
                 })
         {
             return Err(400);
+        }
+        if kind == "document" {
+            document = Some(office);
         }
     }
     let tx = db
@@ -130,6 +134,26 @@ pub fn put(
         .try_into()
         .map_err(|_| 503u16)?;
     ozma_queue::enqueue(&tx, "delivery.state", &point, &bytes, now_ns)?;
+    if let Some(office) = document {
+        use crate::api::{collection_count, DATA};
+        if tx.table_exists(None, "count_sources").map_err(|_| 503u16)? {
+            let mut stmt = tx
+                .prepare("SELECT measure FROM count_sources WHERE app=? AND pin=? AND revision=?")
+                .map_err(|_| 503u16)?;
+            let measures = stmt
+                .query_map((app, pin, &DATA.1), |r| r.get::<_, String>(0))
+                .map_err(|_| 503u16)?;
+            for measure in measures {
+                let measure = measure.map_err(|_| 503u16)?;
+                let total = collection_count(&office, &DATA.0["providers"][&measure], version);
+                tx.execute(
+                    "INSERT OR REPLACE INTO count_summary VALUES(?,?,?,?,?,?,?,?)",
+                    (user, app, measure, pin, &DATA.1, version, &point, total),
+                )
+                .map_err(|_| 503u16)?;
+            }
+        }
+    }
     let changed = tx.execute("INSERT INTO state(name,app,version,value) VALUES(?1,?2,?3,?4) ON CONFLICT(name,app) DO UPDATE SET version=excluded.version,value=excluded.value", (user,app,version,value)).map_err(|_| 503u16)?;
     if changed != 1 {
         return Err(503);

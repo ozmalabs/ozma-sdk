@@ -34,14 +34,18 @@ fn fail(code: u16) -> Reply {
 
 const DATA_BYTES: &[u8] =
     include_bytes!("../../../../python/ozma_sdk/contracts/workspace-data-v1.json");
-static DATA: std::sync::LazyLock<(Value, String)> = std::sync::LazyLock::new(|| {
+pub(crate) static DATA: std::sync::LazyLock<(Value, String)> = std::sync::LazyLock::new(|| {
     (
         serde_json::from_slice(DATA_BYTES).expect("embedded workspace data contract"),
         format!("{:x}", Sha256::digest(DATA_BYTES)),
     )
 });
 
-fn collection_count(collection: &Value, provider: &Value, version: i64) -> Option<usize> {
+pub(crate) fn collection_count(
+    collection: &Value,
+    provider: &Value,
+    version: i64,
+) -> Option<usize> {
     if version == 0 {
         return Some(0);
     }
@@ -212,6 +216,10 @@ pub fn dispatch(
                     cursor = Some(current);
                 }
                 let mut snapshots = std::collections::HashMap::new();
+                let prefer_summary =
+                    composition["countProviders"] == json!(["summary", "collection"]);
+                let available =
+                    prefer_summary && db.table_exists(None, "count_summary").map_err(|_| 503u16)?;
                 for b in bindings {
                     let source = b["source"].as_str().ok_or(502u16)?;
                     if source == id && b["document"] == "primary" {
@@ -228,6 +236,19 @@ pub fn dispatch(
                     };
                     if b["access"] != "read" {
                         return Err(502);
+                    }
+                    if available && b["type"] == "integer" {
+                        let measure = b["measure"].as_str().ok_or(502u16)?;
+                        let scope = json!([user, target]).to_string();
+                        let row:Option<(i64,Option<i64>)>=db.query_row("SELECT c.version,c.total FROM count_summary c
+                            JOIN state s ON s.name=c.name AND s.app=c.app AND s.version=c.version
+                            WHERE c.name=? AND c.app=? AND c.measure=? AND c.pin=? AND c.revision=?
+                            AND c.point=(SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1)",
+                            (user,target,measure,&pin,&DATA.1,scope),|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|_|503u16)?;
+                        if let Some((version, value)) = row {
+                            readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"version":version,"type":"integer","measure":measure,"value":value,"provider":"summary"}));
+                            continue;
+                        }
                     }
                     if let std::collections::hash_map::Entry::Vacant(entry) =
                         snapshots.entry(source)
@@ -258,6 +279,9 @@ pub fn dispatch(
                             reading["value"] =
                                 json!(collection_count(collection, provider, *version));
                             reading["measure"] = json!(measure);
+                            if prefer_summary {
+                                reading["provider"] = json!("collection");
+                            }
                             reading["type"] = json!("integer");
                         }
                         _ => return Err(502),

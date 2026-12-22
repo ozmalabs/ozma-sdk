@@ -142,6 +142,11 @@ def workspace_children(pack, app):
             title=app["title"],
             surfaces=parts,
             **(
+                {"countProviders": app["composition"]["countProviders"]}
+                if "countProviders" in app["composition"]
+                else {}
+            ),
+            **(
                 {"dataContract": app["composition"]["dataContract"]}
                 if "dataContract" in app["composition"]
                 else {}
@@ -161,6 +166,26 @@ def workspace_children(pack, app):
     if expected != (app, [child for _, child in children]):
         raise ValueError("workspace binding mismatch")
     return children
+
+
+def configure_summaries(db, app, pin):
+    composition = app["composition"]
+    if "countProviders" not in composition:
+        return
+    db.execute("""CREATE TABLE IF NOT EXISTS count_sources(
+        app TEXT, pin TEXT, measure TEXT, revision TEXT, PRIMARY KEY(app,pin,measure))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS count_summary(
+        name TEXT, app TEXT, measure TEXT, pin TEXT, revision TEXT, version INTEGER, point TEXT, total INTEGER,
+        PRIMARY KEY(name,app,measure))""")
+    sources = {m["id"]: m["target"] for m in composition["members"]}
+    db.executemany(
+        "INSERT OR IGNORE INTO count_sources VALUES(?,?,?,?)",
+        [
+            (sources[b["source"]], pin, b["measure"], composition["dataRevision"])
+            for b in composition["bindings"]
+            if b["type"] == "integer"
+        ],
+    )
 
 
 def admit(root, image, pin, ids, users, *, capabilities=()):
@@ -226,6 +251,7 @@ def admit(root, image, pin, ids, users, *, capabilities=()):
                             "INSERT INTO grants VALUES(?,?,'document')",
                             [(u, child["id"]) for u in users],
                         )
+                    configure_summaries(db,app,pin)
             dest = root / (pin + ".ozro")
             if not dest.exists():
                 os.link(staged, dest)
@@ -628,6 +654,16 @@ class Handler(BaseHTTPRequestHandler):
                             workspace["workspace"]["documentSlot"] = "primary"
                         snapshots = {}
                         readings = []
+                        prefer_summary = composition.get("countProviders") == [
+                            "summary",
+                            "collection",
+                        ]
+                        available = (
+                            prefer_summary
+                            and self.db.execute(
+                                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='count_summary'"
+                            ).fetchone()
+                        )
                         for binding in bindings:
                             src = binding["source"]
                             if (
@@ -635,6 +671,36 @@ class Handler(BaseHTTPRequestHandler):
                                 or src not in visible
                             ):
                                 continue
+                            count = prefer_summary and binding["type"] == "integer"
+                            if count and available:
+                                row = self.db.execute(
+                                    """SELECT c.version,c.total FROM count_summary c
+                                    JOIN state s ON s.name=c.name AND s.app=c.app AND s.version=c.version
+                                    WHERE c.name=? AND c.app=? AND c.measure=? AND c.pin=? AND c.revision=?
+                                    AND c.point=(SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1)""",
+                                    (
+                                        self.user,
+                                        sources[src],
+                                        binding["measure"],
+                                        self.pin,
+                                        delivery_intent.DATA_REVISION,
+                                        encode([self.user, sources[src]]).decode(),
+                                    ),
+                                ).fetchone()
+                                if row:
+                                    readings.append(
+                                        dict(
+                                            id=binding["id"],
+                                            label=binding["label"],
+                                            source=src,
+                                            version=row[0],
+                                            value=row[1],
+                                            type="integer",
+                                            measure=binding["measure"],
+                                            provider="summary",
+                                        )
+                                    )
+                                    continue
                             if src not in snapshots:
                                 version, raw = self.db.execute(
                                     "SELECT version,value FROM state WHERE name=? AND app=?",
@@ -650,6 +716,7 @@ class Handler(BaseHTTPRequestHandler):
                                     id=binding["id"],
                                     label=binding["label"],
                                     source=src,
+                                    **({"provider": "collection"} if count else {}),
                                     version=version,
                                     value=delivery_intent.workspace_snapshot(
                                         collection, binding, version
@@ -1029,6 +1096,32 @@ class Handler(BaseHTTPRequestHandler):
             )
             version += 1
             current = value
+            if (
+                kind == "document"
+                and self.db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='count_sources'"
+                ).fetchone()
+            ):
+                for (measure,) in self.db.execute(
+                    "SELECT measure FROM count_sources WHERE app=? AND pin=? AND revision=?",
+                    (name, self.pin, delivery_intent.DATA_REVISION),
+                ):
+                    total = delivery_intent.workspace_snapshot(
+                        office, dict(type="integer", measure=measure), version
+                    )
+                    self.db.execute(
+                        "INSERT OR REPLACE INTO count_summary VALUES(?,?,?,?,?,?,?,?)",
+                        (
+                            self.user,
+                            name,
+                            measure,
+                            self.pin,
+                            delivery_intent.DATA_REVISION,
+                            version,
+                            point,
+                            total,
+                        ),
+                    )
             self.db.execute(
                 "INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
                 (self.user, name, version, value),

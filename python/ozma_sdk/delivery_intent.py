@@ -146,7 +146,7 @@ def compose_workspace(source):
     import re
 
     if (
-        set(source) - {"bindings", "refreshMs", "dataContract"}
+        set(source) - {"bindings", "refreshMs", "dataContract", "countProviders"}
         != {"schema", "id", "title", "surfaces"}
         or source["schema"] != COMPOSITION
         or not isinstance(source["surfaces"], list)
@@ -254,6 +254,14 @@ def compose_workspace(source):
                     raise ValueError("unsupported collection measure")
             seen.add(b["id"])
         parent["composition"]["bindings"] = bindings
+    if "countProviders" in source:
+        if (
+            "dataContract" not in source
+            or source["countProviders"] != ["summary", "collection"]
+            or not any(b["type"] == "integer" for b in bindings)
+        ):
+            raise ValueError("unsupported count provider order")
+        parent["composition"]["countProviders"] = source["countProviders"]
     if "refreshMs" in source:
         interval = source["refreshMs"]
         if (

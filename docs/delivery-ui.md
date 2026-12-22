@@ -97,6 +97,40 @@ Existing workspaces without `dataContract` retain their original measurements.
 This local profile covers committed document collections only. It does not
 implement external OzmaDS provider discovery or substitution.
 
+### Choose how the host supplies counts
+
+Project Workspace opts into two local providers in preference order:
+
+```json
+{
+  "dataContract": "org.ozma.data.workspace/1",
+  "countProviders": ["summary", "collection"]
+}
+```
+
+These fields go alongside `bindings` and `surfaces`. The compiler requires
+at least one integer measure for this option. Omit `countProviders` to keep
+computing directly from saved collections. No other order is supported.
+
+At admission, the host registers the requested measures for each source.
+On each successful source save, Python and Rust compute those measures from
+the validated document collection and store one row per principal, source and
+measure in the same SQLite transaction as state, the ledger point and queue
+message. This adds work on save and avoids loading the document JSON for
+subsequent count reads. The summary contains a count or null and identity
+metadata. It does not contain document names or content.
+
+After checking grants, the resolver accepts a summary only for the current
+principal, source, measure, package pin, data contract revision, state version
+and latest scoped OzmaDelta point. A missing or stale summary selects the
+collection provider. Existing collections therefore work immediately and
+acquire summaries on their next save. Reads do not populate summaries.
+An unavailable count remains null. Revocation blocks access through either
+provider. With this option enabled, integer readings report `provider` as
+`summary` or `collection`. The cursor tracks source changes, so switching
+between equivalent providers alone does not invalidate the displayed value.
+Literal spreadsheet readings always come from the collection.
+
 ### Show counts from another surface
 
 Declare a read-only `integer` binding with a `measure` in the workspace's

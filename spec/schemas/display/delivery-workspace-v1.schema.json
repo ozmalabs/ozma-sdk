@@ -5,11 +5,12 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "id", "title", "surfaces"],
-  "dependentRequired": {"refreshMs":["bindings"],"dataContract":["bindings"]},
+  "dependentRequired": {"refreshMs":["bindings"],"dataContract":["bindings"],"countProviders":["dataContract"]},
   "if":{"properties":{"bindings":{"contains":{"required":["measure"],"properties":{"measure":{"const":"object-count"}}}}},"required":["bindings"]},
   "then":{"required":["dataContract"]},
   "properties": {
     "dataContract":{"const":"org.ozma.data.workspace/1"},
+    "countProviders":{"const":["summary","collection"]},
     "refreshMs": {"type":"integer","minimum":5000,"maximum":300000},
     "schema": {"const":"org.ozma.workspace/1"},
     "id": {"type":"string", "pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},

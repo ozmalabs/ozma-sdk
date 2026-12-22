@@ -117,10 +117,13 @@ def test_workspace_provider_revision():
 
     parent, _ = compose_workspace(PROJECT)
     assert parent["composition"]["dataRevision"] == DATA_REVISION
-    legacy = {k: v for k, v in PROJECT.items() if k != "dataContract"}
+    legacy = {
+        k: v for k, v in PROJECT.items() if k not in ("dataContract", "countProviders")
+    }
     objects = PROJECT["bindings"][-1]
     for invalid in (
         legacy,
+        dict(PROJECT, countProviders=["unknown", "collection"]),
         dict(PROJECT, dataContract="org.ozma.data.workspace/2"),
         dict(PROJECT, bindings=[dict(objects, source="budget")]),
         dict(PROJECT, bindings=[dict(objects, field="private")]),
@@ -164,6 +167,103 @@ def test_canvas_provider(tmp_path, native):
                 current
             )
             assert call(host, path + current["cursor"], "alice", expected=204) == b""
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_summary_interop_and_fallback(tmp_path, native):
+    root = tmp_path / "host"
+    init(root, 10)
+    image = tmp_path / "work.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    admit(
+        root,
+        image,
+        pin,
+        ["project"],
+        ["alice", "bob"],
+        capabilities=["workspace", "document"],
+    )
+    path = "/plan?app=project&surface=overview&view=readings"
+
+    def read(host, user="alice"):
+        return call(host, path, user)["readings"][1]
+
+    with serve(root, native) as host:
+        assert read(host)["provider"] == "collection"
+        source = call(host, "/plan?app=project&surface=briefing", "alice")
+        state = "/state/" + source["app"]["id"]
+        payload = dict(
+            principal="alice",
+            revision=source["revision"],
+            version=0,
+            value=json.dumps({"files": [dict(name="Deck", data={"slides": [{}, {}]})]}),
+        )
+        call(host, state, "alice", "PUT", payload)
+        call(host, state, "alice", "PUT", payload, 409)
+        assert read(host)["provider"] == "summary"
+    with serve(root, not native) as host:
+        current = read(host)
+        assert current["value"] == 2 and current["provider"] == "summary"
+        assert read(host, "bob")["value"] == 0
+        with sqlite3.connect(root / "host.sqlite") as db:
+            db.execute(
+                "DELETE FROM grants WHERE name=? AND app=?",
+                ("alice", source["app"]["id"]),
+            )
+        assert [r["source"] for r in call(host, path, "alice")["readings"]] == [
+            "budget"
+        ]
+        with sqlite3.connect(root / "host.sqlite") as db:
+            db.execute(
+                "INSERT INTO grants VALUES(?,?,?)",
+                ("alice", source["app"]["id"], "document"),
+            )
+        for column in ("version", "point", "revision", "pin"):
+            with sqlite3.connect(root / "host.sqlite") as db:
+                old = db.execute("SELECT " + column + " FROM count_summary").fetchone()[
+                    0
+                ]
+                db.execute(
+                    "UPDATE count_summary SET " + column + "=?, total=999", ("stale",)
+                )
+            assert read(host) == dict(current, provider="collection")
+            with sqlite3.connect(root / "host.sqlite") as db:
+                db.execute("UPDATE count_summary SET " + column + "=?, total=2", (old,))
+        with sqlite3.connect(root / "host.sqlite") as db:
+            db.execute("DELETE FROM count_summary")
+        assert read(host) == dict(current, provider="collection")
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_collection_only_workspace(tmp_path, native):
+    root = tmp_path / "host"
+    init(root, 10)
+    image = tmp_path / "work.ozro"
+    source = {k: v for k, v in PROJECT.items() if k != "countProviders"}
+    pin = bundle(image, [source])["pin"]
+    admit(
+        root, image, pin, ["project"], ["alice"], capabilities=["workspace", "document"]
+    )
+    with serve(root, native) as host:
+        app = call(host, "/plan?app=project&surface=briefing", "alice")
+        call(
+            host,
+            "/state/" + app["app"]["id"],
+            "alice",
+            "PUT",
+            dict(
+                principal="alice",
+                revision=app["revision"],
+                version=0,
+                value='{"files":[]}',
+            ),
+        )
+        reading = call(host, "/plan?app=project", "alice")["readings"][1]
+        assert reading["value"] == 0 and "provider" not in reading
+    with sqlite3.connect(root / "host.sqlite") as db:
+        assert not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name LIKE 'count_%'"
+        ).fetchone()
 
 
 def test_reading_cursor_survives_host_switch(tmp_path):
