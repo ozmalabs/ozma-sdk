@@ -1,5 +1,22 @@
 # Application intent SDK bugs
 
+## Inference model setup and selection — Python binding
+
+Graph-only inference v1 forbids calls. Hosts previously repeated profile
+validation and model selection. `ozma_sdk.inference_routing` resolves
+identifiers without calling providers. No configuration means no named
+route. Missing, conflicting or stale routes fail before any external effect.
+Hosts supply trusted configuration, check admission and cancellation and own
+transport and credentials. This is a Python API, not a service grant.
+
+`profiles(bytes)` accepts `org.ozma.inference-profiles/1` with `profiles`
+containing `id`, `label`, `model` rows. A null model delegates to host defaults.
+`setup(default=..., roles=..., routes=...)` produces a revision-bound
+`org.ozma.inference-routes/1` snapshot. `resolve(snapshot, role, revision=...,
+route=..., available=...)` validates pins and optional model inventory. Roles
+are planner, reviewer and worker. A named route cannot override a role pin.
+See `conformance/suites/python/test_inference_routing.py`.
+
 ## INTENT-006 — Remote provider discovery and change subscriptions — partially resolved
 
 Workspace `countPolicy` resolves bounded local providers and supports a separate
