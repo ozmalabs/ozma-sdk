@@ -199,10 +199,11 @@ a background loop or automatically replace a local UI binding.
 ### Route a workspace reading to another owner
 
 The Python and native Rust delivery hosts accept the same operator-owned
-[routes file](../spec/schemas/display/workspace-routes-v1.schema.json). Both
-hosts must admit the same workspace package. Issue a delegated credential on
-the remote owner as described below. Put it in a private regular file outside
-the application package. Example `routes.json` (replace the pin and origin):
+[routes file](../spec/schemas/display/workspace-routes-v1.schema.json). All
+hosts must admit the same workspace package. Issue a delegated credential for
+each binding on its owner as described below. Put each token in a private
+regular file outside the application package. Example `routes.json` (replace
+the pins and origins):
 
 ```json
 {
@@ -210,7 +211,12 @@ the application package. Example `routes.json` (replace the pin and origin):
   "routes":[{
     "principal":"alice", "workspace":"project", "surface":"overview",
     "binding":"slides", "pin":"REPLACE_WITH_ADMITTED_PIN",
-    "origin":"https://owner.example.org", "tokenFile":"slides.token",
+    "origin":"https://briefing.example.org", "tokenFile":"slides.token",
+    "maxBytes":8192
+  },{
+    "principal":"alice", "workspace":"project", "surface":"overview",
+    "binding":"budget-total", "pin":"REPLACE_WITH_ADMITTED_PIN",
+    "origin":"https://finance.example.org", "tokenFile":"budget.token",
     "maxBytes":8192
   }]
 }
@@ -232,8 +238,14 @@ on the next check. It never substitutes a local value. If local access is
 withdrawn, the binding is omitted. A delegated request cannot forward the
 remote reading to another host. Local grants are rechecked after network I/O.
 
-The host permits up to 64 configured targets, one remote binding per principal
-and target surface, and two concurrent outbound lookups. Python uses a
+The host permits up to 64 routes and two remote bindings per principal,
+workspace and target surface. It rejects duplicate binding IDs within that
+group. The two lookups run concurrently with a host-wide limit of two outbound
+lookups. Each has its own authorization, response limit and cursor. Readings
+follow package order regardless of route order. A scoped read requests only
+its binding. If one owner fails, other readings remain independently usable.
+The combined cursor can return HTTP 204 only when every requested remote
+lookup succeeds and nothing changed. Python uses a
 two-second socket timeout. Rust uses a 1.5-second deadline per outbound request,
 disables proxies and redirects, and verifies HTTPS using rustls and WebPKI
 roots. The first lookup requests an offer followed by a scoped reading.

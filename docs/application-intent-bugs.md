@@ -18,8 +18,10 @@ to one binding, grant withdrawal and explicit revocation on both owners.
 `test_routed_workspace` and `check_delivery_intent.py` cover an operator-selected
 remote reading in Python delivery plans, Chromium, GTK/WebKit and GTK labels.
 Rust and Python can each act as owner or consumer. The paired presentation
-test runs two independent native servers. Multiple remote readings per target,
-remote wakeups through the consumer and cross-package equivalence remain open.
+test runs a native consumer with two independent native owners for one target.
+`test_independent_routes_on_one_target` checks mixed Python and Rust owners,
+partial revocation and subsequent updates. More than two remote bindings per
+target, remote wakeups through the consumer and cross-package equivalence remain open.
 The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify
 authority and cost, cancel subscriptions and resume from a scoped cursor after

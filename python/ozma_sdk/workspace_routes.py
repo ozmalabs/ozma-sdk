@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .workspace_peer import WorkspacePeer
@@ -38,8 +39,11 @@ class ReadingRoutes:
             }:
                 raise ValueError("invalid reading route")
             key = (route["principal"], route["workspace"], route["surface"])
-            if key in self.routes:
-                raise ValueError("only one remote binding per target")
+            group = self.routes.setdefault(key, {})
+            if route["binding"] in group or len(group) >= 2:
+                raise ValueError(
+                    "duplicate route or more than two remote bindings per target"
+                )
             secret = config.parent / Path(route["tokenFile"])
             with os.fdopen(
                 os.open(secret, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "r"
@@ -66,10 +70,20 @@ class ReadingRoutes:
             )
             if peer.pin != route["pin"]:
                 raise ValueError("route package mismatch")
-            self.routes[key] = (peer, threading.Lock())
+            group[peer.binding] = (peer, threading.Lock())
 
-    def fetch(self, key, pin):
-        peer, lock = self.routes[key]
+    def fetch(self, key, pin, bindings):
+        group = self.routes[key]
+        if len(bindings) == 1:
+            return {bindings[0]: self._read(group[bindings[0]], pin)}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = {
+                name: pool.submit(self._read, group[name], pin) for name in bindings
+            }
+            return {name: future.result() for name, future in pending.items()}
+
+    def _read(self, route, pin):
+        peer, lock = route
         if not self.slots.acquire(blocking=False):
             return None
         try:
@@ -93,5 +107,6 @@ class ReadingRoutes:
             self.slots.release()
 
     def close(self):
-        for peer, _ in self.routes.values():
-            peer.close()
+        for group in self.routes.values():
+            for peer, _ in group.values():
+                peer.close()

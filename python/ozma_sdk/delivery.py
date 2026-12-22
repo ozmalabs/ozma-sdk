@@ -707,13 +707,12 @@ class Handler(BaseHTTPRequestHandler):
                         query = parse_qs(url.query, keep_blank_values=True)
                         route_key = (self.user, name, selected["id"])
                         routes = self.server.reading_routes
-                        route = routes.routes.get(route_key)
-                        remote_id = route[0].binding if route else None
+                        group = routes.routes.get(route_key, {})
                         # A delegated client cannot forward another owner's data.
-                        if route and self.headers.get("Authorization", "").startswith(
+                        if group and self.headers.get("Authorization", "").startswith(
                             "Bearer "
                         ):
-                            if query.get("binding") == [remote_id]:
+                            if query.get("binding", [None])[0] in group:
                                 raise Denied(403)
                         if any(
                             len(query.get(k, [])) > 1
@@ -774,17 +773,14 @@ class Handler(BaseHTTPRequestHandler):
                             if not bindings:
                                 raise Denied(403)
                         cursor = None
-                        routed = next(
-                            (
-                                b
-                                for b in bindings
-                                if b["id"] == remote_id
-                                and selected["id"] in b["targets"]
-                                and b["source"] in visible
-                            ),
-                            None,
-                        )
-                        remote = None
+                        routed = [
+                            b["id"]
+                            for b in bindings
+                            if b["id"] in group
+                            and selected["id"] in b["targets"]
+                            and b["source"] in visible
+                        ]
+                        results = {}
                         if routed:
                             if self.remote_result is None:
                                 # Release the local snapshot before network I/O. Repeat
@@ -793,12 +789,12 @@ class Handler(BaseHTTPRequestHandler):
                                 self.remote_result = (
                                     route_key,
                                     self.pin,
-                                    routes.fetch(route_key, self.pin),
+                                    routes.fetch(route_key, self.pin, routed),
                                 )
                                 return self.dispatch()
                             if self.remote_result[:2] != (route_key, self.pin):
                                 raise Denied(409)
-                            remote = self.remote_result[2]
+                            results = self.remote_result[2]
                         if query.get("view") == ["readings"] and "since" in query:
                             # The same read transaction covers grants, ledger heads and values.
                             heads = {}
@@ -844,13 +840,14 @@ class Handler(BaseHTTPRequestHandler):
                                 identity.append(published)
                             if requested is not None:
                                 identity.append(requested)
-                            if routed:
+                            for remote_id in routed:
+                                remote = results.get(remote_id)
                                 identity.append(
                                     ["remote", remote_id, remote[1] if remote else None]
                                 )
                             cursor = hashlib.sha256(encode(identity)).hexdigest()
-                            if query["since"] == [cursor] and not (
-                                routed and not remote
+                            if query["since"] == [cursor] and all(
+                                results.get(k) for k in routed
                             ):
                                 self.db.commit()
                                 return self.reply(204, b"", "application/octet-stream")
@@ -875,7 +872,9 @@ class Handler(BaseHTTPRequestHandler):
                                 or src not in visible
                             ):
                                 continue
-                            if binding["id"] == remote_id:
+                            if binding["id"] in group:
+                                remote_id = binding["id"]
+                                remote = results.get(remote_id)
                                 readings.append(
                                     dict(
                                         id=remote_id,

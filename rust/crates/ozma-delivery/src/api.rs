@@ -223,10 +223,8 @@ pub fn dispatch(
                 .collect();
             let requested =
                 param("binding").filter(|_| matches!(param("view"), Some("readings" | "offers")));
-            let route = crate::routes::find(user, appid, id);
-            if observation.delegation.is_some()
-                && route.is_some_and(|r| r.binding().as_str() == requested)
-            {
+            let route = |key| crate::routes::find(user, appid, id, key);
+            if observation.delegation.is_some() && requested.and_then(route).is_some() {
                 return Err(403);
             }
             if ["binding", "view", "since"].iter().any(|key| {
@@ -263,32 +261,31 @@ pub fn dispatch(
                     return Err(403);
                 }
             }
-            let routed = route.filter(|r| {
-                bindings.iter().any(|b| {
-                    b["id"] == *r.binding()
-                        && b["source"]
-                            .as_str()
-                            .is_some_and(|src| authorized.contains_key(src))
+            let routed: Vec<_> = bindings
+                .iter()
+                .filter(|b| {
+                    b["source"]
+                        .as_str()
+                        .is_some_and(|src| authorized.contains_key(src))
                         && b["targets"]
                             .as_array()
                             .is_some_and(|ts| ts.iter().any(|t| t == id))
                 })
-            });
-            if let Some(route) = routed {
-                if observation.remote.is_none() {
-                    drop(db);
-                    let result = route.fetch(&pin);
-                    observation.remote = Some((pin, id.to_owned(), result));
-                    return dispatch(
-                        connection,
-                        root,
-                        user,
-                        method,
-                        request_target,
-                        observation,
-                        body,
-                    );
-                }
+                .filter_map(|b| route(b["id"].as_str()?))
+                .collect();
+            if !routed.is_empty() && observation.remote.is_none() {
+                drop(db);
+                let result = crate::routes::fetch(&routed, &pin).ok_or(502u16)?;
+                observation.remote = Some((pin, id.to_owned(), result));
+                return dispatch(
+                    connection,
+                    root,
+                    user,
+                    method,
+                    request_target,
+                    observation,
+                    body,
+                );
             }
             if observation
                 .remote
@@ -297,7 +294,7 @@ pub fn dispatch(
             {
                 return Err(409);
             }
-            let remote = routed.zip(observation.remote.as_ref().map(|(_, _, v)| v));
+            let remote = |key: &str| observation.remote.as_ref().and_then(|(_, _, v)| v.get(key));
             if composition["bindings"].is_array() {
                 if bindings.len() > 16 {
                     return Err(502);
@@ -320,7 +317,7 @@ pub fn dispatch(
                         let scope = json!([user, source_id]).to_string();
                         let head=db.query_row("SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",[scope],|r|r.get(0)).optional().map_err(|_|503u16)?;
                         heads.push((source, head));
-                        if remote.is_none()
+                        if routed.is_empty()
                             && composition["watchReadings"] == "prefer-owner"
                             && param("watch") == Some("1")
                         {
@@ -358,7 +355,11 @@ pub fn dispatch(
                     if let Some(key) = requested {
                         identity.as_array_mut().ok_or(502u16)?.push(json!(key));
                     }
-                    if let Some((route, result)) = remote {
+                    let mut complete = true;
+                    for route in &routed {
+                        let result =
+                            remote(route.binding().as_str().ok_or(502u16)?).ok_or(409u16)?;
+                        complete &= result["cursor"].is_string();
                         identity.as_array_mut().ok_or(502u16)?.push(json!([
                             "remote",
                             route.binding(),
@@ -366,7 +367,7 @@ pub fn dispatch(
                         ]));
                     }
                     let current = format!("{:x}", Sha256::digest(identity.to_string().as_bytes()));
-                    if since == current && remote.is_none_or(|(_, v)| v["cursor"].is_string()) {
+                    if since == current && complete {
                         return Ok(response(204, "application/octet-stream", vec![], vec![]));
                     }
                     cursor = Some(current);
@@ -394,7 +395,9 @@ pub fn dispatch(
                     if b["access"] != "read" {
                         return Err(502);
                     }
-                    if let Some((_, result)) = remote.filter(|(r, _)| b["id"] == *r.binding()) {
+                    let key = b["id"].as_str().ok_or(502u16)?;
+                    if route(key).is_some() {
+                        let result = remote(key).ok_or(409u16)?;
                         readings.push(json!({"id":b["id"],"label":b["label"],"source":source,"type":b["type"],"measure":b["measure"],"provider":"remote","value":result["value"],"version":result["version"]}));
                         continue;
                     }

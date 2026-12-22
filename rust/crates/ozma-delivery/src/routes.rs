@@ -23,11 +23,12 @@ pub struct Route {
     last: Mutex<Option<Value>>,
 }
 
-pub fn find(user: &str, app: &str, surface: &str) -> Option<&'static Route> {
+pub fn find(user: &str, app: &str, surface: &str, binding: &str) -> Option<&'static Route> {
     ROUTES.get()?.iter().find(|r| {
         r.config["principal"] == user
             && r.config["workspace"] == app
             && r.config["surface"] == surface
+            && r.binding() == binding
     })
 }
 
@@ -61,10 +62,20 @@ pub fn load(path: &Path, root: &Path, db: &Connection) -> Option<()> {
                 )
             || !(uri.scheme_str()? == "https"
                 || (uri.scheme_str()? == "http" && matches!(uri.host()?, "127.0.0.1" | "[::1]")))
+            || routes
+                .iter()
+                .filter(|r| {
+                    r.config["principal"] == user
+                        && r.config["workspace"] == app
+                        && r.config["surface"] == id
+                })
+                .count()
+                >= 2
             || routes.iter().any(|r| {
                 r.config["principal"] == user
                     && r.config["workspace"] == app
                     && r.config["surface"] == id
+                    && r.binding() == key
             })
         {
             return None;
@@ -128,6 +139,29 @@ pub fn load(path: &Path, root: &Path, db: &Connection) -> Option<()> {
         });
     }
     ROUTES.set(routes).ok()
+}
+
+pub fn fetch(routes: &[&Route], pin: &str) -> Option<Value> {
+    let [first, rest @ ..] = routes else {
+        return None;
+    };
+    if rest.len() > 1 {
+        return None;
+    }
+    let mut results = json!({});
+    std::thread::scope(|scope| {
+        let other = rest
+            .first()
+            .map(|r| std::thread::Builder::new().spawn_scoped(scope, move || r.fetch(pin)));
+        results[first.binding().as_str()?] = first.fetch(pin);
+        if let Some(task) = other {
+            results[rest[0].binding().as_str()?] = task
+                .ok()
+                .and_then(|t| t.join().ok())
+                .unwrap_or_else(|| json!({"value":null,"version":0}));
+        }
+        Some(results)
+    })
 }
 
 impl Route {

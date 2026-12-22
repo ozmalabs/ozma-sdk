@@ -5,7 +5,8 @@
   "$defs":{"id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"}},
   "properties":{
     "schema":{"const":"org.ozma.workspace-routes/1"},
-    "routes":{"type":"array","minItems":1,"maxItems":64,"items":{
+    "routes":{"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,
+      "description":"At most two distinct bindings per principal, workspace and target surface; enforced by both hosts.","items":{
       "type":"object","additionalProperties":false,
       "required":["principal","workspace","surface","binding","origin","tokenFile","maxBytes","pin"],
       "properties":{

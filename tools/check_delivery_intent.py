@@ -614,7 +614,7 @@ def check(root, url, peer_url, out):
         b.close()
 
 
-def check_routing(owner, origin, out):
+def check_routing(owner, origin, budget, budget_url, out):
     from ozma_sdk.workspace_access import issue, revoke
     from ozma_sdk.document_workspace import linked_values
 
@@ -634,6 +634,47 @@ def check_routing(owner, origin, out):
     secret = consumer / "slides.token"
     secret.touch(mode=0o600)
     secret.write_text(token)
+    _, budget_token = issue(budget, "alice", "project", "overview", "budget-total", 120)
+    budget_secret = consumer / "budget.token"
+    budget_secret.touch(mode=0o600)
+    budget_secret.write_text(budget_token)
+    budget_password = json.loads((budget / "accounts.json").read_text())["alice"]
+    headers = {
+        "Authorization": "Basic "
+        + base64.b64encode(("alice:" + budget_password).encode()).decode(),
+        "Content-Type": "application/json",
+        "X-Ozma-Action": "1",
+    }
+
+    def budget_request(method, path, body=None):
+        conn = http.client.HTTPConnection(
+            "127.0.0.1", urlsplit(budget_url).port, timeout=5
+        )
+        try:
+            conn.request(method, path, json.dumps(body) if body else None, headers)
+            response = conn.getresponse()
+            assert response.status == 200
+            return json.loads(response.read())
+        finally:
+            conn.close()
+
+    source = budget_request("GET", "/plan?app=project&surface=budget")
+    budget_request(
+        "PUT",
+        "/state/" + source["app"]["id"],
+        dict(
+            principal="alice",
+            revision=source["revision"],
+            version=0,
+            value=json.dumps(
+                {
+                    "files": [
+                        dict(name="Budget", slot="primary", data={"cells": [["7300"]]})
+                    ]
+                }
+            ),
+        ),
+    )
     config = consumer / "routes.json"
     config.write_text(
         json.dumps(
@@ -644,12 +685,22 @@ def check_routing(owner, origin, out):
                         principal="alice",
                         workspace="project",
                         surface="overview",
+                        binding="budget-total",
+                        origin=budget_url.rstrip("/"),
+                        tokenFile=budget_secret.name,
+                        maxBytes=8192,
+                        pin=pin,
+                    ),
+                    dict(
+                        principal="alice",
+                        workspace="project",
+                        surface="overview",
                         binding="slides",
                         origin=origin.rstrip("/"),
                         tokenFile=secret.name,
                         maxBytes=8192,
                         pin=pin,
-                    )
+                    ),
                 ],
             )
         )
@@ -684,9 +735,7 @@ def check_routing(owner, origin, out):
                 page.locator("aside.oz-sidebar").get_by_text(
                     "Project Workspace"
                 ).click()
-                expect(page.locator(".oz-readings dd")).to_have_text(
-                    ["Unavailable", "2"]
-                )
+                expect(page.locator(".oz-readings dd")).to_have_text(["7300", "2"])
                 expect(page.locator(".oz-readings small").last).to_have_text(
                     "Remote · v1"
                 )
@@ -695,6 +744,9 @@ def check_routing(owner, origin, out):
                 )
                 assert (
                     token not in json.dumps(plan)
+                    and budget_token not in json.dumps(plan)
+                    and linked_values(plan).get_first_child().get_text()
+                    == "Budget · A1: 7300 · Remote · v1"
                     and linked_values(plan).get_last_child().get_text()
                     == "Briefing slides: 2 · Remote · v1"
                 )
@@ -706,7 +758,7 @@ def check_routing(owner, origin, out):
                         (
                             "remote",
                             "Project Workspace",
-                            "document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
+                            "document.querySelector('.oz-readings dd')?.textContent==='7300' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
                             [],
                         )
                     ],
@@ -716,6 +768,7 @@ def check_routing(owner, origin, out):
                 expect(page.locator(".oz-readings dd").last).to_have_text(
                     "Unavailable", timeout=16000
                 )
+                expect(page.locator(".oz-readings dd").first).to_have_text("7300")
                 browser.close()
         finally:
             host.terminate()
@@ -729,9 +782,9 @@ if __name__ == "__main__":
         root = Path(tmp) / "host"
         fixture(root)
 
-        def server():
+        def server(directory=root):
             return subprocess.Popen(
-                [os.environ["OZMA_NATIVE_DELIVERY"], root, "0"],
+                [os.environ["OZMA_NATIVE_DELIVERY"], directory, "0"],
                 stdout=subprocess.PIPE,
                 text=True,
             )
@@ -745,7 +798,33 @@ if __name__ == "__main__":
                     json.loads(peer.stdout.readline())["url"],
                     args.output,
                 )
-                check_routing(root, origin, args.output)
+                budget = Path(tmp) / "budget"
+                init(budget, 10)
+                with sqlite3.connect(root / "host.sqlite") as db:
+                    pin = db.execute(
+                        "SELECT pin FROM apps WHERE id='project'"
+                    ).fetchone()[0]
+                admit(
+                    budget,
+                    root / (pin + ".ozro"),
+                    pin,
+                    ["project"],
+                    ["alice"],
+                    capabilities=["workspace", "document"],
+                )
+                with Host(budget, 0):
+                    pass
+                with server(budget) as budget_host:
+                    try:
+                        check_routing(
+                            root,
+                            origin,
+                            budget,
+                            json.loads(budget_host.stdout.readline())["url"],
+                            args.output,
+                        )
+                    finally:
+                        budget_host.terminate()
             finally:
                 peer.terminate()
                 proc.terminate()

@@ -778,6 +778,91 @@ def test_routed_workspace(tmp_path, native, native_consumer):
             assert call(consumer, path, "alice")["readings"][1]["value"] == 1
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_independent_routes_on_one_target(tmp_path, native):
+    from ozma_sdk.workspace_access import issue, revoke
+
+    local, finance, design = [tmp_path / n for n in ("local", "finance", "design")]
+    image = tmp_path / "shared.ozro"
+    pin = bundle(image, [PROJECT])["pin"]
+    for root in [local, finance, design]:
+        init(root, 10)
+        admit(
+            root,
+            image,
+            pin,
+            ["project"],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+
+    def route(root, host, binding):
+        handle, token = issue(root, "alice", "project", "overview", binding, 300)
+        secret = tmp_path / (binding + ".token")
+        secret.touch(mode=0o600)
+        secret.write_text(token)
+        return handle, dict(
+            principal="alice",
+            workspace="project",
+            surface="overview",
+            binding=binding,
+            origin=f"http://127.0.0.1:{host.server_port}",
+            tokenFile=secret.name,
+            maxBytes=8192,
+            pin=pin,
+        )
+
+    def write(host, surface, data, version=0):
+        source = call(host, "/plan?app=project&surface=" + surface, "alice")
+        call(
+            host,
+            "/state/" + source["app"]["id"],
+            "alice",
+            "PUT",
+            dict(
+                principal="alice",
+                revision=source["revision"],
+                version=version,
+                value=json.dumps(
+                    {"files": [dict(name="private", slot="primary", data=data)]}
+                ),
+            ),
+        )
+
+    with serve(finance, False) as a, serve(design, True) as b:
+        handle, money = route(finance, a, "budget-total")
+        _, deck = route(design, b, "slides")
+        write(a, "budget", {"cells": [["34"]]})
+        write(b, "briefing", {"slides": [{}, {}]})
+        config = tmp_path / "routes.json"
+        config.write_text(
+            json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=[deck, money]))
+        )
+        with serve(local, native, workspace_routes=config) as consumer:
+            path = "/plan?app=project&surface=overview&view=readings&since="
+
+            def read(cursor, expected):
+                result = call(consumer, path + cursor, "alice")
+                assert [r["value"] for r in result["readings"]] == expected
+                assert all(r["provider"] == "remote" for r in result["readings"])
+                return result["cursor"]
+
+            cursor = read("initial", ["34", 2])
+            assert call(consumer, path + cursor, "alice", expected=204) == b""
+            write(a, "budget", {"cells": [["91"]]}, 1)
+            cursor = read(cursor, ["91", 2])
+            assert revoke(finance, handle)
+            cursor = read(cursor, [None, 2])
+            write(b, "briefing", {"slides": [{}]}, 1)
+            read(cursor, [None, 1])
+            with sqlite3.connect(local / "host.sqlite") as db:
+                db.execute(
+                    "DELETE FROM grants WHERE name='alice' AND app IN (SELECT id FROM apps WHERE resource='surface:project:budget')"
+                )
+            result = call(consumer, path + "initial", "alice")
+            assert [r["id"] for r in result["readings"]] == ["slides"]
+
+
 def test_owner_watch_capacity_and_revocation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     import base64
