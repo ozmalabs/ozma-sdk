@@ -627,6 +627,46 @@ The owner retains up to eight incidents here, including unacknowledged ones;
 older records are evicted. Only the latest can be acknowledged. Delegated
 readers see the condition alone. Keep the input and condition local.
 
+### Register maintenance requests on opening
+
+Bundle and admit [Freezer Maintenance](../examples/delivery/temperature-maintenance.json)
+as `freezer-maintenance`. Its `excursion` binding adds this `response` inside
+`incident`:
+
+```json
+{
+  "schema": "org.ozma.incident-response/1",
+  "on": "open",
+  "operation": "request-maintenance",
+  "provider": "local-register"
+}
+```
+
+Grant permission **before** publishing the readings that will open an incident:
+
+```sh
+python -m ozma_sdk.incidents grant-response "$ROOT" --principal alice --workspace freezer-maintenance --binding excursion
+```
+
+Use a publisher credential for `overview` / `air`. Three readings of −15.00
+at ages 45, 25 and 5 seconds on a fresh installation should display
+**Maintenance request 3 recorded locally**. Without the separate grant, the
+same observations open incident 3 and show **Maintenance request withheld**.
+A grant issued later applies only to future openings. Acknowledgement permission
+is independent. Inspect retained requests or withdraw permission with:
+
+```sh
+python -m ozma_sdk.incidents requests "$ROOT" --principal alice --workspace freezer-maintenance --binding excursion
+python -m ozma_sdk.incidents revoke-response "$ROOT" --principal alice --workspace freezer-maintenance --binding excursion
+```
+
+The operator command reads the local installation and lists requests newest
+first for the current authorized pin. Withheld decisions are excluded. A
+request survives recovery until incident eviction (eight incidents here,
+including withheld openings). No technician is contacted and no equipment
+command is sent. Use a separate archival system if permanent evidence is
+required. Do not use this bounded register as a work queue.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer

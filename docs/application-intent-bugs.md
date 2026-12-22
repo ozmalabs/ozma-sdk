@@ -55,8 +55,10 @@ and counts out-of-range observations. Freezer Watch and
 `test_sustained_conditions.py` cover sampled same-side excursions, while
 `test_remote_condition_count` checks scoped boolean results across hosts.
 Freezer Incidents and `test_incidents.py` cover durable incident state and
-explicit acknowledgement for local publications. Timer-driven incidents,
-governed responses, raw history queries and trends remain open.
+explicit acknowledgement for local publications. Freezer Maintenance and
+`test_incident_response.py` cover one explicitly granted local maintenance
+request per opening, with atomic rollback and bounded receipts. Timer-driven
+incidents, external dispatch, raw history queries and trends remain open.
 Timed quantities enforce declared age and quality
 at lookup, expire in open views and recover on refresh. Verified sensor provenance,
 more than two remote bindings per target, remote wakeups through

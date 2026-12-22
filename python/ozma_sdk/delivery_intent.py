@@ -239,12 +239,25 @@ def compose_workspace(source):
             if "incident" in b:
                 if (
                     not isinstance(incident, dict)
-                    or set(incident) != {"schema", "trigger", "retention", "acknowledgement"}
+                    or set(incident) not in (
+                        {"schema", "trigger", "retention", "acknowledgement"},
+                        {"schema", "trigger", "retention", "acknowledgement", "response"},
+                    )
                     or incident["schema"] != "org.ozma.incident/1"
                     or incident["trigger"] != "publication"
                     or type(incident["retention"]) is not int
                     or not 1 <= incident["retention"] <= 64
                     or incident["acknowledgement"] != "explicit"
+                    or (
+                        "response" in incident
+                        and incident["response"]
+                        != {
+                            "schema": "org.ozma.incident-response/1",
+                            "on": "open",
+                            "operation": "request-maintenance",
+                            "provider": "local-register",
+                        }
+                    )
                     or b["type"] != "quantity"
                     or not isinstance(b.get("measure"), dict)
                     or b["measure"].get("provenance") != "publisher"

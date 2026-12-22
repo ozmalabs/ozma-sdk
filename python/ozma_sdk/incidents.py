@@ -45,6 +45,8 @@ def configure(db, app, pin):
       DELETE FROM incidents WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding
       AND id IN (SELECT id FROM incidents WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding
       ORDER BY id DESC LIMIT -1 OFFSET (SELECT capacity FROM incident_policy WHERE workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)); END""")
+    if any("response" in b["incident"] for b in policies):
+        _configure_register(db)
     for b in policies:
         db.execute(
             "INSERT OR REPLACE INTO incident_policy VALUES(?,?,?,?,?,?,?,?)",
@@ -59,6 +61,95 @@ def configure(db, app, pin):
                 b["incident"]["retention"],
             ),
         )
+
+
+def _configure_register(db):
+    # Both delivery hosts insert into incidents inside the publication transaction.
+    # A null timestamp records a withheld decision, never a pending retry.
+    db.execute("""CREATE TABLE IF NOT EXISTS incident_response_grants(
+      name TEXT, workspace TEXT, pin TEXT, binding TEXT,
+      PRIMARY KEY(name,workspace,pin,binding)) WITHOUT ROWID""")
+    db.execute("""CREATE TABLE IF NOT EXISTS maintenance_register(
+      name TEXT, workspace TEXT, pin TEXT, binding TEXT, id INTEGER, requested INTEGER,
+      PRIMARY KEY(name,workspace,pin,binding,id)) WITHOUT ROWID""")
+    db.execute("""CREATE VIEW IF NOT EXISTS maintenance_scope AS
+      SELECT name,workspace,pin,binding FROM incident_authority JOIN incident_policy
+      USING(workspace,pin,binding)
+      WHERE json_extract(definition,'$.incident.response.provider')='local-register'
+      AND json_extract(definition,'$.incident.response.operation')='request-maintenance'
+      AND json_extract(definition,'$.incident.response.on')='open'
+      AND json_extract(definition,'$.incident.response.schema')='org.ozma.incident-response/1' """)
+    for event in ("DELETE", "UPDATE"):
+        db.execute(f"""CREATE TRIGGER IF NOT EXISTS withdraw_response_{event} AFTER {event} ON grants BEGIN
+          DELETE FROM incident_response_grants WHERE name=OLD.name AND EXISTS(
+          SELECT 1 FROM incident_policy p WHERE p.workspace=incident_response_grants.workspace AND p.pin=incident_response_grants.pin
+          AND p.binding=incident_response_grants.binding AND OLD.app IN(p.workspace,p.source_app,p.target_app)); END""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS register_maintenance AFTER INSERT ON incidents
+      WHEN EXISTS(SELECT 1 FROM incident_policy WHERE workspace=NEW.workspace AND pin=NEW.pin
+        AND binding=NEW.binding AND json_type(definition,'$.incident.response')='object') BEGIN
+      INSERT INTO maintenance_register VALUES(NEW.name,NEW.workspace,NEW.pin,NEW.binding,NEW.id,
+        CASE WHEN EXISTS(SELECT 1 FROM incident_response_grants JOIN maintenance_scope USING(name,workspace,pin,binding)
+          WHERE name=NEW.name AND workspace=NEW.workspace AND pin=NEW.pin AND binding=NEW.binding)
+        THEN unixepoch()*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER) END); END""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS prune_maintenance AFTER DELETE ON incidents BEGIN
+      DELETE FROM maintenance_register WHERE name=OLD.name AND workspace=OLD.workspace AND pin=OLD.pin
+      AND binding=OLD.binding AND id=OLD.id; END""")
+
+
+def has_register(db):
+    return db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='maintenance_register'"
+    ).fetchone()
+
+
+def set_response(root, principal, workspace, binding, enabled):
+    from .delivery import connect
+
+    if type(enabled) is not bool or principal == "guest":
+        raise ValueError("invalid response grant")
+    with closing(connect(root)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not has_register(db):
+            raise ValueError("no maintenance policy")
+        args = (principal, workspace, binding)
+        if enabled:
+            if not db.execute(
+                """INSERT OR REPLACE INTO incident_response_grants SELECT name,workspace,pin,binding
+              FROM maintenance_scope WHERE name=? AND workspace=? AND binding=?""",
+                args,
+            ).rowcount:
+                raise PermissionError("missing maintenance scope")
+        else:
+            db.execute(
+                "DELETE FROM incident_response_grants WHERE name=? AND workspace=? AND binding=?",
+                args,
+            )
+        db.commit()
+
+
+def requests(root, principal, workspace, binding):
+    """Operator view of retained requests under the current authorized pin."""
+    from .delivery import connect
+
+    with closing(connect(root)) as db:
+        if not has_register(db):
+            return []
+        return [
+            dict(
+                principal=principal,
+                workspace=workspace,
+                binding=binding,
+                pin=pin,
+                id=ident,
+                requestedAtMs=stamp,
+            )
+            for pin, ident, stamp in db.execute(
+                """SELECT pin,id,requested FROM maintenance_register
+          JOIN maintenance_scope USING(name,workspace,pin,binding) WHERE name=? AND workspace=? AND binding=?
+          AND requested IS NOT NULL ORDER BY id DESC""",
+                (principal, workspace, binding),
+            )
+        ]
 
 
 def exists(db):
@@ -129,7 +220,7 @@ def latest(db, key):
         "SELECT 1 FROM incident_ack_allowed WHERE name=? AND workspace=? AND pin=? AND binding=?",
         key,
     ).fetchone()
-    return dict(
+    result = dict(
         id=ident,
         openedAtMs=opened,
         recoveredAtMs=recovered,
@@ -139,6 +230,18 @@ def latest(db, key):
         acknowledgedAtMs=ack,
         canAcknowledge=bool(allowed and ack is None),
     )
+    if has_register(db):
+        receipt = db.execute(
+            "SELECT requested FROM maintenance_register WHERE name=? AND workspace=? AND pin=? AND binding=? AND id=?",
+            (*key, ident),
+        ).fetchone()
+        if receipt:
+            result["maintenance"] = (
+                dict(status="withheld")
+                if receipt[0] is None
+                else dict(status="requested", id=ident, requestedAtMs=receipt[0])
+            )
+    return result
 
 
 def acknowledge(db, user, data):
@@ -181,11 +284,18 @@ def acknowledge(db, user, data):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["grant", "revoke"])
+    parser.add_argument(
+        "action",
+        choices=["grant", "revoke", "grant-response", "revoke-response", "requests"],
+    )
     parser.add_argument("root", type=Path)
     for field in ("principal", "workspace", "binding"):
         parser.add_argument("--" + field, required=True)
     args = parser.parse_args()
-    set_ack(
-        args.root, args.principal, args.workspace, args.binding, args.action == "grant"
-    )
+    scope = (args.root, args.principal, args.workspace, args.binding)
+    if args.action == "requests":
+        print(json.dumps(requests(*scope)))
+    elif args.action.endswith("-response"):
+        set_response(*scope, args.action == "grant-response")
+    else:
+        set_ack(*scope, args.action == "grant")

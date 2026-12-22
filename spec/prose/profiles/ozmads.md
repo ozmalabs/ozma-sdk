@@ -168,8 +168,9 @@ external effect. A transition to false does not establish equipment safety.
 ### Owner-local publication incidents
 
 A local publisher `sustained-outside` binding MAY include an `incident`
-object with exactly `schema: org.ozma.incident/1`, `trigger: publication`,
-`acknowledgement: explicit` and integer `retention` in 1..64. This policy
+object with `schema: org.ozma.incident/1`, `trigger: publication`,
+`acknowledgement: explicit`, integer `retention` in 1..64 and optionally
+`response` as defined below. No other keys are permitted. This policy
 belongs to the pinned composition and MUST NOT enter a delegated offer.
 Neither the input nor this derived binding can be routed to another owner.
 
@@ -188,6 +189,33 @@ may be acknowledged, open or recovered. Record the first acknowledgement
 using owner time and preserve it on retries and recovery. A new incident
 starts unacknowledged. Local conditional reads MUST reflect incident changes
 and acknowledge permission. No external operation is authorized by this policy.
+
+### Local maintenance register
+
+The optional incident `response` MUST equal the following object:
+
+```json
+{"schema":"org.ozma.incident-response/1","on":"open",
+ "operation":"request-maintenance","provider":"local-register"}
+```
+
+Opening an incident is the only trigger. The owner MUST check a distinct
+response grant for the principal, workspace, package pin and condition binding
+and current workspace and document authority. With authority, append exactly
+one request to the local register. The scoped incident ID identifies the
+request. The local incident's `maintenance` receipt contains `status` equal
+to `requested`, integer `id` and `requestedAtMs` from the owner clock. Without
+authority, record only `{"status":"withheld"}` and create no request. Without
+the declaration, omit `maintenance` entirely.
+
+Publication, incident creation and the register decision MUST commit or roll
+back together. Later publications for the same incident, acknowledgement,
+recovery, reads, restarts and changes of permission MUST NOT repeat or revise
+the decision. A recurrence gets its own ID and authority check. Remove the
+register entry when its incident is evicted. The register is bounded evidence
+of local recording; it provides no durable external dispatch, assignment,
+execution, repair approval or completion guarantee. Delegation MUST omit both
+decisions and requests.
 
 ## 3. Contract surface
 

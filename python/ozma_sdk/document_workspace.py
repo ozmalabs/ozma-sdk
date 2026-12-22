@@ -202,6 +202,10 @@ def linked_values(plan, acknowledge=None):
         root.append(label)
         incident = reading.get("incident")
         if incident:
+            if receipt := incident.get('maintenance'):
+                message = (f"Maintenance request {receipt['id']} recorded locally"
+                           if receipt['status']=='requested' else 'Maintenance request withheld')
+                root.append(Gtk.Label(label=message, wrap=True))
             status = Gtk.Label(
                 label=f"Incident {incident['id']} · {incident['status']} · {'Acknowledged' if incident['acknowledged'] else 'Unacknowledged'}"
             )

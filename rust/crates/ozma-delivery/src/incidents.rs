@@ -39,11 +39,27 @@ pub fn transition(db: &Connection, digest: &str, version: u64, stamp: u64) -> Re
 }
 
 pub fn latest(db: &Connection, key: [&str; 4]) -> Result<Option<Value>, u16> {
-    db.query_row("SELECT id,opened,recovered,recovered_version,acknowledged,EXISTS(SELECT 1 FROM incident_ack_allowed WHERE name=?1 AND workspace=?2 AND pin=?3 AND binding=?4) FROM incidents WHERE name=?1 AND workspace=?2 AND pin=?3 AND binding=?4 ORDER BY id DESC LIMIT 1",key,|r|{
+    let mut result=db.query_row("SELECT id,opened,recovered,recovered_version,acknowledged,EXISTS(SELECT 1 FROM incident_ack_allowed WHERE name=?1 AND workspace=?2 AND pin=?3 AND binding=?4) FROM incidents WHERE name=?1 AND workspace=?2 AND pin=?3 AND binding=?4 ORDER BY id DESC LIMIT 1",key,|r|{
         let recovered=r.get::<_,Option<u64>>(2)?;
         let ack=r.get::<_,Option<u64>>(4)?;
         Ok(json!({"id":r.get::<_,u64>(0)?,"openedAtMs":r.get::<_,u64>(1)?,"recoveredAtMs":recovered,"recoveredVersion":r.get::<_,Option<u64>>(3)?,"status":if recovered.is_some(){"recovered"}else{"open"},"acknowledged":ack.is_some(),"acknowledgedAtMs":ack,"canAcknowledge":ack.is_none() && r.get::<_,bool>(5)?}))
-    }).optional().map_err(|_|503u16)
+    }).optional().map_err(|_|503u16)?;
+    if let Some(info) = result.as_mut() {
+        if db
+            .table_exists(None, "maintenance_register")
+            .map_err(|_| 503u16)?
+        {
+            let id = info["id"].as_u64().ok_or(503u16)?;
+            let receipt=db.query_row("SELECT requested FROM maintenance_register WHERE name=? AND workspace=? AND pin=? AND binding=? AND id=?",(key[0],key[1],key[2],key[3],id),|r|r.get::<_,Option<u64>>(0)).optional().map_err(|_|503u16)?;
+            if let Some(stamp) = receipt {
+                info["maintenance"] = match stamp {
+                    Some(t) => json!({"status":"requested","id":id,"requestedAtMs":t}),
+                    None => json!({"status":"withheld"}),
+                };
+            }
+        }
+    }
+    Ok(result)
 }
 
 pub fn acknowledge(db: &mut Connection, user: &str, body: &[u8]) -> Result<crate::api::Reply, u16> {

@@ -309,6 +309,12 @@
             );
             if (reading.incident) {
               const incident = reading.incident;
+              if (incident.maintenance) {
+                const receipt = incident.maintenance;
+                pair.append(el("span", "oz-maintenance", receipt.status === "requested"
+                  ? `Maintenance request ${receipt.id} recorded locally`
+                  : "Maintenance request withheld"));
+              }
               const label = `Incident ${incident.id} · ${incident.status}`;
               const status = el("span", "oz-incident", label + (incident.acknowledged ? " · Acknowledged" : " · Unacknowledged"));
               status.setAttribute("role", "status");
