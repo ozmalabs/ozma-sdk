@@ -921,6 +921,13 @@ or a changed installation aborts the transaction. This offline copy is for
 inspection; keep a separate consistent backup of the authoritative database.
 No automatic promotion or live failover is supported.
 
+On Linux run `PYTHONPATH=python python3 tools/check_native_provider.py /path/to/ozma-delivery --directory /path/to/test-volume`
+from the SDK checkout to measure a disposable native server. The harness
+registers 64 decisions, repeats submissions and lookups, kills the server,
+then verifies all 64 after restart. It reports CPU time, peak resident memory,
+process write accounting and database size. Process termination does not
+simulate a power cut or measure physical flash wear.
+
 For unknown Ozagia operations, both clients check visible approvals and can
 then use `POST /api/runs/lookup` on a compatible Ozagia Console. The console
 checks actor, project, exact request and target, and verifies the turn with
