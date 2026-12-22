@@ -965,10 +965,10 @@ class Handler(BaseHTTPRequestHandler):
                                     ),
                                     **(
                                         {
-                                            "type": "integer",
+                                            "type": binding["type"],
                                             "measure": binding["measure"],
                                         }
-                                        if binding["type"] == "integer"
+                                        if binding["type"] in ("integer", "money")
                                         else {}
                                     ),
                                 )

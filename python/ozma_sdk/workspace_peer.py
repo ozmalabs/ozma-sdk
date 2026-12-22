@@ -10,6 +10,7 @@ from contextlib import closing
 from urllib.parse import urlencode, urlsplit
 
 from .delivery import Image, connect, identifier, workspace_children
+from .delivery_intent import valid_amount, valid_budget
 
 
 class BindingScope:
@@ -192,8 +193,8 @@ class WorkspacePeer:
                     or not self._scope.contract
                     or comp.get("dataRevision") != self._scope.contract
                     or not remote
-                    or remote["type"] != "integer"
-                    or self.offer["type"] != "integer"
+                    or remote["type"] != self.offer["type"]
+                    or self.offer["type"] not in ("integer", "money")
                     or remote["measure"] != self.offer["measure"]
                     or not any(
                         key == f"surface:{self.workspace}:{remote['source']}"
@@ -333,6 +334,16 @@ class WorkspacePeer:
                         or reading["source"] != self._remote_offer["source"]
                         or reading.get("type", "literal-text") != self.offer["type"]
                         or reading.get("measure") != self.offer["measure"]
+                        or (
+                            self.offer["type"] == "money"
+                            and (
+                                not valid_budget(reading["measure"])
+                                or (
+                                    value is not None
+                                    and not valid_amount(value, self.offer["measure"])
+                                )
+                            )
+                        )
                         or type(reading["version"]) is not int
                         or reading["version"] < 0
                         or (

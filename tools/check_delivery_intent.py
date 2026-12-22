@@ -620,11 +620,13 @@ def check_routing(owner, origin, budget, budget_url, out):
 
     consumer = owner.parent / "independent"
     init(consumer, 10)
-    with sqlite3.connect(owner / "host.sqlite") as db:
-        pin = db.execute("SELECT pin FROM apps WHERE id='project'").fetchone()[0]
+    project = owner.parent / "funded-project.ozro"
+    pin = bundle(
+        project, json.loads((SDK / "examples/delivery/funded-project.json").read_text())
+    )["pin"]
     admit(
         consumer,
-        owner / (pin + ".ozro"),
+        project,
         pin,
         ["project"],
         ["alice"],
@@ -649,7 +651,12 @@ def check_routing(owner, origin, budget, budget_url, out):
     secret = consumer / "slides.token"
     secret.touch(mode=0o600)
     secret.write_text(token)
-    _, budget_token = issue(budget, "alice", "project", "overview", "budget-total", 120)
+    with sqlite3.connect(budget / "host.sqlite") as db:
+        finance_pin = db.execute("SELECT pin FROM apps WHERE id='finance'").fetchone()[
+            0
+        ]
+    stage_provider(consumer, budget / (finance_pin + ".ozro"), finance_pin, "finance")
+    _, budget_token = issue(budget, "alice", "finance", "report", "allocation", 120)
     budget_secret = consumer / "budget.token"
     budget_secret.touch(mode=0o600)
     budget_secret.write_text(budget_token)
@@ -673,7 +680,7 @@ def check_routing(owner, origin, budget, budget_url, out):
         finally:
             conn.close()
 
-    source = owner_request("GET", "/plan?app=project&surface=budget")
+    source = owner_request("GET", "/plan?app=finance&surface=ledger")
     owner_request(
         "PUT",
         "/state/" + source["app"]["id"],
@@ -684,7 +691,11 @@ def check_routing(owner, origin, budget, budget_url, out):
             value=json.dumps(
                 {
                     "files": [
-                        dict(name="Budget", slot="primary", data={"cells": [["7300"]]})
+                        dict(
+                            name="Budget",
+                            slot="primary",
+                            data={"cells": [[], ["", "7300.50"]]},
+                        )
                     ]
                 }
             ),
@@ -719,6 +730,12 @@ def check_routing(owner, origin, budget, budget_url, out):
                         workspace="project",
                         surface="overview",
                         binding="budget-total",
+                        provider=dict(
+                            workspace="finance",
+                            surface="report",
+                            binding="allocation",
+                            pin=finance_pin,
+                        ),
                         origin=budget_url.rstrip("/"),
                         tokenFile=budget_secret.name,
                         maxBytes=8192,
@@ -774,7 +791,9 @@ def check_routing(owner, origin, budget, budget_url, out):
                 page.locator("aside.oz-sidebar").get_by_text(
                     "Project Workspace"
                 ).click()
-                expect(page.locator(".oz-readings dd")).to_have_text(["7300", "2"])
+                expect(page.locator(".oz-readings dd")).to_have_text(
+                    ["AUD 7300.50 · 2026-Q4", "2"]
+                )
                 expect(page.locator(".oz-readings small").last).to_have_text(
                     "Remote · v1"
                 )
@@ -785,7 +804,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                     token not in json.dumps(plan)
                     and budget_token not in json.dumps(plan)
                     and linked_values(plan).get_first_child().get_text()
-                    == "Budget · A1: 7300 · Remote · v1"
+                    == "Approved budget: AUD 7300.50 · 2026-Q4 · Remote · v1"
                     and linked_values(plan).get_last_child().get_text()
                     == "Briefing slides: 2 · Remote · v1"
                 )
@@ -797,7 +816,7 @@ def check_routing(owner, origin, budget, budget_url, out):
                         (
                             "remote",
                             "Project Workspace",
-                            "document.querySelector('.oz-readings dd')?.textContent==='7300' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
+                            "document.querySelector('.oz-readings dd')?.textContent==='AUD 7300.50 · 2026-Q4' && document.querySelectorAll('.oz-readings dd')[1]?.textContent==='2' && document.querySelectorAll('.oz-readings small')[1]?.textContent==='Remote · v1'",
                             [],
                         )
                     ],
@@ -807,7 +826,9 @@ def check_routing(owner, origin, budget, budget_url, out):
                 expect(page.locator(".oz-readings dd").last).to_have_text(
                     "Unavailable", timeout=16000
                 )
-                expect(page.locator(".oz-readings dd").first).to_have_text("7300")
+                expect(page.locator(".oz-readings dd").first).to_have_text(
+                    "AUD 7300.50 · 2026-Q4"
+                )
                 browser.close()
         finally:
             host.terminate()
@@ -839,15 +860,16 @@ if __name__ == "__main__":
                 )
                 budget = Path(tmp) / "budget"
                 init(budget, 10)
-                with sqlite3.connect(root / "host.sqlite") as db:
-                    pin = db.execute(
-                        "SELECT pin FROM apps WHERE id='project'"
-                    ).fetchone()[0]
+                image = Path(tmp) / "finance.ozro"
+                pin = bundle(
+                    image,
+                    json.loads((SDK / "examples/delivery/finance.json").read_text()),
+                )["pin"]
                 admit(
                     budget,
-                    root / (pin + ".ozro"),
+                    image,
                     pin,
-                    ["project"],
+                    ["finance"],
                     ["alice"],
                     capabilities=["workspace", "document"],
                 )

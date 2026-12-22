@@ -22,7 +22,10 @@ test runs a native consumer with two independent native owners for one target.
 `test_independent_routes_on_one_target` checks mixed Python and Rust owners,
 partial revocation and subsequent updates. `test_cross_package_measure` covers
 explicitly mapped counts from a separately pinned workspace, mismatch rejection
-and revocation. More than two remote bindings per target, remote wakeups through
+and revocation. `test_cross_package_budget` covers a typed approved budget
+with exact decimal scale, currency, quarter, scope and current-version checks.
+The owner declares approval; the SDK does not verify an approval process.
+More than two remote bindings per target, remote wakeups through
 the consumer and cross-package mappings for arbitrary values remain open.
 The Python host retains periodic refresh.
 Close when two independent hosts can discover qualified remote offers, verify

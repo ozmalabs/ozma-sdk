@@ -287,7 +287,8 @@
             const pair = el("div");
             pair.append(
               el("dt", "", reading.label),
-              el("dd", "", reading.value ?? "Unavailable"),
+              el("dd", "", reading.value == null ? "Unavailable" : reading.type === "money"
+                ? `${reading.measure.currency} ${reading.value} · ${reading.measure.period}` : reading.value),
               el(
                 "small",
                 "",

@@ -993,6 +993,184 @@ def test_cross_package_measure(tmp_path, native):
             assert not db.execute("SELECT 1 FROM apps WHERE id='studio'").fetchone()
 
 
+def test_budget_schemas():
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource
+
+    sdk = Path(__file__).resolve().parents[3]
+    schemas = [
+        json.loads(
+            (sdk / "spec/schemas/display" / (name + "-v1.schema.json")).read_text()
+        )
+        for name in ("delivery-workspace", "workspace-offers", "delivery-document")
+    ]
+    registry = Registry().with_resources(
+        (s["$id"], Resource.from_contents(s)) for s in schemas
+    )
+    validator = Draft202012Validator(schemas[0], registry=registry)
+    for name in ("finance", "funded-project"):
+        app = json.loads((sdk / "examples/delivery" / (name + ".json")).read_text())[0]
+        validator.validate(app)
+        app["bindings"][0]["measure"]["scale"] = 5
+        assert not validator.is_valid(app)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_cross_package_budget(tmp_path, native):
+    from ozma_sdk.delivery import stage_provider
+    from ozma_sdk.delivery_intent import compose_workspace
+    from ozma_sdk.workspace_access import issue, revoke
+
+    examples = Path(__file__).resolve().parents[3] / "examples/delivery"
+    project, finance = [
+        json.loads((examples / (x + ".json")).read_text())[0]
+        for x in ("funded-project", "finance")
+    ]
+    local, remote = tmp_path / "local", tmp_path / "remote"
+    b = finance["bindings"][0]
+    for change in [
+        dict(currency="aud"),
+        dict(scale=True),
+        dict(scale=5),
+        dict(period="2026-Q5"),
+        dict(scope=""),
+        dict(freshness="stale"),
+    ]:
+        with pytest.raises(ValueError):
+            compose_workspace(
+                dict(finance, bindings=[dict(b, measure=dict(b["measure"], **change))])
+            )
+    for key, value in [
+        ("currency", "USD"),
+        ("period", "2027-Q1"),
+        ("scope", "other"),
+        ("scale", 3),
+    ]:
+        finance["bindings"].append(
+            dict(b, id=key, measure=dict(b["measure"], **{key: value}))
+        )
+
+    def install(root, app):
+        init(root, 10)
+        image = tmp_path / (app["id"] + ".ozro")
+        pin = bundle(image, [app])["pin"]
+        admit(
+            root,
+            image,
+            pin,
+            [app["id"]],
+            ["alice"],
+            capabilities=["workspace", "document"],
+        )
+        with Host(root, 0):
+            pass
+        return pin
+
+    pin = install(local, project)
+    other = install(remote, finance)
+    stage_provider(local, remote / (other + ".ozro"), other, "finance")
+    handle, token = issue(remote, "alice", "finance", "report", "allocation", 120)
+    secret = tmp_path / "secret"
+    secret.touch(mode=0o600)
+    secret.write_text(token)
+    config = tmp_path / "routes.json"
+    with serve(remote, not native) as owner:
+
+        def configure(binding):
+            provider = dict(
+                workspace="finance", surface="report", binding=binding, pin=other
+            )
+            route = dict(
+                principal="alice",
+                workspace="project",
+                surface="overview",
+                binding="budget-total",
+                pin=pin,
+                provider=provider,
+                origin=f"http://127.0.0.1:{owner.server_port}",
+                tokenFile="secret",
+                maxBytes=8192,
+            )
+            config.write_text(
+                json.dumps(dict(schema="org.ozma.workspace-routes/1", routes=[route]))
+            )
+
+        for mismatch in finance["bindings"][1:]:
+            configure(mismatch["id"])
+            with pytest.raises(ValueError, match="incompatible remote measure"):
+                Host(local, 0, workspace_routes=config)
+            if native and os.getenv("OZMA_NATIVE_DELIVERY"):
+                assert (
+                    subprocess.run(
+                        [
+                            os.environ["OZMA_NATIVE_DELIVERY"],
+                            local,
+                            "0",
+                            "--workspace-routes",
+                            config,
+                        ],
+                        timeout=4,
+                    ).returncode
+                    == 2
+                )
+        configure("allocation")
+        from jsonschema import Draft202012Validator
+
+        offers = call(owner, "/plan?app=finance&surface=report&view=offers", "alice")
+        schema = (
+            examples.parents[1] / "spec/schemas/display/workspace-offers-v1.schema.json"
+        )
+        Draft202012Validator(json.loads(schema.read_text())).validate(offers)
+        source = call(owner, "/plan?app=finance&surface=ledger", "alice")
+        with serve(local, native, workspace_routes=config) as consumer:
+            path = "/plan?app=project&surface=overview&view=readings&binding=budget-total&since="
+            initial = call(consumer, path + "initial", "alice")
+            assert initial["readings"][0]["value"] is None
+            cursor = initial["cursor"]
+            for version, value in enumerate(
+                [
+                    "9007199254740993.01",
+                    "1.2",
+                    "1.234",
+                    "01.20",
+                    "-2.00",
+                    "=1+2",
+                    "1e3",
+                    "0.00",
+                ]
+            ):
+                data = {"cells": [["private"], ["", value]]}
+                call(
+                    owner,
+                    "/state/" + source["app"]["id"],
+                    "alice",
+                    "PUT",
+                    dict(
+                        principal="alice",
+                        revision=source["revision"],
+                        version=version,
+                        value=json.dumps(
+                            {"files": [dict(name="Ledger", slot="primary", data=data)]}
+                        ),
+                    ),
+                )
+                result = call(consumer, path + cursor, "alice")
+                cursor = result["cursor"]
+                (reading,) = result["readings"]
+                assert reading["value"] == (value if version in (0, 7) else None)
+                assert (
+                    reading["measure"] == b["measure"]
+                    and reading["type"] == "money"
+                    and reading["provider"] == "remote"
+                )
+                assert "private" not in json.dumps(result)
+            assert call(consumer, path + cursor, "alice", expected=204) == b""
+            assert revoke(remote, handle)
+            assert (
+                call(consumer, path + cursor, "alice")["readings"][0]["value"] is None
+            )
+
+
 def test_owner_watch_capacity_and_revocation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     import base64

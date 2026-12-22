@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 DOCUMENTS = frozenset(("writer", "sheets", "slides", "canvas", "draw"))
@@ -143,7 +144,6 @@ DATA_REVISION = hashlib.sha256(DATA_BYTES).hexdigest()
 
 def compose_workspace(source):
     """Bind an ordered set of selectable document surfaces to one package."""
-    import re
 
     if (
         set(source)
@@ -235,7 +235,11 @@ def compose_workspace(source):
                 raise ValueError("invalid read-only binding")
             fields = b.keys() - {"id", "label", "source", "targets", "access", "type"}
             role = roles[b["source"]]
-            if b["type"] == "literal-text":
+            if b["type"] in ("literal-text", "money"):
+                if b["type"] == "money":
+                    if "dataContract" not in source or not valid_budget(b.get("measure")):
+                        raise ValueError("invalid approved budget contract")
+                    fields = fields - {"measure"}
                 if (
                     fields != {"document", "row", "column"}
                     or role != "spreadsheet"
@@ -399,10 +403,40 @@ def workspace_records(parent):
     return dict(application=application, intent=intent)
 
 
+def valid_budget(m):
+    return (
+        isinstance(m, dict)
+        and set(m) == {"schema", "currency", "scale", "period", "scope", "freshness"}
+        and m["schema"] == "org.ozma.approved-budget/1"
+        and m["freshness"] == "current"
+        and type(m["scale"]) is int
+        and 0 <= m["scale"] <= 4
+        and all(
+            isinstance(m[k], str) and re.fullmatch(pattern, m[k])
+            for k, pattern in (
+                ("currency", "[A-Z]{3}"),
+                ("period", "[1-9][0-9]{3}-Q[1-4]"),
+                ("scope", "[A-Za-z0-9][A-Za-z0-9_.-]{0,95}"),
+            )
+        )
+    )
+
+
+def valid_amount(value, measure):
+    scale = measure["scale"]
+    fraction = rf"\.[0-9]{{{scale}}}" if scale else ""
+    return isinstance(value, str) and bool(
+        re.fullmatch(r"(?:0|[1-9][0-9]{0,17})" + fraction, value)
+    )
+
+
 def workspace_snapshot(collection, binding, version):
     """Measure committed documents only, excluding unsaved editor defaults."""
     if binding["type"] == "literal-text":
         return cell_snapshot(collection, binding)
+    if binding["type"] == "money":
+        value = cell_snapshot(collection, binding)
+        return value if valid_amount(value, binding["measure"]) else None
     if version == 0:
         return 0
     files = collection.get("files") if isinstance(collection, dict) else None

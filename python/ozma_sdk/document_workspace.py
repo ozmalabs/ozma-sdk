@@ -181,6 +181,8 @@ def linked_values(plan):
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
     for reading in plan.get("readings", []):
         text = reading["value"] if reading["value"] is not None else "Unavailable"
+        if reading.get("type") == "money" and reading["value"] is not None:
+            text = f"{reading['measure']['currency']} {text} · {reading['measure']['period']}"
         root.append(
             Gtk.Label(
                 label=f"{reading['label']}: {text} · {'Remote' if reading.get('provider') == 'remote' else 'At open'} · v{reading['version']}",

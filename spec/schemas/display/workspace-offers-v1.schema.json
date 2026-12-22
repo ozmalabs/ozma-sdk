@@ -3,7 +3,11 @@
   "$id":"https://ozma.dev/schemas/display/workspace-offers-v1.schema.json",
   "type":"object", "additionalProperties":false,
   "required":["schema","principal","pin","workspace","surface","revision","app","access","storage","watch","offers"],
-  "$defs":{"id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"}},
+  "$defs":{"id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+    "budget":{"type":"object","additionalProperties":false,"required":["schema","currency","scale","period","scope","freshness"],
+      "properties":{"schema":{"const":"org.ozma.approved-budget/1"},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},
+        "scale":{"type":"integer","minimum":0,"maximum":4},"scope":{"$ref":"#/$defs/id"},
+        "period":{"type":"string","pattern":"^[1-9][0-9]{3}-Q[1-4]$"},"freshness":{"const":"current"}}}},
   "properties":{
     "schema":{"const":"org.ozma.workspace-offers/1"},
     "principal":{"$ref":"#/$defs/id"}, "workspace":{"$ref":"#/$defs/id"},
@@ -13,9 +17,12 @@
     "offers":{"type":"array","maxItems":16,"uniqueItems":true,"items":{
       "type":"object","additionalProperties":false,"required":["id","source","type","measure"],
       "properties":{"id":{"$ref":"#/$defs/id"},"source":{"$ref":"#/$defs/id"},
-        "type":{"enum":["integer","literal-text"]},"measure":{"enum":[null,"document-count","slide-count","object-count"]}},
-      "if":{"properties":{"type":{"const":"literal-text"}}},"then":{"properties":{"measure":{"type":"null"}}},
-      "else":{"properties":{"measure":{"type":"string"}}}
+        "type":{},"measure":{}},
+      "oneOf":[
+        {"properties":{"type":{"const":"literal-text"},"measure":{"type":"null"}}},
+        {"properties":{"type":{"const":"integer"},"measure":{"enum":["document-count","slide-count","object-count"]}}},
+        {"properties":{"type":{"const":"money"},"measure":{"$ref":"#/$defs/budget"}}}
+      ]
     }}
   }
 }

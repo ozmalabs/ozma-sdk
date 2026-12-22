@@ -71,6 +71,23 @@ pub(crate) fn collection_count(
     Some(total)
 }
 
+pub(crate) fn valid_amount(text: &str, measure: &Value) -> bool {
+    let Some(scale @ 0..=4) = measure["scale"].as_u64() else {
+        return false;
+    };
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    measure["schema"] == "org.ozma.approved-budget/1"
+        && measure["freshness"] == "current"
+        && (1..=18).contains(&whole.len())
+        && (whole == "0" || !whole.starts_with('0'))
+        && (scale > 0) == text.contains('.')
+        && fraction.len() == scale as usize
+        && whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+}
+
 fn literal_cell(collection: &Value, binding: &Value) -> Option<String> {
     let mut docs = collection["files"]
         .as_array()?
@@ -464,6 +481,12 @@ pub fn dispatch(
                     let mut reading =
                         json!({"id":b["id"],"label":b["label"],"source":source,"version":version});
                     match (b["type"].as_str(), b["measure"].as_str()) {
+                        (Some("money"), None) if b["document"] == "primary" => {
+                            reading["type"] = json!("money");
+                            reading["measure"] = b["measure"].clone();
+                            reading["value"] = json!(literal_cell(collection, b)
+                                .filter(|s| valid_amount(s, &b["measure"])));
+                        }
                         (Some("literal-text"), None) if b["document"] == "primary" => {
                             reading["value"] = json!(literal_cell(collection, b))
                         }

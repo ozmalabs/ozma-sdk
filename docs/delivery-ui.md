@@ -290,6 +290,46 @@ The consumer presents the local label and binding and marks the value as remote.
 After a provider package change, stage the new image, update the pin and
 credential, and restart the consumer.
 
+### Share an approved budget
+
+[Finance](../examples/delivery/finance.json) publishes its primary ledger's B2
+as `allocation`. [Funded Project](../examples/delivery/funded-project.json)
+uses A1 for its local `budget-total`. The two packages independently declare
+the same `type: money` and `measure`:
+
+```json
+{
+  "schema":"org.ozma.approved-budget/1", "currency":"AUD", "scale":2,
+  "scope":"project-17", "period":"2026-Q4", "freshness":"current"
+}
+```
+
+The owner designates the cell as the approved allocation. The SDK checks the
+declaration and amount; approval workflows and audit evidence remain the
+owner's responsibility. `current` means the latest committed document version
+at lookup time. It does not impose a maximum age on the underlying budget.
+The reporting period is a calendar quarter. Agree on a case-sensitive scope ID
+and three uppercase currency letters in advance. The SDK checks the code's
+syntax and exact equality, without consulting a currency registry.
+
+Use the staging instructions above with `--workspace finance`. Issue the
+owner token for `--workspace finance --surface report --binding allocation`.
+On Funded Project's `budget-total` route, use the Funded Project pin, the
+Finance origin and token file, and set `provider` to:
+
+```json
+{"workspace":"finance","surface":"report","binding":"allocation","pin":"REPLACE_WITH_FINANCE_PIN"}
+```
+
+Both hosts require all six measure fields to match. Cell coordinates stay
+local to each application. Store a nonnegative decimal string with 1–18
+whole digits, no redundant leading zeroes and exactly `scale` fractional digits
+(0–4; omit the decimal point at zero scale). For example, `7300.50` displays
+as `AUD 7300.50 · 2026-Q4`. Values remain strings throughout delivery, without
+floating-point conversion, rounding or currency conversion. Missing cells,
+formulas, malformed amounts and revoked access yield an unavailable reading.
+`0.00` is a valid amount at scale 2.
+
 ### Delegate one reading
 
 On the remote owner, an operator with host database access can issue a bearer
