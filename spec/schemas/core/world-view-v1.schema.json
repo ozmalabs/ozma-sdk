@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.ozma.world-view/1",
+  "title": "Ozma world view v1",
+  "description": "Read-only camera and environment state; capabilities are checked independently by semantic validators.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "revision", "required", "camera", "environment"],
+  "properties": {
+    "schema": {"const": "org.ozma.world-view/1"},
+    "revision": {"const": 1},
+    "required": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true, "allOf": [{"contains": {"const": "camera/v1"}}, {"contains": {"const": "environment/v1"}}], "items": {"enum": ["camera/v1", "environment/v1"]}},
+    "camera": {
+      "type": "object", "additionalProperties": false,
+      "required": ["zoom", "panX", "panY", "yaw", "pitch"],
+      "properties": {
+        "zoom": {"type": "number", "minimum": 1, "maximum": 100},
+        "panX": {"type": "number", "minimum": -100, "maximum": 100},
+        "panY": {"type": "number", "minimum": -100, "maximum": 100},
+        "yaw": {"type": "number", "minimum": -6.283185307179586, "maximum": 6.283185307179586},
+        "pitch": {"type": "number", "minimum": -1.56, "maximum": 1.56}
+      }
+    },
+    "environment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["background", "light", "haze"],
+      "properties": {
+        "background": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+        "light": {"type": "number", "minimum": 0.2, "maximum": 2},
+        "haze": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    }
+  }
+}

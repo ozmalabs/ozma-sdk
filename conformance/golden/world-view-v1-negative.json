@@ -1,0 +1,8 @@
+[
+  {"case":"extra root field","envelope":{"schema":"org.ozma.world-view/1","revision":1,"required":["camera/v1","environment/v1"],"camera":{"zoom":2,"panX":0,"panY":0,"yaw":0,"pitch":0},"environment":{"background":"#03060b","light":1,"haze":0},"extra":true}},
+  {"case":"missing capability","envelope":{"schema":"org.ozma.world-view/1","revision":1,"required":["camera/v1"],"camera":{"zoom":2,"panX":0,"panY":0,"yaw":0,"pitch":0},"environment":{"background":"#03060b","light":1,"haze":0}}},
+  {"case":"camera upper bound","envelope":{"schema":"org.ozma.world-view/1","revision":1,"required":["camera/v1","environment/v1"],"camera":{"zoom":101,"panX":0,"panY":0,"yaw":0,"pitch":0},"environment":{"background":"#03060b","light":1,"haze":0}}},
+  {"case":"environment extra field","envelope":{"schema":"org.ozma.world-view/1","revision":1,"required":["camera/v1","environment/v1"],"camera":{"zoom":2,"panX":0,"panY":0,"yaw":0,"pitch":0},"environment":{"background":"#03060b","light":1,"haze":0,"extra":1}}},
+  {"case":"invalid background","envelope":{"schema":"org.ozma.world-view/1","revision":1,"required":["camera/v1","environment/v1"],"camera":{"zoom":2,"panX":0,"panY":0,"yaw":0,"pitch":0},"environment":{"background":"black","light":1,"haze":0}}},
+  {"case":"boolean light","envelope":{"schema":"org.ozma.world-view/1","revision":1,"required":["camera/v1","environment/v1"],"camera":{"zoom":2,"panX":0,"panY":0,"yaw":0,"pitch":0},"environment":{"background":"#03060b","light":true,"haze":0}}}
+]
