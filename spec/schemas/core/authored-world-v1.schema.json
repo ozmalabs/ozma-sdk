@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.ozma.authored-world/1",
+  "title": "Ozma authored world v1",
+  "description": "Closed authored landmarks, materials (workspace behaviors), and scene cuts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "revision", "required", "landmarks", "materials", "scenes"],
+  "properties": {
+    "schema": {"const": "org.ozma.authored-world/1"},
+    "revision": {"const": 1},
+    "required": {"const": ["landmarks/v1", "materials/v1", "scenes/v1"]},
+    "landmarks": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/landmark"}},
+    "materials": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/material"}},
+    "scenes": {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/scene"}}
+  },
+  "$defs": {
+    "named": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "\\S"},
+    "layout": {"enum": ["orbit", "layers", "matrix", "spatial", "dependencies"]},
+    "landmark": {"type": "object", "additionalProperties": false, "required": ["name", "region", "id", "binding", "x", "y", "z"], "properties": {
+      "name": {"$ref": "#/$defs/named"}, "region": {"type": "string", "maxLength": 80},
+      "id": {"type": "string", "minLength": 1, "maxLength": 4096}, "binding": {"type": "string", "minLength": 1, "maxLength": 4096},
+      "x": {"type": "number", "minimum": -1, "maximum": 1}, "y": {"type": "number", "minimum": -1, "maximum": 1}, "z": {"type": "number", "minimum": -1, "maximum": 1}
+    }},
+    "material": {"type": "object", "additionalProperties": false, "required": ["metric", "threshold", "color", "scale"], "properties": {
+      "metric": {"enum": ["running", "queued", "attempts"]}, "threshold": {"type": "integer", "minimum": 1, "maximum": 1000000},
+      "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}, "scale": {"type": "number", "minimum": 0.5, "maximum": 2}
+    }},
+    "scene": {"type": "object", "additionalProperties": false, "required": ["name", "view", "layout", "comparison", "depth"], "properties": {
+      "name": {"$ref": "#/$defs/named"}, "view": {"$ref": "#/$defs/worldView"}, "layout": {"$ref": "#/$defs/layout"},
+      "comparison": {"oneOf": [{"$ref": "#/$defs/layout"}, {"type": "null"}]}, "depth": {"type": "boolean"}
+    }},
+    "worldView": {"type": "object", "additionalProperties": false, "required": ["schema", "revision", "required", "camera", "environment"], "properties": {
+      "schema": {"const": "org.ozma.world-view/1"}, "revision": {"const": 1},
+      "required": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true, "allOf": [{"contains": {"const": "camera/v1"}}, {"contains": {"const": "environment/v1"}}], "items": {"enum": ["camera/v1", "environment/v1"]}},
+      "camera": {"type": "object", "additionalProperties": false, "required": ["zoom", "panX", "panY", "yaw", "pitch"], "properties": {
+        "zoom": {"type": "number", "minimum": 1, "maximum": 100}, "panX": {"type": "number", "minimum": -100, "maximum": 100}, "panY": {"type": "number", "minimum": -100, "maximum": 100},
+        "yaw": {"type": "number", "minimum": -6.283185307179586, "maximum": 6.283185307179586}, "pitch": {"type": "number", "minimum": -1.56, "maximum": 1.56}
+      }},
+      "environment": {"type": "object", "additionalProperties": false, "required": ["background", "light", "haze"], "properties": {
+        "background": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}, "light": {"type": "number", "minimum": 0.2, "maximum": 2}, "haze": {"type": "number", "minimum": 0, "maximum": 1}
+      }}
+    }}
+  }
+}

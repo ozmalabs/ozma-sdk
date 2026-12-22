@@ -3,6 +3,7 @@
   "version": 1,
   "id_domain": "org.ozma",
   "schemas": [
+    {"id":"org.ozma.authored-world/1","owner":"core","status":"draft","document":"schemas/core/authored-world-v1.schema.json","description":"Read-only authored landmark placement, conditional materials and camera scene cuts."},
     {"id":"org.ozma.graph-workload/1","owner":"core","status":"draft","document":"schemas/core/graph-workload-v1.schema.json","description":"Read-only graph workload observation bound to independently supplied identity and capability context."},
     {"id":"org.ozma.world-view/1","owner":"core","status":"draft","document":"schemas/core/world-view-v1.schema.json","description":"Read-only camera and environment presentation state requiring independently supported camera and environment capabilities."},
     {"id":"org.ozma.change-resource/1","owner":"core","status":"draft","document":"schemas/core/change-resource-draft-1.schema.json","description":"Versioned resources and recursive proposals under pinned review policy."},
