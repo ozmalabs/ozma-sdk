@@ -164,7 +164,7 @@ def materialize(*, mesh, models, accounts, pools, offers, expires_ms):
                 "disclosure",
                 "enabled",
             ),
-            ("hops",),
+            ("hops", "overhead_ms"),
         )
         if "hops" in o:
             _ids(o["hops"])
@@ -180,6 +180,7 @@ def materialize(*, mesh, models, accounts, pools, offers, expires_ms):
         for key in ("input_rate", "output_rate", "ttft_ms", "switch_ms"):
             _n(o[key])
         _n(o["tokens_s"], MAX, 1)
+        _n(o.get('overhead_ms', 0), 3600000)
     return deepcopy({**data, "revision": _digest(data)})
 
 
@@ -288,6 +289,7 @@ def _rank(graph, demand, policy, active, spent, permitted):
         service = (
             offer["switch_ms"]
             + offer["ttft_ms"]
+            + offer.get('overhead_ms', 0)
             + (1000 * demand["output"] + offer["tokens_s"] - 1) // offer["tokens_s"]
         )
         latency = pool["queue_ms"] + service

@@ -144,6 +144,13 @@ No live calibration or cross-host deployment is claimed by these tests.
 
 ## Capacity updates and calibration
 
+An operator can add `overhead_ms` (integer 0–3,600,000, default zero) to
+an offer for measured process or tool-loop overhead. It increases estimated
+service time, including opportunity cost and deadline checks. It does not
+change billing, token rates, first-token time or decode speed. Omit the field
+to preserve existing graph revisions. Availability peers cannot set it.
+Upgrade consumers before publishing a graph containing this optional field.
+
 `inference_fabric.advertisement` signs a complete availability record using
 the existing Delta ledger envelope. It accepts only offer enablement, decode
 speed, first-token and switching times, pool occupancy and queue time.

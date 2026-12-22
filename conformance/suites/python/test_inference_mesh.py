@@ -103,6 +103,25 @@ class Routing(unittest.TestCase):
         opts.update(kw)
         return self.owner.bind("user", **opts).resolve("inference:team", "user")
 
+    def test_worker_overhead_is_separate_and_enforced(self):
+        data = spec()
+        data['offers']['one']['overhead_ms'] = 900
+        data['pools']['gpu']['shadow_per_s'] = 10
+        rev = self.owner.publish(im.materialize(**data), expected=self.rev)
+        resource = self.resource(local_only=True)
+        demand = dict(self.d, revision=rev)
+        metrics = resource.read(demand, policy=self.full)['estimate']
+        self.assertEqual(metrics['latency'], 2000)
+        self.assertEqual(metrics['opportunity'], 20)
+        self.assertEqual(metrics['cost'], 20)
+        with self.assertRaises(LookupError):
+            resource.propose(demand, policy={'max_latency': 1999})
+        self.assertFalse(self.calls)
+        for bad in (-1, True, 3600001):
+            data['offers']['one']['overhead_ms'] = bad
+            with self.assertRaises(ValueError):
+                im.materialize(**data)
+
     def test_classification(self):
         self.assertEqual(
             im.classify("Design a distributed scheduler")["task"], "design"
