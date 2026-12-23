@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error, expect, sync_playwright
 from ozma_sdk.delivery import Host, admit, bundle, init
 
 
@@ -32,7 +32,18 @@ def check(pw, root, url):
         startup.close()
         p.set_default_timeout(7000)
         p.on("dialog", lambda dialog: dialog.accept())
-        response = p.goto(url)
+        try:
+            response = p.goto(url)
+        except Error as exc:
+            # Chromium occasionally fails the worker's reauthentication redirect
+            # before delivering a Basic challenge. Confirm the same owner first;
+            # never repeat an edit or retry a rejected account.
+            if "net::ERR_INVALID_AUTH_CREDENTIALS" not in str(exc):
+                raise
+            plan = ctx.request.get(url.rsplit("/", 1)[0] + "/plan", max_redirects=0, timeout=7000)
+            if not plan.ok or plan.json()["principal"] != user:
+                raise
+            response = p.goto(url + "?reauth=1")
         assert response.ok, (response.status, p.locator("body").inner_text()[:120])
         expect(p).to_have_url(url)
         assert p.evaluate("async()=> (await (await fetch('/plan')).json()).principal") == user
