@@ -104,3 +104,5 @@ class StorageSupplement(unittest.TestCase):
         with self.assertRaisesRegex(Refused, '^conflict$'):
             self.store.commit('a', 'id', 'other', None, b'x')
         self.seed()
+        self.assertEqual(self.store.page('a', None), ((('item', '1'),), None))
+        self.assertEqual(self.store.commit('a', 'next', 'other', None, b'x'), ('committed', '2'))
