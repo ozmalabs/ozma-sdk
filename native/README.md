@@ -20,12 +20,28 @@ and crash recovery require a higher-level protocol.
 `native_carrier.h` frames opaque sealed payloads of 96–1120 bytes on a
 dedicated ordered stream. Close the stream on malformed lengths, truncated
 input or an undersized receive buffer. The caller supplies I/O deadlines.
-CAN-FD requires a separate ordered adaptation layer. The carrier identifiers
-do not imply a driver or hardware qualification.
+
+`native_device.h` uses preopened nonblocking byte streams. Pass an absolute
+`CLOCK_MONOTONIC` deadline in milliseconds and an optional cancellation FD
+(-1 disables cancellation). Use a separate adapter for each unidirectional
+endpoint. Close the stream on any transfer failure: a prefix or part of the
+record may already have been consumed. The caller owns all FDs, configures
+the device and handles SIGPIPE. Serial PTYs and socketpairs exercise framing;
+the FunctionFS and Thunderbolt labels require a compatible device provider.
+
+`native_canfd.h` fragments each record into at most 23 frames with a 14-byte
+header and up to 50 data bytes. Maintain one ordered receiver per direction
+and peer. Start at sequence 1; retire before wrap. Stop on gaps, duplicates,
+invalid offsets or nonzero padding. The Linux helpers expect a caller-bound
+CAN_RAW socket with CAN_RAW_FD_FRAMES enabled and use laboratory ID 0x575.
+Only use that ID on a private test bus. Reassembly does not authenticate data;
+verify the sealed record before delivery.
 
 ```sh
 cc -std=c11 -Wall -Wextra -Werror -Iinclude native/reliable.c conformance/native_reliable_mock_test.c -o /tmp/native-record-test
 cc -std=c11 -Wall -Wextra -Werror -Iinclude conformance/native_carrier.c -lutil -o /tmp/native-carrier-test
+cc -std=c11 -Wall -Wextra -Werror -Iinclude native/device.c conformance/native_device.c -pthread -lutil -o /tmp/native-device-test
+cc -std=c11 -Wall -Wextra -Werror -Iinclude native/canfd.c conformance/native_canfd.c -o /tmp/native-canfd-test
 ```
 
 The development kernel pack captures the enrollment executable, mapping
