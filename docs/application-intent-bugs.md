@@ -1,5 +1,23 @@
 # Application intent SDK bugs
 
+## AUTH-ROLE-001 — Role handoff loses independent-review history — open
+
+**Outcome:** a worker may temporarily assume an eligible role. Its checker
+must be a different authenticated agent, including after restart or release.
+Without a current lease, no effect should start. Interrupted operations need
+reconciliation before any retry.
+
+**Reproduction:** give an agent an exclusive resource lease for writing,
+release it, then request another lease as the reviewer of the same work.
+Resource exclusion alone does not remember who held the conflicting role.
+Ozagia and other SDK consumers need a shared role contract. Until supported,
+withhold the checking operation. Require tests for both claim orders,
+contention, expiry, policy rotation, lost replies and stale effect fencing.
+
+The [local candidate](../spec/prose/core/role-lease.md) adds a transactional
+Python reference and two policy profiles in `test_delta_role_lease.py`.
+Keep this gap open until consumer migration and enforcement are qualified.
+
 ## GRAPH-001 — Shared graph workload contract has no qualified presentation consumer — open (validator partial)
 
 **Outcome:** users of graph observations should be able to distinguish running,
