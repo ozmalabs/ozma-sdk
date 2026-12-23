@@ -19,7 +19,11 @@ def check(pw, root, url):
         ctx = pw.chromium.launch_persistent_context(
             profile,
             executable_path=os.getenv("OZMA_CHROMIUM"),
-            http_credentials={"username": user, "password": passwords[user]},
+            http_credentials={
+                "origin": url.rsplit("/", 1)[0],
+                "username": user,
+                "password": passwords[user],
+            },
         )
         # Attach the credential handler before the first navigation, including
         # when Chromium restores a persistent profile with an active worker.
@@ -31,6 +35,7 @@ def check(pw, root, url):
         response = p.goto(url)
         assert response.ok, (response.status, p.locator("body").inner_text()[:120])
         expect(p).to_have_url(url)
+        assert p.evaluate("async()=> (await (await fetch('/plan')).json()).principal") == user
         p.locator(".oz-sidebar").get_by_text("Writer", exact=True).click()
         expect(p.locator(".oz-paper")).to_be_visible()
         return ctx, p
