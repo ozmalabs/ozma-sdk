@@ -146,17 +146,9 @@ int ozma_reliable_init(struct ozma_reliable *r, int fd,
   r->fd = fd;
   return 0;
 }
-int ozma_reliable_send(struct ozma_reliable *r, const void *data, size_t len,
-                       uint32_t timeout) {
-  if (!r || !r->initialized || (!data && len) ||
-      len > OZMA_RELIABLE_MAX_RECORD || !timeout) {
-    errno = EINVAL;
-    return -1;
-  }
-  struct timespec end, cur, next;
-  if (now(r, &end) < 0)
-    return -1;
-  add_ms(&end, timeout);
+static int send_until(struct ozma_reliable *r, const void *data, size_t len,
+                      struct timespec end) {
+  struct timespec cur, next;
   if (r->tx_sequence == UINT32_MAX) {
     errno = EOVERFLOW;
     return -1;
@@ -174,6 +166,12 @@ int ozma_reliable_send(struct ozma_reliable *r, const void *data, size_t len,
     memcpy(b + WIRE_HEADER, data, len);
   size_t size = WIRE_HEADER + len;
   for (;;) {
+    if (now(r, &cur) < 0)
+      return -1;
+    if (cmp(&cur, &end) >= 0) {
+      errno = ETIMEDOUT;
+      return -1;
+    }
     if (put(r, &r->peer, b, size) < 0)
       return -1;
     if (now(r, &cur) < 0)
@@ -201,6 +199,12 @@ int ozma_reliable_send(struct ozma_reliable *r, const void *data, size_t len,
           memcmp(in, "OR\1", 3) || in[3] != WIRE_ACK)
         continue;
       if (getseq(in) == seq && in[8] == 0) {
+        if (now(r, &next) < 0)
+          return -1;
+        if (cmp(&next, &end) >= 0) {
+          errno = ETIMEDOUT;
+          return -1;
+        }
         r->initialized = 1;
         return 0;
       }
@@ -213,16 +217,35 @@ int ozma_reliable_send(struct ozma_reliable *r, const void *data, size_t len,
     }
   }
 }
-ssize_t ozma_reliable_receive(struct ozma_reliable *r, void *out, size_t cap,
-                              uint32_t timeout) {
-  if (!r || !r->initialized || (!out && cap) || !timeout) {
+int ozma_reliable_send(struct ozma_reliable *r, const void *data, size_t len,
+                       uint32_t timeout) {
+  if (!r || !r->initialized || (!data && len) ||
+      len > OZMA_RELIABLE_MAX_RECORD || !timeout) {
     errno = EINVAL;
     return -1;
   }
-  struct timespec end, n;
+  struct timespec end;
   if (now(r, &end) < 0)
     return -1;
   add_ms(&end, timeout);
+  return send_until(r, data, len, end);
+}
+
+/* OT v1: magic, version, FIN, total length and byte offset (big endian).
+ * The reliable record sequence identifies fragments across transfers. */
+#define FRAGMENT_HEADER 12u
+struct transfer {
+  size_t offset, total;
+};
+static void store32(uint8_t *p, uint32_t v) {
+  for (int i = 3; i >= 0; --i) {
+    p[i] = (uint8_t)v;
+    v >>= 8;
+  }
+}
+static ssize_t receive_until(struct ozma_reliable *r, void *out, size_t cap,
+                             struct timespec end, struct transfer *transfer) {
+  struct timespec n;
   for (;;) {
     if (now(r, &n) < 0)
       return -1;
@@ -262,21 +285,116 @@ ssize_t ozma_reliable_receive(struct ozma_reliable *r, void *out, size_t cap,
       errno = EPROTO;
       return -1;
     }
-    if (len > cap) {
-      errno = EMSGSIZE;
+    if (now(r, &n) < 0)
+      return -1;
+    if (cmp(&n, &end) >= 0) {
+      errno = ETIMEDOUT;
       return -1;
     }
-    if (len)
-      memcpy(out, b + WIRE_HEADER, len);
+    const uint8_t *record = b + WIRE_HEADER;
+    size_t copied = len;
+    if (transfer) {
+      if (len < FRAGMENT_HEADER || memcmp(record, "OT\1", 3)) {
+        errno = EPROTO;
+        return -1;
+      }
+      size_t total = getseq(record), offset = getseq(record + 4);
+      copied -= FRAGMENT_HEADER;
+      if (total > OZMA_TRANSFER_MAX || offset != transfer->offset ||
+          (offset && total != transfer->total) || offset > total ||
+          copied > total - offset || copied > OZMA_TRANSFER_CHUNK ||
+          record[3] != (copied == total - offset) ||
+          (!record[3] && copied != OZMA_TRANSFER_CHUNK)) {
+        errno = EPROTO;
+        return -1;
+      }
+      if (total > cap) {
+        errno = EMSGSIZE;
+        return -1;
+      }
+      transfer->total = total;
+      if (copied)
+        memcpy((uint8_t *)out + offset, record + FRAGMENT_HEADER, copied);
+      transfer->offset += copied;
+    } else if (len > cap) {
+      errno = EMSGSIZE;
+      return -1;
+    } else if (len)
+      memcpy(out, record, len);
     r->rx_sequence = seq;
     r->rx_valid = 1;
     r->last_length = len;
     if (len)
-      memcpy(r->last_record, out, len);
+      memcpy(r->last_record, record, len);
     if (ack(r, seq) < 0)
       return -1;
-    return (ssize_t)len;
+    return (ssize_t)copied;
   }
+}
+ssize_t ozma_reliable_receive(struct ozma_reliable *r, void *out, size_t cap,
+                              uint32_t timeout) {
+  if (!r || !r->initialized || (!out && cap) || !timeout) {
+    errno = EINVAL;
+    return -1;
+  }
+  struct timespec end;
+  if (now(r, &end) < 0)
+    return -1;
+  add_ms(&end, timeout);
+  return receive_until(r, out, cap, end, NULL);
+}
+
+int ozma_transfer_send(struct ozma_reliable *r, const void *data, size_t len,
+                       uint32_t timeout) {
+  if (!r || !r->initialized || (!data && len) || !timeout) {
+    errno = EINVAL;
+    return -1;
+  }
+  if (len > OZMA_TRANSFER_MAX) {
+    errno = EMSGSIZE;
+    return -1;
+  }
+  struct timespec end;
+  if (now(r, &end) < 0)
+    return -1;
+  add_ms(&end, timeout);
+  size_t offset = 0;
+  do {
+    uint8_t fragment[FRAGMENT_HEADER + OZMA_TRANSFER_CHUNK] = {'O', 'T', 1};
+    size_t chunk = len - offset;
+    if (chunk > OZMA_TRANSFER_CHUNK)
+      chunk = OZMA_TRANSFER_CHUNK;
+    fragment[3] = offset + chunk == len;
+    store32(fragment + 4, len);
+    store32(fragment + 8, offset);
+    if (chunk)
+      memcpy(fragment + FRAGMENT_HEADER, (const uint8_t *)data + offset, chunk);
+    if (send_until(r, fragment, FRAGMENT_HEADER + chunk, end) < 0) {
+      r->initialized = 0;
+      return -1;
+    }
+    offset += chunk;
+  } while (offset < len);
+  return 0;
+}
+ssize_t ozma_transfer_receive(struct ozma_reliable *r, void *out, size_t cap,
+                              uint32_t timeout) {
+  if (!r || !r->initialized || (!out && cap) || !timeout) {
+    errno = EINVAL;
+    return -1;
+  }
+  struct timespec end;
+  if (now(r, &end) < 0)
+    return -1;
+  add_ms(&end, timeout);
+  struct transfer transfer = {0};
+  do {
+    if (receive_until(r, out, cap, end, &transfer) < 0) {
+      r->initialized = 0;
+      return -1;
+    }
+  } while (transfer.offset < transfer.total);
+  return (ssize_t)transfer.total;
 }
 int ozma_reliable_linger(struct ozma_reliable *r, uint32_t timeout) {
   if (!r || !r->initialized || !r->rx_valid) {

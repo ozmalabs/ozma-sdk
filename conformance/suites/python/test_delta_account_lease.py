@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -19,14 +20,14 @@ class AccountLeaseTests(unittest.TestCase):
         self.now, self.account, self.stopped = 100, "alice", False
         self.host = self.open(initialize=True)
 
-    def open(self, initialize=False):
+    def open(self, initialize=False, *, actor=None, manage=True):
         return AccountLeases(
             self.path,
             resources=["seat:0", "seat:1"],
             roles={"occupant": ["launch", "use"], "auditor": ["inspect"]},
             conflicts=[["occupant", "auditor"]],
-            authenticate=lambda: self.account,
-            may_manage=lambda _: True,
+            authenticate=lambda: self.account if actor is None else actor,
+            may_manage=lambda _: manage,
             stopped=lambda: self.stopped,
             clock=lambda: self.now,
             initialize=initialize,
@@ -177,6 +178,96 @@ class AccountLeaseTests(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             results = list(pool.map(attempt, ["seat:0", "seat:0"]))
         self.assertEqual(sum(x is not None for x in results), 1)
+
+    def test_racing_admin_renewal_and_exact_generation_revocation(self):
+        permanent = self.host.grant("carol", "seat:1", "occupant")["leases"][0]
+        self.assertIsNone(permanent["expiresAt"])
+        # Each handle opens a fresh SQLite connection for every operation, so
+        # the two administrators race through distinct connections. Renewal
+        # preserves the generation, so the exact-generation revocation must
+        # win either way: if it runs first the renewal sees no row; if the
+        # renewal runs first the revocation still matches the generation.
+        renewer = self.open(actor="renew-admin")
+        revoker = self.open(actor="revoke-admin")
+        temporary_holder = self.open(actor="bob", manage=False)
+        permanent_holder = self.open(actor="carol", manage=False)
+        self.now = 105
+        for _ in range(5):
+            temporary = self.host.grant("bob", "seat:0", "occupant", ttl_ms=10)[
+                "leases"
+            ][0]
+            self.assertEqual(temporary["expiresAt"], 115)
+            barrier = threading.Barrier(2, timeout=10)
+            outcomes = {}
+
+            def race(label, operation, barrier=barrier, outcomes=outcomes):
+                try:
+                    barrier.wait()
+                    outcomes[label] = ("ok", operation())
+                except Exception as error:  # noqa: BLE001 - asserted below
+                    outcomes[label] = ("error", error)
+
+            threads = [
+                threading.Thread(
+                    target=race,
+                    args=(
+                        "renew",
+                        lambda temporary=temporary: renewer.renew(
+                            "seat:0", temporary["generation"], ttl_ms=100
+                        ),
+                    ),
+                    daemon=True,
+                ),
+                threading.Thread(
+                    target=race,
+                    args=(
+                        "revoke",
+                        lambda temporary=temporary: revoker.revoke(
+                            "seat:0", temporary["generation"]
+                        ),
+                    ),
+                    daemon=True,
+                ),
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+                self.assertFalse(
+                    thread.is_alive(), "racing administrator did not finish"
+                )
+            self.assertEqual(set(outcomes), {"renew", "revoke"})
+
+            revoke_status, revoke_result = outcomes["revoke"]
+            self.assertEqual(
+                revoke_status, "ok", f"revocation failed: {revoke_result!r}"
+            )
+            self.assertEqual(revoke_result["leases"], [permanent])
+
+            renew_status, renew_result = outcomes["renew"]
+            if renew_status == "ok":
+                self.assertEqual(
+                    renew_result["leases"],
+                    [dict(temporary, expiresAt=205), permanent],
+                )
+            else:
+                self.assertIsInstance(renew_result, PermissionError)
+
+            # No resurrection, checked through fresh connections, and no
+            # stale renewal can bring the revoked seat back.
+            self.assertEqual(self.open().snapshot()["leases"], [permanent])
+            self.assertEqual(self.open().available(), ["seat:0"])
+            with self.assertRaises(PermissionError):
+                renewer.renew("seat:0", temporary["generation"], ttl_ms=100)
+            with self.assertRaises(PermissionError):
+                temporary_holder.fenced(
+                    temporary, "use", lambda *_: self.fail("old receipt accepted")
+                )
+            generation, revision = permanent_holder.fenced(
+                permanent, "use", lambda g, r: (g, r)
+            )
+            self.assertEqual(generation, permanent["generation"])
+            self.assertGreater(revision, permanent["generation"])
 
     def test_admin_reserves_one_seat_and_nonadmin_uses_it(self):
         self.host.may_manage = lambda actor: actor == "alice"

@@ -7,6 +7,8 @@
 
 #define OZMA_RELIABLE_MAX_RECORD (OZMA_MAX_PAYLOAD - 10u)
 #define OZMA_RELIABLE_DEFAULT_RETRY_MS 100u
+#define OZMA_TRANSFER_MAX 65536u
+#define OZMA_TRANSFER_CHUNK 480u
 
 typedef ssize_t (*ozma_reliable_send_fn)(void *, const struct sockaddr_ozma *,
                                          const void *, size_t);
@@ -50,5 +52,14 @@ ssize_t ozma_reliable_receive(struct ozma_reliable *, void *, size_t,
                               uint32_t timeout_ms);
 /* ACKs any duplicate final record during the configured linger interval. */
 int ozma_reliable_linger(struct ozma_reliable *, uint32_t timeout_ms);
+
+/* Half-duplex, ordered transfer on an exclusive reliable session. Both ends
+ * must opt in. A single deadline covers all fragments and retries. Discard
+ * the session and partial output after an in-flight error. Linger at the
+ * receiver after the final transfer to acknowledge a repeated last record. */
+int ozma_transfer_send(struct ozma_reliable *, const void *, size_t,
+                       uint32_t timeout_ms);
+ssize_t ozma_transfer_receive(struct ozma_reliable *, void *, size_t capacity,
+                              uint32_t timeout_ms);
 
 #endif

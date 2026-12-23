@@ -17,6 +17,18 @@ receipt in memory only. After the last receive, call `ozma_reliable_linger`
 to answer retransmissions without redelivery. Concurrent bidirectional sends
 and crash recovery require a higher-level protocol.
 
+For a bounded ordered transfer, use `ozma_transfer_send` and
+`ozma_transfer_receive` on both ends of the same exclusive reliable session.
+One monotonic deadline covers the entire transfer (0–65536 bytes). Each
+record starts with `OT`, version 1, a FIN byte, then big-endian 32-bit total
+length and offset. Nonfinal fragments carry 480 bytes. FIN is mandatory on
+the last fragment, including the one empty fragment for an empty transfer.
+These records fit the compact 512-byte profile including both headers.
+The receiver validates size, offset, total and FIN before acknowledging.
+Discard partial output and the session after an in-flight error. This is
+SDK fragmentation over authenticated datagrams; it does not open a Linux
+stream socket or provide concurrent multiplexing.
+
 `native_carrier.h` frames opaque sealed payloads of 96–1120 bytes on a
 dedicated ordered stream. Close the stream on malformed lengths, truncated
 input or an undersized receive buffer. The caller supplies I/O deadlines.

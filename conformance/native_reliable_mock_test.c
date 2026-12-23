@@ -8,6 +8,7 @@
 struct mock {
   struct sockaddr_ozma peer;
   uint64_t ms;
+  unsigned read_ms;
   unsigned sends, delivered, ack_dropped, duplicate_queued;
   uint8_t q[8][OZMA_MAX_PAYLOAD];
   size_t qn[8];
@@ -67,6 +68,7 @@ static ssize_t recv_mock(void *c, struct sockaddr_ozma *p, void *b,
     return -1;
   }
   size_t n = m->qn[m->head % 8];
+  m->ms += m->read_ms;
   assert(n <= cap);
   memcpy(b, m->q[m->head % 8], n);
   m->head++;
@@ -106,6 +108,53 @@ int main(void) {
   assert(ozma_reliable_send(&r, "two", 3, 2) == -1 && errno == ETIMEDOUT);
   assert(!r.initialized);
   assert(!strcmp(out, "abc"));
-  puts("native reliable mocked loss/drop/duplicate: ok");
+  struct mock fragments = {.peer = peer(), .drop_first_data = 1};
+  assert(!ozma_reliable_init_io(&r, 0, &fragments.peer, 5, 10, send_mock,
+                                recv_mock, clock_mock, &fragments));
+  static uint8_t large[OZMA_TRANSFER_MAX];
+  assert(ozma_transfer_send(&r, large, sizeof large + 1, 100) < 0 &&
+         errno == EMSGSIZE);
+  assert(!ozma_transfer_send(&r, large, sizeof large, 100));
+  assert(r.tx_sequence == 137 && fragments.sends == 139);
+  assert(!ozma_transfer_send(&r, NULL, 0, 100));
+  fragments.read_ms = 3;
+  assert(ozma_transfer_send(&r, large, 481, 5) == -1 && errno == ETIMEDOUT);
+  assert(!r.initialized);
+  uint8_t part[502] = {'O', 'R', 1,   1, 0, 0, 0, 1, 1,
+                       236, 'O', 'T', 1, 0, 0, 0, 1, 225};
+  uint8_t final[23] = {'O', 'R', 1, 1, 0, 0,   0, 2, 0, 13,  'O', 'T',
+                       1,   1,   0, 0, 1, 225, 0, 0, 1, 224, 42};
+  for (unsigned bad = 0; bad < 6; ++bad) {
+    struct mock f = {.peer = peer()};
+    assert(!ozma_reliable_init_io(&rx, 0, &f.peer, 5, 10, send_mock, recv_mock,
+                                  clock_mock, &f));
+    push(&f, part, sizeof part);
+    push(&f, part, sizeof part);
+    push(&f, final, sizeof final);
+    if (bad == 1)
+      f.q[2][21]--; /* overlap */
+    if (bad == 2)
+      f.q[2][17]++; /* changed total */
+    if (bad == 3)
+      f.q[2][13] = 0; /* missing FIN */
+    if (bad == 4)
+      f.q[2][21]++; /* gap */
+    ssize_t got =
+        ozma_transfer_receive(&rx, large, bad == 5 ? 480 : sizeof large, 50);
+    if (!bad)
+      assert(got == 481 && large[480] == 42 && f.sends == 3);
+    else
+      assert(got == -1 && !rx.initialized &&
+             errno == (bad == 5 ? EMSGSIZE : EPROTO) &&
+             f.sends == (bad == 5 ? 0u : 2u));
+  }
+  struct mock slow = {.peer = peer(), .read_ms = 3};
+  assert(!ozma_reliable_init_io(&rx, 0, &slow.peer, 5, 10, send_mock,
+                                recv_mock, clock_mock, &slow));
+  push(&slow, part, sizeof part);
+  push(&slow, final, sizeof final);
+  assert(ozma_transfer_receive(&rx, large, sizeof large, 5) == -1 &&
+         errno == ETIMEDOUT && !rx.initialized && slow.sends == 1);
+  puts("native reliable records and ordered transfers: ok");
   return 0;
 }
