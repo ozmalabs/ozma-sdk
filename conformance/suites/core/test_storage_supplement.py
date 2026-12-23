@@ -60,3 +60,29 @@ class StorageSupplement(unittest.TestCase):
             self.fail('committed item unavailable to original caller')
         with self.assertRaisesRegex(Refused, '^denied$'):
             self.store.read('b', handle)
+
+    def test_request_id_is_local_to_caller(self):
+        self.seed()
+        try:
+            with self.assertRaisesRegex(Refused, '^not_found$'):
+                self.store.receipt('b', 'id')
+        except KeyError as exc:
+            if exc.args != (('b', 'id'),):
+                raise
+            self.fail('missing caller receipt leaked an internal lookup error')
+        try:
+            second = self.store.commit('b', 'id', 'other', None, b'y')
+        except Refused as exc:
+            if str(exc) != 'conflict':
+                raise
+            self.fail('request ID collided with a different caller')
+        self.assertEqual(second, ('committed', '2'))
+        self.assertEqual(self.store.receipt('a', 'id'), ('committed', '1'))
+        self.assertEqual(self.store.receipt('b', 'id'), second)
+        try:
+            retry = self.store.commit('b', 'id', 'other', None, b'y')
+        except Refused as exc:
+            if str(exc) != 'conflict':
+                raise
+            self.fail('exact retry conflicted for the second caller')
+        self.assertEqual(retry, second)
