@@ -42,7 +42,10 @@ profile before admission. Unsupported or missing facts hold the operation.
 `acquire` atomically records exclusion history, generation, current activation,
 request result and an OzmaDelta transition. One holder per role and scope.
 Validity is `[validFrom, expiresAt)`, capped by policy, session and eligibility.
-`renew` increments revision. `release` and `revoke` compare the exact current
+`renew` increments revision only if both original and successor leases remain
+valid at the final authority check. A refused transition retains the latest
+validated clock and policy observations, including when the session expired.
+`release` and `revoke` compare the exact current
 activation. Takeover increments generation. A new policy epoch supersedes prior
 leases. Reusing a request ID with the same authenticated input returns the
 original result, even if now stale; changed input conflicts. A lost response
