@@ -275,6 +275,40 @@ only contiguous revisions. The loopback TLS test exercises denial, revocation
 and successful import. Network discovery, remote presence and simultaneous
 editing are outside this pull API.
 
+## New programs outside the document suite
+
+Use `ozma_sdk.program_layout.presentation(records)` with the output of
+`widget_intent.compile_tree`. Serve the returned `script` and `style` as
+trusted static assets and deliver `records` separately as JSON. The host
+must authenticate the principal, admit the program and enforce permissions
+and revision checks again at the owner. The layout selector shares the suite's
+per-principal preference. No editor kind or program-specific stylesheet is
+required.
+
+```js
+const view = ozmaCommandBar.present(host, records, {
+  principal: session.principal,
+  authorize: request => policy.allows(request),
+  confirm: request => window.confirm(`Run ${request.task.operation}?`),
+  dispatch: request => owner.invoke(request),
+});
+```
+
+Callbacks can return promises and must return `true` for success. Without
+dispatch and authorization the controls are disabled. A new record revision
+requires remounting. `view.destroy()` detaches the presenter.
+
+Window and group labels supply command group names. Buttons become ribbon
+commands, disclosure menu items or native grouped actions. Text fields and
+toggles keep their values when the layout changes. Unsupported display roles
+are labels only. Hosts with their own admitted InterfaceIntent can provide
+affinity groups, `org.ozma.command-bar/1` labels and an optional `content` DOM
+node for the working area. This presenter supports one-shot buttons, boolean
+toggles and string inputs; arbitrary rule vocabularies need separate support.
+
+See `tools/check_program_layout.py` for a dispatch desk with Jobs and Fleet
+commands, independent of the document workflow benchmark.
+
 ## Reference behavior and gaps
 
 * [Word Home and Font](https://support.microsoft.com/en-us/word/word-for-new-users)

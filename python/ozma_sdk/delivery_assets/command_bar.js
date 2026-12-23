@@ -270,5 +270,237 @@
     bind.supports = (operation) => byOperation.has(operation);
     return { family, specs, callbacks, bind };
   }
-  window.ozmaCommandBar = Object.freeze({ resolve, mount, operations });
+  // The host admits the records and owns task execution. No application kind
+  // or operation name is used to choose a presentation.
+  function present(
+    host,
+    records,
+    { principal, authorize, dispatch, confirm, content } = {},
+  ) {
+    const { application: app, intent } = JSON.parse(JSON.stringify(records));
+    requireBinding(
+      app.schema === "org.ozma.application/1" &&
+        intent.schema === "org.ozma.interface-intent/1" &&
+        app.app_id === intent.application.id &&
+        app.revision &&
+        app.revision === intent.revision &&
+        app.revision === intent.application.revision &&
+        !intent.rules?.length,
+    );
+    const nodes = intent.extensions?.["org.ozma.widget-import/1"]?.nodes;
+    const labels = intent.extensions?.["org.ozma.command-bar/1"]?.labels ?? {};
+    const controls = new Map(intent.controls.map((c) => [c.id, c]));
+    requireBinding(
+      controls.size === intent.controls.length && controls.size <= 256,
+    );
+    const section = (tag, text) => {
+      const el = document.createElement(tag);
+      if (text !== undefined) el.textContent = text;
+      return el;
+    };
+    const root = section("section");
+    root.className = "oz-suite oz-program";
+    const bar = section("nav");
+    bar.dataset.intentPresenter = "";
+    bar.setAttribute("aria-label", "Program commands");
+    const body = section("div"),
+      feedback = section("output");
+    feedback.setAttribute("aria-live", "polite");
+    const choice = layoutChoice(root, principal);
+    const groups = [],
+      seen = new Set();
+    const enabled =
+      typeof dispatch === "function" && typeof authorize === "function";
+    let busy = false;
+    function control(key, label) {
+      const c = controls.get(key),
+        task = c && app.tasks[c.target];
+      requireBinding(
+        !seen.has(key) &&
+          typeof label === "string" &&
+          label.length &&
+          c &&
+          Object.hasOwn(app.tasks, c.target) &&
+          intent.tasks.some(
+            (t) => t.id === c.target && t.application_task === c.target,
+          ) &&
+          c.cadence === "one-shot" &&
+          Array.isArray(task.permissions) &&
+          typeof task.confirmation === "boolean",
+      );
+      seen.add(key);
+      const action = c.activation === "discrete",
+        toggle = c.activation === "latching";
+      requireBinding(
+        action
+          ? !(c.arguments ?? []).length
+          : (toggle || c.activation === "absolute") &&
+              c.arguments?.length === 1 &&
+              c.arguments[0].name === "value" &&
+              c.arguments[0].type === (toggle ? "boolean" : "string"),
+      );
+      const el = section(
+        action ? "button" : "input",
+        action ? label : undefined,
+      );
+      el.type = action ? "button" : toggle ? "checkbox" : "text";
+      el.dataset.command = key;
+      el.disabled = !enabled;
+      el.setAttribute("aria-label", label);
+      const current = () =>
+        root.parentNode === host &&
+        host.isConnected &&
+        records.application.revision === app.revision &&
+        records.intent.revision === app.revision;
+      let accepted = false;
+      el.addEventListener(action ? "click" : "change", async () => {
+        if (!current() || busy || !enabled || el.disabled) return;
+        const request = {
+          appId: app.app_id,
+          revision: app.revision,
+          control: key,
+          target: c.target,
+          task,
+          arguments: action ? {} : { value: toggle ? el.checked : el.value },
+        };
+        const copy = () => JSON.parse(JSON.stringify(request));
+        busy = true;
+        bar.inert = true;
+        body.inert = true;
+        try {
+          if (
+            task.confirmation &&
+            (!confirm || (await confirm(copy())) !== true)
+          )
+            return;
+          if (!current() || (await authorize(copy())) !== true || !current())
+            throw Error();
+          if ((await dispatch(copy())) !== true) throw Error();
+          if (toggle) accepted = request.arguments.value;
+          feedback.textContent = label + " completed";
+        } catch {
+          feedback.textContent = label + " unavailable";
+        } finally {
+          if (toggle) el.checked = accepted;
+          busy = false;
+          bar.inert = false;
+          body.inert = false;
+        }
+      });
+      if (action) return el;
+      const field = section("label", label);
+      field.append(el);
+      return field;
+    }
+    if (nodes) {
+      const parents = new Map(),
+        sets = new Map();
+      for (const n of nodes) {
+        const parent = n.parent === null ? body : parents.get(n.parent);
+        if (!parent || !n.visible) continue;
+        if (n.role === "window" || n.role === "group") {
+          const box = section("section");
+          box.append(section(n.role === "window" ? "h2" : "h3", n.label));
+          parent.append(box);
+          parents.set(n.id, box);
+          continue;
+        }
+        if (!controls.has(n.id)) {
+          parent.append(section("span", n.label));
+          continue;
+        }
+        const el = control(n.id, n.label);
+        if (n.role !== "button") {
+          parent.append(el);
+          continue;
+        }
+        if (!sets.has(n.parent))
+          sets.set(n.parent, {
+            label: parent.firstChild.textContent || "Actions",
+            items: [],
+          });
+        sets.get(n.parent).items.push(el);
+      }
+      groups.push(...sets.values());
+    } else {
+      for (const group of intent.groups) {
+        requireBinding(
+          group.relations?.includes("affinity") &&
+            group.members.length &&
+            typeof labels[group.id] === "string",
+        );
+        groups.push({
+          label: labels[group.id],
+          items: group.members.map((key) => control(key, labels[key])),
+        });
+      }
+    }
+    requireBinding(seen.size === controls.size);
+    if (content) body.append(content);
+    function layout() {
+      bar.replaceChildren();
+      const mode = root.dataset.layout;
+      const tabs = section("div"),
+        panels = [];
+      if (mode === "office") bar.append(tabs);
+      for (const { label, items } of groups) {
+        const panel = section(mode === "docs" ? "details" : "div");
+        panels.push(panel);
+        panel.setAttribute("aria-label", label);
+        if (mode === "office") {
+          const tab = section("button", label);
+          tab.type = "button";
+          tabs.append(tab);
+          tab.onclick = () =>
+            panels.forEach((p, i) => {
+              p.hidden = p !== panel;
+              tabs.children[i].setAttribute("aria-pressed", String(!p.hidden));
+            });
+        } else
+          panel.append(section(mode === "docs" ? "summary" : "strong", label));
+        panel.append(...items);
+        bar.append(panel);
+      }
+      tabs.firstChild?.click();
+    }
+    bar.addEventListener("ozma-layout", layout);
+    root.append(choice, bar, body, feedback);
+    layout();
+    host.replaceChildren(root);
+    return { root, choice, destroy: () => root.remove() };
+  }
+  function layoutChoice(root, principal) {
+    const layoutKey = `ozma-suite-layout:1:${principal || "guest"}`;
+    const style = document.createElement("select");
+    style.className = "oz-layout-choice";
+    style.setAttribute("aria-label", "Suite layout");
+    for (const [key, label] of [
+      ["native", "Ozma native"],
+      ["office", "Office ribbon"],
+      ["docs", "Google Docs-style"],
+    ])
+      style.add(new Option(label, key));
+    try {
+      style.value = localStorage.getItem(layoutKey) || "native";
+    } catch {}
+    if (!style.value) style.value = "native";
+    root.dataset.layout = style.value;
+    style.onchange = () => {
+      root.dataset.layout = style.value;
+      try {
+        localStorage.setItem(layoutKey, style.value);
+      } catch {}
+      root
+        .querySelectorAll(".oz-office, [data-intent-presenter]")
+        .forEach((section) => section.dispatchEvent(new Event("ozma-layout")));
+    };
+    return style;
+  }
+  window.ozmaCommandBar = Object.freeze({
+    resolve,
+    mount,
+    operations,
+    layoutChoice,
+    present,
+  });
 })();

@@ -117,6 +117,8 @@ on:
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
       - 'python/ozma_sdk/delivery_assets/**'
+      - 'python/ozma_sdk/program_layout.py'
+      - 'tools/check_program_layout.py'
       - 'conformance/suites/python/test_delivery_live.py'
       - '.github/workflows/live-projections.yml'
   pull_request:
@@ -235,6 +237,8 @@ on:
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
       - 'python/ozma_sdk/delivery_assets/**'
+      - 'python/ozma_sdk/program_layout.py'
+      - 'tools/check_program_layout.py'
       - 'conformance/suites/python/test_delivery_live.py'
       - '.github/workflows/live-projections.yml'
 
@@ -291,6 +295,7 @@ jobs:
           node --max-old-space-size=64 tools/check_grid_ops.cjs
           python -m pytest -q conformance/suites/python/test_document_operations.py
           python tools/check_office_browser.py
+          python tools/check_program_layout.py
           python tools/check_office_recovery.py
           python -m pytest -q conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_workspace_install.py
       - name: Run queue and native action tests
