@@ -98,3 +98,9 @@ class StorageSupplement(unittest.TestCase):
         with self.assertRaisesRegex(Refused, '^conflict$'):
             self.store.commit('a', 'id', 'item', '1', b'x')
         self.seed()
+
+    def test_retry_item_conflict(self):
+        self.seed()
+        with self.assertRaisesRegex(Refused, '^conflict$'):
+            self.store.commit('a', 'id', 'other', None, b'x')
+        self.seed()
