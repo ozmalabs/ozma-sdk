@@ -129,6 +129,10 @@ def check(host):
                         "suggest": "Suggest replacement",
                         "suggestions": "Suggestions",
                         "align-shapes": "Align left edges",
+                        "align-top": "Align top edges",
+                        "export-office": "Export literal DOCX"
+                        if paper.count()
+                        else "Export literal XLSX",
                         "review": "Review comments",
                         "checkpoint": "Name version",
                         "versions": "Version history",
@@ -302,6 +306,16 @@ def check(host):
             page.reload()
             select("Writer")
             expect(centered).to_have_text(["first", "second"])
+            from ozma_sdk.widget_ooxml import import_ooxml
+
+            def office_export():
+                with page.expect_download() as event:
+                    invoke("File", "export-office")
+                return import_ooxml(event.value.path().read_bytes(), authorized=True)
+
+            assert [
+                p[0]["text"] for p in office_export()["paragraphs"] if p[0]["text"]
+            ] == ["first", "second"]
             invoke("History", "versions")
             page.once("dialog", lambda d: d.accept())
             panel.get_by_text("Restore", exact=True).last.click()
@@ -315,6 +329,12 @@ def check(host):
             result.click()
             invoke("Home" if mode == "office" else "Insert", "sum")
             expect(result).to_have_value("50")
+            exported = office_export()["rows"]
+            assert (
+                exported[0][0] == "=7*6"
+                and exported[1][0] == "8"
+                and exported[2][0].startswith("=")
+            )
             a2.fill("9")
             a2.press("Enter")
             expect(result).to_have_value("51")
@@ -413,6 +433,10 @@ def check(host):
                 ).check()
             invoke("Arrange", "align-shapes")
             assert positions() == before[:-2] + [min(before[-2:])] * 2
+            invoke("Arrange", "align-top")
+            assert page.locator(".ozd-shape").evaluate_all(
+                "items=>items.at(-1).transform.baseVal[0].matrix.f===items.at(-2).transform.baseVal[0].matrix.f"
+            )
             page.set_viewport_size({"width": 320, "height": 720})
             assert page.evaluate(
                 "document.documentElement.scrollWidth <= innerWidth"

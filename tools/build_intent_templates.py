@@ -22,6 +22,7 @@ OUT = ROOT / "rust/crates/ozma-delivery/src/workspace-intent.json"
 
 def build():
     docs = {}
+    fourth = {}
     prior = {}
     second = {}
     for surface in ("rich-text", "spreadsheet", "presentation", "vector-canvas"):
@@ -33,6 +34,7 @@ def build():
             "files": [],
             "widgets": [],
         }
+        fourth[surface] = records(app, operations="v4")
         docs[surface] = records(app, save_intent=DEFAULT_SAVE)
         prior[surface] = records(app, save_intent=DEFAULT_SAVE, operations="v1")
         second[surface] = records(app, save_intent=DEFAULT_SAVE, operations="v2")
@@ -50,6 +52,7 @@ def build():
     }
     return {
         "documents": docs,
+        "fourthDocuments": fourth,
         "previousDocuments": prior,
         "secondDocuments": second,
         "thirdCanvas": records(

@@ -203,3 +203,8 @@ def test_office_state_conformance(host, tmp_path):
     with connect(host.root) as db:
         assert db.execute("SELECT count(*) FROM events WHERE outcome=409").fetchone()[0] >= 4
         assert db.execute("SELECT count(*) FROM delta_ledger WHERE scope LIKE '%writer%'").fetchone()[0] == 2
+    reviewed=json.dumps({'files':[{'name':'draft','data':{'suggestions':[{'author':'forged','status':'accepted'}]}}]})
+    put('writer',reviewed,version=2)
+    with connect(host.root) as db:
+        record=json.loads(db.execute("SELECT ref FROM delta_ledger WHERE scope LIKE '%writer%' ORDER BY seq DESC LIMIT 1").fetchone()[0])
+        assert record['reviewSubmitter']=='alice'

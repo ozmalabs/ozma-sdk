@@ -26,11 +26,15 @@ class WidgetAutosave:
         *,
         policy=DEFAULT_SAVE,
         clock=time.monotonic,
+        history=None,
     ):
         validate_save(policy)
         if not callable(authorize) or not callable(clock):
             raise TypeError("authorize and clock must be callable")
         self.store = store
+        if history is not None and history.store is not store:
+            raise ValueError("wrong history owner")
+        self.writer = store if history is None else history
         self.document_id = document_id
         self.authorize = authorize
         self.clock = clock
@@ -184,7 +188,7 @@ class WidgetAutosave:
                 )
                 version = None
             else:
-                version = self.store._save_locked(self.document_id, draft, base)
+                version = self.writer._save_locked(self.document_id, draft, base)
             db.commit()
         except BaseException:
             db.rollback()
@@ -226,7 +230,7 @@ class WidgetAutosave:
                 != 1
             ):
                 raise ValueError("stale conflict")
-            version = self.store._save_locked(
+            version = self.writer._save_locked(
                 self.document_id, merged, expected_version
             )
             db.commit()

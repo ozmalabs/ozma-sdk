@@ -21,6 +21,7 @@ class ReplicaPair:
         conflict_dir,
         clock=time.monotonic,
         interval=5,
+        histories=None,
     ):
         if (left.principal, left.app_id) != (
             right.principal,
@@ -39,6 +40,12 @@ class ReplicaPair:
         if len(set(self.ids)) != len(self.ids):
             raise ValueError("duplicate document")
         self.stores = (left, right)
+        self.histories = None if histories is None else tuple(histories)
+        if (
+            self.histories is not None
+            and tuple(h.store for h in self.histories) != self.stores
+        ):
+            raise ValueError("wrong history owners")
         self.authorize = authorize
         self.conflicts = Path(conflict_dir)
         self.clock = clock
@@ -86,9 +93,33 @@ class ReplicaPair:
         src = int(versions[1] > versions[0])
         dst = 1 - src
         base = snapshots[dst]
-        if base and versions[src] != versions[dst] + 1:
+        if self.histories is None and base and versions[src] != versions[dst] + 1:
             return "history-required"
         source, target = self.stores[src], self.stores[dst]
+        if self.histories is not None:
+            origin, local = self.histories[src], self.histories[dst]
+            self._check("export", src, key)
+            try:
+                if origin.revision(key, versions[src]) != snapshots[src]:
+                    return "conflict"
+                if base and (
+                    origin.revision(key, versions[dst]) != base
+                    or local.revision(key, versions[dst]) != base
+                ):
+                    return "conflict"
+                next_model = origin.revision(key, versions[dst] + 1)["model"]
+            except ValueError:
+                return "history-required"
+            self._check("import", dst, key)
+            if source.load(key) != snapshots[src] or target.load(key) != base:
+                return "changed"
+
+            def approve(*args):
+                self._check("import", dst, key)
+                return source.load(key) == snapshots[src]
+
+            local.commit(key, next_model, versions[dst], approve)
+            return "applied"
         # A snapshot import cannot append a reversible history entry.
         for store in self.stores:
             if (

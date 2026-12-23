@@ -51,6 +51,7 @@ on:
       - 'conformance/suites/python/test_workspace_recipe.py'
       - 'tools/qualify_provider_device.py'
       - 'tools/build_intent_templates.py'
+      - 'tools/build_office_parts.py'
       - 'python/ozma_sdk/*_intent.py'
       - 'conformance/suites/python/test_widget_intent.py'
       - 'native/widget-intent/**'
@@ -168,6 +169,7 @@ on:
       - 'conformance/suites/python/test_workspace_recipe.py'
       - 'tools/qualify_provider_device.py'
       - 'tools/build_intent_templates.py'
+      - 'tools/build_office_parts.py'
       - 'python/ozma_sdk/*_intent.py'
       - 'conformance/suites/python/test_widget_intent.py'
       - 'native/widget-intent/**'
@@ -305,6 +307,7 @@ jobs:
         run: |
           python tools/build_workspace_profiles.py --check
           python tools/build_intent_templates.py --check
+          python tools/build_office_parts.py --check
           python -m pytest -q conformance/suites/python/test_native_quorum.py
           python -m pytest -q conformance/suites/python/test_workspace_recipe.py
           python -m pytest -q conformance/suites/python/test_workspace_data.py

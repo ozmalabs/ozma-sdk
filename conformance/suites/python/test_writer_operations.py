@@ -7,6 +7,46 @@ from ozma_sdk.delivery_intent import records
 from ozma_sdk.writer_operations import WriterOperations, wire_writer_buttons
 
 
+def test_review_decision_and_shape_controls(_javascriptcore):
+    from ozma_sdk.writer_operations import SuggestionOperations, ShapeOperations
+
+    events = []
+    ops = SuggestionOperations(
+        app_record(),
+        {"text": "apple"},
+        lambda _: True,
+        authorize=lambda e, r: events.append(e) or True,
+        principal_for_session={"a": "Alice", "b": "Bob"}.__getitem__,
+    )
+    assert (
+        ops.dispatch("suggest", "a", start=0, end=5, value="pear")["suggestions"][0][
+            "author"
+        ]
+        == "Alice"
+    )
+    assert ops.dispatch("accept", "b", subject=1) is False
+    ops.confirm = lambda event, rev: event["actor"] == "Bob"
+    assert ops.dispatch("accept", "b", subject=1)["runs"] == [{"text": "pear"}]
+    assert events[-1]["actor"] == "Bob"
+    app = dict(id="canvas", kind="canvas", title="Canvas")
+    app.update(records(app))
+    items = [dict(id=str(i), x=x, y=i, w=i + 1, h=2) for i, x in enumerate([0, 7, 10])]
+    ops = ShapeOperations(
+        app, {"items": items}, lambda _: True, authorize=lambda *_: True
+    )
+    ids = ["0", "1", "2"]
+    for op, coord, expected in [
+        ("distribute-horizontal", "x", [0, 5, 10]),
+        ("align-right-edges", "x", [12, 11, 10]),
+        ("align-bottom", "y", [2, 2, 2]),
+        ("align-shapes", "x", [10, 10, 10]),
+        ("align-top", "y", [2, 2, 2]),
+    ]:
+        assert [it[coord] for it in ops.dispatch(op, ids)["items"]] == expected
+    with pytest.raises(ValueError):
+        ops.dispatch("align-top", ["0", "0"])
+
+
 def app_record():
     app = {"id": "writer", "kind": "writer", "title": "Writer"}
     app.update(records(app))
@@ -134,12 +174,12 @@ def test_native_writer_operations_indent_caps_and_outdent_removes(_javascriptcor
 def test_native_writer_operations_use_utf16_offsets(_javascriptcore):
     delivered = []
     runner = make_runner(
-        {"runs": [{"tag": "p", "children": [{"text": "a\U0001F600b"}]}]}, delivered
+        {"runs": [{"tag": "p", "children": [{"text": "a\U0001f600b"}]}]}, delivered
     )
     result = runner.dispatch("font-family", 1, 3, "monospace")
     assert result["runs"][0]["children"] == [
         {"text": "a"},
-        {"tag": "span", "font": "monospace", "children": [{"text": "\U0001F600"}]},
+        {"tag": "span", "font": "monospace", "children": [{"text": "\U0001f600"}]},
         {"text": "b"},
     ]
 
@@ -198,9 +238,7 @@ def test_authorize_and_owner_receive_detached_copies(_javascriptcore):
         return True
 
     source = {"runs": [{"tag": "p", "children": [{"text": "abcd"}]}]}
-    runner = WriterOperations(
-        app_record(), source, owner, authorize=authorize
-    )
+    runner = WriterOperations(app_record(), source, owner, authorize=authorize)
     result = runner.dispatch("font-family", 0, 2, "Georgia")
     assert result["runs"][0]["children"][0]["font"] == "Georgia"
     assert seen_events[0][0] == {
@@ -241,9 +279,7 @@ def test_owner_denial_keeps_previous_data(_javascriptcore):
     ],
 )
 def test_invalid_operations_and_selections_raise(_javascriptcore, operation, args):
-    runner = make_runner(
-        {"runs": [{"tag": "p", "children": [{"text": "abcd"}]}]}, []
-    )
+    runner = make_runner({"runs": [{"tag": "p", "children": [{"text": "abcd"}]}]}, [])
     with pytest.raises(ValueError):
         runner.dispatch(operation, *args)
 
@@ -254,9 +290,7 @@ def test_callbacks_are_required(_javascriptcore):
     with pytest.raises(TypeError):
         WriterOperations(app_record(), {}, "not-callable", authorize=lambda *_: True)
     with pytest.raises(TypeError):
-        WriterOperations(
-            app_record(), {}, lambda value: True, authorize="not-callable"
-        )
+        WriterOperations(app_record(), {}, lambda value: True, authorize="not-callable")
 
 
 @pytest.mark.parametrize("backend", ["gtk4", "pyqt5"])

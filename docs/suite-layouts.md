@@ -225,6 +225,56 @@ the internally generated ODP in a temporary profile. No uploaded presentation
 is passed to the converter. Both exports omit themes and speaker notes by
 requiring an explicit literal projection. PPTX import is outside this profile.
 
+### Edition 5: exchanging documents and arranging shapes
+
+Writer, Sheets and Canvas advance to edition 5. Slides retains edition 3.
+The three layouts expose **File → Export literal DOCX** in Writer and
+**File → Export literal XLSX** in Sheets. Export runs locally. DOCX contains
+paragraph text without styles, annotations or review metadata. XLSX adds
+lettered column headers and writes formula source as literal text. The
+browser uses the SDK's generated package parts. Run `python tools/build_office_parts.py
+--check` to check them. Browser import remains JSON or plain text.
+
+Canvas supports left, right, top and bottom edge alignment plus horizontal
+distribution of three or more left edges. Check the visible layers in the
+inspector before invoking Arrange. `writer_operations.ShapeOperations` runs
+the same reducer through JavaScriptCore with an authorized owner. Layer
+selections remain local. `SuggestionOperations` also exposes the proposal
+and confirmation workflow to native callers with a trusted session resolver.
+
+The browser benchmark adds three end results per layout: open the downloaded
+DOCX with the SDK and read the two paragraphs, reopen the XLSX and verify
+literal formula source and cell values, and verify the selected layers share
+a top edge. This gives 53 outcomes per layout, 159 across the three layouts.
+The other new alignment operations have separate reducer coverage.
+
+### Owner receipts, autosave and transport
+
+Python and Rust delivery owners record `reviewSubmitter` in the digest-bound
+state ledger for saved snapshots containing suggestions. It identifies the
+authenticated uploader only. Imported author names and decision states remain
+editable. For individual authenticated decisions, `ReviewOwner.submit` accepts
+`suggest` with a JSON `replace_run` proposal, followed by `accept` or `reject`
+using the proposal sequence as subject. Acceptance requires additional `write`
+authority and commits the changed model and receipt in one transaction. The
+browser does not automatically submit to this separate widget store.
+
+Pass `History(store, rolling=True)` as `history=` to `WidgetAutosave` and
+`ReviewOwner` to retain their authorized writes. At capacity, rolling history
+replaces older entries with a verified checkpoint and keeps a recent suffix.
+Earlier revisions can become unavailable; default history still stops at its
+budget. Supply `histories=(left_history,right_history)` to `ReplicaPair` for
+one verified successor per tick. Missing ancestry stops catch-up.
+
+`widget_transport.pull` accepts a trusted HTTPS URL, bearer token, independently
+supplied OzmaPack pin, exact expected bases, private conflict directory and
+authorization callback. Call it from a worker with its own store connection.
+Connection and import require separate policy approval. The peer must serve
+a fixed-length OzmaPack response without redirects. Optional `history=` admits
+only contiguous revisions. The loopback TLS test exercises denial, revocation
+and successful import. Network discovery, remote presence and simultaneous
+editing are outside this pull API.
+
 ## Reference behavior and gaps
 
 * [Word Home and Font](https://support.microsoft.com/en-us/word/word-for-new-users)

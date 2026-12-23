@@ -77,10 +77,14 @@ def _verify_reversible(previous, edits, result):
 class History:
     """Append-only, bounded history over one :class:`DocumentStore`."""
 
-    def __init__(self, store):
+    def __init__(self, store, *, rolling=False):
+        self.rolling = rolling is True
         if not hasattr(store, "db") or not hasattr(store, "load"):
             raise TypeError("DocumentStore required")
         self.store = store
+        store.db.execute(
+            "CREATE TABLE IF NOT EXISTS history_floor(document_id TEXT PRIMARY KEY,version INTEGER NOT NULL)"
+        )
         store.db.execute(
             "CREATE TABLE IF NOT EXISTS widget_history"
             "(document_id TEXT NOT NULL, version INTEGER NOT NULL,"
@@ -94,10 +98,62 @@ class History:
             " FROM widget_history WHERE document_id=?",
             (document_id,),
         ).fetchone()
+        if (
+            self.rolling
+            and count
+            and (
+                count >= MAX_HISTORY_PER_DOCUMENT
+                or total + len(edits_body.encode()) > MAX_HISTORY_BYTES
+            )
+        ):
+            db = self.store.db
+            tip = self.store.load(document_id)
+            floor = (
+                max(1, tip["version"] - MAX_HISTORY_PER_DOCUMENT // 2)
+                if count >= MAX_HISTORY_PER_DOCUMENT
+                else tip["version"]
+            )
+            snapshot = self.revision(document_id, floor)["model"]
+            anchor = difference({}, snapshot)
+            _verify_reversible({}, anchor, snapshot)
+            db.execute(
+                "DELETE FROM widget_history WHERE document_id=? AND version<?",
+                (document_id, floor),
+            )
+            db.execute(
+                "UPDATE widget_history SET base_digest=?,edits=? WHERE document_id=? AND version=?",
+                (_digest({}), _edits_body(anchor), document_id, floor),
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO history_floor VALUES(?,?)", (document_id, floor)
+            )
+            return History(self.store)._check_bounds(document_id, edits_body)
         if count >= MAX_HISTORY_PER_DOCUMENT:
             raise ValueError("history bound exceeded for document")
         if total + len(edits_body.encode()) > MAX_HISTORY_BYTES:
             raise ValueError("history byte bound exceeded for document")
+
+    def _save_locked(self, ident, model, version):
+        """Append an already authorized owner write within its existing transaction."""
+        db = self.store.db
+        if not db.in_transaction:
+            raise RuntimeError("transaction required")
+        previous = {}
+        if version:
+            base = self.revision(ident, version)
+            if self.store.load(ident) != base:
+                raise ValueError("stale history")
+            previous = base["model"]
+        model = validate_model(model)
+        edits = difference(previous, model)
+        _verify_reversible(previous, edits, model)
+        body = _edits_body(edits)
+        self._check_bounds(ident, body)
+        db.execute(
+            "INSERT INTO widget_history VALUES(?,?,?,?,?)",
+            (ident, version + 1, _digest(previous), _digest(model), body),
+        )
+        return self.store._save_locked(ident, model, version)
 
     def commit(self, document_id, model, expected_version, authorize):
         """Atomically append ``model`` as the next version of ``document_id``.
@@ -192,14 +248,20 @@ class History:
         """
         ident = _text(document_id, "document id")
         _require_int("version", version, 1)
-        if version > MAX_HISTORY_PER_DOCUMENT:
+        floor = (
+            self.store.db.execute(
+                "SELECT version FROM history_floor WHERE document_id=?", (ident,)
+            ).fetchone()
+            or (1,)
+        )[0]
+        if version < floor or version - floor >= MAX_HISTORY_PER_DOCUMENT:
             raise ValueError("history version exceeds bound")
         rows = self.store.db.execute(
             "SELECT version, base_digest, result_digest, edits FROM widget_history"
             " WHERE document_id=? AND version<=? ORDER BY version",
             (ident, version),
         ).fetchall()
-        if [row[0] for row in rows] != list(range(1, version + 1)):
+        if [row[0] for row in rows] != list(range(floor, version + 1)):
             raise ValueError("history chain is incomplete for document")
         current = {}
         for _row_version, base_digest, result_digest, body in rows:

@@ -149,7 +149,8 @@ pub fn verify(app: &Value) -> Result<(), String> {
                 ["edition"]
                 .as_u64()
             {
-                Some(3 | 4) => "documents",
+                Some(5) => "documents",
+                Some(3 | 4) => "fourthDocuments",
                 Some(2) => "secondDocuments",
                 _ => "previousDocuments",
             };

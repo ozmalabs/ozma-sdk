@@ -123,7 +123,7 @@
     if (profile) {
       requireBinding(
         Array.isArray(profile.operations) &&
-          [undefined, 2, 3, 4].includes(profile.edition) &&
+          [undefined, 2, 3, 4, 5].includes(profile.edition) &&
           Object.keys(profile.families).length === specs.size,
       );
       for (const spec of profile.operations) {
@@ -132,7 +132,7 @@
         const controls = app.intent.controls.filter((c) => c.id === spec.id);
         const c = controls[0];
         const rangeAction =
-          profile.edition === 4 &&
+          profile.edition >= 4 &&
           [
             "font-size",
             "font-family",

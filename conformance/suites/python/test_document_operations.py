@@ -35,7 +35,7 @@ def test_writer_ranges_and_suggestion_decisions():
     app = dict(id="writer", kind="writer", title="Writer")
     app.update(records(app))
     verify(app)
-    assert app["intent"]["extensions"][OPERATIONS]["edition"] == 4
+    assert app["intent"]["extensions"][OPERATIONS]["edition"] == 5
     controls = {c["id"]: c for c in app["intent"]["controls"]}
     assert [a["name"] for a in controls["suggest"]["arguments"]] == [
         "start",

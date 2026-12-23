@@ -111,7 +111,9 @@ def export(store, path, *, bases, authorize=False):
     return result["pin"]
 
 
-def apply(store, path, *, pin, expected_bases, conflict_dir, authorize=False):
+def apply(
+    store, path, *, pin, expected_bases, conflict_dir, authorize=False, history=None
+):
     """Validate and atomically apply an exchange; preserve conflicting packs privately."""
     if authorize is not True:
         raise PermissionError("explicit exchange authorization required")
@@ -205,7 +207,12 @@ def apply(store, path, *, pin, expected_bases, conflict_dir, authorize=False):
             model = validate_model(apply_difference(old, e["edits"]))
             if _hash(model) != e["result_hash"]:
                 raise ValueError("invalid result hash")
-            store._save_locked(ident, model, base)
+            if history is not None:
+                if history.store is not store or version != base + 1:
+                    raise ValueError("contiguous owner history required")
+                history._save_locked(ident, model, base)
+            else:
+                store._save_locked(ident, model, base)
             if not base and version > 1:
                 store.db.execute(
                     "UPDATE documents SET version=?,predecessor=? WHERE id=?",

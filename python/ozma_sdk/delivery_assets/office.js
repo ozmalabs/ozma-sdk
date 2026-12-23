@@ -923,6 +923,29 @@
       const source = (id) =>
         buttons.get(id) || (callbacks.has(id) && specs.get(id));
       function layout() {
+        if (operations.bind.supports("export-office")) {
+          const run = operations.bind("export-office", () => {
+            if (!view.selected) return;
+            const fmt = kind === "writer" ? "docx" : "xlsx";
+            try {
+              download(
+                ozmaOfficeExport(fmt, view.data),
+                "application/octet-stream",
+                "." + fmt,
+              );
+            } catch {
+              status.textContent =
+                "Cannot export this document as literal text.";
+            }
+          });
+          let exportButton = commands.querySelector("[data-office-export]");
+          if (!exportButton) {
+            exportButton = E("button", specs.get("export-office").label);
+            exportButton.dataset.officeExport = "true";
+            commands.append(exportButton);
+          }
+          exportButton.onclick = run;
+        }
         const mode = wrap.closest(".oz-suite")?.dataset.layout || "native";
         commandArea.replaceChildren();
         panel.open = false;

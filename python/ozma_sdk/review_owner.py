@@ -9,7 +9,10 @@ from .widget_archive import _text
 class ReviewOwner:
     """The host supplies a trusted session resolver and a fresh policy check."""
 
-    def __init__(self, store, principal_for_session, authorize):
+    def __init__(self, store, principal_for_session, authorize, *, history=None):
+        if history is not None and history.store is not store:
+            raise ValueError("wrong history owner")
+        self.writer = store if history is None else history
         self.store = store
         self.identity = principal_for_session
         self.authorize = authorize
@@ -56,19 +59,21 @@ class ReviewOwner:
         if (
             type(version) != int
             or version < 1
-            or operation not in ("comment", "reply", "resolve")
+            or operation
+            not in ("comment", "reply", "resolve", "suggest", "accept", "reject")
         ):
             raise ValueError("invalid request")
-        if (operation == "comment" and subject is not None) or (
-            operation != "comment" and (type(subject) != int or subject < 1)
+        if (operation in ("comment", "suggest") and subject is not None) or (
+            operation not in ("comment", "suggest")
+            and (type(subject) != int or subject < 1)
         ):
             raise ValueError("invalid thread")
         if (
             type(text) != str
             or len(text.encode()) > 8192
             or "\0" in text
-            or (operation == "resolve" and text)
-            or (operation != "resolve" and not text.strip())
+            or (operation in ("resolve", "accept", "reject") and text)
+            or (operation not in ("resolve", "accept", "reject") and not text.strip())
         ):
             raise ValueError("invalid text")
         db = self.store.db
@@ -90,7 +95,41 @@ class ReviewOwner:
             current = self.store.load(key)
             if not current or current["version"] != version:
                 raise ValueError("stale document")
-            if subject is not None:
+            if operation in ("suggest", "accept", "reject"):
+                from .widget_edit import propose_edit
+
+                if operation == "suggest":
+                    proposal = json.loads(text)
+                    if (
+                        not isinstance(proposal, dict)
+                        or proposal.get("op") != "replace_run"
+                    ):
+                        raise ValueError("expected run replacement")
+                    propose_edit(current["model"], proposal, lambda _: True)
+                else:
+                    pending = db.execute(
+                        "SELECT version,value FROM document_review_events WHERE document=? AND seq=? AND operation='suggest'",
+                        (key, subject),
+                    ).fetchone()
+                    if (
+                        not pending
+                        or pending[0] != version
+                        or db.execute(
+                            "SELECT 1 FROM document_review_events WHERE document=? AND subject=? AND operation IN ('accept','reject')",
+                            (key, subject),
+                        ).fetchone()
+                    ):
+                        raise ValueError("stale or closed suggestion")
+                    if operation == "accept":
+                        model = propose_edit(
+                            current["model"],
+                            json.loads(pending[1]),
+                            lambda _: (
+                                self._check(session, key, "write", subject) == actor
+                            ),
+                        )
+                        self.writer._save_locked(key, model, version)
+            elif subject is not None:
                 if (
                     not db.execute(
                         "SELECT 1 FROM document_review_events WHERE document=? AND seq=? AND operation='comment'",

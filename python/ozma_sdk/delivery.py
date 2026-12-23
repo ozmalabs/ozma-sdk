@@ -1488,6 +1488,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.db.rollback()
                     raise Denied(422) from None
             scope = encode([self.user, name]).decode()
+            review_receipt={}
+            if kind in ('writer','document') and any(isinstance(f['data'],dict) and isinstance(f['data'].get('suggestions'),list) and f['data']['suggestions'] for f in office['files']):
+                # Attest only to the submitting session and complete snapshot.
+                review_receipt={'reviewSubmitter':self.user}
             parent = self.db.execute(
                 "SELECT point FROM delta_ledger WHERE scope=? ORDER BY seq DESC LIMIT 1",
                 (scope,),
@@ -1501,6 +1505,7 @@ class Handler(BaseHTTPRequestHandler):
                     "base": version,
                     "pin": self.pin,
                     "sha256": hashlib.sha256(value.encode()).hexdigest(),
+                    **review_receipt,
                 },
                 parent or (),
             )
@@ -1643,6 +1648,9 @@ class Host(ThreadingHTTPServer):
                 "command_bar.js",
                 "workspace.js",
                 "review.js",
+                "shape_ops.js",
+                "office_parts.js",
+                "office_exchange.js",
                 "writer_ops.js",
                 "text_anchors.js",
                 "suggestions.js",

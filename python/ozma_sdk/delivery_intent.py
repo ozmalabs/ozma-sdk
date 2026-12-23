@@ -790,7 +790,9 @@ SELECTION_OPERATIONS = {
 }
 
 
-def document_operations(adapter, groups, extended=True, selection=True, tracked=True):
+def document_operations(
+    adapter, groups, extended=True, selection=True, tracked=True, modern=True
+):
     """Semantic command families, independent of the host's layout preference."""
     families = {
         "bold": "font",
@@ -804,6 +806,34 @@ def document_operations(adapter, groups, extended=True, selection=True, tracked=
     entries = list(SURFACE_OPERATIONS.get(adapter, ()))
     if extended:
         entries.extend(EXTENDED_OPERATIONS.get(adapter, ()))
+    modern = (
+        modern
+        and tracked
+        and extended
+        and selection
+        and adapter in ("writer", "sheets", "canvas")
+    )
+    if modern and adapter == "canvas":
+        entries.extend(
+            (op, label, "arrange", "shape-set", op)
+            for op, label in [
+                ("align-top", "Align top edges"),
+                ("align-right-edges", "Align right edges"),
+                ("align-bottom", "Align bottom edges"),
+                ("distribute-horizontal", "Distribute horizontally"),
+            ]
+        )
+    elif modern:
+        fmt = "DOCX" if adapter == "writer" else "XLSX"
+        entries.append(
+            (
+                "export-office",
+                "Export literal " + fmt,
+                "file",
+                "document",
+                "export-office",
+            )
+        )
     tracked = tracked and extended and selection and adapter in ("writer", "canvas")
     if tracked and adapter == "canvas":
         entries.append(
@@ -825,7 +855,11 @@ def document_operations(adapter, groups, extended=True, selection=True, tracked=
             ]
         )
     return {
-        **({"edition": 4 if tracked else 3 if selection else 2} if extended else {}),
+        **(
+            {"edition": 5 if modern else 4 if tracked else 3 if selection else 2}
+            if extended
+            else {}
+        ),
         "families": {
             c["id"]: families.get(c["id"], "file")
             for g in groups
@@ -895,7 +929,7 @@ def bind_operations(application, intent, profile):
                             else []
                         )
                     }
-                    if profile.get("edition") == 4
+                    if profile.get("edition") in (4, 5)
                     and op["operation"]
                     in (
                         "font-family",
@@ -964,6 +998,7 @@ def records(
                 operations != "v1",
                 operations != "v2",
                 operations != "v3",
+                operations != "v4",
             )
         if workspace:
             base["workspace"] = WORKSPACE
@@ -1138,6 +1173,9 @@ def verify(app):
             else "v3"
             if isinstance(extensions[OPERATIONS], dict)
             and extensions[OPERATIONS].get("edition") == 3
+            else "v4"
+            if isinstance(extensions[OPERATIONS], dict)
+            and extensions[OPERATIONS].get("edition") == 4
             else True
         ),
         workspace=WORKSPACE in extensions,

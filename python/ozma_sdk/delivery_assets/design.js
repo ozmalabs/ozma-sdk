@@ -434,24 +434,32 @@
           doc.items
             .filter((it) => it.visible !== false && marked.has(it.id))
             .map((it) => it.id);
-        bar.append(
-          button(
-            "Align left edges",
-            bind(
-              "align-shapes",
-              (keys) => {
-                const chosen = doc.items.filter((it) => keys.includes(it.id));
-                if (chosen.length !== keys.length) return;
-                remember();
-                const left = Math.min(...chosen.map((it) => it.x));
-                for (const it of chosen) it.x = left;
-                changed();
-              },
-              ids,
-            ),
-            "ozd-button",
-          ),
-        );
+        for (const [type, label] of [
+          ["align-shapes", "Align left edges"],
+          ["align-top", "Align top edges"],
+          ["align-bottom", "Align bottom edges"],
+          ["align-right-edges", "Align right edges"],
+          ["distribute-horizontal", "Distribute horizontally"],
+        ])
+          if (bind.supports(type))
+            bar.append(
+              button(
+                label,
+                bind(
+                  type,
+                  (keys) => {
+                    if (type === "distribute-horizontal" && keys.length < 3)
+                      return;
+                    const next = ozmaShapeEdit(doc, { type, ids: keys });
+                    remember();
+                    doc = next;
+                    changed();
+                  },
+                  ids,
+                ),
+                "ozd-button",
+              ),
+            );
       }
       const svg = svgEl("svg", {
         viewBox: "0 0 900 600",
