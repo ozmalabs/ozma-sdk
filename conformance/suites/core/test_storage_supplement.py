@@ -117,3 +117,13 @@ class StorageSupplement(unittest.TestCase):
             self.seed()
         except Refused as exc:
             self.fail(f'authorized replay failed after restoring access: {exc}')
+
+    def test_retry_preserves_newer_head(self):
+        self.seed()
+        self.assertEqual(self.store.commit('a', 'next', 'item', '1', b'y'), ('committed', '2'))
+        try:
+            self.seed()
+        except Refused as exc:
+            self.fail(f'exact retry failed after update: {exc}')
+        self.assertEqual(self.store.page('a', None), ((('item', '2'),), None))
+        self.assertEqual(self.store.commit('a', 'last', 'item', '2', b'z'), ('committed', '3'))
