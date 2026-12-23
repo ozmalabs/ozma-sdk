@@ -10,7 +10,7 @@ MAX_REQUEST_BYTES = 64 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024
 
 
-def https_exchange(url, token, *, cafile=None, timeout=10):
+def https_exchange(url, token, *, cafile=None, timeout=10, selection=False):
     """Return a LayoutClient-compatible exchange callable for a bearer session."""
     peer = urlsplit(url)
     if (
@@ -87,6 +87,10 @@ def https_exchange(url, token, *, cafile=None, timeout=10):
             )
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
             raise ValueError("invalid settings response JSON") from error
+        if selection:
+            if type(result) != dict or set(result) != {"selection"}:
+                raise ValueError("invalid selection response")
+            return result
         if (
             type(result) is not dict
             or set(result) != {"layout", "version"}

@@ -14,11 +14,12 @@ from ozma_sdk.widget_intent import validate_records
 def qualify(records, cases, directory):
     records = validate_records(records)
     if cases is None:
-        from ozma_sdk.program_cases import generate_cases
+        from ozma_sdk.program_cases import generate_cases, generate_transfer_cases
 
         if records["application"]["transitions"].get("balances"):
-            raise ValueError("transfer batches require dedicated qualification")
-        cases = generate_cases(records)
+            cases = generate_transfer_cases(records)
+        else:
+            cases = generate_cases(records)
     app = records["application"]
     if type(cases) != list or not 1 <= len(cases) <= 64:
         raise ValueError("expected 1–64 cases")
@@ -42,13 +43,19 @@ def qualify(records, cases, directory):
             baseline_ref=app["revision"],
         )
         try:
-            if type(case) != list or not 1 <= len(case) <= 128:
-                raise ValueError("invalid case")
-            version = 0
-            for step in case:
-                control = step["control"]
+            from contextlib import closing
+
+            spec = app["transitions"]
+            limit = spec.get("history_limit", 4096)
+
+            def owner(db, item=key):
+                return TransitionOwner(
+                    db, records, lambda _: "fixture", lambda *_: True, item=item
+                )
+
+            def request_for(control):
                 target = "invoke." + control
-                request = dict(
+                return dict(
                     appId=app["app_id"],
                     revision=app["revision"],
                     control=control,
@@ -57,32 +64,80 @@ def qualify(records, cases, directory):
                     arguments={},
                 )
 
-                def owner(db):
-                    return TransitionOwner(
-                        db, records, lambda _: "fixture", lambda *_: True, item=key
-                    )
+            def connect():
+                return closing(sqlite3.connect(directory / "fixture.sqlite"))
 
-                db = sqlite3.connect(directory / "fixture.sqlite")
-                try:
-                    accepted = owner(db).execute(
-                        None, request, expected_version=version
-                    )
-                finally:
-                    db.close()
-                version += int(accepted)
-                db = sqlite3.connect(directory / "fixture.sqlite")
-                try:
-                    fresh = owner(db)
-                    result = fresh.read(None)
-                    if (
-                        accepted is not step["accepted"]
-                        or result["state"] != step["state"]
-                        or result["version"] != version
-                        or fresh.receipt_count(None) != version
-                    ):
-                        raise ValueError("unexpected transition result")
-                finally:
-                    db.close()
+            version = 0
+            if type(case) == dict and "transfer" in case:
+                controls = case["transfer"]
+                reason = case["reason"]
+                prefix = case.get("prefix", 0)
+                if (
+                    type(prefix) != int
+                    or not 0 <= prefix < 128
+                    or len(controls) != 2
+                    or reason not in ("stale", "unbalanced", "bounds")
+                ):
+                    raise ValueError("invalid transfer case")
+                count = prefix + 1
+                items = [key + "-a", key + "-b"]
+                for n in range(count):
+                    steps = [
+                        (item, request_for(k), n + int(i == 1 and reason == "stale"))
+                        for i, (item, k) in enumerate(zip(items, controls))
+                    ]
+                    with connect() as db:
+                        try:
+                            accepted = owner(db).execute_many(None, steps)
+                        except ValueError as exc:
+                            if (
+                                reason != "unbalanced"
+                                or str(exc) != "unbalanced transfer"
+                            ):
+                                raise
+                            accepted = False
+                        else:
+                            if reason == "unbalanced":
+                                raise ValueError("missing conservation rejection")
+                    if accepted is not (n < prefix):
+                        raise ValueError("unexpected batch result")
+                    version += int(accepted)
+                    with connect() as db:
+                        for item, k in zip(items, controls):
+                            fresh = owner(db, item)
+                            result = fresh.read(None)
+                            delta = spec["transitions"][k]["adjust"]
+                            expected = {
+                                name: limits["initial"] + version * delta.get(name, 0)
+                                for name, limits in spec["balances"].items()
+                            }
+                            if (
+                                result["state"] != spec["initial"]
+                                or result["version"] != version
+                                or result["balances"] != expected
+                                or fresh.receipt_count(None) != min(limit, version)
+                            ):
+                                raise ValueError("unexpected transfer result")
+            else:
+                if type(case) != list or not 1 <= len(case) <= 128:
+                    raise ValueError("invalid case")
+                count = len(case)
+                for step in case:
+                    with connect() as db:
+                        accepted = owner(db).execute(
+                            None, request_for(step["control"]), expected_version=version
+                        )
+                    version += int(accepted)
+                    with connect() as db:
+                        fresh = owner(db)
+                        result = fresh.read(None)
+                        if (
+                            accepted is not step["accepted"]
+                            or result["state"] != step["state"]
+                            or result["version"] != version
+                            or fresh.receipt_count(None) != min(limit, version)
+                        ):
+                            raise ValueError("unexpected transition result")
         except Exception:
             store.finish_attempt(intent, key, "failed")
             raise
@@ -94,7 +149,7 @@ def qualify(records, cases, directory):
             artifact_digest=hashlib.sha256(
                 json.dumps(case, sort_keys=True).encode()
             ).hexdigest(),
-            detail=f"{len(case)} checked steps, {version} persisted transitions",
+            detail=f"{count} checked steps, {version} persisted transitions",
         )
         store.finish_attempt(
             intent,

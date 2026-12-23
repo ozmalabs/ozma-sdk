@@ -171,6 +171,75 @@ pub fn dispatch(
 ) -> Result<Reply, u16> {
     let range = observation.range;
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    if method == "POST" && path == "/settings" {
+        if body.len() > 1024 {
+            return Ok(fail(413));
+        }
+        if !query.is_empty() {
+            return Ok(fail(400));
+        }
+        let request: Value = match serde_json::from_slice(body) {
+            Ok(v) => v,
+            Err(_) => return Ok(fail(400)),
+        };
+        let Some(obj) = request.as_object() else {
+            return Ok(fail(400));
+        };
+        let Some(op) = obj.get("op").and_then(Value::as_str) else {
+            return Ok(fail(400));
+        };
+        db.execute_batch("CREATE TABLE IF NOT EXISTS program_layout_settings (principal TEXT PRIMARY KEY, layout TEXT NOT NULL CHECK(layout IN ('native','office','docs')), version INTEGER NOT NULL CHECK(version >= 1))").map_err(|_| 500u16)?;
+        if op == "read" {
+            if obj.len() != 1 {
+                return Ok(fail(400));
+            }
+            let value = db
+                .query_row(
+                    "SELECT layout,version FROM program_layout_settings WHERE principal=?",
+                    [user],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+                )
+                .optional()
+                .map_err(|_| 500u16)?;
+            let (layout, version) = value.unwrap_or_else(|| ("native".into(), 0));
+            return Ok(json_reply(200, json!({"layout":layout,"version":version})));
+        }
+        if op != "write"
+            || obj.len() != 3
+            || !obj.contains_key("layout")
+            || !obj.contains_key("expected_version")
+        {
+            return Ok(fail(400));
+        }
+        let Some(layout) = obj["layout"]
+            .as_str()
+            .filter(|s| ["native", "office", "docs"].contains(s))
+        else {
+            return Ok(fail(400));
+        };
+        let Some(version) = obj["expected_version"]
+            .as_i64()
+            .filter(|v| *v >= 0 && *v < i64::MAX)
+        else {
+            return Ok(fail(400));
+        };
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| 500u16)?;
+        let changed = if version == 0 {
+            tx.execute("INSERT OR IGNORE INTO program_layout_settings(principal,layout,version) VALUES(?,?,1)", (user,layout))
+        } else {
+            tx.execute("UPDATE program_layout_settings SET layout=?,version=version+1 WHERE principal=? AND version=?", (layout,user,version))
+        }.map_err(|_| 500u16)?;
+        if changed != 1 {
+            return Ok(fail(409));
+        }
+        tx.commit().map_err(|_| 500u16)?;
+        return Ok(json_reply(
+            200,
+            json!({"layout":layout,"version":version+1}),
+        ));
+    }
     let param = |key: &str| -> Option<&str> {
         query
             .split('&')

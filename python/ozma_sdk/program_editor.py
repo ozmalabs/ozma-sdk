@@ -240,6 +240,66 @@ class NativeEditor:
         }
         self._structural(proposal)
 
+    def format_selection(self, *, bold, italic):
+        """Format the native document selection; edits require the commit callback."""
+        if self.model["type"] != "document" or self.commit is None:
+            raise ValueError("document formatting unavailable")
+        prefix = 0
+        selections = []
+        for pi, para in enumerate(self.model["paragraphs"]):
+            for ri, run in enumerate(para):
+                field = self.fields[(pi, ri)]
+                text = run["text"]
+                bounds = None
+                if self.toolkit == "gtk4":
+                    if hasattr(field, "get_selection_bounds"):
+                        current = field.get_text()
+                        bounds = field.get_selection_bounds()
+                    else:
+                        buf = field.get_buffer()
+                        current = buf.get_text(*buf.get_bounds(), True)
+                        bounds = tuple(
+                            it.get_offset() for it in buf.get_selection_bounds()
+                        )
+                else:
+                    if hasattr(field, "textCursor"):
+                        cursor = field.textCursor()
+                        current = field.toPlainText()
+                        if cursor.hasSelection():
+                            bounds = (cursor.selectionStart(), cursor.selectionEnd())
+                    else:
+                        current = field.text()
+                        if field.hasSelectedText():
+                            bounds = (field.selectionStart(), field.selectionEnd())
+                    if bounds:
+                        raw = current.encode("utf-16-le")
+                        bounds = tuple(
+                            len(raw[: 2 * i].decode("utf-16-le")) for i in bounds
+                        )
+                if current != text:
+                    raise ValueError("uncommitted native text")
+                if bounds:
+                    selections.append(tuple(prefix + i for i in bounds))
+                prefix += len(text)
+            prefix += 1
+        if len(selections) != 1:
+            raise ValueError("one native selection required")
+        self.format_range(*selections[0], bold=bold, italic=italic)
+
+    def format_range(self, start, end, *, bold, italic):
+        """Submit a bounded, document-wide character range for explicit acceptance."""
+        if self.model["type"] != "document" or self.commit is None:
+            raise ValueError("document formatting unavailable")
+        proposal = {
+            "revision": self.model["revision"],
+            "op": "format_range",
+            "start": start,
+            "end": end,
+            "bold": bold,
+            "italic": italic,
+        }
+        self._structural(proposal)
+
     def move_node(self, id, parent_id):
         def parent(nodes, target, current=None):
             for n in nodes:
