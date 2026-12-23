@@ -37,6 +37,10 @@ class MutualTLS(unittest.TestCase):
                 str(root / 'ca.pem'),
                 '-subj',
                 '/CN=test CA',
+                '-addext',
+                'basicConstraints=critical,CA:TRUE',
+                '-addext',
+                'keyUsage=critical,keyCertSign,cRLSign',
                 '-days',
                 '1',
             )
@@ -90,6 +94,7 @@ class MutualTLS(unittest.TestCase):
 
                 def request(method, path, cert='client', body=None):
                     context = ssl.create_default_context(cafile=str(root / 'ca.pem'))
+                    context.verify_flags |= ssl.VERIFY_X509_STRICT
                     if cert:
                         context.load_cert_chain(str(root / f'{cert}.pem'), str(root / f'{cert}.key'))
                     conn = http_client.HTTPSConnection('127.0.0.1', http.server_port, context=context)
