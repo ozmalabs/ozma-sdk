@@ -106,3 +106,14 @@ class StorageSupplement(unittest.TestCase):
         self.seed()
         self.assertEqual(self.store.page('a', None), ((('item', '1'),), None))
         self.assertEqual(self.store.commit('a', 'next', 'other', None, b'x'), ('committed', '2'))
+
+    def test_exact_retry_after_revocation(self):
+        self.seed()
+        self.store.authorize = lambda *_: False
+        with self.assertRaisesRegex(Refused, '^denied$'):
+            self.store.commit('a', 'id', 'item', None, b'x')
+        self.store.authorize = lambda *_: True
+        try:
+            self.seed()
+        except Refused as exc:
+            self.fail(f'authorized replay failed after restoring access: {exc}')
