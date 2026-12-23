@@ -563,3 +563,56 @@ textarea {
   width: 100%;
   text-align: left;
 }
+.oz-program {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.oz-program :is(section, div, label, button, details, input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.oz-program [data-primary="true"] {
+  background: #11655f;
+  color: white;
+  border-color: transparent;
+  font-weight: 600;
+}
+.oz-program[data-layout="office"] [data-primary="true"] {
+  background: #1e4f92;
+}
+.oz-program[data-layout="docs"] [data-primary="true"] {
+  background: #d7e6ff;
+  color: #163f80;
+}
+.oz-program [aria-label="Program model"] {
+  overflow: auto;
+  display: block;
+}
+.oz-program .oz-matches:empty {
+  display: none;
+}
+.oz-program .oz-matches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.oz-program [aria-keyshortcuts]::after {
+  content: attr(aria-keyshortcuts);
+  margin-inline-start: 0.8rem;
+  font-size: 0.8em;
+}
+@container (max-width: 480px) {
+  .oz-program nav > div:not(:first-child),
+  .oz-program label {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .oz-program nav :is(button, summary),
+  .oz-program input {
+    min-height: 44px;
+  }
+  .oz-program [aria-keyshortcuts]::after {
+    display: none;
+  }
+}

@@ -117,8 +117,9 @@ on:
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
       - 'python/ozma_sdk/delivery_assets/**'
-      - 'python/ozma_sdk/program_layout.py'
-      - 'tools/check_program_layout.py'
+      - 'python/ozma_sdk/program_*.py'
+      - 'tools/check_program_*.py'
+      - 'conformance/suites/python/test_program_*.py'
       - 'conformance/suites/python/test_delivery_live.py'
       - '.github/workflows/live-projections.yml'
   pull_request:
@@ -237,8 +238,9 @@ on:
       - 'python/ozma_sdk/ozmaqueue.py'
       - 'python/ozma_sdk/delivery*.py'
       - 'python/ozma_sdk/delivery_assets/**'
-      - 'python/ozma_sdk/program_layout.py'
-      - 'tools/check_program_layout.py'
+      - 'python/ozma_sdk/program_*.py'
+      - 'tools/check_program_*.py'
+      - 'conformance/suites/python/test_program_*.py'
       - 'conformance/suites/python/test_delivery_live.py'
       - '.github/workflows/live-projections.yml'
 
@@ -275,6 +277,7 @@ jobs:
           xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_widget_*.py
           xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_native_document_operations.py
           xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_writer_operations.py
+          xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_program_*.py
       - name: Test Rust crates
         run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue -p ozma-delivery
       - name: Build projections provider
@@ -296,6 +299,8 @@ jobs:
           python -m pytest -q conformance/suites/python/test_document_operations.py
           python tools/check_office_browser.py
           python tools/check_program_layout.py
+          python tools/check_program_journeys.py
+          python tools/check_program_models.py
           python tools/check_office_recovery.py
           python -m pytest -q conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_workspace_install.py
       - name: Run queue and native action tests

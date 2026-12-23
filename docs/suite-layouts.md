@@ -309,6 +309,65 @@ toggles and string inputs; arbitrary rule vocabularies need separate support.
 See `tools/check_program_layout.py` for a dispatch desk with Jobs and Fleet
 commands, independent of the document workflow benchmark.
 
+### Context, command search and structured data
+
+Use `presentation(records, rules=rules, models=models)` to validate the
+program before passing `records`, `rules` and `models` to the browser.
+Command rules use control IDs. They describe conditions on host-supplied
+facts, independent of the layout:
+
+```python
+rules = {
+    'publish': {'primary': True, 'shortcut': 'p', 'when': {'ready': True}},
+    'inspect': {'visible_when': {'selected': True}},
+}
+```
+
+```js
+const ui = ozmaCommandBar.present(host, assets.records, {
+  rules: assets.rules, models: assets.models, principal,
+  state: {ready: false, selected: false},
+  authorize, confirm, dispatch, commitModel,
+});
+ui.setState({ready: true, selected: true});
+```
+
+Each state update replaces the prior facts. Missing facts fail closed, including
+conditions expecting `false`. Empty command groups disappear. The first visible
+command defaults to primary unless overridden. `Alt+/` focuses **Find command**
+inside the program. Enter invokes a unique enabled match. `Alt+Shift+P` invokes
+the example publish command. Search, shortcuts and direct clicks share policy
+and confirmation checks. The host must enforce current authority at commit.
+
+For structured content, key `models` by visible table, tree or text-area node
+ID, using the matching table, tree or document model. Without `commitModel`,
+models are read-only. With a handler, `authorize` must also recognize requests
+containing `appId`, `revision`, `model` (node ID) and `proposal`. Have the
+owner validate the proposal through `widget_edit.propose_edit` and return the
+accepted next model or `false`. The browser supports cell changes, tree renames
+and text-run replacements. An explicit model binding is separate from the
+authority to invoke commands.
+
+### Independent native command bars
+
+`program_native.ProgramBar('gtk4'|'qt5', records, rules=rules, state=facts,
+authorize=policy, confirm=confirm, dispatch=owner)` exposes a stable `.root`.
+Use `.set_layout('office'|'docs'|'native')` for tabs, menus or grouped controls
+and `.set_state(facts)` for context changes. Each rebuild retires the previous
+callbacks. The host mounts the working area separately. Command search and
+keyboard accelerators currently belong to the browser presenter.
+
+Browsers share a per-principal choice on the same origin. For a host-managed
+preference, pass `preference` and `onLayout` (Python: `on_layout`) to bridge
+the choice to a trusted settings store. No preference grants task authority.
+Cross-device synchronization is the responsibility of that store.
+
+Run `tools/check_program_journeys.py` for two program trees, gated actions,
+shortcut and search dispatch, the 360-pixel viewport and preference reuse.
+`tools/check_program_models.py` sends edits from each browser presentation
+to the Python proposal validator. `test_program_native.py` exercises real
+GTK4 and Qt5 controls, confirmation, stale controls and revocation under Xvfb.
+
 ## Reference behavior and gaps
 
 * [Word Home and Font](https://support.microsoft.com/en-us/word/word-for-new-users)

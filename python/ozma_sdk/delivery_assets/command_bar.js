@@ -275,7 +275,19 @@
   function present(
     host,
     records,
-    { principal, authorize, dispatch, confirm, content } = {},
+    {
+      principal,
+      authorize,
+      dispatch,
+      confirm,
+      content,
+      rules = {},
+      state = {},
+      models = {},
+      commitModel,
+      preference,
+      onLayout,
+    } = {},
   ) {
     const { application: app, intent } = JSON.parse(JSON.stringify(records));
     requireBinding(
@@ -307,6 +319,62 @@
       feedback = section("output");
     feedback.setAttribute("aria-live", "polite");
     const choice = layoutChoice(root, principal);
+    if (preference !== undefined) {
+      requireBinding(["office", "docs", "native"].includes(preference));
+      root.dataset.layout = choice.value = preference;
+    }
+    choice.addEventListener("change", () => onLayout?.(choice.value));
+    const buttons = new Map(),
+      shortcuts = new Map();
+    const dictionary = (v) =>
+      v !== null && typeof v === "object" && !Array.isArray(v);
+    function facts(value) {
+      requireBinding(
+        dictionary(value) &&
+          Object.keys(value).length <= 256 &&
+          Object.values(value).every((v) => typeof v === "boolean"),
+      );
+      return new Map(Object.entries(value));
+    }
+    let context = facts(state),
+      generation = 0;
+    const policies = new Map();
+    requireBinding(dictionary(rules));
+    for (const [id, rule] of Object.entries(rules)) {
+      requireBinding(
+        controls.get(id)?.activation === "discrete" &&
+          dictionary(rule) &&
+          Object.keys(rule).every((k) =>
+            ["primary", "shortcut", "when", "visible_when"].includes(k),
+          ),
+      );
+      if (Object.hasOwn(rule, "primary"))
+        requireBinding(typeof rule.primary === "boolean");
+      if (Object.hasOwn(rule, "shortcut")) {
+        requireBinding(
+          typeof rule.shortcut === "string" &&
+            /^[a-z]$/.test(rule.shortcut) &&
+            !shortcuts.has(rule.shortcut),
+        );
+        shortcuts.set(rule.shortcut, id);
+      }
+      policies.set(id, {
+        primary: rule.primary,
+        shortcut: rule.shortcut,
+        when: facts(rule.when === undefined ? {} : rule.when),
+        visible: facts(
+          rule.visible_when === undefined ? {} : rule.visible_when,
+        ),
+      });
+    }
+    const matches = (conditions) =>
+      !conditions ||
+      [...conditions].every(([key, value]) => context.get(key) === value);
+    const current = () =>
+      root.parentNode === host &&
+      host.isConnected &&
+      records.application.revision === app.revision &&
+      records.intent.revision === app.revision;
     const groups = [],
       seen = new Set();
     const enabled =
@@ -347,14 +415,18 @@
       el.dataset.command = key;
       el.disabled = !enabled;
       el.setAttribute("aria-label", label);
-      const current = () =>
-        root.parentNode === host &&
-        host.isConnected &&
-        records.application.revision === app.revision &&
-        records.intent.revision === app.revision;
+      if (action) buttons.set(key, el);
       let accepted = false;
       el.addEventListener(action ? "click" : "change", async () => {
-        if (!current() || busy || !enabled || el.disabled) return;
+        const start = generation;
+        const valid = () =>
+          current() &&
+          generation === start &&
+          !el.disabled &&
+          root.contains(el) &&
+          matches(policies.get(key)?.when) &&
+          matches(policies.get(key)?.visible);
+        if (!valid() || busy || !enabled) return;
         const request = {
           appId: app.app_id,
           revision: app.revision,
@@ -373,7 +445,7 @@
             (!confirm || (await confirm(copy())) !== true)
           )
             return;
-          if (!current() || (await authorize(copy())) !== true || !current())
+          if (!valid() || (await authorize(copy())) !== true || !valid())
             throw Error();
           if ((await dispatch(copy())) !== true) throw Error();
           if (toggle) accepted = request.arguments.value;
@@ -393,11 +465,13 @@
       return field;
     }
     if (nodes) {
+      const inactive = new Set();
       const parents = new Map(),
         sets = new Map();
       for (const n of nodes) {
         const parent = n.parent === null ? body : parents.get(n.parent);
         if (!parent || !n.visible) continue;
+        if (!n.enabled || inactive.has(n.parent)) inactive.add(n.id);
         if (n.role === "window" || n.role === "group") {
           const box = section("section");
           box.append(section(n.role === "window" ? "h2" : "h3", n.label));
@@ -406,6 +480,42 @@
           continue;
         }
         if (!controls.has(n.id)) {
+          if (Object.hasOwn(models, n.id)) {
+            const region = section("section");
+            region.setAttribute("aria-label", n.label);
+            parent.append(region);
+            requireBinding(
+              { table: "table", tree: "tree", "text-area": "document" }[
+                n.role
+              ] === models[n.id].type,
+            );
+            const writer =
+              typeof commitModel === "function" &&
+              !inactive.has(n.id) &&
+              typeof authorize === "function"
+                ? async (proposal) => {
+                    const start = generation;
+                    const request = {
+                      appId: app.app_id,
+                      revision: app.revision,
+                      model: n.id,
+                      proposal,
+                    };
+                    if (
+                      !current() ||
+                      (await authorize(structuredClone(request))) !== true ||
+                      !current() ||
+                      generation !== start
+                    )
+                      return false;
+                    return commitModel(request);
+                  }
+                : undefined;
+            globalThis.ozmaProgramModel(region, models[n.id], writer, {
+              editable: !!writer,
+            });
+            continue;
+          }
           parent.append(section("span", n.label));
           continue;
         }
@@ -437,13 +547,89 @@
     }
     requireBinding(seen.size === controls.size);
     if (content) body.append(content);
+    const find = section("input"),
+      results = section("div");
+    find.type = "search";
+    find.placeholder = "Find command";
+    find.setAttribute("aria-label", "Find command");
+    results.className = "oz-matches";
+    function search() {
+      results.replaceChildren();
+      const query = find.value.trim().toLowerCase();
+      if (!query) return [];
+      const found = [...buttons.values()].filter(
+        (el) =>
+          bar.contains(el) && el.textContent.toLowerCase().includes(query),
+      );
+      for (const el of found) {
+        const hit = section("button", el.textContent);
+        hit.type = "button";
+        hit.disabled = el.disabled;
+        hit.onclick = () => {
+          if (!results.contains(hit)) return;
+          find.value = "";
+          results.replaceChildren();
+          el.click();
+        };
+        results.append(hit);
+      }
+      return found;
+    }
+    find.oninput = search;
+    find.onkeydown = (e) => {
+      if (e.key === "Escape") {
+        find.value = "";
+        search();
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (search().length === 1) results.firstChild.click();
+      }
+    };
+    root.addEventListener("keydown", (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.isComposing)
+        return;
+      if (e.key === "/" && !e.shiftKey) {
+        e.preventDefault();
+        find.focus();
+        return;
+      }
+      const button = buttons.get(shortcuts.get(e.key.toLowerCase()));
+      if (e.shiftKey && button && bar.contains(button) && !button.disabled) {
+        e.preventDefault();
+        button.click();
+      }
+    });
     function layout() {
       bar.replaceChildren();
       const mode = root.dataset.layout;
       const tabs = section("div"),
         panels = [];
       if (mode === "office") bar.append(tabs);
-      for (const { label, items } of groups) {
+      for (const { label, items: original } of groups) {
+        const items = original.filter((el) =>
+          matches(policies.get(el.dataset.command)?.visible),
+        );
+        if (!items.length) continue;
+        const explicit = items.some(
+          (el) => policies.get(el.dataset.command)?.primary === true,
+        );
+        items.forEach((el, i) => {
+          const rule = policies.get(el.dataset.command);
+          if (el.tagName !== "BUTTON") return;
+          el.disabled = !enabled || !matches(rule?.when);
+          el.dataset.primary = String(rule?.primary ?? (!explicit && i === 0));
+          if (rule?.shortcut) {
+            const shortcut = "Alt+Shift+" + rule.shortcut.toUpperCase();
+            el.setAttribute("aria-keyshortcuts", shortcut);
+            el.title = shortcut;
+          }
+        });
+        items.sort(
+          (a, b) =>
+            Number(b.dataset.primary === "true") -
+            Number(a.dataset.primary === "true"),
+        );
         const panel = section(mode === "docs" ? "details" : "div");
         panels.push(panel);
         panel.setAttribute("aria-label", label);
@@ -462,12 +648,22 @@
         bar.append(panel);
       }
       tabs.firstChild?.click();
+      search();
     }
     bar.addEventListener("ozma-layout", layout);
-    root.append(choice, bar, body, feedback);
+    root.append(choice, find, results, bar, body, feedback);
     layout();
     host.replaceChildren(root);
-    return { root, choice, destroy: () => root.remove() };
+    return {
+      root,
+      choice,
+      setState(next) {
+        context = facts(next);
+        generation++;
+        layout();
+      },
+      destroy: () => root.remove(),
+    };
   }
   function layoutChoice(root, principal) {
     const layoutKey = `ozma-suite-layout:1:${principal || "guest"}`;
