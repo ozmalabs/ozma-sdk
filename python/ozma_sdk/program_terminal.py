@@ -133,3 +133,109 @@ class TerminalProgram:
             return self.dispatch(request) is True
         finally:
             self._busy = False
+
+
+class TerminalEditor:
+    """Bounded plain-text view/editor for structured widget models."""
+
+    def __init__(self, model, *, commit=None):
+        from .widget_models import validate_model
+
+        self.model = validate_model(model)
+        self.commit = commit
+        self._visible = {}
+        self._generation = 0
+
+    def _entries(self):
+        m = self.model
+        entries = []
+        if m["type"] == "table":
+            entries.extend(
+                (f"column {i}", value, None) for i, value in enumerate(m["columns"])
+            )
+            for r, row in enumerate(m["rows"]):
+                for c, value in enumerate(row):
+                    entries.append((f"[{r},{c}]", value, ("cell", r, c)))
+        elif m["type"] == "tree":
+
+            def walk(nodes, depth=0):
+                for node in nodes:
+                    entries.append(
+                        (
+                            "  " * depth + node["id"],
+                            node["label"],
+                            ("rename", node["id"]),
+                        )
+                    )
+                    walk(node["children"], depth + 1)
+
+            walk(m["nodes"])
+        elif m["type"] == "document":
+            for p, paragraph in enumerate(m["paragraphs"]):
+                for r, run in enumerate(paragraph):
+                    entries.append(
+                        (f"paragraph {p} run {r}", run["text"], ("replace_run", p, r))
+                    )
+        return entries
+
+    def render(self, width=80, height=24, page=0):
+        if (
+            type(width) is not int
+            or type(height) is not int
+            or type(page) is not int
+            or width < 1
+            or height < 1
+            or page < 0
+        ):
+            raise ValueError(
+                "width and height must be positive integers; page must be non-negative"
+            )
+        entries = self._entries()
+        start = page * height
+        visible = entries[start : start + height]
+        self._generation += 1
+        self._visible = {i: item for i, item in enumerate(visible, start)}
+        lines = [
+            (f"{i} " + _plain(label) + ": " + _plain(value))[:width]
+            for i, (label, value, _) in enumerate(visible, start)
+        ]
+        return "\n".join(lines)
+
+    def edit(self, index, value):
+        from .widget_edit import propose_edit
+
+        if (
+            type(index) is not int
+            or index not in self._visible
+            or not callable(self.commit)
+        ):
+            return False
+        _, before, target = self._visible[index]
+        if target is None:
+            return False
+        kind = target[0]
+        proposal = {"revision": self.model["revision"], "op": kind}
+        if kind == "cell":
+            _, row, column = target
+            proposal.update(row=row, column=column, before=before, value=value)
+        elif kind == "rename":
+            _, ident = target
+            proposal.update(id=ident, before=before, value=value)
+        else:
+            _, paragraph, run = target
+            old = self.model["paragraphs"][paragraph][run]
+            updated = dict(old)
+            updated["text"] = value
+            proposal.update(paragraph=paragraph, run=run, before=old, value=updated)
+        try:
+            next_model = propose_edit(self.model, proposal, lambda _: True)
+            generation = self._generation
+            accepted = self.commit(deepcopy(proposal))
+            if generation != self._generation or accepted != next_model:
+                return False
+        except (ValueError, PermissionError, TypeError):
+            return False
+        self.model = next_model
+        self._visible = {}
+        self._generation += 1
+        return next_model

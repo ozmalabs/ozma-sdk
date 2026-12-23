@@ -648,3 +648,26 @@ textarea {
     text-align: start;
   }
 }
+.oz-program[data-profile="mobile"] :is(button, summary, select, input) {
+  min-height: 48px;
+}
+.oz-program[data-profile="mobile"] nav > div:not([hidden]),
+.oz-program[data-profile="accessible"] nav > div:not([hidden]) {
+  flex-direction: column;
+  align-items: stretch;
+}
+.oz-program[data-profile="accessible"] {
+  font-size: 1.25rem;
+  line-height: 1.6;
+}
+.oz-program[data-profile="accessible"] :focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+.oz-program[data-profile="compact"] {
+  padding: 0.25rem;
+  gap: 0.25rem;
+}
+.oz-program[data-profile="compact"] [aria-keyshortcuts]::after {
+  display: none;
+}

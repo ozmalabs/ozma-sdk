@@ -4,10 +4,12 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
+from ozma_sdk.program_inventory import Inventory
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright, expect
-from ozma_sdk.program_layout import presentation
+from ozma_sdk.program_layout import presentation, projection
 from ozma_sdk.program_native import ProgramBar
 from ozma_sdk.program_settings import LayoutSettings
 from ozma_sdk.program_terminal import TerminalProgram
@@ -40,8 +42,13 @@ def fixture():
         nodes,
         tasks,
         command_rules={
-            "verify": {"domain": "Inventory", "shortcut": "v"},
-            "archive": {"requires": ["verify"], "shortcut": "a"},
+            "verify": {"shortcut": "v"},
+            "archive": {"shortcut": "a"},
+        },
+        resources={
+            "verification": dict(
+                domain="Inventory", producer="verify", consumers=["archive"]
+            )
         },
     )
 
@@ -71,6 +78,41 @@ def packaged():
 
 if __name__ == "__main__":
     records = packaged()
+    sandbox = tempfile.TemporaryDirectory()
+    database = Path(sandbox.name) / "transactions.db"
+    times = []
+
+    def owner(db):
+        return Inventory(
+            db, records, lambda session: session, lambda actor, op: actor == subject
+        )
+
+    def run(request):
+        started = time.perf_counter()
+        with sqlite3.connect(database) as connection:
+            ok = owner(connection).execute(
+                subject,
+                request,
+                expected_version={"verify": 0, "archive": 1}[request["control"]],
+            )
+        connection.close()
+        with sqlite3.connect(database) as reopened:
+            state = owner(reopened).read(subject)
+            assert state["status"] == (
+                "verified" if request["control"] == "verify" else "archived"
+            )
+            assert (
+                reopened.execute(
+                    "SELECT count(*) FROM inventory_receipts WHERE principal=?",
+                    (subject,),
+                ).fetchone()[0]
+                == state["version"]
+            )
+        reopened.close()
+        assert ok
+        times.append(time.perf_counter() - started)
+        return True
+
     assets = presentation(records)
     db = sqlite3.connect(":memory:")
     settings = LayoutSettings(
@@ -89,21 +131,28 @@ if __name__ == "__main__":
         page.add_style_tag(content=assets["style"])
         page.add_script_tag(content=assets["script"])
         page.expose_function("saveLayout", save)
+        page.expose_function("executeInventory", run)
         page.evaluate(
-            """records=>{window.events=[];window.ui=ozmaCommandBar.present(document.querySelector('main'),records,{onLayout:saveLayout,authorize:()=>true,confirm:()=>true,dispatch:r=>{events.push(r.task.operation);return true;}})}""",
-            records,
+            """({records,projection})=>{window.events=[];window.ui=ozmaCommandBar.present(document.querySelector('main'),records,{projection,profile:'mobile',onLayout:saveLayout,authorize:()=>true,confirm:()=>true,dispatch:async r=>{await executeInventory(r);events.push(r.task.operation);return true;}})}""",
+            dict(records=records, projection=projection(records, {})),
         )
         for i, mode in enumerate(modes):
+            subject = "browser-" + mode
             page.get_by_label("Suite layout").select_option(mode)
-            page.evaluate("ui.setState({})")
+            page.evaluate("p=>ui.setProjection(p)", projection(records, {}))
             expect(page.locator("[data-command=archive]")).to_be_disabled()
             page.get_by_label("Find command").press("Alt+Shift+a")
             assert page.evaluate("events.length") == 2 * i
             page.get_by_label("Find command").press("Alt+Shift+v")
-            page.evaluate("ui.setState({'completed.verify':true})")
+            page.wait_for_function("n=>events.length===n", arg=2 * i + 1, timeout=5000)
+            page.evaluate(
+                "p=>ui.setProjection(p)",
+                projection(records, {"completed.verify": True}),
+            )
             if mode == "docs":
                 page.locator("summary").click()
             page.get_by_role("button", name="Archive", exact=True).click()
+            page.wait_for_function("n=>events.length===n", arg=2 * i + 2, timeout=5000)
             assert page.evaluate("events") == expected * (i + 1)
         browser.close()
     assert settings.read("token")["layout"] == "docs"
@@ -115,9 +164,12 @@ if __name__ == "__main__":
         opts = dict(
             authorize=lambda _: True,
             confirm=lambda _: True,
-            dispatch=lambda r: events.append(r["task"]["operation"]) or True,
+            dispatch=lambda r: (
+                run(r) and (events.append(r["task"]["operation"]) or True)
+            ),
         )
         if toolkit == "terminal":
+            subject = "terminal"
             ui = TerminalProgram(records, **opts)
             assert "Inventory" in ui.render(24, 4)
             assert not ui.invoke("archive")
@@ -132,6 +184,7 @@ if __name__ == "__main__":
         )
         assert bar.layout == "docs"
         for i, mode in enumerate(modes):
+            subject = toolkit + "-" + mode
             bar.set_layout(mode)
             bar.set_state({})
             assert not bar._planned_groups[0]["items"][1]["enabled"]
@@ -151,6 +204,14 @@ if __name__ == "__main__":
             search("Archive")
             assert events == expected * (i + 1)
     db.close()
+    assert len(times) == 20
+    print(
+        "20 committed transitions; max commit + reopen ms:",
+        round(max(times) * 1000, 2),
+        "SQLite bytes:",
+        database.stat().st_size,
+    )
+    sandbox.cleanup()
     print(
         "Pinned inventory: Verify → Archive with prerequisite enforced on 3 browser, 3 GTK, 3 Qt presentations and a bounded terminal"
     )

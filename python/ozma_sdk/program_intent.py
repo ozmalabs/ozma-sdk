@@ -10,7 +10,7 @@ from .widget_intent import validate_records, identifier
 PROFILE = "org.ozma.program-commands/1"
 
 
-def compile_commands(intent, rules):
+def compile_commands(intent, rules, resources=None):
     """Compile task relationships into one portable, ordered command plan."""
     if not isinstance(rules, dict) or len(json.dumps(rules, ensure_ascii=True)) > 65536:
         raise ValueError("invalid command rules")
@@ -35,6 +35,12 @@ def compile_commands(intent, rules):
         if "domain" in spec:
             domains[key] = identifier(spec.pop("domain"))
         normalized[key] = spec
+    for name, resource in sorted((resources or {}).items()):
+        owner = resource["producer"]
+        domains.setdefault(owner, resource["domain"])
+        for key in resource["consumers"]:
+            if owner not in graph[key]:
+                graph[key].append(owner)
     # Dependencies are host facts, never proof of a grant or observed side effects.
     order = list(TopologicalSorter(graph).static_order())
     for key in order:

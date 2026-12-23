@@ -109,11 +109,31 @@ def main():
                 "paragraphs": [[dict(text="Draft", bold=True, italic=False)]],
             },
         }
-        assets = presentation(compile_tree("logistics", nodes), models=models)
+        from ozma_sdk.program_contract import edit
+
+        contracts = {
+            k: dict(
+                permission="inventory.write",
+                columns=[0] if k == "stock" else [],
+                required=True,
+                maxLength=32,
+            )
+            for k in models
+        }
+        assets = presentation(
+            compile_tree("logistics", nodes, model_contracts=contracts), models=models
+        )
 
         def commit(request):
             key = request["model"]
-            models[key] = propose_edit(models[key], request["proposal"], lambda _: True)
+            models[key] = edit(
+                assets["records"],
+                key,
+                models[key],
+                request["proposal"],
+                revision=request["revision"],
+                authorize=lambda expected: expected == request,
+            )
             return models[key]
 
         page.expose_function("saveModel", commit)
@@ -134,6 +154,9 @@ def main():
         assert models["brief"]["paragraphs"][0][0] == dict(
             text="docs", bold=True, italic=False
         )
+        field.fill("")
+        field.press("Tab")
+        expect(field).to_have_value("docs")
         page.evaluate("allowed=false")
         field.fill("denied")
         field.press("Tab")

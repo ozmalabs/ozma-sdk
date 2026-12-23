@@ -287,6 +287,8 @@
       commitModel,
       preference,
       onLayout,
+      projection,
+      profile = "auto",
     } = {},
   ) {
     const { application: app, intent } = JSON.parse(JSON.stringify(records));
@@ -321,6 +323,10 @@
     };
     const root = section("section");
     root.className = "oz-suite oz-program";
+    requireBinding(
+      ["auto", "mobile", "accessible", "compact"].includes(profile),
+    );
+    root.dataset.profile = profile;
     const bar = section("nav");
     bar.dataset.intentPresenter = "";
     bar.setAttribute("aria-label", "Program commands");
@@ -387,9 +393,38 @@
         ),
       });
     }
+    let projected = null;
+    function applyProjection(next) {
+      requireBinding(
+        compiled &&
+          next?.revision === app.revision &&
+          Array.isArray(next.groups),
+      );
+      const map = new Map();
+      for (const group of next.groups) {
+        const source = compiled.groups.find((g) => g.id === group.id);
+        requireBinding(source && Array.isArray(group.items));
+        for (const item of group.items) {
+          requireBinding(
+            source.members.includes(item.id) &&
+              !map.has(item.id) &&
+              typeof item.enabled === "boolean" &&
+              typeof item.primary === "boolean",
+          );
+          map.set(item.id, { enabled: item.enabled, primary: item.primary });
+        }
+      }
+      projected = map;
+    }
+    if (projection !== undefined) applyProjection(projection);
     const matches = (conditions) =>
       !conditions ||
       [...conditions].every(([key, value]) => context.get(key) === value);
+    const available = (key) =>
+      projected && buttons.has(key)
+        ? projected.get(key)?.enabled === true
+        : matches(policies.get(key)?.when) &&
+          matches(policies.get(key)?.visible);
     const current = () =>
       root.parentNode === host &&
       host.isConnected &&
@@ -444,8 +479,7 @@
           generation === start &&
           !el.disabled &&
           root.contains(el) &&
-          matches(policies.get(key)?.when) &&
-          matches(policies.get(key)?.visible);
+          available(key);
         if (!valid() || busy || !enabled) return;
         const request = {
           appId: app.app_id,
@@ -509,7 +543,13 @@
                 n.role
               ] === models[n.id].type,
             );
+            const contracts = intent.extensions?.["org.ozma.program-models/1"];
+            const spec =
+              contracts && Object.hasOwn(contracts, n.id)
+                ? contracts[n.id]
+                : null;
             const writer =
+              (!contracts || !!spec) &&
               typeof commitModel === "function" &&
               !inactive.has(n.id) &&
               typeof authorize === "function"
@@ -521,6 +561,23 @@
                       model: n.id,
                       proposal,
                     };
+                    if (spec) {
+                      request.target = "model." + n.id;
+                      request.task = structuredClone(app.tasks[request.target]);
+                      const text =
+                        proposal.op === "replace_run"
+                          ? proposal.value.text
+                          : proposal.value;
+                      if (
+                        request.task?.operation !== proposal.op ||
+                        typeof text !== "string" ||
+                        Array.from(text).length > spec.maxLength ||
+                        (spec.required && !text.trim()) ||
+                        (proposal.op === "cell" &&
+                          !spec.columns.includes(proposal.column))
+                      )
+                        return false;
+                    }
                     if (
                       !current() ||
                       (await authorize(structuredClone(request))) !== true ||
@@ -650,7 +707,9 @@
       for (const group of groups) {
         const { label, items: original } = group;
         const items = original.filter((el) =>
-          matches(policies.get(el.dataset.command)?.visible),
+          projected
+            ? projected.has(el.dataset.command)
+            : matches(policies.get(el.dataset.command)?.visible),
         );
         if (!items.length) continue;
         const explicit = items.some(
@@ -659,8 +718,12 @@
         items.forEach((el, i) => {
           const rule = policies.get(el.dataset.command);
           if (el.tagName !== "BUTTON") return;
-          el.disabled = !enabled || !matches(rule?.when);
-          el.dataset.primary = String(rule?.primary ?? (!explicit && i === 0));
+          el.disabled = !enabled || !available(el.dataset.command);
+          el.dataset.primary = String(
+            projected?.get(el.dataset.command)?.primary ??
+              rule?.primary ??
+              (!explicit && i === 0),
+          );
           if (rule?.shortcut) {
             const shortcut = "Alt+Shift+" + rule.shortcut.toUpperCase();
             el.setAttribute("aria-keyshortcuts", shortcut);
@@ -704,7 +767,13 @@
     return {
       root,
       choice,
+      setProjection(next) {
+        applyProjection(next);
+        generation++;
+        layout();
+      },
       setState(next) {
+        requireBinding(!projected);
         context = facts(next);
         generation++;
         layout();

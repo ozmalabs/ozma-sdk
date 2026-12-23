@@ -8,6 +8,16 @@ from .widget_intent import validate_records
 from .widget_models import validate_model
 
 
+def projection(records, state):
+    """Use the native planner as the browser host's context evaluator."""
+    admitted = validate_records(records)
+    if PROFILE not in admitted["intent"]["extensions"]:
+        raise ValueError("compiled commands required")
+    return dict(
+        revision=admitted["application"]["revision"], groups=plan(admitted, state=state)
+    )
+
+
 def presentation(records, *, rules=None, models=None):
     """Return detached records and trusted static assets; the host supplies authority."""
     admitted = validate_records(records)

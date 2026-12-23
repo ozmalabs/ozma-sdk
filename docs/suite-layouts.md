@@ -424,10 +424,60 @@ program in a pinned OzmaPack, reopens it, and checks the following journey:
 | Qt5 | Native, tabs, menus | Same sequence via command search |
 | Plain text | 24 × 4 initial view | Same sequence by control ID |
 
-This measures ten executions of one workflow. It also checks that the native
-hosts read the layout saved by the browser through a trusted settings callback.
-The fixture supplies completion facts and records dispatches. It does not
-operate a production inventory database or qualify physical embedded hardware.
+This measures ten executions of one workflow. `program_inventory.Inventory`
+commits both transitions and their receipts to SQLite. The benchmark closes
+and reopens the connection after each transition and checks the new status
+and receipt count. Each presentation uses an isolated fixture principal. The
+script prints the largest observed transition plus reopen time and final file
+size. These are local observations, not hardware performance guarantees.
+The native hosts also read a browser-selected layout through a trusted callback.
+
+### Resource and model contracts
+
+Declare producer and consumer relationships once on the application:
+
+```python
+records = compile_tree('inventory', nodes, tasks,
+    resources={'verification': dict(domain='Inventory', producer='verify',
+                                    consumers=['archive'])},
+    model_contracts={'stock': dict(permission='stock.write', columns=[1],
+                                  required=True, maxLength=80)})
+```
+
+Here `stock` is an active table and each command is a bound button. The
+compiler derives Archive's prerequisite from `verification`. The resource
+declaration describes a dependency, never a permission grant. The owner
+checks actual inventory status, application identity and expected version.
+For browser evaluation through the shared Python planner, pass the result of
+`program_layout.projection(records, facts)` as `projection` and update through
+`ui.setProjection(next)`. The browser rejects a different revision. Local
+`setState` remains available for offline programs without a supplied projection.
+
+In `org.ozma.program-models/1`, columns are zero-based writable indices; use
+an empty list for tree and text-area contracts. Owners call
+`program_contract.edit(records, key, model, proposal, revision=revision,
+authorize=policy)` to validate the proposed cell, label or run replacement.
+Store the returned model only after verifying its predecessor at commit.
+Unlisted models in this profile are read-only. Legacy programs retain the
+earlier explicit host binding API.
+
+`program_table.NativeTable` filters and sorts GTK4 or Qt5 tables and commits
+single-line edits on Enter. The callback receives original row coordinates.
+`program_terminal.TerminalEditor` exposes numbered table, tree and document
+entries on the rendered page. Both callbacks must return the accepted next
+model; returning `False` rejects the edit. The terminal counts characters,
+not rendered glyph widths. Browser hosts can request `mobile`, `accessible`
+or `compact` using `profile`; these are CSS adaptations, not dedicated device
+ports or certification with a screen reader.
+
+### Shared settings service
+
+Use `program_sync.LayoutSettingsService(settings).handle(session, request)`
+behind an authenticated service. Each `LayoutClient(exchange)` calls `refresh()`
+and `choose(layout)`. A version conflict preserves the pending choice. Use
+`resolve(keep_local=True)` to retry or `resolve(keep_local=False)` to adopt
+the server value. The host owns transport, session verification and storage;
+clients cannot supply a principal in the request body.
 
 ## Reference behavior and gaps
 
