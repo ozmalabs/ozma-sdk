@@ -23,6 +23,7 @@ class ProgramBar:
         state=None,
         preference="native",
         on_layout=None,
+        working_area=None,
     ):
         if toolkit not in ("gtk4", "qt5"):
             raise ValueError("toolkit must be 'gtk4' or 'qt5'")
@@ -35,6 +36,9 @@ class ProgramBar:
         self._busy = False
         self.state = deepcopy(state)
         self._generation = 0
+        self.working_area = working_area
+        self.search = None
+        self._search_text = ""
         self.buttons = {}
         self._load_toolkit()
         self.root = self._make_root()
@@ -82,7 +86,6 @@ class ProgramBar:
         ]
         labels = {n["id"]: n["label"] for n in nodes}
         for group in groups:
-            group["label"] = labels[group["id"]]
             for item in group["items"]:
                 item["label"] = labels[item["id"]]
                 item["enabled"] = (
@@ -90,10 +93,12 @@ class ProgramBar:
                     and callable(self.dispatch)
                     and callable(self.authorize)
                 )
+        self._planned_groups = groups
         if self.toolkit == "gtk4":
             self._render_gtk(groups, generation)
         else:
             self._render_qt(groups, generation)
+        self._filter(self._search_text)
         if previous != layout and self.on_layout:
             self.on_layout(layout)
         return self.root
@@ -143,6 +148,24 @@ class ProgramBar:
         Gtk = self._gtk
         while child := self.root.get_first_child():
             self.root.remove(child)
+        search = Gtk.SearchEntry()
+        search.set_placeholder_text("Search commands")
+        search.set_text(self._search_text)
+        search.connect(
+            "changed",
+            lambda entry: (
+                self._filter(entry.get_text())
+                if generation == self._generation
+                else None
+            ),
+        )
+        search.connect("activate", lambda entry: self._submit_search(generation))
+        self.root.append(search)
+        self.search = search
+        if hasattr(self, "_shortcuts"):
+            self.root.remove_controller(self._shortcuts)
+        shortcuts = self._shortcuts = Gtk.ShortcutController()
+        self.root.add_controller(shortcuts)
         if self.layout == "office":
             tabs = Gtk.Notebook()
             self.root.append(tabs)
@@ -164,7 +187,10 @@ class ProgramBar:
                 box.append(Gtk.Label(label=group["label"]))
                 self.root.append(box)
             for item in group["items"]:
-                button = Gtk.Button(label=item["label"])
+                label = item["label"]
+                if item.get("shortcut"):
+                    label += f"  ({item['shortcut']})"
+                button = Gtk.Button(label=label)
                 button.set_sensitive(item["enabled"])
                 if item["primary"]:
                     button.add_css_class("suggested-action")
@@ -173,14 +199,35 @@ class ProgramBar:
                 )
                 box.append(button)
                 self.buttons[item["id"]] = button
+                if item.get("shortcut"):
+                    trigger = Gtk.ShortcutTrigger.parse_string(
+                        f"<Alt><Shift>{item['shortcut']}"
+                    )
+                    action = Gtk.CallbackAction.new(
+                        lambda *_args, i=item: self._activate(i, generation)
+                    )
+                    shortcuts.add_shortcut(Gtk.Shortcut.new(trigger, action))
+        if self.working_area is not None:
+            self.root.append(self.working_area)
 
     def _render_qt(self, groups, generation):
         Qt = self._qt
         outer = self.root.layout() or Qt.QVBoxLayout(self.root)
         while outer.count():
             old = outer.takeAt(0).widget()
+            if old is self.working_area:
+                continue
             old.hide()
             old.deleteLater()
+        search = Qt.QLineEdit()
+        search.setPlaceholderText("Search commands")
+        search.setText(self._search_text)
+        search.textChanged.connect(
+            lambda text: self._filter(text) if generation == self._generation else None
+        )
+        search.returnPressed.connect(lambda: self._submit_search(generation))
+        outer.addWidget(search)
+        self.search = search
         if self.layout == "office":
             tabs = Qt.QTabWidget()
             outer.addWidget(tabs)
@@ -206,10 +253,14 @@ class ProgramBar:
                 if self.layout == "docs":
                     button = menu.addAction(label)
                     signal = button.triggered
+                    if item.get("shortcut"):
+                        button.setShortcut(f"Alt+Shift+{item['shortcut']}")
                     if item["primary"]:
                         menu.setDefaultAction(button)
                 else:
                     button = Qt.QPushButton(label)
+                    if item.get("shortcut"):
+                        button.setShortcut(f"Alt+Shift+{item['shortcut']}")
                     row.addWidget(button)
                     signal = button.clicked
                     if item["primary"]:
@@ -219,3 +270,33 @@ class ProgramBar:
                     lambda checked=False, i=item: self._activate(i, generation)
                 )
                 self.buttons[item["id"]] = button
+
+        if self.working_area is not None:
+            outer.addWidget(self.working_area)
+
+    def _submit_search(self, generation):
+        query = self._search_text.casefold().strip()
+        matches = [
+            item
+            for group in self._planned_groups
+            for item in group["items"]
+            if query and query in item["label"].casefold()
+        ]
+        if len(matches) == 1:
+            return self._activate(matches[0], generation)
+        return False
+
+    def _filter(self, text):
+        self._search_text = text
+        query = text.casefold().strip()
+        for key, button in self.buttons.items():
+            item = next(
+                (i for g in self._planned_groups for i in g["items"] if i["id"] == key),
+                None,
+            )
+            if item is not None:
+                visible = not query or query in item["label"].casefold()
+                if self.toolkit == "gtk4":
+                    button.set_visible(visible)
+                else:
+                    button.setVisible(visible)

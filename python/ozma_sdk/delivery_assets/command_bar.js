@@ -281,7 +281,7 @@
       dispatch,
       confirm,
       content,
-      rules = {},
+      rules,
       state = {},
       models = {},
       commitModel,
@@ -300,6 +300,15 @@
         !intent.rules?.length,
     );
     const nodes = intent.extensions?.["org.ozma.widget-import/1"]?.nodes;
+    const compiled = intent.extensions?.["org.ozma.program-commands/1"];
+    if (compiled) {
+      requireBinding(
+        nodes &&
+          (rules === undefined ||
+            JSON.stringify(rules) === JSON.stringify(compiled.rules)),
+      );
+      rules = compiled.conditions;
+    } else rules ??= {};
     const labels = intent.extensions?.["org.ozma.command-bar/1"]?.labels ?? {};
     const controls = new Map(intent.controls.map((c) => [c.id, c]));
     requireBinding(
@@ -323,7 +332,18 @@
       requireBinding(["office", "docs", "native"].includes(preference));
       root.dataset.layout = choice.value = preference;
     }
-    choice.addEventListener("change", () => onLayout?.(choice.value));
+    choice.addEventListener("change", async () => {
+      if (!onLayout) return;
+      choice.disabled = true;
+      try {
+        if ((await onLayout(choice.value)) === false) throw Error();
+      } catch {
+        feedback.textContent =
+          "Layout changed locally. Shared preference was not saved.";
+      } finally {
+        choice.disabled = false;
+      }
+    });
     const buttons = new Map(),
       shortcuts = new Map();
     const dictionary = (v) =>
@@ -531,7 +551,23 @@
           });
         sets.get(n.parent).items.push(el);
       }
-      groups.push(...sets.values());
+      if (compiled) {
+        const assigned = new Set();
+        for (const group of compiled.groups) {
+          requireBinding(
+            typeof group.label === "string" && group.members.length,
+          );
+          groups.push({
+            label: group.label,
+            items: group.members.map((id) => {
+              requireBinding(buttons.has(id) && !assigned.has(id));
+              assigned.add(id);
+              return buttons.get(id);
+            }),
+          });
+        }
+        requireBinding(assigned.size === buttons.size);
+      } else groups.push(...sets.values());
     } else {
       for (const group of intent.groups) {
         requireBinding(
@@ -576,6 +612,9 @@
       return found;
     }
     find.oninput = search;
+    find.setAttribute("aria-keyshortcuts", "Alt+/");
+    results.setAttribute("aria-label", "Matching commands");
+    results.setAttribute("role", "group");
     find.onkeydown = (e) => {
       if (e.key === "Escape") {
         find.value = "";
@@ -600,13 +639,16 @@
         button.click();
       }
     });
+    let activeGroup;
     function layout() {
       bar.replaceChildren();
       const mode = root.dataset.layout;
       const tabs = section("div"),
         panels = [];
       if (mode === "office") bar.append(tabs);
-      for (const { label, items: original } of groups) {
+      let selectedTab;
+      for (const group of groups) {
+        const { label, items: original } = group;
         const items = original.filter((el) =>
           matches(policies.get(el.dataset.command)?.visible),
         );
@@ -637,17 +679,22 @@
           const tab = section("button", label);
           tab.type = "button";
           tabs.append(tab);
-          tab.onclick = () =>
+          panel.id = `oz-group-${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+          tab.setAttribute("aria-controls", panel.id);
+          if (activeGroup === group) selectedTab = tab;
+          tab.onclick = () => {
+            activeGroup = group;
             panels.forEach((p, i) => {
               p.hidden = p !== panel;
               tabs.children[i].setAttribute("aria-pressed", String(!p.hidden));
             });
+          };
         } else
           panel.append(section(mode === "docs" ? "summary" : "strong", label));
         panel.append(...items);
         bar.append(panel);
       }
-      tabs.firstChild?.click();
+      (selectedTab ?? tabs.firstChild)?.click();
       search();
     }
     bar.addEventListener("ozma-layout", layout);

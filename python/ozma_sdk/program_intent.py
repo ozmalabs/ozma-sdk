@@ -1,15 +1,99 @@
 """Project admitted widget records into a small, declarative button plan."""
 
 import re
+import json
+from copy import deepcopy
+from graphlib import TopologicalSorter
 
-from .widget_intent import validate_records
+from .widget_intent import validate_records, identifier
+
+PROFILE = "org.ozma.program-commands/1"
+
+
+def compile_commands(intent, rules):
+    """Compile task relationships into one portable, ordered command plan."""
+    if not isinstance(rules, dict) or len(json.dumps(rules, ensure_ascii=True)) > 65536:
+        raise ValueError("invalid command rules")
+    buttons = {c["id"] for c in intent["controls"] if c["activation"] == "discrete"}
+    if rules.keys() - buttons:
+        raise ValueError("unknown command")
+    graph = {}
+    normalized = {}
+    domains = {}
+    for key in sorted(buttons):
+        spec = deepcopy(rules.get(key, {}))
+        if type(spec) != dict:
+            raise ValueError("command rule required")
+        requires = spec.pop("requires", [])
+        if (
+            type(requires) != list
+            or any(type(k) != str or k not in buttons for k in requires)
+            or len(set(requires)) != len(requires)
+        ):
+            raise ValueError("invalid prerequisites")
+        graph[key] = requires
+        if "domain" in spec:
+            domains[key] = identifier(spec.pop("domain"))
+        normalized[key] = spec
+    # Dependencies are host facts, never proof of a grant or observed side effects.
+    order = list(TopologicalSorter(graph).static_order())
+    for key in order:
+        parents = graph[key]
+        if parents:
+            inherited = {domains.get(k) for k in parents}
+            if len(inherited) == 1 and None not in inherited:
+                domains.setdefault(key, next(iter(inherited)))
+            conditions = normalized[key].setdefault("when", {})
+            if not isinstance(conditions, dict):
+                raise ValueError("invalid conditions")
+            for parent in parents:
+                fact = "completed." + parent
+                if conditions.setdefault(fact, True) is not True:
+                    raise ValueError("contradictory prerequisite")
+    nodes = intent["extensions"]["org.ozma.widget-import/1"]["nodes"]
+    labels = {n["id"]: n["label"] for n in nodes}
+    groups = {}
+    for n in nodes:
+        key = n["id"]
+        if key not in buttons:
+            continue
+        domain = domains.get(key)
+        group = "domain:" + domain if domain else n["parent"] or key
+        label = domain if domain else labels[group] or "Actions"
+        groups.setdefault(group, dict(id=group, label=label, members=[]))[
+            "members"
+        ].append(key)
+    for group in groups.values():
+        members = group["members"]
+        # Stable dependency order preserves authored order among independent tasks.
+        pending = list(members)
+        members.clear()
+        remaining = set(pending)
+        while pending:
+            key = next(k for k in pending if not remaining.intersection(graph[k]))
+            pending.remove(key)
+            remaining.remove(key)
+            members.append(key)
+    _project(intent, normalized, {}, list(groups.values()))
+    return dict(
+        rules=deepcopy(rules), conditions=normalized, groups=list(groups.values())
+    )
 
 
 def plan(records, *, rules=None, state=None):
     """Return button groups without adding authority or application-specific policy."""
     admitted = validate_records(records)
-    if rules is None:
-        rules = {}
+    intent = admitted["intent"]
+    profile = intent["extensions"].get(PROFILE)
+    if profile is not None:
+        if rules is not None and rules != profile["rules"]:
+            raise ValueError("cannot override admitted command rules")
+    else:
+        profile = compile_commands(intent, {} if rules is None else rules)
+    return _project(intent, profile["conditions"], state, profile["groups"])
+
+
+def _project(intent, rules, state, groups):
     if state is None:
         state = {}
     if not isinstance(rules, dict) or not isinstance(state, dict):
@@ -19,11 +103,9 @@ def plan(records, *, rules=None, state=None):
     ):
         raise ValueError("invalid state facts")
 
-    nodes = admitted["intent"]["extensions"]["org.ozma.widget-import/1"]["nodes"]
+    nodes = intent["extensions"]["org.ozma.widget-import/1"]["nodes"]
     by_id = {node["id"]: node for node in nodes}
-    button_ids = {
-        c["id"] for c in admitted["intent"]["controls"] if c["activation"] == "discrete"
-    }
+    button_ids = {c["id"] for c in intent["controls"] if c["activation"] == "discrete"}
     if rules.keys() - button_ids:
         raise ValueError("unknown button rule")
 
@@ -82,17 +164,9 @@ def plan(records, *, rules=None, state=None):
         return True
 
     collected = {}
-    for node in nodes:
-        if node["id"] not in button_ids:
-            continue
-        key = node["id"]
-        parent = by_id.get(node["parent"])
-        while parent is not None and parent["role"] not in ("group", "window"):
-            parent = by_id.get(parent["parent"])
-        if parent is None:
-            group_id, label = key, node["label"]
-        else:
-            group_id, label = parent["id"], parent["label"]
+    for group, key in ((g, k) for g in groups for k in g["members"]):
+        node = by_id[key]
+        group_id, label = group["id"], group["label"]
         explicit, shortcut, when, visible_when = normalized.get(
             key, (None, None, {}, {})
         )

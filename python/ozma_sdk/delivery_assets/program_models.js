@@ -1,7 +1,7 @@
 /* Bounded, literal DOM view/editor for widget_models table, tree and document. */
 globalThis.ozmaProgramModel = function (host, initial, commit, options) {
   let current;
-  function render(model) {
+  function render(model, preservedTableState) {
     const limits = {
       items: 512,
       depth: 24,
@@ -118,12 +118,21 @@ globalThis.ozmaProgramModel = function (host, initial, commit, options) {
         result.type !== base.type
       )
         return false;
-      const next = render(result);
+      if (preservedTableState) Object.assign(preservedTableState, tableState);
+      const next = render(result, tableState);
       active = false;
       current = next;
       root.replaceWith(next.element);
       return true;
     };
+    let tableState = preservedTableState || {
+      query: "",
+      sortColumn: -1,
+      sortDirection: 1,
+    };
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
     const input = (label, value, onCommit) => {
       const el = document.createElement(
         value.includes("\n") ? "textarea" : "input",
@@ -133,13 +142,30 @@ globalThis.ozmaProgramModel = function (host, initial, commit, options) {
       el.setAttribute("aria-label", label);
       el.readOnly = !writable;
       el.addEventListener("change", async () => {
-        if (stale() || pending || !writable || el.value === value) return;
+        if (
+          !root.contains(el) ||
+          stale() ||
+          pending ||
+          !writable ||
+          el.value === value
+        )
+          return;
+        if (!text(el.value)) {
+          status.textContent =
+            "Invalid value: text must be at most 4096 characters and contain no null characters.";
+          el.value = value;
+          return;
+        }
         pending = true;
         root.inert = true;
         try {
-          if (!(await onCommit(el.value))) el.value = value;
+          if (!(await onCommit(el.value))) {
+            el.value = value;
+            status.textContent = "Change denied or could not be saved.";
+          } else current.status.textContent = "Change saved.";
         } catch {
           el.value = value;
+          status.textContent = "Change denied or could not be saved.";
         } finally {
           pending = false;
           root.inert = false;
@@ -151,34 +177,99 @@ globalThis.ozmaProgramModel = function (host, initial, commit, options) {
       const table = document.createElement("table"),
         head = document.createElement("thead"),
         hr = document.createElement("tr");
-      base.columns.forEach((c) => {
+      const filterLabel = document.createElement("label");
+      filterLabel.textContent = "Filter table";
+      const filter = document.createElement("input");
+      filter.type = "search";
+      filter.value = tableState.query;
+      filter.setAttribute("aria-label", "Filter table");
+      filter.addEventListener("input", () => {
+        tableState.query = filter.value;
+        drawRows();
+      });
+      root.appendChild(filterLabel);
+      filterLabel.appendChild(filter);
+      const drawRows = () => {
+        Array.from(hr.children).forEach((th, i) => {
+          th.setAttribute(
+            "aria-sort",
+            i === tableState.sortColumn
+              ? tableState.sortDirection === 1
+                ? "ascending"
+                : "descending"
+              : "none",
+          );
+          th.firstChild.setAttribute(
+            "aria-pressed",
+            String(i === tableState.sortColumn),
+          );
+        });
+        body.replaceChildren();
+        const rows = base.rows.map((row, index) => ({ row, index }));
+        if (tableState.sortColumn >= 0)
+          rows.sort(
+            (a, b) =>
+              a.row[tableState.sortColumn].localeCompare(
+                b.row[tableState.sortColumn],
+              ) * tableState.sortDirection || a.index - b.index,
+          );
+        rows
+          .filter(
+            ({ row }) =>
+              !tableState.query ||
+              row.some((v) =>
+                v
+                  .toLocaleLowerCase()
+                  .includes(tableState.query.toLocaleLowerCase()),
+              ),
+          )
+          .forEach(({ row, index: r }) => {
+            const tr = document.createElement("tr");
+            row.forEach((value, c) => {
+              const td = document.createElement("td");
+              td.appendChild(
+                input(`${base.columns[c]} row ${r + 1}`, value, (v) => {
+                  if (!text(v)) return false;
+                  return send({
+                    revision: base.revision,
+                    op: "cell",
+                    row: r,
+                    column: c,
+                    before: value,
+                    value: v,
+                  });
+                }),
+              );
+              tr.appendChild(td);
+            });
+            body.appendChild(tr);
+          });
+      };
+      base.columns.forEach((c, ci) => {
         const th = document.createElement("th");
-        th.textContent = c;
+        const sort = document.createElement("button");
+        sort.type = "button";
+        sort.textContent = c;
+        sort.setAttribute("aria-label", `Sort by ${c}`);
+        sort.setAttribute("aria-pressed", "false");
+        sort.addEventListener("click", () => {
+          if (tableState.sortColumn === ci) tableState.sortDirection *= -1;
+          else {
+            tableState.sortColumn = ci;
+            tableState.sortDirection = 1;
+          }
+          hr.querySelectorAll("button").forEach((b, i) =>
+            b.setAttribute("aria-pressed", String(i === ci)),
+          );
+          drawRows();
+        });
+        th.appendChild(sort);
         hr.appendChild(th);
       });
       head.appendChild(hr);
       table.appendChild(head);
       const body = document.createElement("tbody");
-      base.rows.forEach((row, r) => {
-        const tr = document.createElement("tr");
-        row.forEach((value, c) => {
-          const td = document.createElement("td");
-          td.appendChild(
-            input(`${base.columns[c]} row ${r + 1}`, value, (v) =>
-              send({
-                revision: base.revision,
-                op: "cell",
-                row: r,
-                column: c,
-                before: value,
-                value: v,
-              }),
-            ),
-          );
-          tr.appendChild(td);
-        });
-        body.appendChild(tr);
-      });
+      drawRows();
       table.appendChild(body);
       root.appendChild(table);
     } else if (base.type === "tree") {
@@ -234,9 +325,11 @@ globalThis.ozmaProgramModel = function (host, initial, commit, options) {
         root.appendChild(para);
       });
     }
+    root.appendChild(status);
     host.appendChild(root);
     return {
       element: root,
+      status,
       dispose() {
         active = false;
         root.remove();

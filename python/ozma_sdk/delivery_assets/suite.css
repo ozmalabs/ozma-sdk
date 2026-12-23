@@ -616,3 +616,35 @@ textarea {
     display: none;
   }
 }
+@media (pointer: coarse) {
+  .oz-program :is(button, input, summary, select) {
+    min-height: 48px;
+  }
+  .oz-program [aria-keyshortcuts]::after {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .oz-program [data-primary="true"],
+  .oz-program button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}
+@container (max-width: 420px) {
+  .oz-program nav > div,
+  .oz-program nav details,
+  .oz-program nav details button {
+    width: 100%;
+  }
+  .oz-program[data-layout="office"] nav > div:first-child {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .oz-program[data-layout="office"] nav > div:first-child button {
+    flex: none;
+  }
+  .oz-program nav [data-command] {
+    width: 100%;
+    text-align: start;
+  }
+}

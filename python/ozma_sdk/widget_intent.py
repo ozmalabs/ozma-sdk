@@ -26,7 +26,7 @@ def identifier(value):
     return value
 
 
-def compile_tree(app_id, nodes, bindings=None):
+def compile_tree(app_id, nodes, bindings=None, *, command_rules=None):
     """Bindings map widget IDs to explicit Application IR task declarations."""
     identifier(app_id)
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= 256:
@@ -175,6 +175,10 @@ def compile_tree(app_id, nodes, bindings=None):
         rules=[],
         extensions={PROFILE: dict(nodes=nodes, diagnostics=issues)},
     )
+    if command_rules is not None:
+        from .program_intent import PROFILE as commands, compile_commands
+
+        intent["extensions"][commands] = compile_commands(intent, command_rules)
     raw = json.dumps([application, intent], sort_keys=True, separators=(",", ":"))
     revision = hashlib.sha256(raw.encode()).hexdigest()
     application["revision"] = intent["revision"] = revision
@@ -190,7 +194,15 @@ def validate_records(records):
             k[7:]: v for k, v in application["tasks"].items() if k.startswith("invoke.")
         }
         nodes = records["intent"]["extensions"][PROFILE]["nodes"]
-        expected = compile_tree(application["app_id"], nodes, bindings)
+        from .program_intent import PROFILE as commands
+
+        profile = records["intent"]["extensions"].get(commands)
+        expected = compile_tree(
+            application["app_id"],
+            nodes,
+            bindings,
+            command_rules=profile["rules"] if profile is not None else None,
+        )
         if json.dumps(records, sort_keys=True) != json.dumps(expected, sort_keys=True):
             raise ValueError("widget record mismatch")
     except (TypeError, KeyError, AttributeError) as exc:

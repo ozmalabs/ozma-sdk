@@ -2,7 +2,7 @@
 
 from importlib.resources import files
 from copy import deepcopy
-from .program_intent import plan
+from .program_intent import plan, PROFILE
 
 from .widget_intent import validate_records
 from .widget_models import validate_model
@@ -32,7 +32,9 @@ def presentation(records, *, rules=None, models=None):
     assets = files("ozma_sdk").joinpath("delivery_assets")
     return {
         "records": admitted,
-        "rules": deepcopy(rules or {}),
+        "rules": deepcopy(
+            admitted["intent"]["extensions"].get(PROFILE, {}).get("rules", rules or {})
+        ),
         "models": checked,
         "script": "\n".join(
             assets.joinpath(name).read_text(encoding="utf8")

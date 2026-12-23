@@ -79,7 +79,9 @@ class Observer:
         return True
 
 
-def authorized_dispatch(records, current_revision, authorize, confirm, invoke):
+def authorized_dispatch(
+    records, current_revision, authorize, confirm, invoke, *, facts=None
+):
     """Build a local event adapter with fresh owner checks on each invocation."""
     records = validate_records(records)
     app = records["application"]
@@ -102,6 +104,19 @@ def authorized_dispatch(records, current_revision, authorize, confirm, invoke):
             raise ValueError("invalid widget input")
 
         def check():
+            from .program_intent import PROFILE as commands, plan
+
+            if (
+                commands in records["intent"]["extensions"]
+                and control["activation"] == "discrete"
+            ):
+                groups = plan(records, state=facts() if facts else {})
+                if not any(
+                    item["id"] == widget and item["enabled"]
+                    for group in groups
+                    for item in group["items"]
+                ):
+                    raise PermissionError("command unavailable")
             if (
                 current_revision() != app["revision"]
                 or authorize(

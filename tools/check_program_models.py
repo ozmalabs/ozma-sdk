@@ -28,6 +28,7 @@ def main():
           window.view=ozmaProgramModel(host,m);
         }""")
         expect(page.get_by_role("textbox")).to_have_value("<b>literal</b>")
+        expect(page.get_by_role("searchbox", name="Filter table")).to_be_visible()
         assert page.get_by_role("textbox").is_disabled() or page.get_by_role(
             "textbox"
         ).evaluate("e=>e.readOnly")
@@ -49,6 +50,22 @@ def main():
             "before": "old",
             "value": "new",
         }
+        page.evaluate("""() => {
+          view.dispose();
+          window.m={type:'table',revision:1,columns:['Name','Group'],rows:[['Zulu','x'],['Alpha','y'],['Beta','x']]};
+          window.proposals=[];
+          window.view=ozmaProgramModel(document.querySelector('main'),m,async p=>{proposals.push(p);return {...m,revision:2,rows:m.rows.map((r,i)=>i===p.row?[p.value,...r.slice(1)]:r)}},{editable:true});
+        }""")
+        filter_box = page.get_by_role("searchbox", name="Filter table")
+        filter_box.fill("x")
+        expect(page.get_by_role("textbox")).to_have_count(4)
+        page.get_by_role("button", name="Sort by Name").click()
+        page.get_by_role("textbox", name="Name row 3").fill("Aardvark")
+        page.get_by_role("textbox", name="Name row 3").press("Tab")
+        page.wait_for_function("proposals.length===1")
+        assert page.evaluate("proposals[0].row") == 2
+        expect(page.get_by_role("searchbox", name="Filter table")).to_have_value("x")
+        expect(page.get_by_role("textbox")).to_have_count(4)
         page.evaluate("""() => {
           view.dispose();
           window.tree={type:'tree',revision:1,nodes:[{id:'n',label:'<img>',children:[]}]};
@@ -121,6 +138,9 @@ def main():
         field.fill("denied")
         field.press("Tab")
         expect(field).to_have_value("docs")
+        expect(
+            page.get_by_label("brief", exact=True).get_by_role("status")
+        ).to_contain_text("denied")
         browser.close()
     print(
         "Program models: literal rendering, read-only default, edit proposal, tree and document passed"

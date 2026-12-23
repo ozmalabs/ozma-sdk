@@ -301,6 +301,10 @@ jobs:
           python tools/check_program_layout.py
           python tools/check_program_journeys.py
           python tools/check_program_models.py
+          sudo apt-get install -y python3-venv
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/program-parity"
+          "$RUNNER_TEMP/program-parity/bin/python" -m pip install "playwright==$(python -c 'from importlib.metadata import version; print(version("playwright"))')"
+          GTK_A11Y=none QT_QPA_PLATFORM=offscreen xvfb-run -a "$RUNNER_TEMP/program-parity/bin/python" tools/check_program_parity.py
           python tools/check_office_recovery.py
           python -m pytest -q conformance/suites/python/test_delivery_intent.py conformance/suites/python/test_workspace_install.py
       - name: Run queue and native action tests

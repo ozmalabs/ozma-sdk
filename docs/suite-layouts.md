@@ -354,8 +354,10 @@ authority to invoke commands.
 authorize=policy, confirm=confirm, dispatch=owner)` exposes a stable `.root`.
 Use `.set_layout('office'|'docs'|'native')` for tabs, menus or grouped controls
 and `.set_state(facts)` for context changes. Each rebuild retires the previous
-callbacks. The host mounts the working area separately. Command search and
-keyboard accelerators currently belong to the browser presenter.
+callbacks. Pass an existing toolkit widget as `working_area` to retain it
+across changes, including pending input in `widget_edit.editable_table`.
+Enter in native search activates a unique matching command. Accelerators use
+Alt+Shift plus the declared letter. Both paths use the normal activation checks.
 
 Browsers share a per-principal choice on the same origin. For a host-managed
 preference, pass `preference` and `onLayout` (Python: `on_layout`) to bridge
@@ -367,6 +369,65 @@ shortcut and search dispatch, the 360-pixel viewport and preference reuse.
 `tools/check_program_models.py` sends edits from each browser presentation
 to the Python proposal validator. `test_program_native.py` exercises real
 GTK4 and Qt5 controls, confirmation, stale controls and revocation under Xvfb.
+
+### Portable program command profile
+
+For a new program, compile the rules into the admitted revision:
+
+```python
+records = compile_tree('inventory', nodes, tasks, command_rules={
+    'verify': {'domain': 'Inventory', 'shortcut': 'v'},
+    'archive': {'requires': ['verify'], 'shortcut': 'a'},
+})
+assets = presentation(records)
+```
+
+`org.ozma.program-commands/1` stores the source rules, ordered groups and
+normalized conditions. Changing any of them changes the expected revision.
+Admission reconstructs the profile and rejects cycles and unknown prerequisites.
+Commands inherit a shared domain from their prerequisites when unambiguous;
+otherwise the widget hierarchy supplies the default grouping. Hosts supply
+`completed.verify` only after successful verification. Use the `facts=` callback
+on `widget_stream.authorized_dispatch` to check fresh state at the owner.
+Never treat a client fact as authority. Legacy records keep their original
+revision and may still use host-supplied presentation rules.
+
+The Python planner and browser consume the same compiled groups and conditions.
+Each host evaluates changing facts locally. Browser tables support filtering
+and sortable column headings. Editing a sorted result targets its original
+model row. Filters and sort direction survive accepted replacements. Compact
+containers and coarse pointers receive larger touch targets; forced colors
+use an outline for the primary command and active tab.
+
+`program_settings.LayoutSettings(db, resolve_session, authorize)` stores one
+choice per principal across applications. Read with `read(session)` and write
+with `write(session, layout, expected_version)` using the version from the last
+read. A stale writer must refresh. Keep the SQLite connection and session
+resolution in a trusted host. A shared service can supply the same settings to
+different devices; this SDK does not start a remote settings service.
+
+`program_terminal.TerminalProgram` uses the same planned groups. Call
+`render(width, height, page)` before `invoke(control_id)`. It exposes only
+commands on that page and requires explicit owner authorization. Its text
+budget counts Unicode characters, not terminal display columns.
+
+### Arbitrary-program benchmark
+
+Run `PYTHONPATH=python xvfb-run -a python3 tools/check_program_parity.py` with
+Playwright Chromium, GTK4 and PyQt5. The fixture packages a new inventory
+program in a pinned OzmaPack, reopens it, and checks the following journey:
+
+| Host | Presentations | Expected task log per presentation |
+|---|---|---|
+| Chromium | Native, ribbon, menus | Archive blocked; Verify followed by Archive |
+| GTK4 | Native, tabs, menus | Same sequence via command search |
+| Qt5 | Native, tabs, menus | Same sequence via command search |
+| Plain text | 24 × 4 initial view | Same sequence by control ID |
+
+This measures ten executions of one workflow. It also checks that the native
+hosts read the layout saved by the browser through a trusted settings callback.
+The fixture supplies completion facts and records dispatches. It does not
+operate a production inventory database or qualify physical embedded hardware.
 
 ## Reference behavior and gaps
 
