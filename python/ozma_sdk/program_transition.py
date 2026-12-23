@@ -1,7 +1,8 @@
 """Bounded finite-state Application IR and a transactional reference owner."""
 
-import json
 import hashlib
+import json
+import re
 from copy import deepcopy
 
 from .program_intent import plan
@@ -13,7 +14,7 @@ SCHEMA = "org.ozma.program-transitions/1"
 def compile_transitions(intent, spec):
     if (
         type(spec) != dict
-        or set(spec) - {"balances"}
+        or set(spec) - {"balances", "migrations", "history_limit"}
         != {"schema", "domains", "initial", "transitions", "forbidden"}
         or spec["schema"] != SCHEMA
         or len(json.dumps(spec)) > 65536
@@ -48,6 +49,37 @@ def compile_transitions(intent, spec):
         pattern(invalid)
     if not valid(spec, spec["initial"]):
         raise ValueError("invalid initial state")
+    limit = spec.get("history_limit", 64)
+    if type(limit) != int or not 1 <= limit <= 4096:
+        raise ValueError("invalid history limit")
+    migrations = spec.get("migrations", {})
+    if type(migrations) != dict or len(migrations) > 16:
+        raise ValueError("invalid migrations")
+    for revision, fields in migrations.items():
+        if (
+            type(revision) != str
+            or not re.fullmatch("[a-f0-9]{64}", revision)
+            or type(fields) != dict
+            or fields.keys() != domains.keys()
+        ):
+            raise ValueError("invalid migration source or destination")
+        for name, rule in fields.items():
+            if type(rule) != dict:
+                raise ValueError("invalid migration rule")
+            if set(rule) == {"constant"}:
+                if rule["constant"] not in domains[name]:
+                    raise ValueError("invalid migration constant")
+            elif set(rule) == {"from", "values"}:
+                identifier(rule["from"])
+                values = rule["values"]
+                if type(values) != dict or not 1 <= len(values) <= 64:
+                    raise ValueError("invalid migration values")
+                for before, after in values.items():
+                    identifier(before)
+                    if after not in domains[name]:
+                        raise ValueError("invalid migration value")
+            else:
+                raise ValueError("invalid migration rule")
     commands = {c["id"] for c in intent["controls"] if c["activation"] == "discrete"}
     actions = spec["transitions"]
     if type(actions) != dict or not actions or actions.keys() - commands:
@@ -128,22 +160,27 @@ class TransitionOwner:
         self.authorize = authorize
         self.authorize_item = authorize_item
         db.execute(
-            "CREATE TABLE IF NOT EXISTS program_requests(scope TEXT,request_id TEXT,digest TEXT,PRIMARY KEY(scope,request_id))"
+            "CREATE TABLE IF NOT EXISTS program_requests(scope TEXT,request_id TEXT,digest TEXT,PRIMARY KEY(scope,request_id)) WITHOUT ROWID"
+        )
+        if self.spec.get("balances"):
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS program_balances(scope TEXT PRIMARY KEY,body TEXT) WITHOUT ROWID"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS program_balance_history(scope TEXT,version INTEGER,body TEXT,PRIMARY KEY(scope,version)) WITHOUT ROWID"
+            )
+        if "history_limit" in self.spec:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS program_checkpoints(scope TEXT PRIMARY KEY,version INTEGER,body TEXT) WITHOUT ROWID"
+            )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS program_migrations(origin TEXT PRIMARY KEY,destination TEXT UNIQUE,source_version INTEGER) WITHOUT ROWID"
         )
         db.execute(
-            "CREATE TABLE IF NOT EXISTS program_balances(scope TEXT PRIMARY KEY,body TEXT)"
+            "CREATE TABLE IF NOT EXISTS program_states(scope TEXT PRIMARY KEY,version INTEGER,state TEXT,completed TEXT) WITHOUT ROWID"
         )
         db.execute(
-            "CREATE TABLE IF NOT EXISTS program_balance_history(scope TEXT,version INTEGER,body TEXT,PRIMARY KEY(scope,version))"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS program_migrations(origin TEXT PRIMARY KEY,destination TEXT UNIQUE,source_version INTEGER)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS program_states(scope TEXT PRIMARY KEY,version INTEGER,state TEXT,completed TEXT)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS program_receipts(scope TEXT,version INTEGER,actor TEXT,command TEXT,before_state TEXT,after_state TEXT,PRIMARY KEY(scope,version))"
+            "CREATE TABLE IF NOT EXISTS program_receipts(scope TEXT,version INTEGER,actor TEXT,command TEXT,before_state TEXT,after_state TEXT,PRIMARY KEY(scope,version)) WITHOUT ROWID"
         )
         self.dependents = {key: set() for key in self.spec["transitions"]}
         for resource in self.app.get("resources", {}).values():
@@ -183,6 +220,8 @@ class TransitionOwner:
         return row[0], json.loads(row[1]), set(json.loads(row[2]))
 
     def _balances(self, scope):
+        if not self.spec.get("balances"):
+            return {}
         row = self.db.execute(
             "SELECT body FROM program_balances WHERE scope=?", (scope,)
         ).fetchone()
@@ -226,10 +265,25 @@ class TransitionOwner:
         finally:
             self.db.execute("RELEASE program_snapshot")
 
+    def checkpoint(self, session):
+        _, scope = self._scope(session, "read")
+        if "history_limit" not in self.spec:
+            return None
+        row = self.db.execute(
+            "SELECT body FROM program_checkpoints WHERE scope=?", (scope,)
+        ).fetchone()
+        return json.loads(row[0]) if row else None
+
     def history(self, session, *, after=0):
         _, scope = self._scope(session, "read")
         if type(after) != int or after < 0:
             raise ValueError("invalid cursor")
+        return self._history(scope, after)
+
+    def _history(self, scope, after):
+        query = "SELECT version,command,after_state,NULL FROM program_receipts"
+        if self.spec.get("balances"):
+            query = "SELECT version,command,after_state,body FROM program_receipts LEFT JOIN program_balance_history USING(scope,version)"
         return [
             dict(
                 version=v,
@@ -238,7 +292,7 @@ class TransitionOwner:
                 balances=json.loads(amounts or "{}"),
             )
             for v, k, body, amounts in self.db.execute(
-                "SELECT version,command,after_state,body FROM program_receipts LEFT JOIN program_balance_history USING(scope,version) WHERE scope=? AND version>? ORDER BY version LIMIT 64",
+                query + " WHERE scope=? AND version>? ORDER BY version LIMIT 64",
                 (scope, after),
             )
         ]
@@ -379,6 +433,24 @@ class TransitionOwner:
         )
         if balances:
             self._write_balances(scope, version + 1, self._adjust(balances, action))
+        if "history_limit" in self.spec and version >= self.spec["history_limit"]:
+            cutoff = version + 1 - self.spec["history_limit"]
+            snapshot = self._history(scope, cutoff - 1)[0]
+            if snapshot["version"] != cutoff:
+                raise ValueError("missing checkpoint receipt")
+            self.db.execute(
+                "INSERT OR REPLACE INTO program_checkpoints VALUES(?,?,?)",
+                (scope, cutoff, json.dumps(snapshot)),
+            )
+            self.db.execute(
+                "DELETE FROM program_receipts WHERE scope=? AND version=?",
+                (scope, cutoff),
+            )
+            if balances:
+                self.db.execute(
+                    "DELETE FROM program_balance_history WHERE scope=? AND version=?",
+                    (scope, cutoff),
+                )
         return True
 
     def _write_balances(self, scope, version, balances):
@@ -390,7 +462,7 @@ class TransitionOwner:
             "INSERT INTO program_balance_history VALUES(?,?,?)", (scope, version, raw)
         )
 
-    def migrate(self, session, source, *, expected_version, map_state):
+    def migrate(self, session, source, *, expected_version, map_state=None):
         """Move an item to a fresh revision, retaining the old read-only history."""
         if (
             source.db is not self.db
@@ -417,7 +489,23 @@ class TransitionOwner:
                 ).fetchone()
             ):
                 raise ValueError("stale migration")
-            result = map_state(deepcopy(state))
+            if "migrations" in self.spec or map_state is None:
+                rules = self.spec.get("migrations", {}).get(source.app["revision"])
+                if rules is None or map_state is not None:
+                    raise ValueError("undeclared migration")
+                result = {}
+                for name, rule in rules.items():
+                    if "constant" in rule:
+                        result[name] = rule["constant"]
+                    else:
+                        field = rule["from"]
+                        if set(rule["values"]) != set(
+                            source.spec["domains"].get(field, [])
+                        ):
+                            raise ValueError("incomplete migration mapping")
+                        result[name] = rule["values"][state[field]]
+            else:
+                result = map_state(deepcopy(state))
             domains = self.spec["domains"]
             if (
                 type(result) != dict

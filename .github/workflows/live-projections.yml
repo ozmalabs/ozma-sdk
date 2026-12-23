@@ -119,6 +119,7 @@ on:
       - 'python/ozma_sdk/delivery_assets/**'
       - 'python/ozma_sdk/program_*.py'
       - 'tools/check_program_*.py'
+      - 'tools/qualify_program.py'
       - 'conformance/suites/python/test_program_*.py'
       - 'conformance/suites/python/test_delivery_live.py'
       - '.github/workflows/live-projections.yml'
@@ -240,6 +241,7 @@ on:
       - 'python/ozma_sdk/delivery_assets/**'
       - 'python/ozma_sdk/program_*.py'
       - 'tools/check_program_*.py'
+      - 'tools/qualify_program.py'
       - 'conformance/suites/python/test_program_*.py'
       - 'conformance/suites/python/test_delivery_live.py'
       - '.github/workflows/live-projections.yml'
@@ -299,6 +301,7 @@ jobs:
           python -m pytest -q conformance/suites/python/test_document_operations.py
           python tools/check_office_browser.py
           python tools/check_program_layout.py
+          python -m pytest -q conformance/suites/python/test_program_rust_settings.py
           python tools/check_program_journeys.py
           python tools/check_program_models.py
           sudo apt-get install -y python3-venv

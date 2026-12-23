@@ -8,7 +8,9 @@ class SelectionHandoff:
     """Bridge a visible model's selection to a browser or NativeEditor."""
 
     def __init__(self, store, session, records, key, model):
-        if not isinstance(store, SelectionStore):
+        from .program_selection_sync import RemoteSelectionStore
+
+        if not isinstance(store, (SelectionStore, RemoteSelectionStore)):
             raise ValueError("store must be a SelectionStore")
         self.store = store
         self.session = session
@@ -26,7 +28,7 @@ class SelectionHandoff:
             return False
         try:
             self.store.save(self.session, self.records, self.key, self.model, selection)
-        except (ValueError, PermissionError, TypeError):
+        except (ValueError, OSError, TypeError):
             return False
         self._selection = dict(selection)
         return True

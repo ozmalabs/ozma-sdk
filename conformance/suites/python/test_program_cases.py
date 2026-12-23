@@ -1,6 +1,7 @@
 from ozma_sdk.program_cases import CaseLimitError, generate_cases
 
 from test_program_transition import generate
+from test_program_transfer import records as transfer_records
 
 
 def test_cases_are_deterministic_and_include_rejections():
@@ -69,3 +70,11 @@ def test_case_limits_are_explicit():
         assert "64 cases" in str(exc)
     else:
         raise AssertionError("expected an explicit case limit error")
+
+
+def test_transfer_cases_are_finite_and_deterministic():
+    from ozma_sdk.program_cases import generate_transfer_cases
+
+    data = transfer_records()
+    assert generate_transfer_cases(data) == generate_transfer_cases(data)
+    assert len(generate_transfer_cases(data)) <= 64

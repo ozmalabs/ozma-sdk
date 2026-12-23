@@ -26,6 +26,10 @@ def propose_edit(model, proposal, authorize):
         "parent_id",
         "paragraph",
         "run",
+        "start",
+        "end",
+        "bold",
+        "italic",
     }:
         raise ValueError("invalid proposal")
     if (
@@ -41,6 +45,7 @@ def propose_edit(model, proposal, authorize):
         "move": {"id", "before", "parent_id"},
         "replace_run": {"paragraph", "run", "before", "value"},
         "insert_paragraph": {"paragraph", "value"},
+        "format_range": {"start", "end", "bold", "italic"},
     }
     if (
         not isinstance(op, str)
@@ -97,6 +102,42 @@ def propose_edit(model, proposal, authorize):
             (
                 base["nodes"] if parent_id is None else found[parent_id]["children"]
             ).append(node)
+    elif kind == "document" and op == "format_range":
+        start, end = p.get("start"), p.get("end")
+        text = "\n".join(
+            "".join(run["text"] for run in para) for para in base["paragraphs"]
+        )
+        if (
+            type(start) is not int
+            or type(end) is not int
+            or not 0 <= start < end <= len(text)
+            or type(p.get("bold")) is not bool
+            or type(p.get("italic")) is not bool
+        ):
+            raise ValueError("invalid document range")
+        cursor = 0
+        paragraphs = []
+        for pi, para in enumerate(base["paragraphs"]):
+            rebuilt = []
+            for run in para:
+                a, b = cursor, cursor + len(run["text"])
+                if b <= start or a >= end or a == b:
+                    rebuilt.append(run)
+                    cursor = b
+                    continue
+                cuts = sorted({0, b - a, max(0, start - a), min(b - a, end - a)})
+                for lo, hi in zip(cuts, cuts[1:]):
+                    if lo == hi:
+                        continue
+                    piece = dict(run, text=run["text"][lo:hi])
+                    if a + lo < end and a + hi > start:
+                        piece.update(bold=p["bold"], italic=p["italic"])
+                    rebuilt.append(piece)
+                cursor = b
+            paragraphs.append(rebuilt)
+            if pi + 1 < len(base["paragraphs"]):
+                cursor += 1
+        base["paragraphs"] = paragraphs
     elif kind == "document" and op in ("replace_run", "insert_paragraph"):
         if op == "replace_run":
             pi, ri = p.get("paragraph"), p.get("run")

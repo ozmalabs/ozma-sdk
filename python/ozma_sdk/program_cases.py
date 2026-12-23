@@ -91,3 +91,60 @@ def generate_cases(records):
     if not cases:
         raise CaseLimitError("program has no transition cases")
     return cases
+
+
+def generate_transfer_cases(records):
+    """Generate bounded two-item transfer scenarios from balance/action data."""
+    records = validate_records(records)
+    spec = records["application"]["transitions"]
+    balances = spec.get("balances", {})
+    if not balances:
+        raise ValueError("transfer scenarios require balances")
+    actions = spec["transitions"]
+    # Only reversible, initially enabled, state-preserving transfers can be
+    # driven repeatedly to a numeric boundary without workflow setup.
+    initial = spec["initial"]
+    rules = records["intent"]["extensions"]["org.ozma.program-commands/1"]["conditions"]
+    keys = sorted(k for k, a in actions.items() if a.get("adjust"))
+    cases = []
+    for i, left in enumerate(keys):
+        for right in keys[i + 1 :]:
+            a, b = [actions[k]["adjust"] for k in (left, right)]
+            if set(a) != set(b) or any(a[k] != -b[k] for k in a):
+                continue
+            for key in (left, right):
+                rule = rules[key]
+                action = actions[key]
+                if (
+                    rule.get("requires")
+                    or rule.get("visible_when")
+                    or rule.get("when") != {"eligible." + key: True}
+                    or not action["when"].items() <= initial.items()
+                    or initial | action["set"] != initial
+                ):
+                    raise CaseLimitError(
+                        "stateful transfers require explicit scenarios"
+                    )
+            capacity = min(
+                min(
+                    bounds["max"] - bounds["initial"], bounds["initial"] - bounds["min"]
+                )
+                // abs(a[k])
+                for k, bounds in balances.items()
+                if k in a
+            )
+            if capacity > 127:
+                raise CaseLimitError("transfer boundary exceeds 128 steps")
+            cases.extend(
+                [
+                    dict(transfer=[left, left], reason="unbalanced"),
+                    dict(transfer=[right, right], reason="unbalanced"),
+                    dict(transfer=[left, right], reason="stale"),
+                    dict(transfer=[left, right], reason="bounds", prefix=capacity),
+                ]
+            )
+            if len(cases) > 64:
+                raise CaseLimitError("too many transfer cases")
+    if not cases:
+        raise CaseLimitError("no balanced two-item transfer actions")
+    return cases

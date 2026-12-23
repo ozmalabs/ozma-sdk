@@ -533,7 +533,7 @@ date), `{'type':'enum','values':['open','closed']}` or `{'type':'reference',
 row before authorization. `program_editor.NativeEditor` provides single-line
 GTK4 and Qt5 fields for tree labels and individual styled document runs.
 Enter emits a proposal. The owner returns the exact accepted next model or
-`False`. Multiline values remain read-only in these controls.
+`False`. Existing multiline document runs use Ctrl+Enter.
 
 `program_selection.SelectionStore` persists table coordinates, tree IDs or
 document run coordinates alongside a model digest. A changed model, principal
@@ -572,7 +572,19 @@ requires two owners sharing a connection, application ID, item and principal,
 with distinct revisions and identical balance contracts. The trusted mapper
 must produce valid destination state. Migration preserves the source history,
 retires its writes, copies balances and clears prior completion facts. History
-and request receipts have no automatic pruning; plan storage accordingly.
+is retained by default. To bind migration to the destination revision, add
+`migrations={source_revision: {'status': {'from':'phase', 'values':
+{'pending':'open','closed':'done'}}, 'region': {'constant':'local'}}}` to its
+transition profile and omit `map_state`. Every destination field needs a rule,
+and a mapped field must cover its entire source domain. The owner rejects a
+callback override whenever the profile declares migrations.
+
+Set `history_limit` to 1–4096 in the profile for a rolling per-item window.
+`checkpoint(session)` returns the latest evicted state and balances, or None.
+`receipt_count` counts retained rows. The current version remains monotonic.
+Compaction shares the write transaction with the batch. Idempotency keys remain
+durable and require separate capacity planning. New databases use compact
+primary-key tables; existing databases keep their original table layouts.
 
 ### Disconnected requests and generated cases
 
@@ -582,15 +594,28 @@ callback to `replay_one` that checks the current admitted revision and session,
 then calls `execute` with the original expected version and request ID. A lost
 reply can be retried with the same ID. An explicit `False` retains a conflict
 for `conflicts(session)` and `acknowledge(session, request_id)`. Transport
-exceptions retain pending work. Queue delivery is host-scheduled; multi-item
-transfers require the online batch API.
+exceptions retain pending work. Queue delivery is host-scheduled. For atomic
+batches use `enqueue_many(session, records, steps, request_id=...)`; replay
+calls `deliver(records, steps, request_id)` once per attempt. Dispatch to
+`execute_many` after rechecking admission, authorization and confirmation.
+`replace_conflict(session, old_id, records, steps, request_id=new_id)` replaces
+a retained batch atomically after explicit review. Keep commands, items and
+order unchanged and refresh expected versions from the current owner.
 
 Omit `cases` from `tools/qualify_program.py` input to generate finite-state
 cases. Breadth-first traversal covers each reachable state and completion set,
 including rejected actions. It fails explicitly beyond 64 cases or 128 steps
-per case. Transfers require dedicated tests. The parity driver accepts optional
+per case. For balances the runner pairs opposite adjustments on two items,
+checks conservation rejection and stale versions, then repeats the transfer
+to the first numeric boundary. It verifies both sides after reopening SQLite.
+This generator targets initially enabled, state-preserving pairs within 127
+successful repetitions. Stateful setup and larger batches need separate tests.
+The parity driver accepts optional
 `OZMA_PROGRAM_BUDGET` JSON with positive `max_ms`, `cpu_seconds`, `rss_kib`
 and `sqlite_bytes` limits. The CPU and RSS counters cover the driver process.
+For Studio, measure the time to derive intermediate scene state separately
+from rasterization and display. The transaction benchmark measures none of
+these frame costs. Calibrate budgets independently on each target device.
 
 ### Selection and editing handoff
 
@@ -601,11 +626,22 @@ through a trusted host bridge. Detach and rebind after revision or model
 changes. Native tree and document fields persist focus coordinates. Existing
 multiline runs use Ctrl+Enter for commit. `insert_paragraph` and `move_node`
 require explicit owner acceptance and rebuild the fields in the same root.
+`format_selection(bold=True, italic=False)` formats one native field selection.
+`format_range(start, end, bold=..., italic=...)` spans runs and paragraphs,
+using half-open Unicode code point offsets with one newline between paragraphs.
+Both require a host accepting `format_range` through `widget_edit.propose_edit`.
 
-The Python delivery host now accepts authenticated `POST /settings` using its
+`program_selection_sync.RemoteSelectionStore.https(url, token, cafile=...)`
+can back the same handoff. Mount `make_selection_post_handler` at `/selection`
+with a `SelectionSyncService` whose resolver supplies the current records and
+model for the session. Clients send coordinates, identities and model digests.
+Each client uses its own bearer credential. Reload to observe another client's
+latest selection; the adapter does not push updates to mounted controls.
+
+The Python and Rust delivery hosts accept authenticated `POST /settings` using their
 existing identity and `X-Ozma-Action: 1` checks. Send the same read/write JSON
 as `LayoutSettingsService`. Stale writes return 409. The separate HTTPS bearer
-adapter remains available; the Rust delivery endpoint is outside this change.
+adapter remains available separately.
 
 ## Reference behavior and gaps
 

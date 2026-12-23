@@ -47,6 +47,24 @@ else:
  from PyQt5.QtWidgets import QShortcut
  field.setPlainText('new\ntext');field.findChild(QShortcut).activated.emit()
 assert w.model['paragraphs'][0][0]['text']=='new\ntext' and w.model['revision']==5
+w.format_range(1,5,bold=True,italic=False)
+assert w.model['revision']==6 and ''.join(r['text'] for r in w.model['paragraphs'][0])=='new\ntext'
+denied=NativeEditor(toolkit,doc,commit=lambda request: (_ for _ in ()).throw(PermissionError()))
+try: denied.format_range(0,1,bold=True,italic=False)
+except PermissionError: pass
+else: raise AssertionError('denied formatting accepted')
+from ozma_sdk.widget_edit import propose_edit
+try: propose_edit(doc,dict(revision=0,op='format_range',start=0,end=1,bold=True,italic=False),lambda _:True)
+except ValueError: pass
+else: raise AssertionError('stale formatting accepted')
+w.format_range(2,11,bold=False,italic=True)
+assert w.model['paragraphs'][1][0]['italic']
+w=NativeEditor(toolkit,doc,commit=lambda request:propose_edit(w.model,request,lambda _:True))
+f=w.fields[(0,1)]
+if toolkit=='gtk4':f.select_region(1,3)
+else:f.setSelection(1,2)
+w.format_selection(bold=True,italic=False)
+assert w.model['paragraphs'][0][2]['text']=='ec' and w.model['paragraphs'][0][2]['bold']
 """
     env = os.environ.copy()
     env.update(GTK_A11Y="none", QT_QPA_PLATFORM="offscreen")
