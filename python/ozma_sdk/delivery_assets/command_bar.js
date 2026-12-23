@@ -285,6 +285,8 @@
       state = {},
       models = {},
       commitModel,
+      selections = {},
+      onSelection,
       preference,
       onLayout,
       projection,
@@ -590,6 +592,19 @@
                 : undefined;
             globalThis.ozmaProgramModel(region, models[n.id], writer, {
               editable: !!writer,
+              columns: spec?.columns,
+              selection: selections[n.id],
+              onSelection: onSelection
+                ? (selection, modelRevision) =>
+                    current() &&
+                    onSelection({
+                      appId: app.app_id,
+                      revision: app.revision,
+                      model: n.id,
+                      modelRevision,
+                      selection,
+                    })
+                : undefined,
             });
             continue;
           }

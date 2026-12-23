@@ -10,7 +10,7 @@ from .widget_intent import validate_records, identifier
 PROFILE = "org.ozma.program-commands/1"
 
 
-def compile_commands(intent, rules, resources=None):
+def compile_commands(intent, rules, resources=None, transitions=None):
     """Compile task relationships into one portable, ordered command plan."""
     if not isinstance(rules, dict) or len(json.dumps(rules, ensure_ascii=True)) > 65536:
         raise ValueError("invalid command rules")
@@ -35,6 +35,14 @@ def compile_commands(intent, rules, resources=None):
         if "domain" in spec:
             domains[key] = identifier(spec.pop("domain"))
         normalized[key] = spec
+    if transitions:
+        for key in transitions["transitions"]:
+            conditions = normalized[key].setdefault("when", {})
+            if (
+                type(conditions) != dict
+                or conditions.setdefault("eligible." + key, True) is not True
+            ):
+                raise ValueError("invalid eligibility condition")
     for name, resource in sorted((resources or {}).items()):
         owner = resource["producer"]
         domains.setdefault(owner, resource["domain"])

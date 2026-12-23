@@ -2,20 +2,21 @@
 
 import json
 import os
+import resource as usage
 import sqlite3
 import tempfile
 import time
-from ozma_sdk.program_inventory import Inventory
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright, expect
+from ozma_sdk.ozmapack import Package
+from ozma_sdk.ozmapack_ro import Image, export
 from ozma_sdk.program_layout import presentation, projection
 from ozma_sdk.program_native import ProgramBar
 from ozma_sdk.program_settings import LayoutSettings
 from ozma_sdk.program_terminal import TerminalProgram
+from ozma_sdk.program_transition import SCHEMA, TransitionOwner
 from ozma_sdk.widget_intent import compile_tree, validate_records
-from ozma_sdk.ozmapack import Package
-from ozma_sdk.ozmapack_ro import Image, export
+from playwright.sync_api import expect, sync_playwright
 
 
 def fixture():
@@ -45,6 +46,27 @@ def fixture():
             "verify": {"shortcut": "v"},
             "archive": {"shortcut": "a"},
         },
+        transitions=dict(
+            schema=SCHEMA,
+            domains={
+                "status": ["new", "verified", "archived"],
+                "storage": ["active", "sealed"],
+            },
+            initial=dict(status="new", storage="active"),
+            forbidden=[dict(status="archived", storage="active")],
+            transitions={
+                "verify": {
+                    "when": {"status": "new"},
+                    "set": {"status": "verified"},
+                    "invalidate": [],
+                },
+                "archive": {
+                    "when": {"status": "verified"},
+                    "set": {"status": "archived", "storage": "sealed"},
+                    "invalidate": [],
+                },
+            },
+        ),
         resources={
             "verification": dict(
                 domain="Inventory", producer="verify", consumers=["archive"]
@@ -77,15 +99,23 @@ def packaged():
 
 
 if __name__ == "__main__":
+    cpu = time.process_time()
     records = packaged()
     sandbox = tempfile.TemporaryDirectory()
     database = Path(sandbox.name) / "transactions.db"
     times = []
 
     def owner(db):
-        return Inventory(
+        return TransitionOwner(
             db, records, lambda session: session, lambda actor, op: actor == subject
         )
+
+    def facts():
+        connection = sqlite3.connect(database)
+        try:
+            return owner(connection).read(subject)["facts"]
+        finally:
+            connection.close()
 
     def run(request):
         started = time.perf_counter()
@@ -98,15 +128,12 @@ if __name__ == "__main__":
         connection.close()
         with sqlite3.connect(database) as reopened:
             state = owner(reopened).read(subject)
-            assert state["status"] == (
+            assert state["state"]["status"] == (
                 "verified" if request["control"] == "verify" else "archived"
             )
-            assert (
-                reopened.execute(
-                    "SELECT count(*) FROM inventory_receipts WHERE principal=?",
-                    (subject,),
-                ).fetchone()[0]
-                == state["version"]
+            assert owner(reopened).receipt_count(subject) == state["version"]
+            assert state["state"]["storage"] == (
+                "active" if state["version"] == 1 else "sealed"
             )
         reopened.close()
         assert ok
@@ -132,14 +159,15 @@ if __name__ == "__main__":
         page.add_script_tag(content=assets["script"])
         page.expose_function("saveLayout", save)
         page.expose_function("executeInventory", run)
+        subject = "browser-native"
         page.evaluate(
             """({records,projection})=>{window.events=[];window.ui=ozmaCommandBar.present(document.querySelector('main'),records,{projection,profile:'mobile',onLayout:saveLayout,authorize:()=>true,confirm:()=>true,dispatch:async r=>{await executeInventory(r);events.push(r.task.operation);return true;}})}""",
-            dict(records=records, projection=projection(records, {})),
+            dict(records=records, projection=projection(records, facts())),
         )
         for i, mode in enumerate(modes):
             subject = "browser-" + mode
             page.get_by_label("Suite layout").select_option(mode)
-            page.evaluate("p=>ui.setProjection(p)", projection(records, {}))
+            page.evaluate("p=>ui.setProjection(p)", projection(records, facts()))
             expect(page.locator("[data-command=archive]")).to_be_disabled()
             page.get_by_label("Find command").press("Alt+Shift+a")
             assert page.evaluate("events.length") == 2 * i
@@ -147,7 +175,7 @@ if __name__ == "__main__":
             page.wait_for_function("n=>events.length===n", arg=2 * i + 1, timeout=5000)
             page.evaluate(
                 "p=>ui.setProjection(p)",
-                projection(records, {"completed.verify": True}),
+                projection(records, facts()),
             )
             if mode == "docs":
                 page.locator("summary").click()
@@ -170,11 +198,11 @@ if __name__ == "__main__":
         )
         if toolkit == "terminal":
             subject = "terminal"
-            ui = TerminalProgram(records, **opts)
+            ui = TerminalProgram(records, state=facts(), **opts)
             assert "Inventory" in ui.render(24, 4)
             assert not ui.invoke("archive")
             assert ui.invoke("verify")
-            ui.set_state({"completed.verify": True})
+            ui.set_state(facts())
             ui.render()
             assert ui.invoke("archive")
             assert events == expected
@@ -186,7 +214,7 @@ if __name__ == "__main__":
         for i, mode in enumerate(modes):
             subject = toolkit + "-" + mode
             bar.set_layout(mode)
-            bar.set_state({})
+            bar.set_state(facts())
             assert not bar._planned_groups[0]["items"][1]["enabled"]
 
             def search(label):
@@ -200,7 +228,7 @@ if __name__ == "__main__":
             search("Archive")
             assert len(events) == 2 * i
             search("Verify")
-            bar.set_state({"completed.verify": True})
+            bar.set_state(facts())
             search("Archive")
             assert events == expected * (i + 1)
     db.close()
@@ -210,6 +238,12 @@ if __name__ == "__main__":
         round(max(times) * 1000, 2),
         "SQLite bytes:",
         database.stat().st_size,
+    )
+    print(
+        "Driver CPU seconds:",
+        round(time.process_time() - cpu, 3),
+        "peak RSS KiB:",
+        usage.getrusage(usage.RUSAGE_SELF).ru_maxrss,
     )
     sandbox.cleanup()
     print(

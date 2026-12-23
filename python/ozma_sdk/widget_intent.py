@@ -34,6 +34,7 @@ def compile_tree(
     command_rules=None,
     resources=None,
     model_contracts=None,
+    transitions=None,
 ):
     """Bindings map widget IDs to explicit Application IR task declarations."""
     identifier(app_id)
@@ -193,11 +194,20 @@ def compile_tree(
         from .program_contract import bind_models
 
         bind_models(application, intent, model_contracts, active)
+    if transitions is not None:
+        from .program_transition import compile_transitions
+
+        application["transitions"] = compile_transitions(intent, transitions)
+        if command_rules is None:
+            command_rules = {}
     if command_rules is not None:
         from .program_intent import PROFILE as commands, compile_commands
 
         intent["extensions"][commands] = compile_commands(
-            intent, command_rules, application.get("resources")
+            intent,
+            command_rules,
+            application.get("resources"),
+            application.get("transitions"),
         )
     raw = json.dumps([application, intent], sort_keys=True, separators=(",", ":"))
     revision = hashlib.sha256(raw.encode()).hexdigest()
@@ -225,6 +235,7 @@ def validate_records(records):
             bindings,
             command_rules=profile["rules"] if profile is not None else None,
             resources=application.get("resources"),
+            transitions=application.get("transitions"),
             model_contracts=records["intent"]["extensions"].get(MODELS),
         )
         if json.dumps(records, sort_keys=True) != json.dumps(expected, sort_keys=True):

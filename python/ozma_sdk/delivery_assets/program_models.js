@@ -2,6 +2,27 @@
 globalThis.ozmaProgramModel = function (host, initial, commit, options) {
   let current;
   function render(model, preservedTableState) {
+    function locate(field, selection) {
+      const saved = options?.selection;
+      if (
+        !preservedTableState &&
+        saved &&
+        Object.keys(selection).every((k) => saved[k] === selection[k])
+      )
+        field.dataset.selected = "true";
+      field.addEventListener("focus", () => {
+        if (!root.isConnected || !root.contains(field)) return;
+        for (const previous of root.querySelectorAll("[data-selected]"))
+          delete previous.dataset.selected;
+        field.dataset.selected = "true";
+        if (options?.onSelection)
+          Promise.resolve()
+            .then(() => options.onSelection({ ...selection }, model.revision))
+            .catch(() => {
+              status.textContent = "Selection could not be saved.";
+            });
+      });
+    }
     const limits = {
       items: 512,
       depth: 24,
@@ -240,6 +261,9 @@ globalThis.ozmaProgramModel = function (host, initial, commit, options) {
                   });
                 }),
               );
+              locate(td.firstChild, { row: r, column: c });
+              if (options?.columns && !options.columns.includes(c))
+                td.firstChild.readOnly = true;
               tr.appendChild(td);
             });
             body.appendChild(tr);
@@ -288,6 +312,7 @@ globalThis.ozmaProgramModel = function (host, initial, commit, options) {
               }),
             ),
           );
+          locate(li.firstChild, { id: n.id });
           parent.appendChild(li);
           if (n.children.length) {
             const ul = document.createElement("ul");
@@ -319,8 +344,13 @@ globalThis.ozmaProgramModel = function (host, initial, commit, options) {
                   value: { ...run, text: v },
                 }),
             );
+            locate(field, { paragraph: pi, run: ri });
             para.appendChild(field);
-          } else para.appendChild(span);
+          } else {
+            span.tabIndex = 0;
+            locate(span, { paragraph: pi, run: ri });
+            para.appendChild(span);
+          }
         });
         root.appendChild(para);
       });
