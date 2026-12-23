@@ -233,6 +233,25 @@ if __name__ == "__main__":
             assert events == expected * (i + 1)
     db.close()
     assert len(times) == 20
+    metrics = {
+        "max_ms": max(times) * 1000,
+        "cpu_seconds": time.process_time() - cpu,
+        "rss_kib": usage.getrusage(usage.RUSAGE_SELF).ru_maxrss,
+        "sqlite_bytes": database.stat().st_size,
+    }
+    if "OZMA_PROGRAM_BUDGET" in os.environ:
+        budget = json.loads(os.environ["OZMA_PROGRAM_BUDGET"])
+        if (
+            type(budget) != dict
+            or set(budget) != set(metrics)
+            or any(
+                type(v) not in (float, int) or not 0 < v < 1e15 for v in budget.values()
+            )
+        ):
+            raise ValueError("expected four positive program budgets")
+        exceeded = [k for k, v in metrics.items() if v > budget[k]]
+        if exceeded:
+            raise RuntimeError("program budget exceeded: " + ",".join(exceeded))
     print(
         "20 committed transitions; max commit + reopen ms:",
         round(max(times) * 1000, 2),
@@ -241,7 +260,7 @@ if __name__ == "__main__":
     )
     print(
         "Driver CPU seconds:",
-        round(time.process_time() - cpu, 3),
+        round(metrics["cpu_seconds"], 3),
         "peak RSS KiB:",
         usage.getrusage(usage.RUSAGE_SELF).ru_maxrss,
     )

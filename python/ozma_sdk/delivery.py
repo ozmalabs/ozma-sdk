@@ -678,6 +678,26 @@ class Handler(BaseHTTPRequestHandler):
             )
             return self.reply(200, dict(version=version))
         self.user = self.identity()
+        if self.command == 'POST' and self.path == '/settings':
+            from .program_settings import LayoutSettings
+            from .program_sync import LayoutSettingsService
+
+            if self.user == 'guest' or len(self.headers.get_all('Authorization', [])) != 1:
+                raise Denied(403)
+            if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length', [])) != 1:
+                raise Denied(400)
+            size = int(self.headers['Content-Length'])
+            if not 1 <= size <= 1024:
+                raise Denied(413)
+            self.op = 'layout.settings'
+            settings = LayoutSettings(self.db, lambda _: self.user, lambda actor, action: actor == self.user)
+            try:
+                result = LayoutSettingsService(settings).handle(None, json.loads(self.rfile.read(size)))
+            except ValueError as error:
+                if str(error) == 'stale settings version':
+                    raise Denied(409) from error
+                raise
+            return self.reply(200, result)
         if self.command == "POST" and self.path in ("/incidents/ack",'/maintenance/control'):
             from .incidents import acknowledge
 

@@ -49,6 +49,17 @@ def call(host, path="/", user=None, method="GET", body=None, expected=200, **ext
         c.close()
 
 
+def test_authenticated_program_settings(host):
+    def post(user, body, expected=200):
+        return call(host, '/settings', user, 'POST', body, expected)
+    post(None, {'op':'read'}, 403)
+    write = {'op':'write','layout':'docs','expected_version':0}
+    assert post('alice',write)=={'layout':'docs','version':1}
+    post('alice',write,409)
+    post('alice',{'op':'read','principal':'bob'},400)
+    assert post('alice',{'op':'read'})['layout']=='docs'
+    assert post('bob',{'op':'read'})['layout']=='native'
+
 def test_declarative(host, tmp_path):
     from pathlib import Path
 
