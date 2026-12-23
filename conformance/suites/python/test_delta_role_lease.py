@@ -62,6 +62,19 @@ class RoleTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.host.acquire("author", 10, request_id="four")
 
+    def test_checker_then_writer_after_release(self):
+        lease = self.host.acquire("reviewer", 10, request_id="one")
+        self.host.release(lease, request_id="two")
+        for key in ("agent", "controller", "lineage"):
+            self.identity = actor("bob")
+            self.identity[key] = actor("alice")[key]
+            with self.assertRaises(PermissionError):
+                self.open().acquire("author", 10, request_id=key)
+        self.identity = actor("bob")
+        self.open().acquire("author", 10, request_id="three")
+        with self.assertRaises(PermissionError):
+            self.host.acquire("reviewer", 10, request_id="four")
+
     def test_revision_replay_and_takeover(self):
         lease = self.host.acquire("author", 10, request_id="a")
         self.assertEqual(self.open().acquire("author", 10, request_id="a"), lease)
