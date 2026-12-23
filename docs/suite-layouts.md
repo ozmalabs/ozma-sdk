@@ -549,6 +549,64 @@ TLS listener. The host must verify the bearer credential, supply a thread-safe
 service connection and enforce request limits. The test uses a loopback TLS
 listener with two clients and revoked access. No remote listener is installed.
 
+### Atomic item batches, transfers and migration
+
+Use `TransitionOwner.execute_many(session, steps, request_id=...)` with 1–32
+distinct `(item, admitted_request, expected_version)` tuples in one SQLite
+database, principal, application and revision. Set `authorize_item(actor,
+item, operation)` when the principal has different access to different items.
+Each item has independent state, completion facts and a version. A stale or
+ineligible step rolls back the whole batch. The trusted host must confirm all
+operations that require confirmation before submission.
+
+`balances={'units': {'initial': 5, 'min': 0, 'max': 10}}` in the transition
+profile adds bounded integer balances. An action can include `adjust={'units':
+-3}` paired with another item's `adjust={'units': 3}`. Every balance must net
+to zero across the batch. Use integer minor units. Initial values apply to
+each new item; restrict creation through item authorization. These guarantees
+cover a local batch, not a transaction between independent database owners.
+
+`history(session, after=version)` returns at most 64 retained state snapshots.
+`destination.migrate(session, source, expected_version=v, map_state=mapper)`
+requires two owners sharing a connection, application ID, item and principal,
+with distinct revisions and identical balance contracts. The trusted mapper
+must produce valid destination state. Migration preserves the source history,
+retires its writes, copies balances and clears prior completion facts. History
+and request receipts have no automatic pruning; plan storage accordingly.
+
+### Disconnected requests and generated cases
+
+`program_queue.PendingQueue` persists admitted single-item commands privately
+per principal. Use a separate queue connection. The host supplies a delivery
+callback to `replay_one` that checks the current admitted revision and session,
+then calls `execute` with the original expected version and request ID. A lost
+reply can be retried with the same ID. An explicit `False` retains a conflict
+for `conflicts(session)` and `acknowledge(session, request_id)`. Transport
+exceptions retain pending work. Queue delivery is host-scheduled; multi-item
+transfers require the online batch API.
+
+Omit `cases` from `tools/qualify_program.py` input to generate finite-state
+cases. Breadth-first traversal covers each reachable state and completion set,
+including rejected actions. It fails explicitly beyond 64 cases or 128 steps
+per case. Transfers require dedicated tests. The parity driver accepts optional
+`OZMA_PROGRAM_BUDGET` JSON with positive `max_ms`, `cpu_seconds`, `rss_kib`
+and `sqlite_bytes` limits. The CPU and RSS counters cover the driver process.
+
+### Selection and editing handoff
+
+`program_handoff.SelectionHandoff(store, session, records, key, model)` bridges
+the selection store to the existing browser `selections` and `onSelection`
+options, or to a mounted `NativeEditor` via `attach(editor)`. Expose callbacks
+through a trusted host bridge. Detach and rebind after revision or model
+changes. Native tree and document fields persist focus coordinates. Existing
+multiline runs use Ctrl+Enter for commit. `insert_paragraph` and `move_node`
+require explicit owner acceptance and rebuild the fields in the same root.
+
+The Python delivery host now accepts authenticated `POST /settings` using its
+existing identity and `X-Ozma-Action: 1` checks. Send the same read/write JSON
+as `LayoutSettingsService`. Stale writes return 409. The separate HTTPS bearer
+adapter remains available; the Rust delivery endpoint is outside this change.
+
 ## Reference behavior and gaps
 
 * [Word Home and Font](https://support.microsoft.com/en-us/word/word-for-new-users)

@@ -13,6 +13,12 @@ from ozma_sdk.widget_intent import validate_records
 
 def qualify(records, cases, directory):
     records = validate_records(records)
+    if cases is None:
+        from ozma_sdk.program_cases import generate_cases
+
+        if records["application"]["transitions"].get("balances"):
+            raise ValueError("transfer batches require dedicated qualification")
+        cases = generate_cases(records)
     app = records["application"]
     if type(cases) != list or not 1 <= len(cases) <= 64:
         raise ValueError("expected 1–64 cases")
@@ -113,4 +119,4 @@ if __name__ == "__main__":
     if args.fixture.stat().st_size > 4 * 1024 * 1024:
         raise ValueError("oversized fixture")
     data = json.loads(args.fixture.read_bytes())
-    print(qualify(data["records"], data["cases"], args.journal))
+    print(qualify(data["records"], data.get("cases"), args.journal))
