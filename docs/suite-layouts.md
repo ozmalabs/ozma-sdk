@@ -613,9 +613,9 @@ successful repetitions. Stateful setup and larger batches need separate tests.
 The parity driver accepts optional
 `OZMA_PROGRAM_BUDGET` JSON with positive `max_ms`, `cpu_seconds`, `rss_kib`
 and `sqlite_bytes` limits. The CPU and RSS counters cover the driver process.
-For Studio, measure the time to derive intermediate scene state separately
-from rasterization and display. The transaction benchmark measures none of
-these frame costs. Calibrate budgets independently on each target device.
+For Studio, see [Temporal presentation](temporal-presentation.md) for separate
+scene evaluation and browser measurements. Calibrate budgets independently
+on each target device.
 
 ### Selection and editing handoff
 

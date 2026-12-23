@@ -1656,6 +1656,7 @@ class Host(ThreadingHTTPServer):
                 "forms.js",
                 "grid_ops.js",
                 "sheets.js",
+                "temporal.js",
                 "design.js",
                 "drawio.js",
                 "lenses.js",

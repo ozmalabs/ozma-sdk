@@ -120,6 +120,9 @@ on:
       - 'python/ozma_sdk/program_*.py'
       - 'tools/check_program_*.py'
       - 'tools/qualify_program.py'
+      - 'tools/check_temporal*'
+      - 'python/ozma_sdk/temporal.py'
+      - 'conformance/suites/python/test_temporal.py'
       - 'conformance/suites/python/test_program_*.py'
       - 'conformance/suites/python/test_delivery_live.py'
       - '.github/workflows/live-projections.yml'
@@ -242,6 +245,9 @@ on:
       - 'python/ozma_sdk/program_*.py'
       - 'tools/check_program_*.py'
       - 'tools/qualify_program.py'
+      - 'tools/check_temporal*'
+      - 'python/ozma_sdk/temporal.py'
+      - 'conformance/suites/python/test_temporal.py'
       - 'conformance/suites/python/test_program_*.py'
       - 'conformance/suites/python/test_delivery_live.py'
       - '.github/workflows/live-projections.yml'
@@ -293,6 +299,10 @@ jobs:
           python -m playwright install --with-deps chromium
           export OZMA_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           node tools/check_review.cjs
+          node tools/check_temporal.cjs
+          python -m pytest -q conformance/suites/python/test_temporal.py
+          python tools/check_temporal.py
+          python tools/check_temporal_browser.py
           node tools/check_writer_ops.cjs
           node tools/check_suggestions.cjs
           node tools/check_text_anchors.cjs

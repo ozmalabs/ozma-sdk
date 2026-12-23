@@ -35,6 +35,7 @@ def compile_tree(
     resources=None,
     model_contracts=None,
     transitions=None,
+    timeline=None,
 ):
     """Bindings map widget IDs to explicit Application IR task declarations."""
     identifier(app_id)
@@ -184,6 +185,13 @@ def compile_tree(
         rules=[],
         extensions={PROFILE: dict(nodes=nodes, diagnostics=issues)},
     )
+    if timeline is not None:
+        from .temporal import validate_timeline
+
+        targets = {n["id"] for n in nodes if n["role"] == "label" and states[n["id"]]}
+        intent["extensions"]["org.ozma.temporal/1"] = validate_timeline(
+            timeline, targets
+        )
     if resources is not None:
         from .program_contract import dependencies
 
@@ -236,6 +244,7 @@ def validate_records(records):
             command_rules=profile["rules"] if profile is not None else None,
             resources=application.get("resources"),
             transitions=application.get("transitions"),
+            timeline=records["intent"]["extensions"].get("org.ozma.temporal/1"),
             model_contracts=records["intent"]["extensions"].get(MODELS),
         )
         if json.dumps(records, sort_keys=True) != json.dumps(expected, sort_keys=True):

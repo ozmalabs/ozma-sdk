@@ -41,6 +41,18 @@
     if (typeof change === "function") change(copy(data));
   }
   window.ozmaSlides = function (container, data, change, bind) {
+    // The deck is unchanged: the presentation host owns the entrance timeline.
+    const entrance = {
+      schema: "org.ozma.temporal/1",
+      durationMs: 240,
+      easing: "smoothstep",
+      tracks: [
+        { target: "title", property: "y", from: 12, to: 0 },
+        { target: "body", property: "y", from: 20, to: 0 },
+        { target: "body", property: "opacity", from: 0.35, to: 1 },
+      ],
+    };
+    let cancelEntrance;
     let doc =
       data && Array.isArray(data.slides)
         ? copy(data)
@@ -91,6 +103,8 @@
       render();
     }
     function render() {
+      cancelEntrance?.();
+      cancelEntrance = undefined;
       toolbar.replaceChildren();
       toolbar.append(
         node("strong", "ozd-brand", "Slides"),
@@ -201,6 +215,10 @@
           node("p", "ozd-present-body", s.body || ""),
         );
         stage.append(card);
+        cancelEntrance = globalThis.ozmaTemporal.play(entrance, {
+          title: card.firstElementChild,
+          body: card.lastElementChild,
+        });
         return;
       }
       const top = node("div", "ozd-slide-tools");
@@ -305,7 +323,10 @@
     render();
     return {
       getData: () => copy(doc),
-      destroy: () => container.removeEventListener("keydown", keys),
+      destroy: () => {
+        cancelEntrance?.();
+        container.removeEventListener("keydown", keys);
+      },
     };
   };
   window.ozmaCanvas = function (container, data, change, bind) {

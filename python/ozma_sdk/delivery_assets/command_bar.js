@@ -520,6 +520,8 @@
       field.append(el);
       return field;
     }
+    const animated = Object.create(null);
+    const timeline = intent.extensions?.["org.ozma.temporal/1"];
     if (nodes) {
       const inactive = new Set();
       const parents = new Map(),
@@ -608,7 +610,16 @@
             });
             continue;
           }
-          parent.append(section("span", n.label));
+          const label = section("span", n.label);
+          if (
+            timeline &&
+            n.role === "label" &&
+            timeline.tracks.some((t) => t.target === n.id)
+          ) {
+            label.style.display = "inline-block";
+            animated[n.id] = label;
+          }
+          parent.append(label);
           continue;
         }
         const el = control(n.id, n.label);
@@ -779,6 +790,9 @@
     root.append(choice, find, results, bar, body, feedback);
     layout();
     host.replaceChildren(root);
+    const stop = timeline
+      ? globalThis.ozmaTemporal.play(timeline, animated)
+      : null;
     return {
       root,
       choice,
@@ -793,7 +807,10 @@
         generation++;
         layout();
       },
-      destroy: () => root.remove(),
+      destroy: () => {
+        stop?.();
+        root.remove();
+      },
     };
   }
   function layoutChoice(root, principal) {
