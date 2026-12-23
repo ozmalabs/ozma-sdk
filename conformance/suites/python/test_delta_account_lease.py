@@ -91,6 +91,82 @@ class AccountLeaseTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.host.snapshot()
 
+    def test_renew_crossing_expiry_retains_clock_floor(self):
+        lease = self.host.grant("alice", "seat:0", "occupant", ttl_ms=10)["leases"][0]
+        self.host.clock = iter([109, 110]).__next__
+        with self.assertRaises(PermissionError):
+            self.host.renew("seat:0", lease["generation"], ttl_ms=100)
+        self.now = 109
+        with self.assertRaises(PermissionError):
+            self.open().snapshot()
+        self.now = 110
+        self.assertEqual(self.open().available(), ["seat:0", "seat:1"])
+
+    def test_renew_active_temporary_preserves_generation_and_start(self):
+        original = self.host.grant("alice", "seat:0", "occupant", ttl_ms=10)["leases"][
+            0
+        ]
+        self.now = 105
+        renewed = self.host.renew("seat:0", original["generation"], ttl_ms=10)
+        lease = renewed["leases"][0]
+        self.assertEqual(renewed["revision"], 3)
+        self.assertEqual(lease["generation"], original["generation"])
+        self.assertEqual(lease["validFrom"], original["validFrom"])
+        self.assertEqual(lease["expiresAt"], 115)
+        self.assertEqual(self.host.fenced(lease, "use", lambda g, r: (g, r)), (2, 3))
+
+    def test_renew_refuses_expired_permanent_nonextension_and_stale_generation(self):
+        lease = self.host.grant("alice", "seat:0", "occupant", ttl_ms=10)["leases"][0]
+        with self.assertRaises(PermissionError):
+            self.host.renew("seat:0", lease["generation"], ttl_ms=5)
+        self.now = 110
+        with self.assertRaises(PermissionError):
+            self.host.renew("seat:0", lease["generation"], ttl_ms=50)
+        self.now = 111
+        replacement = self.host.grant("alice", "seat:0", "occupant")["leases"][0]
+        with self.assertRaises(PermissionError):
+            self.host.renew("seat:0", lease["generation"], ttl_ms=50)
+        with self.assertRaises(PermissionError):
+            self.host.renew("seat:0", replacement["generation"], ttl_ms=50)
+
+    def test_renew_revalidates_authorization_stop_and_clock(self):
+        lease = self.host.grant("alice", "seat:0", "occupant", ttl_ms=20)["leases"][0]
+        self.host.may_manage = lambda _: False
+        with self.assertRaises(PermissionError):
+            self.host.renew("seat:0", lease["generation"], ttl_ms=30)
+        self.host.may_manage = lambda _: True
+        self.stopped = True
+        with self.assertRaises(PermissionError):
+            self.host.renew("seat:0", lease["generation"], ttl_ms=30)
+        self.stopped = False
+        self.host.clock = iter([100, 99]).__next__
+        with self.assertRaises(PermissionError):
+            self.host.renew("seat:0", lease["generation"], ttl_ms=30)
+        self.host.clock = lambda: self.now
+        self.assertEqual(self.host.snapshot()["leases"][0], lease)
+
+    def test_renew_auto_publishes_and_stale_receipt_is_fenced(self):
+        output = self.path.parent / "renew.json"
+        dbpath = self.path.parent / "renew.db"
+        host = AccountLeases(
+            dbpath,
+            resources=["seat"],
+            roles={"occupant": ["use"]},
+            authenticate=lambda: self.account,
+            may_manage=lambda _: True,
+            stopped=lambda: self.stopped,
+            clock=lambda: self.now,
+            publication_path=output,
+            initialize=True,
+        )
+        old = host.grant("alice", "seat", "occupant", ttl_ms=20)["leases"][0]
+        self.now = 105
+        renewed = host.renew("seat", old["generation"], ttl_ms=30)
+        self.assertEqual(json.loads(output.read_bytes()), renewed)
+        with self.assertRaises(PermissionError):
+            host.fenced(old, "use", lambda *_: self.fail("stale receipt accepted"))
+        host.close()
+
     def test_concurrent_exclusive_grants(self):
         def attempt(resource):
             try:

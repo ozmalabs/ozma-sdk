@@ -33,6 +33,14 @@ Every conflicting pair excludes both directions across the same account's
 active resources. Expiry and revocation free capacity. Other accounts can
 hold those roles. Lasting author/checker restrictions remain in `RoleLeases`.
 
+`renew("seat:1", generation, ttl_ms=7_200_000)` extends a live temporary
+reservation to the observed time plus the requested duration. An administrator
+must supply the current generation and strictly extend the deadline. Expiry
+during the final authority check denies renewal. The snapshot revision
+advances; the grant generation and start time stay fixed. Existing OS bindings
+can continue, while `fenced` callers must use the refreshed lease receipt.
+Permanent reservations have no deadline to extend.
+
 `revoke("seat:0", reserved["generation"])` compares the current grant.
 An old grant cannot revoke a replacement. `fenced(reserved, "use", effect)`
 checks the authenticated holder, grant, operation and lifetime under the

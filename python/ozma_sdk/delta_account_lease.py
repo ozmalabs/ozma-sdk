@@ -367,6 +367,47 @@ class AccountLeases:
             self.publish(self.publication_path)
         return result
 
+    def renew(self, resource, generation, *, ttl_ms):
+        resource, generation = _id(resource), _positive(generation)
+        _positive(ttl_ms)
+        with closing(self._connect()) as db:
+            _actor, now, revision = self._begin(db)
+            try:
+                row = db.execute(
+                    "SELECT account,generation,valid_from,expires_at FROM account_current WHERE resource=?",
+                    (resource,),
+                ).fetchone()
+                _require(row is not None and row[1] == generation)
+                _require(row[3] is not None and now < row[3])
+                new_end = _positive(now + ttl_ms)
+                _require(new_end > row[3])
+                _require(
+                    self.authenticate() == _actor
+                    and self.may_manage(_actor) is True
+                    and self.stopped() is False
+                )
+                final = _positive(self.clock())
+                _require(final >= now)
+                db.execute("UPDATE account_meta SET observed=? WHERE id=1", (final,))
+                # Keep the last trusted observation even on boundary refusal.
+                db.execute("RELEASE effect")
+                db.execute("SAVEPOINT effect")
+                _require(final < row[3])
+                revision = _positive(revision + 1)
+                db.execute(
+                    "UPDATE account_current SET expires_at=? WHERE resource=? AND generation=?",
+                    (new_end, resource, generation),
+                )
+                db.execute("UPDATE account_meta SET revision=? WHERE id=1", (revision,))
+                result = self._snapshot(db, final, revision)
+                db.commit()
+            except Exception:
+                self._refuse(db)
+                raise
+        if self.publication_path is not None:
+            self.publish(self.publication_path)
+        return result
+
     def revoke(self, resource, generation):
         resource, generation = _id(resource), _positive(generation)
         with closing(self._connect()) as db:
