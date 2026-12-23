@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_independent_document_admission(tmp_path):
+@pytest.mark.parametrize("operations", [False, "v1", "v2", "v3", "v4", True])
+def test_independent_document_admission(tmp_path, operations):
     from ozma_sdk.delivery import Package, export, encode, SCHEMA, delivery_intent
 
     binary = os.getenv("OZMA_NATIVE_DELIVERY") or pytest.skip("native required")
@@ -31,8 +32,28 @@ def test_independent_document_admission(tmp_path):
             for i, role in enumerate(sorted(delivery_intent.SURFACES))
         ],
     )
-    for change in ["permission", "control", "revision", "save", "valid"]:
+    for change in ["permission", "control", "revision", "save", "surface", "valid"]:
         app, children = delivery_intent.compose_workspace(source)
+        if operations is not True:
+            for member, child in zip(
+                app["composition"]["members"], children, strict=True
+            ):
+                child.update(
+                    delivery_intent.records(
+                        child,
+                        operations=operations,
+                        save_intent=child["intent"]["extensions"][
+                            delivery_intent.SAVE_INTENT
+                        ],
+                    )
+                )
+                member["revision"] = child["application"]["revision"]
+            app.update(delivery_intent.workspace_records(app))
+        if change == "surface":
+            sheet = next(
+                child for child in children if child["surface"] == "spreadsheet"
+            )
+            sheet["application"]["tasks"]["surface.sum"] = {"operation": "delete"}
         if change == "permission":
             children[0]["application"]["tasks"]["save"]["permissions"] = ["admin"]
         if change == "control":

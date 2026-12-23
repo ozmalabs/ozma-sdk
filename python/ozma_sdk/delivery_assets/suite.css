@@ -33,6 +33,51 @@ textarea {
 .oz-suite {
   min-height: 100vh;
 }
+.oz-layout-choice {
+  font:
+    500 13px system-ui,
+    sans-serif;
+  padding: 7px 9px;
+  max-width: 100%;
+  border: 1px solid #a4b4c4;
+  border-radius: 7px;
+  background: white;
+  color: #20384b;
+}
+@media (max-width: 680px) {
+  .oz-suite .oz-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .oz-suite .oz-page-head {
+    flex-basis: 60%;
+  }
+  .oz-suite .oz-principal {
+    margin-left: auto;
+    max-width: 40vw;
+  }
+}
+.oz-suite[data-layout="office"] .oz-header {
+  background: #224e91;
+  border-color: #183d78;
+  min-height: 48px;
+}
+.oz-suite[data-layout="office"] .oz-mark {
+  background: white;
+  color: #224e91;
+}
+.oz-suite[data-layout="docs"] .oz-header {
+  background: #fff;
+  border: 0;
+  color: #202124;
+}
+.oz-suite[data-layout="docs"] .oz-header :is(a, .oz-principal) {
+  color: #42546d;
+}
+.oz-suite[data-layout="docs"] .oz-mark {
+  background: #2866c7;
+  color: white;
+}
 .oz-header {
   min-height: 62px;
   display: flex;
@@ -437,5 +482,137 @@ textarea {
     align-items: flex-start;
     flex-direction: column;
     gap: 4px;
+  }
+}
+.oz-suite.oz-program {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  height: auto;
+  padding: 1rem;
+  color: #18243a;
+  background: #f6f8fc;
+  font: 15px system-ui;
+}
+.oz-program > select {
+  justify-self: end;
+}
+.oz-program nav,
+.oz-program nav > div:not([hidden]),
+.oz-program section,
+.oz-program label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.oz-program nav {
+  padding: 0.6rem;
+  background: white;
+  border: 1px solid #d9e1ef;
+  border-radius: 0.5rem;
+}
+.oz-program button,
+.oz-program input,
+.oz-program summary {
+  font: inherit;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid #ccd6e6;
+  border-radius: 0.4rem;
+  background: white;
+  color: inherit;
+}
+.oz-program button:enabled,
+.oz-program summary {
+  cursor: pointer;
+}
+.oz-program button:disabled {
+  opacity: 0.5;
+}
+.oz-program[data-layout="office"] nav {
+  display: block;
+  padding: 0;
+  border-radius: 0;
+}
+.oz-program[data-layout="office"] nav > div {
+  padding: 0.55rem;
+}
+.oz-program[data-layout="office"] nav > div:first-child {
+  background: #1e4f92;
+  color: white;
+}
+.oz-program[data-layout="office"] nav > div:first-child button {
+  background: transparent;
+  border: 0;
+}
+.oz-program[data-layout="office"] nav button[aria-pressed="true"] {
+  box-shadow: inset 0 -3px white;
+}
+.oz-program[data-layout="docs"] nav {
+  align-items: flex-start;
+  border: 0;
+  background: #e9eef7;
+  border-radius: 1.5rem;
+}
+.oz-program[data-layout="docs"] summary {
+  background: transparent;
+  border: 0;
+}
+.oz-program[data-layout="docs"] details > button {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+.oz-program {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.oz-program :is(section, div, label, button, details, input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.oz-program [data-primary="true"] {
+  background: #11655f;
+  color: white;
+  border-color: transparent;
+  font-weight: 600;
+}
+.oz-program[data-layout="office"] [data-primary="true"] {
+  background: #1e4f92;
+}
+.oz-program[data-layout="docs"] [data-primary="true"] {
+  background: #d7e6ff;
+  color: #163f80;
+}
+.oz-program [aria-label="Program model"] {
+  overflow: auto;
+  display: block;
+}
+.oz-program .oz-matches:empty {
+  display: none;
+}
+.oz-program .oz-matches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.oz-program [aria-keyshortcuts]::after {
+  content: attr(aria-keyshortcuts);
+  margin-inline-start: 0.8rem;
+  font-size: 0.8em;
+}
+@container (max-width: 480px) {
+  .oz-program nav > div:not(:first-child),
+  .oz-program label {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .oz-program nav :is(button, summary),
+  .oz-program input {
+    min-height: 44px;
+  }
+  .oz-program [aria-keyshortcuts]::after {
+    display: none;
   }
 }

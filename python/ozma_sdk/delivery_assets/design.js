@@ -40,7 +40,7 @@
   function emit(data, change) {
     if (typeof change === "function") change(copy(data));
   }
-  window.ozmaSlides = function (container, data, change) {
+  window.ozmaSlides = function (container, data, change, bind) {
     let doc =
       data && Array.isArray(data.slides)
         ? copy(data)
@@ -67,27 +67,71 @@
       emit(doc, change);
       render();
     };
+    const supported = (operation) =>
+      typeof bind === "function" &&
+      typeof bind.supports === "function" &&
+      bind.supports(operation);
+    function duplicateSlide() {
+      doc.slides.splice(selected + 1, 0, copy(doc.slides[selected]));
+      selected++;
+      update();
+    }
+    function deleteSlide() {
+      if (doc.slides.length <= 1) return;
+      doc.slides.splice(selected, 1);
+      selected = Math.min(selected, doc.slides.length - 1);
+      update();
+    }
+    const slideActions = new Map();
+    function navigate(direction) {
+      selected = Math.max(
+        0,
+        Math.min(doc.slides.length - 1, selected + direction),
+      );
+      render();
+    }
     function render() {
       toolbar.replaceChildren();
       toolbar.append(
         node("strong", "ozd-brand", "Slides"),
-        button("＋ Add slide", () => {
-          doc.slides.splice(selected + 1, 0, freshSlide(doc.slides.length + 1));
-          selected++;
-          update();
-        }),
-        button("←", () => move(-1), "ozd-button"),
-        button("→", () => move(1), "ozd-button"),
+        button(
+          "＋ Add slide",
+          bind("insert-slide-after", () => {
+            doc.slides.splice(
+              selected + 1,
+              0,
+              freshSlide(doc.slides.length + 1),
+            );
+            selected++;
+            update();
+          }),
+        ),
+        button("←", () => navigate(-1), "ozd-button"),
+        button("→", () => navigate(1), "ozd-button"),
         button(
           "Present",
-          () => {
+          bind("toggle-presentation", () => {
             presenting = !presenting;
             render();
             if (presenting) stage.focus();
-          },
+          }),
           "ozd-button ozd-primary",
         ),
       );
+      [
+        ["Duplicate slide", "duplicate-slide", duplicateSlide],
+        ["Move earlier", "move-slide-earlier", () => move(-1)],
+        ["Move later", "move-slide-later", () => move(1)],
+        ["Delete slide", "delete-slide", deleteSlide],
+      ].forEach(([label, operation, action]) => {
+        if (supported(operation)) {
+          const invoke = bind(operation, () => {
+            if (!presenting) action();
+          });
+          slideActions.set(operation, invoke);
+          toolbar.append(button(label, invoke, "ozd-button"));
+        }
+      });
       const theme = node("label", "ozd-label", "Theme");
       const sel = node("select", "ozd-select");
       [
@@ -166,19 +210,13 @@
           "ozd-muted",
           "Slide " + (selected + 1) + " of " + doc.slides.length,
         ),
-        button(
-          "Delete slide",
-          () => {
-            if (doc.slides.length > 1) {
-              doc.slides.splice(selected, 1);
-              selected = Math.max(0, selected - 1);
-              update();
-            }
-          },
-          "ozd-button ozd-danger",
-        ),
-        button("Move up", () => move(-1)),
-        button("Move down", () => move(1)),
+        ...(!supported("delete-slide")
+          ? [
+              button("Delete slide", deleteSlide, "ozd-button ozd-danger"),
+              button("Move up", () => move(-1)),
+              button("Move down", () => move(1)),
+            ]
+          : []),
       );
       stage.append(top);
       const title = node("input", "ozd-title-input");
@@ -236,6 +274,20 @@
       update();
     }
     function keys(e) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "d" &&
+        !presenting &&
+        !(
+          e.target.closest &&
+          e.target.closest("input, textarea, select, [contenteditable='true']")
+        ) &&
+        supported("duplicate-slide")
+      ) {
+        e.preventDefault();
+        slideActions.get("duplicate-slide")();
+        return;
+      }
       if (presenting && e.key === "ArrowRight") {
         e.preventDefault();
         move(1);
@@ -256,7 +308,7 @@
       destroy: () => container.removeEventListener("keydown", keys),
     };
   };
-  window.ozmaCanvas = function (container, data, change) {
+  window.ozmaCanvas = function (container, data, change, bind) {
     let doc =
       data && Array.isArray(data.items)
         ? copy(data)
@@ -273,7 +325,7 @@
     root.append(bar, body);
     body.append(board, side);
     const remember = () => {
-      undo.push(copy(doc));
+      undo.push({ doc: copy(doc), selected });
       if (undo.length > 40) undo.shift();
     };
     const changed = () => {
@@ -290,6 +342,7 @@
       it.text = String(it.text || "");
     }
     doc.items.forEach(safe);
+    const marked = new Set();
     function item(type, x, y) {
       return {
         id:
@@ -327,11 +380,18 @@
         bar.append(
           button(
             n,
-            () => {
-              tool = t;
-              if (t !== "select") add(t);
-              else render();
-            },
+            bind(
+              {
+                rect: "add-rectangle",
+                ellipse: "add-ellipse",
+                text: "add-text",
+              }[t],
+              () => {
+                tool = t;
+                if (t !== "select") add(t);
+                else render();
+              },
+            ),
             tool === t ? "ozd-button ozd-active" : "ozd-button",
           ),
         ),
@@ -341,16 +401,66 @@
           "Undo",
           () => {
             if (undo.length) {
-              doc = undo.pop();
-              selected = null;
+              const previous = undo.pop();
+              doc = previous.doc;
+              selected = doc.items.some((it) => it.id === previous.selected)
+                ? previous.selected
+                : null;
               changed();
             }
           },
           "ozd-button",
         ),
-        button("Export SVG", exportSvg, "ozd-button ozd-primary"),
+        button(
+          "Export SVG",
+          bind("download-svg", exportSvg),
+          "ozd-button ozd-primary",
+        ),
       );
+      {
+        const operationButtons = [
+          ["duplicate-shape", "Duplicate shape", duplicateSelected],
+          ["bring-to-front", "Bring to front", () => moveSelectedToEdge(true)],
+          ["send-to-back", "Send to back", () => moveSelectedToEdge(false)],
+        ];
+        operationButtons.forEach(([operation, label, action]) => {
+          if (bind.supports(operation))
+            bar.append(button(label, bind(operation, action), "ozd-button"));
+        });
+      }
       board.replaceChildren();
+      if (bind.supports("align-shapes")) {
+        const ids = () =>
+          doc.items
+            .filter((it) => it.visible !== false && marked.has(it.id))
+            .map((it) => it.id);
+        for (const [type, label] of [
+          ["align-shapes", "Align left edges"],
+          ["align-top", "Align top edges"],
+          ["align-bottom", "Align bottom edges"],
+          ["align-right-edges", "Align right edges"],
+          ["distribute-horizontal", "Distribute horizontally"],
+        ])
+          if (bind.supports(type))
+            bar.append(
+              button(
+                label,
+                bind(
+                  type,
+                  (keys) => {
+                    if (type === "distribute-horizontal" && keys.length < 3)
+                      return;
+                    const next = ozmaShapeEdit(doc, { type, ids: keys });
+                    remember();
+                    doc = next;
+                    changed();
+                  },
+                  ids,
+                ),
+                "ozd-button",
+              ),
+            );
+      }
       const svg = svgEl("svg", {
         viewBox: "0 0 900 600",
         role: "img",
@@ -491,6 +601,19 @@
       const list = node("div", "ozd-layer-list");
       doc.items.forEach((it, i) => {
         const row = node("div", "ozd-layer-row");
+        if (bind.supports("align-shapes")) {
+          const check = node("input");
+          check.type = "checkbox";
+          check.checked = marked.has(it.id);
+          check.disabled = it.visible === false;
+          check.setAttribute(
+            "aria-label",
+            `Select layer ${i + 1} for alignment`,
+          );
+          check.onchange = () =>
+            check.checked ? marked.add(it.id) : marked.delete(it.id);
+          row.append(check);
+        }
         row.append(
           button(
             it.type + " " + (i + 1),
@@ -521,6 +644,33 @@
       if (j < 0 || j >= doc.items.length) return;
       remember();
       [doc.items[i], doc.items[j]] = [doc.items[j], doc.items[i]];
+      changed();
+    }
+    function duplicateSelected() {
+      const picked = doc.items.find((it) => it.id === selected);
+      if (!picked) return;
+      remember();
+      const duplicate = copy(picked);
+      duplicate.id =
+        "shape-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
+      duplicate.x = Math.min(900 - duplicate.w, duplicate.x + 20);
+      duplicate.y = Math.min(600 - duplicate.h, duplicate.y + 20);
+      doc.items.push(duplicate);
+      selected = duplicate.id;
+      changed();
+    }
+    function moveSelectedToEdge(front) {
+      const index = doc.items.findIndex((it) => it.id === selected);
+      if (
+        index < 0 ||
+        (front && index === doc.items.length - 1) ||
+        (!front && index === 0)
+      )
+        return;
+      remember();
+      const [picked] = doc.items.splice(index, 1);
+      if (front) doc.items.push(picked);
+      else doc.items.unshift(picked);
       changed();
     }
     function colorField(label, value, fn) {

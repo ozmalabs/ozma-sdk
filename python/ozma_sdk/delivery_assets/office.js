@@ -44,16 +44,31 @@
     "i",
     "strong",
     "em",
+    "u",
+    "s",
+    "strike",
     "ul",
     "ol",
     "li",
+    "span",
   ]);
+  const alignments = new Set(["left", "center", "right"]);
+  const fonts = new Set(["Arial", "Georgia", "monospace"]);
+  const sizes = new Set(["12px", "16px", "24px", "32px"]);
   const serialize = (n) =>
     n.nodeType === Node.TEXT_NODE
       ? { text: n.nodeValue }
       : n.nodeType === Node.ELEMENT_NODE && allowed.has(n.tagName.toLowerCase())
         ? {
             tag: n.tagName.toLowerCase(),
+            ...(alignments.has(n.dataset.align)
+              ? { align: n.dataset.align }
+              : {}),
+            ...(fonts.has(n.dataset.font) ? { font: n.dataset.font } : {}),
+            ...(sizes.has(n.dataset.size) ? { size: n.dataset.size } : {}),
+            ...(/^[1-8]$/.test(n.dataset.indent || "")
+              ? { indent: n.dataset.indent }
+              : {}),
             children: Array.from(n.childNodes, serialize),
           }
         : null;
@@ -61,6 +76,22 @@
     if (typeof x?.text === "string") return document.createTextNode(x.text);
     if (!allowed.has(x?.tag)) return null;
     const n = E(x.tag);
+    if (alignments.has(x.align)) {
+      n.dataset.align = x.align;
+      n.style.textAlign = x.align;
+    }
+    if (fonts.has(x.font)) {
+      n.dataset.font = x.font;
+      n.style.fontFamily = x.font;
+    }
+    if (sizes.has(x.size)) {
+      n.dataset.size = x.size;
+      n.style.fontSize = x.size;
+    }
+    if (/^[1-8]$/.test(String(x.indent || ""))) {
+      n.dataset.indent = String(x.indent);
+      n.style.marginInlineStart = `${Number(x.indent) * 2}em`;
+    }
     for (const c of Array.isArray(x.children) ? x.children : []) {
       const child = build(c);
       if (child) n.append(child);
@@ -80,9 +111,11 @@
         textOnly ? "oz-save-status" : "oz-office-status",
       ),
       area = E("div", undefined, "oz-office-workspace");
-    let groups;
+    let groups, operations;
     try {
       groups = textOnly ? [] : window.ozmaCommandBar.resolve(api.plan);
+      if (!textOnly)
+        operations = window.ozmaCommandBar.operations(api.plan, groups);
     } catch {
       host.textContent = "Unsupported document controls.";
       return;
@@ -185,6 +218,10 @@
       }
       buttons.get("undo").disabled = !view.canUndo;
       buttons.get("redo").disabled = !view.canRedo;
+      for (const b of wrap.querySelectorAll(
+        '[data-action="undo"],[data-action="redo"]',
+      ))
+        b.disabled = buttons.get(b.dataset.action).disabled;
       if (["edit", "save", "receipt"].includes(event.type)) return view;
       files.replaceChildren();
       view.documents.forEach((d) => {
@@ -198,7 +235,28 @@
       files.title = selected()?.name || "No documents";
       if (event.type !== "rename") paint();
     };
+    let savedRange;
+    function rememberSelection() {
+      const paper = area.querySelector(".oz-paper");
+      const selection = window.getSelection();
+      if (
+        paper &&
+        selection?.rangeCount &&
+        paper.contains(selection.anchorNode) &&
+        paper.contains(selection.focusNode)
+      )
+        savedRange = selection.getRangeAt(0).cloneRange();
+    }
+    wrap.addEventListener("pointerdown", rememberSelection, true);
+    wrap.addEventListener("focusout", rememberSelection, true);
     const paint = () => {
+      savedRange = null;
+      const reviewPanel = wrap.querySelector(".oz-review");
+      if (reviewPanel) {
+        reviewPanel.hidden = true;
+        reviewPanel.replaceChildren();
+      }
+      if (kind !== "writer") operations?.callbacks.clear();
       area.replaceChildren();
       const id = view.selected;
       if (textOnly) {
@@ -215,6 +273,8 @@
         return;
       }
       if (!id) {
+        delete area.dataset.hasSurface;
+        wrap.refreshLayout?.();
         area.append(
           E("p", "Choose New to start a document or More to import one."),
         );
@@ -248,9 +308,10 @@
           apply({
             type: "edit",
             id,
-            data: {
+            data: window.ozmaReanchor(view.data, {
+              ...(view.data?.review ? { review: view.data.review } : {}),
               runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
-            },
+            }),
           });
         });
         area.append(paper);
@@ -269,14 +330,22 @@
                 : "ozmaCanvas"
         ];
       if (typeof fn === "function" && ready && !failed)
-        fn(box, view.data, (data) => {
-          if (!box.isConnected) return;
-          apply({ type: "edit", id, data });
-        });
+        fn(
+          box,
+          view.data,
+          (data) => {
+            if (!box.isConnected) return;
+            apply({ type: "edit", id, data });
+          },
+          operations.bind,
+        );
       else
         box.textContent = failed
           ? "Unable to edit because saved content failed to load."
           : title + " editor is unavailable.";
+      if (wrap.refreshLayout && !wrap.inert && !area.dataset.hasSurface)
+        wrap.refreshLayout();
+      area.dataset.hasSurface = "true";
     };
     files.addEventListener("change", () =>
       apply({ type: "select", id: files.value }),
@@ -390,19 +459,347 @@
         download(text, "text/markdown", ".md");
       });
     if (kind === "writer") {
+      const editSelection = (command, value) => {
+        const paper = area.querySelector(".oz-paper");
+        if (!paper) return;
+        rememberSelection();
+        paper.focus();
+        if (savedRange && paper.contains(savedRange.commonAncestorContainer)) {
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(savedRange);
+        }
+        document.execCommand(command, false, value);
+      };
+      function writerData() {
+        const paper = area.querySelector(".oz-paper");
+        return {
+          runs: Array.from(paper.childNodes).map(serialize).filter(Boolean),
+          ...(view.data?.review ? { review: view.data.review } : {}),
+          ...(view.data?.suggestions
+            ? { suggestions: view.data.suggestions }
+            : {}),
+        };
+      }
+      function offsets(paper) {
+        rememberSelection();
+        if (!savedRange || !paper.contains(savedRange.commonAncestorContainer))
+          throw Error();
+        const prefix = document.createRange();
+        prefix.selectNodeContents(paper);
+        prefix.setEnd(savedRange.startContainer, savedRange.startOffset);
+        const start = prefix.toString().length;
+        return { start, end: start + savedRange.toString().length };
+      }
+      function restoreRange({ start, end }) {
+        const paper = area.querySelector(".oz-paper");
+        const reader = document.createTreeWalker(paper, NodeFilter.SHOW_TEXT);
+        const span = document.createRange();
+        let at = 0,
+          started = false;
+        while (reader.nextNode()) {
+          const node = reader.currentNode,
+            limit = at + node.length;
+          if (!started && start <= limit) {
+            span.setStart(node, start - at);
+            started = true;
+          }
+          if (end <= limit) {
+            span.setEnd(node, end - at);
+            paper.focus();
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(span);
+            savedRange = span.cloneRange();
+            return;
+          }
+          at = limit;
+        }
+      }
+      function transform(type, value) {
+        try {
+          const range = offsets(area.querySelector(".oz-paper"));
+          const next = window.ozmaWriterEdit(writerData(), {
+            type,
+            ...range,
+            ...(value === undefined ? {} : { value }),
+          });
+          apply({ type: "edit", id: view.selected, data: next });
+          paint();
+          restoreRange(range);
+        } catch {
+          report("Select a supported text range or paragraph.");
+        }
+      }
       for (const [id, command, value] of [
         ["bold", "bold"],
         ["italic", "italic"],
         ["heading", "formatBlock", "h2"],
         ["list", "insertUnorderedList"],
       ]) {
-        action(id, () => {
-          const paper = area.querySelector(".oz-paper");
-          if (!paper) return;
-          paper.focus();
-          document.execCommand(command, false, value);
-        });
+        action(id, () => editSelection(command, value));
       }
+      const admitted = new Map();
+      const reviewPanel = E("section", undefined, "oz-review");
+      reviewPanel.hidden = true;
+      area.before(reviewPanel);
+      const report = (message) => {
+        reviewPanel.hidden = false;
+        reviewPanel.replaceChildren(E("p", message));
+      };
+      function review(event) {
+        const paper = area.querySelector(".oz-paper");
+        if (!paper) return;
+        const data = writerData();
+        let next;
+        try {
+          next = window.ozmaReview(data, event);
+          if (event.type === "restore") next = window.ozmaReanchor(data, next);
+        } catch {
+          report("Review unavailable. Check the entry and document limits.");
+          return;
+        }
+        apply({ type: "edit", id: view.selected, data: next });
+        if (event.type === "restore") paint();
+        inspect(
+          ["comment", "resolve", "reply"].includes(event.type)
+            ? "comments"
+            : "versions",
+        );
+      }
+      function inspect(key) {
+        const comments = key === "comments";
+        reviewPanel.hidden = false;
+        const close = E("button", "Close");
+        close.onclick = () => (reviewPanel.hidden = true);
+        reviewPanel.replaceChildren(
+          E("strong", comments ? "Comments" : "Named versions"),
+          close,
+        );
+        const items = view.data?.review?.[key];
+        if (!Array.isArray(items) || !items.length) {
+          reviewPanel.append(E("p", "No entries"));
+          return;
+        }
+        const selected = view.selected,
+          base = JSON.stringify(view.data);
+        for (const item of items.slice(0, 256)) {
+          const row = E("div");
+          row.append(
+            E(
+              "span",
+              comments
+                ? `“${item.quote}” — ${item.author || "Unattributed"}: ${item.text}`
+                : item.name,
+            ),
+          );
+          if (comments && Array.isArray(item.replies))
+            for (const reply of item.replies.slice(0, 256))
+              row.append(E("span", `${reply.author}: ${reply.text}`));
+          const op = comments ? "reply" : "compare";
+          if (admitted.has(op) && !item.resolved) {
+            const more = E("button", comments ? "Reply" : "Compare");
+            more.onclick = () => {
+              if (
+                selected !== view.selected ||
+                base !== JSON.stringify(view.data)
+              )
+                return inspect(key);
+              admitted.get(op)(item.id);
+            };
+            row.append(more);
+          }
+          if (comments && item.resolved) row.append(E("span", "Resolved"));
+          else {
+            const button = E("button", comments ? "Resolve" : "Restore");
+            button.onclick = () => {
+              if (
+                selected !== view.selected ||
+                base !== JSON.stringify(view.data)
+              ) {
+                inspect(key);
+                return;
+              }
+              admitted.get(comments ? "resolve-comment" : "restore-version")?.(
+                item.id,
+              );
+            };
+            row.append(button);
+          }
+          reviewPanel.append(row);
+        }
+      }
+      function showSuggestions() {
+        reviewPanel.hidden = false;
+        const close = E("button", "Close");
+        close.onclick = () => (reviewPanel.hidden = true);
+        reviewPanel.replaceChildren(E("strong", "Suggestions"), close);
+        const base = JSON.stringify(view.data),
+          selected = view.selected;
+        const items = view.data?.suggestions;
+        if (!Array.isArray(items) || !items.length) {
+          reviewPanel.append(E("p", "No suggestions"));
+          return;
+        }
+        for (const item of items.slice(0, 256)) {
+          const row = E("div");
+          row.append(
+            E(
+              "span",
+              `${item.author}: “${item.quote}” → “${item.replacement}”`,
+            ),
+            E("span", item.status),
+          );
+          if (item.status === "pending")
+            for (const key of ["accept", "reject"]) {
+              const button = E("button", operations.specs.get(key).label);
+              button.onclick = () => {
+                if (
+                  selected !== view.selected ||
+                  base !== JSON.stringify(view.data)
+                )
+                  return showSuggestions();
+                admitted.get(key)(item.id);
+              };
+              row.append(button);
+            }
+          reviewPanel.append(row);
+        }
+      }
+      function suggest(event) {
+        try {
+          const next = window.ozmaSuggest(writerData(), event);
+          apply({ type: "edit", id: view.selected, data: next });
+          if (event.type === "accept") paint();
+          showSuggestions();
+        } catch {
+          report(
+            "Suggestion unavailable. Check the selected text and current document.",
+          );
+        }
+      }
+      const actions = {
+        suggest: () => {
+          let range;
+          try {
+            range = offsets(area.querySelector(".oz-paper"));
+          } catch {
+            return report("Select text to replace.");
+          }
+          if (range.start === range.end)
+            return report("Select text to replace.");
+          const replacement = prompt("Suggested replacement");
+          if (replacement !== null)
+            suggest({
+              type: "suggest",
+              ...range,
+              replacement,
+              author: api.plan.principal || "Guest",
+            });
+        },
+        suggestions: showSuggestions,
+        accept: (id) => suggest({ type: "accept", id }),
+        reject: (id) => suggest({ type: "reject", id }),
+        ...Object.fromEntries(
+          [
+            "align-left",
+            "align-center",
+            "align-right",
+            "indent-paragraph",
+            "outdent-paragraph",
+          ].map((type) => [type, () => transform(type)]),
+        ),
+        "font-family": () => {
+          const value = prompt("Font family (Arial, Georgia, or monospace)");
+          if (fonts.has(value)) transform("font-family", value);
+        },
+        "font-size": () => {
+          const value = prompt("Font size (12, 16, 24, or 32 px)");
+          if (sizes.has(`${value}px`)) transform("font-size", `${value}px`);
+        },
+        "underline-selection": () => editSelection("underline"),
+        "strike-selection": () => editSelection("strikeThrough"),
+        "numbered-list": () => editSelection("insertOrderedList"),
+        "clear-formatting": () => editSelection("removeFormat"),
+        "comment-selection": () => {
+          const quote = savedRange?.toString();
+          if (!quote?.trim()) {
+            report("Select text to comment on.");
+            return;
+          }
+          const text = prompt("Comment");
+          if (text?.trim())
+            review({
+              type: "comment",
+              quote,
+              text,
+              author: api.plan.principal || "Guest",
+            });
+        },
+        reply: (id) => {
+          const text = prompt("Reply");
+          if (text?.trim())
+            review({
+              type: "reply",
+              id,
+              text,
+              author: api.plan.principal || "Guest",
+            });
+        },
+        compare: (id) => {
+          try {
+            const { before, after } = window.ozmaCompare(view.data, id);
+            reviewPanel.querySelector("pre")?.remove();
+            reviewPanel.append(
+              E("pre", `Earlier: ${before}\nCurrent: ${after}`),
+            );
+          } catch {
+            report("Cannot compare this version.");
+          }
+        },
+        "review-comments": () => inspect("comments"),
+        "name-version": () => {
+          const name = prompt("Version name");
+          if (name?.trim()) review({ type: "checkpoint", name });
+        },
+        "version-history": () => inspect("versions"),
+        "resolve-comment": (id) => review({ type: "resolve", id }),
+        "restore-version": (id) => review({ type: "restore", id }),
+      };
+      for (const spec of operations.specs.values()) {
+        if (!Object.hasOwn(actions, spec.operation)) continue;
+        const callback = operations.bind(
+          spec.operation,
+          actions[spec.operation],
+        );
+        admitted.set(spec.operation, callback);
+        if (spec.family === "context") continue;
+        const button = E("button", spec.label);
+        button.type = "button";
+        button.onclick = callback;
+        tools.append(button);
+      }
+      wrap.addEventListener("keydown", (event) => {
+        if (
+          !(event.ctrlKey || event.metaKey) ||
+          !event.target.closest(".oz-paper")
+        )
+          return;
+        const key = event.key.toLowerCase();
+        const op =
+          event.shiftKey && event.code === "Digit7"
+            ? "numbered-list"
+            : key === "u"
+              ? "underline-selection"
+              : event.altKey && key === "m"
+                ? "comment-selection"
+                : null;
+        if (op && admitted.has(op)) {
+          event.preventDefault();
+          rememberSelection();
+          admitted.get(op)();
+        }
+      });
       action("print", () => window.print());
     }
     for (const type of ["undo", "redo"])
@@ -517,7 +914,200 @@
     };
     bar.append(recovery, discard, device);
     tools.addEventListener("mousedown", (e) => e.preventDefault());
-    if (!textOnly) bar.append(panel, tools);
+    if (!textOnly) {
+      bar.append(panel, tools);
+      // All layouts share the same admitted commands and editor instance.
+      const commandArea = E("div", undefined, "oz-command-area");
+      bar.after(commandArea);
+      const { family, specs, callbacks } = operations;
+      const source = (id) =>
+        buttons.get(id) || (callbacks.has(id) && specs.get(id));
+      function layout() {
+        if (operations.bind.supports("export-office")) {
+          const run = operations.bind("export-office", () => {
+            if (!view.selected) return;
+            const fmt = kind === "writer" ? "docx" : "xlsx";
+            try {
+              download(
+                ozmaOfficeExport(fmt, view.data),
+                "application/octet-stream",
+                "." + fmt,
+              );
+            } catch {
+              status.textContent =
+                "Cannot export this document as literal text.";
+            }
+          });
+          let exportButton = commands.querySelector("[data-office-export]");
+          if (!exportButton) {
+            exportButton = E("button", specs.get("export-office").label);
+            exportButton.dataset.officeExport = "true";
+            commands.append(exportButton);
+          }
+          exportButton.onclick = run;
+        }
+        const mode = wrap.closest(".oz-suite")?.dataset.layout || "native";
+        commandArea.replaceChildren();
+        panel.open = false;
+        panel.hidden = mode !== "native";
+        tools.hidden = mode === "office";
+        for (const id of ["new", "import"]) {
+          if (buttons.has(id)) buttons.get(id).hidden = mode !== "native";
+        }
+        if (mode === "native") return;
+        const ribbon = mode === "office";
+        const file = family("file").filter((id) => id !== "commit");
+        const history = family("history"),
+          font = family("font"),
+          paragraph = family("paragraph");
+        const contextual = [
+          ["Insert", [...family("insert"), ...family("aggregate")]],
+          ["Slide Show", family("present")],
+          ["Grid", family("structure")],
+          ["Slide", family("organize")],
+          ["Arrange", family("arrange")],
+          ["Review", family("review")],
+          ["History", family("versions")],
+        ].filter(([, ids]) => ids.length);
+        const groups = ribbon
+          ? [
+              [
+                "Home",
+                [
+                  ["History", history],
+                  ["Font", font],
+                  ["Paragraph", paragraph],
+                  [
+                    "Slides",
+                    family("insert").filter(
+                      (id) => specs.get(id).subject === "current-slide",
+                    ),
+                  ],
+                  ["Editing", family("aggregate")],
+                ],
+              ],
+              ...contextual.map(([name, ids]) => [name, [[name, ids]]]),
+            ]
+          : [
+              ["Edit", history],
+              ...contextual,
+              ["Format", [...font, ...paragraph]],
+            ];
+        function addCommands(container, ids) {
+          for (const id of ids) {
+            const original = source(id);
+            if (!original) continue;
+            const button = E("button", specs.get(id).label);
+            button.type = "button";
+            button.dataset.action = id;
+            button.disabled = original.disabled;
+            button.onmousedown = (e) => e.preventDefault();
+            button.onclick = () => {
+              const target = source(id);
+              if (!target || target.disabled || wrap.inert) return;
+              if (buttons.has(id)) target.invokeCommand();
+              else callbacks.get(id)?.();
+            };
+            container.append(button);
+          }
+        }
+        const row = E("div", undefined, "oz-command-row");
+        commandArea.append(row);
+        function menu(label, ids) {
+          const entry = disclosure(label);
+          addCommands(entry.commands, ids);
+          if (!entry.commands.childElementCount) return;
+          if (label === "File") entry.commands.prepend(local);
+          row.append(entry.panel);
+        }
+        menu("File", file);
+        if (!ribbon) {
+          for (const [name, ids] of groups) menu(name, ids);
+          const finder = E("input", undefined, "oz-tool-finder");
+          finder.type = "search";
+          finder.placeholder = "Search menus (Alt+/)";
+          finder.setAttribute("aria-label", "Search menus");
+          const matches = E("div", undefined, "oz-tool-results");
+          finder.oninput = () => {
+            matches.replaceChildren();
+            const query = finder.value.trim().toLowerCase();
+            if (!query) return;
+            const ids = [
+              ...new Set([...file, ...groups.flatMap(([, ids]) => ids)]),
+            ];
+            addCommands(
+              matches,
+              ids.filter((id) =>
+                specs.get(id).label.toLowerCase().includes(query),
+              ),
+            );
+            if (!matches.childElementCount)
+              matches.textContent = "No matching commands";
+          };
+          const clear = () => {
+            finder.value = "";
+            matches.replaceChildren();
+          };
+          finder.onkeydown = (e) => {
+            if (e.key === "Escape") clear();
+            if (
+              e.key === "Enter" &&
+              matches.querySelectorAll("button").length === 1
+            )
+              matches.querySelector("button").click();
+          };
+          matches.onclick = clear;
+          row.append(finder);
+          commandArea.append(matches);
+          commandArea.append(tools);
+          return;
+        }
+        const strip = E("div", undefined, "oz-ribbon");
+        commandArea.append(strip);
+        for (const [name, sections] of groups) {
+          const tab = E("button", name);
+          tab.type = "button";
+          tab.setAttribute("aria-pressed", "false");
+          tab.onclick = () => {
+            strip.hidden = false;
+            for (const sibling of row.querySelectorAll(":scope > button"))
+              sibling.setAttribute("aria-pressed", String(sibling === tab));
+            strip.replaceChildren();
+            for (const [caption, ids] of sections) {
+              const group = E("div", undefined, "oz-ribbon-group");
+              addCommands(group, ids);
+              if (!group.childElementCount) continue;
+              group.append(E("span", caption));
+              strip.append(group);
+            }
+          };
+          row.append(tab);
+          if (name === "Home") tab.click();
+        }
+      }
+      function refreshLayout() {
+        commands.prepend(local);
+        bar.append(tools);
+        layout();
+      }
+      wrap.addEventListener("ozma-layout", refreshLayout);
+      wrap.addEventListener("keydown", (event) => {
+        if (
+          event.altKey &&
+          event.key === "/" &&
+          commandArea.querySelector("input")
+        ) {
+          event.preventDefault();
+          commandArea.querySelector("input").focus();
+        }
+        const ribbon = commandArea.querySelector(".oz-ribbon");
+        if (ribbon && event.ctrlKey && event.key === "F1") {
+          event.preventDefault();
+          ribbon.hidden = !ribbon.hidden;
+        }
+      });
+      wrap.refreshLayout = refreshLayout;
+    }
     try {
       const loaded = await api.load();
       durable = !!loaded.dirty;
@@ -538,5 +1128,6 @@
       status.textContent = "Load failed: " + e.message;
     }
     wrap.inert = failed;
+    if (!failed) wrap.refreshLayout?.();
   };
 })();

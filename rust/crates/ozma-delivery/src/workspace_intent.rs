@@ -145,16 +145,56 @@ pub fn verify(app: &Value) -> Result<(), String> {
         Some("workspace") => parent(app)?,
         Some("document") => {
             let surface = app["surface"].as_str().ok_or("missing surface")?;
-            let mut doc = templates()["documents"]
-                .get(surface)
-                .ok_or("unsupported surface")?
-                .clone();
+            let vocabulary = match app["intent"]["extensions"]["org.ozma.document-operations/1"]
+                ["edition"]
+                .as_u64()
+            {
+                Some(5) => "documents",
+                Some(3 | 4) => "fourthDocuments",
+                Some(2) => "secondDocuments",
+                _ => "previousDocuments",
+            };
+            let mut doc = if matches!(surface, "rich-text" | "vector-canvas")
+                && app["intent"]["extensions"]["org.ozma.document-operations/1"]["edition"] == 3
+            {
+                templates()[if surface == "rich-text" {
+                    "thirdWriter"
+                } else {
+                    "thirdCanvas"
+                }]
+                .clone()
+            } else {
+                templates()[vocabulary]
+                    .get(surface)
+                    .ok_or("unsupported surface")?
+                    .clone()
+            };
             let save = &app["intent"]["extensions"][SAVE];
             if !valid_save(save) {
                 return Err("invalid save intent".into());
             }
             doc["intent"]["extensions"][SAVE] = save.clone();
             base = json!({"manifest":base,"commands":templates()["commands"][surface],"workspace":"org.ozma.document-workspace/1","save":save});
+            let operations = "org.ozma.document-operations/1";
+            if app["intent"]["extensions"].get(operations).is_some() {
+                base["operations"] = doc["intent"]["extensions"][operations].clone();
+            } else {
+                // Reconstruct the original vocabulary for previously pinned packages.
+                doc["intent"]["extensions"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(operations);
+                doc["application"]["tasks"]
+                    .as_object_mut()
+                    .unwrap()
+                    .retain(|k, _| !k.starts_with("surface."));
+                for (list, key) in [("tasks", "id"), ("controls", "target")] {
+                    doc["intent"][list]
+                        .as_array_mut()
+                        .unwrap()
+                        .retain(|v| !v[key].as_str().is_some_and(|s| s.starts_with("surface.")));
+                }
+            }
             doc
         }
         _ => return Err("invalid surface".into()),

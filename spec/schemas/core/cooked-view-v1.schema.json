@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.ozma.cooked-view/1",
+  "title": "Cooked view v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "revision", "required", "source", "mesh", "camera"],
+  "properties": {
+    "schema": {"const":"org.ozma.cooked-view/1"},
+    "revision": {"const":1},
+    "required": {"type":"array", "minItems":2, "maxItems":2, "uniqueItems":true,
+      "items":{"enum":["flat-mesh/v1", "perspective/v1"]}},
+    "source": {"type":"string", "pattern":"^[a-z][a-z0-9-]{0,63}$", "not":{"pattern":"[^a-z0-9-]"}},
+    "mesh": {
+      "type":"object", "additionalProperties":false, "required":["sha256","triangles"],
+      "properties": {
+        "sha256":{"type":"string", "minLength":64, "maxLength":64, "pattern":"^[a-f0-9]{64}$"},
+        "triangles":{"type":"integer", "minimum":1, "maximum":262144}
+      }
+    },
+    "camera": {
+      "type":"object", "additionalProperties":false,
+      "required":["position","yaw","pitch","fov_y_deg","width","height"],
+      "properties": {
+        "position":{"type":"array", "minItems":3,"maxItems":3, "items":{"type":"number","minimum":-100000,"maximum":100000}},
+        "yaw":{"type":"number","minimum":-6.284,"maximum":6.284},
+        "pitch":{"type":"number","minimum":-1.56,"maximum":1.56},
+        "fov_y_deg":{"type":"number","minimum":12,"maximum":170},
+        "width":{"type":"integer","minimum":1,"maximum":8192},
+        "height":{"type":"integer","minimum":1,"maximum":8192}
+      }
+    }
+  }
+}

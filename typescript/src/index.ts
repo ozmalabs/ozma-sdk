@@ -26,4 +26,5 @@ export * from "./web-service.js";
 export * from "./detection.js";
 export * from "./graph-workload.js";
 export * from "./world-view.js";
+export * from "./cooked-view.js";
 export * from "./authored-world.js";

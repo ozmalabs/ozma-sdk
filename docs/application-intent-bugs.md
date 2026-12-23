@@ -1,5 +1,23 @@
 # Application intent SDK bugs
 
+## AUTH-ROLE-001 — Role handoff loses independent-review history — open
+
+**Outcome:** a worker may temporarily assume an eligible role. Its checker
+must be a different authenticated agent, including after restart or release.
+Without a current lease, no effect should start. Interrupted operations need
+reconciliation before any retry.
+
+**Reproduction:** give an agent an exclusive resource lease for writing,
+release it, then request another lease as the reviewer of the same work.
+Resource exclusion alone does not remember who held the conflicting role.
+Ozagia and other SDK consumers need a shared role contract. Until supported,
+withhold the checking operation. Require tests for both claim orders,
+contention, expiry, policy rotation, lost replies and stale effect fencing.
+
+The [local candidate](../spec/prose/core/role-lease.md) adds a transactional
+Python reference and two policy profiles in `test_delta_role_lease.py`.
+Keep this gap open until consumer migration and enforcement are qualified.
+
 ## GRAPH-001 — Shared graph workload contract has no qualified presentation consumer — open (validator partial)
 
 **Outcome:** users of graph observations should be able to distinguish running,
@@ -124,6 +142,21 @@ Native and Python dispatch clients can follow configured sites for the same
 installation. Cross-site hardware qualification remains open.
 See the [GTK and Qt import plan](interface-intent-plan.md) for
 snapshot translation, live synchronization and remaining toolkit gaps.
+Document presenters previously inferred grid, presentation and shape commands
+from toolkit controls. `org.ozma.document-operations/1` now binds those actions
+to application tasks and subjects; see [suite measurements](suite-layouts.md).
+The other editor-specific tools, such as slide theme changes and shape ordering,
+still need semantic bindings and cross-host qualification.
+Edition 2 covers bounded review, named text snapshots, selection formatting,
+range aggregates, slide management and shape stacking. Remaining shared gaps
+include live anchor remapping, attributed discussion, revision branching,
+multi-range selection, cross-sheet references, Office XML file interchange
+and independent native editing parity. See the [outcome matrix](suite-layouts.md).
+Edition 3 shares range operations between browser and native adapters. Remaining
+gaps include live anchored threads, independently verified attribution, arbitrary
+multi-block formatting, tracked changes, multi-generation branching, automatic
+transport and presence. Restricted ODF and direct-successor merging currently
+operate on SDK widget models only.
 The SDK now owns structured editor proposals, journaled autosave and pinned
 document differences. Remaining gaps: multi-version offline convergence,
 interactive style and tree restructuring commands, unrestricted native
@@ -145,6 +178,16 @@ interruption without disclosing a revoked source.
 
 Use the [agent instructions and issue template](../AGENTS.md). These are local
 SDK bug records. No external tracker ticket is implied.
+
+### Selection and review follow-up — partial
+
+Writer edition 4 carries UTF-16 selection bounds into the shared formatting
+reducer. Canvas edition 4 binds a set of layer IDs for left-edge alignment.
+Remaining shared work includes persistent selections across sessions, editing
+at ambiguous block boundaries, a general set of shape transformations and
+authenticated reviewer receipts in the browser. The private store review API
+is separate from the browser's editable suggestion history. Connected store
+replication needs a host scheduler and authenticated peer handles.
 
 ## INTENT-001 — Document admission depends on editor kinds — fixed for single document surfaces
 

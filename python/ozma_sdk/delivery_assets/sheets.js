@@ -11,7 +11,7 @@
       s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
     return s;
   };
-  function ozmaSheets(container, data, change) {
+  function ozmaSheets(container, data, change, bind) {
     if (!container || typeof change !== "function")
       throw new TypeError("container and change callback required");
     const source = Array.isArray(data?.cells)
@@ -25,12 +25,12 @@
       : [];
     let rows = Math.min(
         MAX_ROWS,
-        Math.max(20, Number(data?.rows) || source.length || 20),
+        Math.max(1, Number(data?.rows) || source.length || 20),
       ),
       cols = Math.min(
         MAX_COLS,
         Math.max(
-          12,
+          1,
           Number(data?.cols) || Math.max(12, ...source.map((r) => r.length)),
         ),
       );
@@ -46,11 +46,11 @@
     container.replaceChildren(root);
     const toolbar = document.createElement("div");
     toolbar.className = "ozs-toolbar";
-    const btn = (text, fn) => {
+    const btn = (text, fn, id, selection) => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = text;
-      b.addEventListener("click", fn);
+      b.addEventListener("click", bind(id, fn, selection));
       toolbar.append(b);
     };
     const address = document.createElement("span");
@@ -84,6 +84,7 @@
       if (++steps > MAX_STEPS || depth > MAX_DEPTH) return "#ERROR!";
       const text = raw(r, c);
       if (!text.startsWith("=")) return text;
+      if (text.includes("#REF!")) return "#REF!";
       if (text.length > MAX_FORMULA) return "#ERROR!";
       if (stack.has(key)) return "#CYCLE!";
       stack.add(key);
@@ -91,7 +92,7 @@
         let expr = text
           .slice(1)
           .replace(
-            /\b(SUM|AVERAGE)\(\s*([A-Z]+\d+)\s*:\s*([A-Z]+\d+)\s*\)/gi,
+            /\b(SUM|AVERAGE|MIN|MAX|COUNT)\(\s*([A-Z]+\d+)\s*:\s*([A-Z]+\d+)\s*\)/gi,
             (_, fn, a, b) => {
               const p = parseRef(a),
                 q = parseRef(b),
@@ -109,12 +110,19 @@
                   if (v !== "" && Number.isFinite(Number(v)))
                     values.push(Number(v));
                 }
-              return String(
-                fn.toUpperCase() === "SUM"
-                  ? values.reduce((a, b) => a + b, 0)
-                  : values.length
+              const op = fn.toUpperCase();
+              if (op === "SUM")
+                return String(values.reduce((a, b) => a + b, 0));
+              if (op === "AVERAGE")
+                return String(
+                  values.length
                     ? values.reduce((a, b) => a + b, 0) / values.length
                     : 0,
+                );
+              if (op === "COUNT") return String(values.length);
+              if (!values.length) return "0";
+              return String(
+                op === "MIN" ? Math.min(...values) : Math.max(...values),
               );
             },
           );
@@ -233,6 +241,7 @@
           if (selected[0] === r && selected[1] === c)
             input.classList.add("selected");
           input.addEventListener("focus", () => {
+            range.value = "";
             selected = [r, c];
             address.textContent = ref(r, c);
             formula.value = raw(r, c);
@@ -274,20 +283,115 @@
     formula.addEventListener("change", () =>
       commit(...selected, formula.value),
     );
-    btn("+ Row", () => {
-      if (rows >= MAX_ROWS) return;
-      cells.push(Array(cols).fill(""));
-      rows++;
-      change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
-      render();
-    });
-    btn("+ Column", () => {
-      if (cols >= MAX_COLS) return;
-      cells.forEach((r) => r.push(""));
-      cols++;
-      change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
-      render();
-    });
+    const range = document.createElement("input");
+    range.setAttribute("aria-label", "Cell range");
+    range.placeholder = "A1:B3";
+    range.size = 10;
+    range.maxLength = 20;
+    if (bind.supports("sum-range")) toolbar.append(range);
+    const gridCommands = [
+      ["insert-row", "Insert row above"],
+      ["insert-column", "Insert column left"],
+      ["delete-row", "Delete rows"],
+      ["delete-column", "Delete columns"],
+      ["sum-range", "Sum selected range"],
+    ];
+    function readSelection() {
+      try {
+        const parts = range.value.trim().split(":");
+        if (parts.length > 2) throw Error();
+        const [row, column] = range.value.trim()
+          ? parseRef(parts[0])
+          : selected;
+        const [endRow, endColumn] =
+          parts.length === 2 ? parseRef(parts[1]) : [row, column];
+        if (endRow < row || endColumn < column) throw Error();
+        return { row, column, endRow, endColumn };
+      } catch {
+        feedback.textContent = "Use an ordered range such as A1:B3.";
+        return null;
+      }
+    }
+    for (const [type, label] of gridCommands)
+      if (bind.supports(type))
+        btn(
+          label,
+          (selection) => {
+            try {
+              const { row, column } = selection;
+              const result = window.ozmaGridEdit(
+                { version: 1, rows, cols, cells },
+                { type, ...selection },
+              );
+              rows = result.rows;
+              cols = result.cols;
+              cells = result.cells;
+              selected = [Math.min(row, rows - 1), Math.min(column, cols - 1)];
+              range.value = "";
+              feedback.textContent = "";
+              change({ ...result, cells: cells.map((r) => r.slice()) });
+              render();
+            } catch {
+              feedback.textContent =
+                "Check the range, sheet size and destination cell.";
+            }
+          },
+          type,
+          readSelection,
+        );
+    function applyContiguous(operation) {
+      const [r, c] = selected;
+      if (raw(r, c) !== "") return;
+      const vertical = r > 0 && raw(r - 1, c) !== "";
+      let start = vertical ? r : c;
+      while (
+        start > 0 &&
+        (vertical ? raw(start - 1, c) : raw(r, start - 1)) !== ""
+      )
+        start--;
+      if (start === (vertical ? r : c)) return;
+      const range = vertical
+        ? `${ref(start, c)}:${ref(r - 1, c)}`
+        : `${ref(r, start)}:${ref(r, c - 1)}`;
+      commit(r, c, `=${operation}(${range})`);
+    }
+    const contiguousOps = [
+      ["Average", "AVERAGE", "average-contiguous"],
+      ["Minimum", "MIN", "minimum-contiguous"],
+      ["Maximum", "MAX", "maximum-contiguous"],
+      ["Count", "COUNT", "count-contiguous"],
+    ];
+    for (const [label, operation, id] of contiguousOps) {
+      if (typeof bind?.supports === "function" && bind.supports(id))
+        btn(label, () => applyContiguous(operation), id);
+    }
+    btn(
+      "AutoSum",
+      () => applyContiguous("SUM"),
+      "sum-contiguous-above-or-left",
+    );
+    btn(
+      "+ Row",
+      () => {
+        if (rows >= MAX_ROWS) return;
+        cells.push(Array(cols).fill(""));
+        rows++;
+        change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
+        render();
+      },
+      "append-row",
+    );
+    btn(
+      "+ Column",
+      () => {
+        if (cols >= MAX_COLS) return;
+        cells.forEach((r) => r.push(""));
+        cols++;
+        change({ version: 1, rows, cols, cells: cells.map((r) => r.slice()) });
+        render();
+      },
+      "append-column",
+    );
     const upload = document.createElement("input");
     upload.type = "file";
     upload.hidden = true;
@@ -322,23 +426,27 @@
         feedback.textContent = "Unable to read CSV";
       }
     });
-    btn("Import CSV", () => upload.click());
+    btn("Import CSV", () => upload.click(), "replace-grid-from-csv");
     toolbar.append(upload, feedback);
-    btn("Export CSV", () => {
-      const csv = cells
-          .map((r) =>
-            r
-              .slice(0, cols)
-              .map((v) => '"' + v.replace(/"/g, '""') + '"')
-              .join(","),
-          )
-          .join("\r\n"),
-        a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-      a.download = "spreadsheet.csv";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 0);
-    });
+    btn(
+      "Export CSV",
+      () => {
+        const csv = cells
+            .map((r) =>
+              r
+                .slice(0, cols)
+                .map((v) => '"' + v.replace(/"/g, '""') + '"')
+                .join(","),
+            )
+            .join("\r\n"),
+          a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+        a.download = "spreadsheet.csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 0);
+      },
+      "download-csv",
+    );
     function parseCSV(s) {
       const out = [];
       let row = [],

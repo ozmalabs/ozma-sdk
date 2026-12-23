@@ -197,7 +197,8 @@
     const title = el("h1", "", workspace?.title || app.title || app.id);
     title.title = `Revision ${state.plan.revision.slice(0, 12)}`;
     top.append(title);
-    header.append(brand, top, identity);
+    const style = window.ozmaCommandBar.layoutChoice(root, state.plan.principal);
+    header.append(brand, top, style, identity);
     if (state.plan.principal === "guest") {
       const login = el("a", "", "Sign in");
       login.href = "/login";

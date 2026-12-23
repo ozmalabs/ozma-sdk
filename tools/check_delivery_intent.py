@@ -90,6 +90,26 @@ def desktop(url, creds, checks, out):
                 "(()=>{let b=document.querySelector('.oa-tabs button:nth-child(4)');if(!b)return false;b.click();return true})()"
             )
         until(probe)
+        if name == 'writer':
+            until("""(()=>{
+              const picker=document.querySelector('.oz-layout-choice');
+              const editor=document.querySelector('.oz-paper');
+              if(!picker || !editor || editor.closest('[inert]'))return false;
+              const change=value=>{picker.value=value;picker.dispatchEvent(new Event('change'));};
+              change('office');
+              const ribbon=document.querySelector('.oz-ribbon [data-action=bold]');
+              const ok=ribbon && ribbon.getBoundingClientRect().width>0;
+              const sample={runs:[{tag:'p',children:[{text:'first'}]},{tag:'p',children:[{text:'second'}]}]};
+              const styled=window.ozmaWriterEdit(sample,{type:'align-center',start:0,end:11});
+              if(!styled.runs.every(r=>r.align==='center') || sample.runs[0].align)return false;
+              const proposed=window.ozmaSuggest(sample,{type:'suggest',start:0,end:5,replacement:'changed',author:'fixture'});
+              if(proposed.suggestions[0].quote!=='first')return false;
+              change('docs');
+              const finder=document.querySelector('.oz-tool-finder');
+              const found=finder && finder.getBoundingClientRect().width>0;
+              change('native');
+              return ok && found && document.querySelector('.oz-paper')===editor;
+            })()""")
         if name == "project":
             until("document.querySelector('.oz-readings dd')?.textContent==='42'")
             until(

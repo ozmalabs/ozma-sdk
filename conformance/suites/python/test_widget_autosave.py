@@ -5,6 +5,45 @@ from ozma_sdk.widget_autosave import WidgetAutosave
 MODEL = {"type": "table", "revision": 1, "columns": ["A"], "rows": [["old"]]}
 
 
+def test_retained_autosave_and_catchup(tmp_path):
+    from ozma_sdk.widget_history import History
+    from ozma_sdk.widget_replication import ReplicaPair
+
+    with (
+        DocumentStore(tmp_path / "left", "alice", "app") as a,
+        DocumentStore(tmp_path / "right", "alice", "app") as b,
+    ):
+        left, right = History(a, rolling=True), History(b, rolling=True)
+        clock = Clock()
+        allow = lambda *_: True
+        left.commit("doc", MODEL, 0, allow)
+        auto = WidgetAutosave(a, "doc", allow, history=left)
+        auto.propose(edit("new"))
+        auto.flush()
+        auto.propose(edit("next", 2))
+        auto.flush()
+        pair = ReplicaPair(
+            a,
+            b,
+            ["doc"],
+            authorize=allow,
+            clock=clock,
+            conflict_dir=tmp_path / "private",
+            histories=(left, right),
+        )
+        for version in range(1, 4):
+            clock.now += 5
+            assert pair.tick() == "applied"
+            assert right.revision("doc", version) == left.revision("doc", version)
+        for v in range(4, 53):
+            left.commit("doc", dict(MODEL, revision=v), v - 1, allow)
+        assert left.revision("doc", 52) == a.load("doc")
+        with pytest.raises(ValueError):
+            left.revision("doc", 1)
+        clock.now += 5
+        assert pair.tick() == "history-required"
+
+
 class Clock:
     now = 0.0
 

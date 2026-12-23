@@ -75,6 +75,7 @@ pub fn put(
         }
     }
     let mut document = None;
+    let mut review = false;
     if collection {
         let office: Value = serde_json::from_str(value).map_err(|_| 400u16)?;
         if !office.is_object()
@@ -93,6 +94,14 @@ pub fn put(
         {
             return Err(400);
         }
+        review = matches!(kind, "writer" | "document")
+            && office["files"].as_array().is_some_and(|files| {
+                files.iter().any(|file| {
+                    file["data"]["suggestions"]
+                        .as_array()
+                        .is_some_and(|items| !items.is_empty())
+                })
+            });
         if kind == "document" {
             document = Some(office);
         }
@@ -119,12 +128,11 @@ pub fn put(
     let version = base.checked_add(1).ok_or(409u16)?;
     let scope = serde_json::to_string(&[user, app]).map_err(|_| 503u16)?;
     let sha256 = format!("{:x}", Sha256::digest(value.as_bytes()));
-    let point = ozma_delta::append(
-        &tx,
-        &scope,
-        "org.ozma.delivery.state/1",
-        &json!({"pin":pin,"base":base,"version":version,"sha256":sha256}),
-    )?;
+    let mut receipt = json!({"pin":pin,"base":base,"version":version,"sha256":sha256});
+    if review {
+        receipt["reviewSubmitter"] = json!(user);
+    }
+    let point = ozma_delta::append(&tx, &scope, "org.ozma.delivery.state/1", &receipt)?;
     let bytes = serde_json::to_vec(&json!({"scope":scope,"point":point,"version":version}))
         .map_err(|_| 503u16)?;
     let now_ns: i64 = SystemTime::now()

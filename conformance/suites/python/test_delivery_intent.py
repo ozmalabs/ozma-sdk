@@ -6,6 +6,38 @@ from ozma_sdk.delivery import validate
 from ozma_sdk.delivery_intent import DOCUMENTS, ROLES, records, resolve_commands, verify
 
 
+@pytest.mark.parametrize(
+    "kind,key", [("sheets", "sum"), ("slides", "slide"), ("canvas", "rect")]
+)
+def test_document_operations_are_revision_bound(kind, key):
+    from ozma_sdk.delivery_intent import OPERATIONS
+
+    manifest = dict(id=kind, kind=kind, title=kind.title())
+    old = dict(manifest, **records(manifest, operations=False))
+    app = dict(manifest, **records(manifest))
+    assert verify(old) == verify(app)
+    assert old["application"]["revision"] != app["application"]["revision"]
+    target = "surface." + key
+    profile = app["intent"]["extensions"][OPERATIONS]
+    spec = next(op for op in profile["operations"] if op["id"] == key)
+    assert spec["operation"] == app["application"]["tasks"][target]["operation"]
+    for edit in ("target", "subject", "operation", "family", "missing"):
+        broken = deepcopy(app)
+        profile = broken["intent"]["extensions"][OPERATIONS]
+        if edit == "target":
+            next(c for c in broken["intent"]["controls"] if c["id"] == key)[
+                "target"
+            ] = "document.delete"
+        elif edit == "operation":
+            broken["application"]["tasks"][target]["operation"] = "delete"
+        elif edit == "missing":
+            del broken["intent"]["extensions"][OPERATIONS]
+        else:
+            profile["operations"][0][edit] = "other"
+        with pytest.raises(ValueError):
+            verify(broken)
+
+
 @pytest.mark.parametrize('kind', sorted(DOCUMENTS))
 def test_command_groups_are_bound_to_the_application_revision(kind):
     app = dict(id=kind, kind=kind, title=kind.title())
