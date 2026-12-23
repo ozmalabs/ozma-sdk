@@ -1,8 +1,9 @@
 """Revision-bound application resources and structured edit policies."""
 
 from copy import deepcopy
-from .widget_intent import identifier, validate_records
+
 from .widget_edit import propose_edit
+from .widget_intent import identifier, validate_records
 
 MODELS = "org.ozma.program-models/1"
 ROLES = {"table": "cell", "tree": "rename", "text-area": "replace_run"}
@@ -45,7 +46,8 @@ def bind_models(app, intent, contracts, active):
             not active.get(key)
             or role not in ROLES
             or type(spec) != dict
-            or set(spec) != {"permission", "maxLength", "required", "columns"}
+            or set(spec) - {"fields"}
+            != {"permission", "maxLength", "required", "columns"}
         ):
             raise ValueError("invalid model binding")
         columns = spec["columns"]
@@ -64,6 +66,16 @@ def bind_models(app, intent, contracts, active):
         ):
             raise ValueError("invalid field constraint")
         target = "model." + key
+        if "fields" in spec:
+            from .program_fields import validate_field
+
+            fields = spec["fields"]
+            if type(fields) != dict or fields.keys() - {str(i) for i in columns}:
+                raise ValueError("invalid field columns")
+            for i, field in fields.items():
+                validate_field(field)
+                if field["type"] == "reference" and field["column"] == int(i):
+                    raise ValueError("self reference")
         app["tasks"][target] = dict(
             contract=MODELS,
             revision="1",
@@ -113,10 +125,19 @@ def edit(records, key, model, proposal, *, revision, authorize):
         and not value.strip()
     ):
         raise ValueError("field constraint")
-    return propose_edit(
-        model,
-        proposal,
-        lambda req: (
+
+    def check(req):
+        if spec.get("fields"):
+            from .program_fields import check_value
+
+            row = list(model["rows"][proposal["row"]])
+            row[proposal["column"]] = value
+            for col, field in spec["fields"].items():
+                if int(col) >= len(row):
+                    raise ValueError("missing field")
+                if row[int(col)] or spec["required"]:
+                    check_value(field, row[int(col)], row=row)
+        return (
             authorize(
                 dict(
                     appId=app["app_id"],
@@ -128,5 +149,10 @@ def edit(records, key, model, proposal, *, revision, authorize):
                 )
             )
             is True
-        ),
+        )
+
+    return propose_edit(
+        model,
+        proposal,
+        check,
     )

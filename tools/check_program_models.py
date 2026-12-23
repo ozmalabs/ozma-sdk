@@ -139,9 +139,12 @@ def main():
         page.expose_function("saveModel", commit)
         page.add_script_tag(content=assets["script"])
         page.evaluate(
-            """({records,models})=>{window.allowed=true;window.ui=ozmaCommandBar.present(document.querySelector('main'),records,{models,authorize:()=>allowed,commitModel:saveModel})}""",
+            """({records,models})=>{window.allowed=true;window.ui=ozmaCommandBar.present(document.querySelector('main'),records,{models,selections:{locations:{id:'depot'}},onSelection:r=>window.lastSelection=r,authorize:()=>allowed,commitModel:saveModel})}""",
             {"records": assets["records"], "models": assets["models"]},
         )
+        expect(page.get_by_label("depot")).to_have_attribute("data-selected", "true")
+        page.get_by_label("SKU row 1").focus()
+        assert page.evaluate("lastSelection.selection") == dict(row=0, column=0)
         for mode in ["office", "native", "docs"]:
             page.get_by_label("Suite layout").select_option(mode)
             for label in ["SKU row 1", "depot", "Paragraph 1 run 1"]:

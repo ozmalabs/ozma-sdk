@@ -424,7 +424,7 @@ program in a pinned OzmaPack, reopens it, and checks the following journey:
 | Qt5 | Native, tabs, menus | Same sequence via command search |
 | Plain text | 24 × 4 initial view | Same sequence by control ID |
 
-This measures ten executions of one workflow. `program_inventory.Inventory`
+This measures ten executions of one workflow. `program_transition.TransitionOwner`
 commits both transitions and their receipts to SQLite. The benchmark closes
 and reopens the connection after each transition and checks the new status
 and receipt count. Each presentation uses an isolated fixture principal. The
@@ -478,6 +478,76 @@ and `choose(layout)`. A version conflict preserves the pending choice. Use
 `resolve(keep_local=True)` to retry or `resolve(keep_local=False)` to adopt
 the server value. The host owns transport, session verification and storage;
 clients cannot supply a principal in the request body.
+
+### Declarative transitions
+
+`compile_tree(..., transitions=spec)` binds a finite-state program to the
+application revision. `tools/check_program_parity.py` provides a complete
+example. A minimal specification for two bound buttons is:
+
+```python
+spec = {
+    'schema': 'org.ozma.program-transitions/1',
+    'domains': {'status': ['new', 'verified', 'archived']},
+    'initial': {'status': 'new'},
+    'forbidden': [],
+    'transitions': {
+        'verify': {'when': {'status': 'new'}, 'set': {'status': 'verified'}, 'invalidate': []},
+        'archive': {'when': {'status': 'verified'}, 'set': {'status': 'archived'}, 'invalidate': []},
+    },
+}
+```
+
+Use `TransitionOwner(db, records, resolve_session, authorize, item='default')`
+with a trusted resolver and a policy checking `(actor, operation)` including
+`read`. A trusted host checks confirmation before calling `execute(session,
+request, expected_version=version)`. Use `read(session)['facts']` for the
+planner. The owner independently evaluates the current state and prerequisites
+inside the write transaction. A stale version or ineligible command returns
+`False`. `set` can change several fields together; any matching `forbidden`
+pattern blocks the result. `invalidate` clears completion facts transitively
+through dependencies. Receipts and state commit together. The transaction
+boundary is one SQLite aggregate scoped by principal, app, revision and item.
+Separate revisions require an explicit migration strategy. The original
+inventory fixture remains available for compatibility.
+
+### Generated program qualification
+
+With Ozagia and the SDK installed, run `python tools/qualify_program.py
+fixture.json new-journal-directory`. The input has `records` and `cases`.
+Each case is an ordered list of `{control, accepted, state}` objects with the
+complete expected state after each step. The runner uses isolated fixture
+items, a synthetic principal and an allow-all fixture policy. It reopens the
+database to verify results and receipts, records evidence for each scenario
+and accepts the outcome only after all cases pass. This checks state semantics;
+hosts need separate authorization and presentation checks. The parity script
+reports driver process CPU and peak resident memory, excluding browser child
+processes, plus database size and maximum observed commit/reopen latency.
+
+### Typed fields, navigation and native editing
+
+Optional `fields` in a table model contract maps string column indices to
+`{'type':'decimal','min':'0','max':'100'}`, `{'type':'date'}` (ISO calendar
+date), `{'type':'enum','values':['open','closed']}` or `{'type':'reference',
+'column':0}` (same-row string equality). The owner validates the proposed
+row before authorization. `program_editor.NativeEditor` provides single-line
+GTK4 and Qt5 fields for tree labels and individual styled document runs.
+Enter emits a proposal. The owner returns the exact accepted next model or
+`False`. Multiline values remain read-only in these controls.
+
+`program_selection.SelectionStore` persists table coordinates, tree IDs or
+document run coordinates alongside a model digest. A changed model, principal
+or application revision cannot restore the previous selection. Browser hosts
+can supply `selections` keyed by node ID and handle `onSelection` notifications.
+Check the supplied model revision against the current owner before saving.
+
+### Settings over HTTPS
+
+`program_https.https_exchange(url, token, cafile=...)` plugs into `LayoutClient`.
+`make_post_handler(service, resolve_session)` handles `/settings` behind a
+TLS listener. The host must verify the bearer credential, supply a thread-safe
+service connection and enforce request limits. The test uses a loopback TLS
+listener with two clients and revoked access. No remote listener is installed.
 
 ## Reference behavior and gaps
 

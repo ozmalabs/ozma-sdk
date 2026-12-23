@@ -671,3 +671,7 @@ textarea {
 .oz-program[data-profile="compact"] [aria-keyshortcuts]::after {
   display: none;
 }
+.oz-program [data-selected="true"] {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
