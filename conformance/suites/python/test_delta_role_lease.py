@@ -154,6 +154,29 @@ class RoleTests(unittest.TestCase):
             self.host.acquire("author", 5, request_id="late")
         self.assertFalse(self.host.ledger.feed())
 
+    def test_stop_during_last_identity_read_blocks_use_and_renewal(self):
+        lease = self.host.acquire("author", 10, request_id="start")
+        for operation, last in [("use", 2), ("renew", 3)]:
+            calls = []
+            self.stop = False
+
+            def authenticate():
+                calls.append(1)
+                if len(calls) == last:
+                    self.stop = True
+                return self.identity
+
+            self.host.authenticate = authenticate
+            with self.assertRaises(PermissionError):
+                if operation == "use":
+                    self.host.fenced(
+                        lease, "edit", lambda *_: self.fail("entered while stopped")
+                    )
+                else:
+                    self.host.renew(lease, 15, request_id="renew")
+            self.assertEqual(len(calls), last)
+        self.assertEqual(len(self.host.ledger.feed()), 1)
+
     def test_no_policy_rollback(self):
         lease = self.host.acquire("author", 10, request_id="a")
         self.policy["epoch"] = 2
