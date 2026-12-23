@@ -60,6 +60,12 @@ candidate does not implement a distributed authority, external rollback
 checkpoint, or independently witnessed outcome receipts. Protect and retain
 the store; never initialize over lost history. Record denied access at the host.
 
+## Account reservations
+
+Use [account leases](account-lease.md) for host-managed reservations that can
+outlive a login. Agent activation and its durable independence history still
+apply when an agent acts for an account. Require both checks for such work.
+
 ## Design references
 
 * [NIST RBAC](https://csrc.nist.gov/projects/role-based-access-control/faqs):
