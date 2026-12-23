@@ -21,11 +21,16 @@ def check(pw, root, url):
             executable_path=os.getenv("OZMA_CHROMIUM"),
             http_credentials={"username": user, "password": passwords[user]},
         )
-        p = ctx.pages[0]
+        # Attach the credential handler before the first navigation, including
+        # when Chromium restores a persistent profile with an active worker.
+        startup = ctx.pages[0]
+        p = ctx.new_page()
+        startup.close()
         p.set_default_timeout(7000)
         p.on("dialog", lambda dialog: dialog.accept())
         response = p.goto(url)
         assert response.ok, (response.status, p.locator("body").inner_text()[:120])
+        expect(p).to_have_url(url)
         p.locator(".oz-sidebar").get_by_text("Writer", exact=True).click()
         expect(p.locator(".oz-paper")).to_be_visible()
         return ctx, p
