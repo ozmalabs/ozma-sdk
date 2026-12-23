@@ -32,7 +32,8 @@ NATIVE = {
     "reliable_source",
     "probe_module",
 }
-OPTIONAL = {name: name for name in QUIC | NATIVE}
+OPS = {"ops_loader", "ops_standard", "ops_compact"}
+OPTIONAL = {name: name for name in QUIC | NATIVE | OPS}
 MODULE_TRAILER = b"~Module signature appended~\n"
 
 
@@ -116,6 +117,10 @@ def capture(pack, *, tag, commit, paths, signer_cert=None):
         "quic module, TLS helper and UAPI must be paired",
     )
     data = {key: _read_file(path) for key, path in paths.items()}
+    _require(
+        not OPS.intersection(data) or OPS | NATIVE <= data.keys(),
+        "incomplete struct_ops bundle",
+    )
     _require(
         not NATIVE.intersection(data) or NATIVE <= data.keys(),
         "incomplete native attachment",
@@ -203,6 +208,10 @@ def verify(pack, *, tag, commit, head, at=None):
         "missing required kernel artifacts",
     )
     names = set(files)
+    _require(
+        not OPS.intersection(names) or OPS | NATIVE <= names,
+        "incomplete struct_ops bundle",
+    )
     _require(
         not NATIVE.intersection(names) or NATIVE <= names,
         "incomplete native attachment",
@@ -295,7 +304,7 @@ def main(argv=None):
     c.add_argument("--quic-ko")
     c.add_argument("--tls-helper")
     c.add_argument("--quic-uapi")
-    for name in sorted(NATIVE):
+    for name in sorted(NATIVE | OPS):
         c.add_argument("--" + name.replace("_", "-"))
     c.add_argument("--signer-cert")
     v = sub.add_parser(

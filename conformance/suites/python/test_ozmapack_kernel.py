@@ -170,6 +170,10 @@ def test_native_bundle_is_indivisible(tmp_path):
         ):
             paths[name] = paths["uapi"]
         paths["probe_module"] = paths["ozma.ko"]
+        paths["ops_loader"] = paths["uapi"]
+        with pytest.raises(ValueError, match="incomplete struct_ops"):
+            capture(pack, tag=TAG, commit=COMMIT, paths=paths)
+        paths["ops_standard"] = paths["ops_compact"] = paths["uapi"]
         head = capture(pack, tag=TAG, commit=COMMIT, paths=paths)["head"]
         _, blobs = verify(pack, tag=TAG, commit=COMMIT, head=head)
         assert set(blobs) == set(paths)

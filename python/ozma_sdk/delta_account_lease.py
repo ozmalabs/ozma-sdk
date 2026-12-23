@@ -4,7 +4,9 @@
 import os
 import re
 import sqlite3
+import stat
 import tempfile
+import threading
 import time
 from contextlib import closing
 from copy import deepcopy
@@ -14,6 +16,8 @@ from .delta_ledger import _json
 
 KIND = "org.ozma.account-leases/1"
 MAX = 9007199254740991
+_publisher_paths = set()
+_publisher_guard = threading.Lock()
 
 
 def _require(value):
@@ -51,8 +55,19 @@ class AccountLeases:
         stopped,
         clock=lambda: time.time_ns() // 1000000,
         initialize=False,
+        publication_path=None,
     ):
         self.path = Path(path).resolve()
+        self.publication_path = None
+        self._publication_lock = None
+        self._publication_mutex = threading.RLock()
+        self._publisher_pid = os.getpid()
+        self._published_identity = None
+        if publication_path is not None:
+            target = Path(publication_path)
+            _require(target.is_absolute())
+            self._safe_path(target)
+            self.publication_path = target
         _require(type(initialize) is bool)
         self.resources = self._unique(resources)
         _require(type(roles) is dict and bool(roles))
@@ -72,6 +87,53 @@ class AccountLeases:
         self.policy = _json([self.resources, self.roles, self.conflicts])
         self.authenticate, self.may_manage = authenticate, may_manage
         self.stopped, self.clock = stopped, clock
+        if self.publication_path is not None:
+            import fcntl
+
+            try:
+                self._publication_lock = os.open(
+                    str(self.publication_path) + ".lock",
+                    os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+                    0o600,
+                )
+                fcntl.flock(self._publication_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                info = os.fstat(self._publication_lock)
+                _require(
+                    stat.S_ISREG(info.st_mode)
+                    and info.st_uid == os.geteuid()
+                    and info.st_nlink == 1
+                    and not info.st_mode & 0o077
+                )
+            except OSError as error:
+                if self._publication_lock is not None:
+                    os.close(self._publication_lock)
+                    self._publication_lock = None
+                raise PermissionError(
+                    "account lease publisher already active"
+                ) from error
+        try:
+            if self.publication_path is not None:
+                self._check_target(self.publication_path)
+            self._initialize(initialize)
+            if self.publication_path is not None:
+                self.publish(self.publication_path)
+        except Exception:
+            self.close()
+            raise
+
+    def _safe_path(self, path):
+        _require(path.is_absolute() and path.resolve() == path)
+        _require(
+            path
+            not in {
+                Path(str(self.path) + suffix)
+                for suffix in ("", "-wal", "-shm", "-journal")
+            }
+        )
+        parent = path.parent.stat()
+        _require(parent.st_uid == os.geteuid() and not parent.st_mode & 0o022)
+
+    def _initialize(self, initialize):
         if initialize:
             _require(
                 self.stopped() is False
@@ -112,6 +174,8 @@ class AccountLeases:
         )
 
     def _begin(self, db, *, manage=True):
+        _require(self.publication_path is None or self._publisher_pid == os.getpid())
+        _require(self.publication_path is None or self._publication_lock is not None)
         db.execute("BEGIN IMMEDIATE")
         _require(self.stopped() is False)
         account = _id(self.authenticate())
@@ -192,9 +256,19 @@ class AccountLeases:
     def publish(self, path):
         """Atomically publish to a trusted host directory under the writer lock."""
         path = Path(path)
-        _require(path.resolve() != self.path)
+        with self._publication_mutex:
+            _require(self.publication_path is None or path == self.publication_path)
+            try:
+                self._safe_path(path)
+                self._publish_locked(path)
+            except Exception:
+                self._withdraw_publication()
+                raise
+
+    def _publish_locked(self, path):
         with closing(self._connect()) as db:
             _, now, revision = self._begin(db)
+            self._check_target(path)
             data = _json(self._snapshot(db, now, revision)).encode()
             _require(len(data) <= 8 * 1024 * 1024)
             fd, name = tempfile.mkstemp(dir=path.parent)
@@ -203,7 +277,9 @@ class AccountLeases:
                     f.write(data)
                     f.flush()
                     os.fsync(f.fileno())
+                info = os.stat(name, follow_symlinks=False)
                 os.replace(name, path)
+                self._published_identity = (info.st_dev, info.st_ino)
                 directory = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
                 try:
                     os.fsync(directory)
@@ -212,6 +288,43 @@ class AccountLeases:
                 db.commit()
             finally:
                 Path(name).unlink(missing_ok=True)
+
+    def publisher(self, *, interval=30):
+        """Create an explicit context-managed publication refresher."""
+        _require(type(interval) in (int, float) and 0 < interval <= 30)
+        _require(self.publication_path is not None)
+        return _Publisher(self, interval)
+
+    def _check_target(self, path):
+        try:
+            info = os.stat(path, follow_symlinks=False)
+            _require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+            _require(self._published_identity == (info.st_dev, info.st_ino))
+        except FileNotFoundError:
+            return
+
+    def _withdraw_publication(self):
+        if self._publisher_pid != os.getpid():
+            return
+        if self.publication_path is None or self._published_identity is None:
+            return
+        try:
+            info = os.stat(self.publication_path, follow_symlinks=False)
+            if (info.st_dev, info.st_ino) == self._published_identity:
+                self.publication_path.unlink()
+        except FileNotFoundError:
+            return
+        finally:
+            self._published_identity = None
+
+    def close(self):
+        with self._publication_mutex:
+            try:
+                self._withdraw_publication()
+            finally:
+                if self._publication_lock is not None:
+                    os.close(self._publication_lock)
+                    self._publication_lock = None
 
     def grant(self, account, resource, role, *, ttl_ms=None):
         account, resource, role = _id(account), _id(resource), _id(role)
@@ -247,10 +360,12 @@ class AccountLeases:
                 db.execute("UPDATE account_meta SET revision=? WHERE id=1", (revision,))
                 result = self._snapshot(db, now, revision)
                 db.commit()
-                return result
             except Exception:
                 self._refuse(db)
                 raise
+        if self.publication_path is not None:
+            self.publish(self.publication_path)
+        return result
 
     def revoke(self, resource, generation):
         resource, generation = _id(resource), _positive(generation)
@@ -270,10 +385,12 @@ class AccountLeases:
                 db.execute("UPDATE account_meta SET revision=? WHERE id=1", (revision,))
                 result = self._snapshot(db, now, revision)
                 db.commit()
-                return result
             except Exception:
                 self._refuse(db)
                 raise
+        if self.publication_path is not None:
+            self.publish(self.publication_path)
+        return result
 
     def fenced(self, lease, operation, callback):
         _require(type(lease) is dict and type(operation) is str)
@@ -314,3 +431,46 @@ class AccountLeases:
             except Exception:
                 self._refuse(db)
                 raise
+
+
+class _Publisher:
+    def __init__(self, authority, interval):
+        self.authority, self.interval = authority, interval
+        self.stop_event = threading.Event()
+        self.thread = None
+        self.failure = None
+        self.path = authority.publication_path
+
+    def __enter__(self):
+        key = str(self.path)
+        with _publisher_guard:
+            _require(key not in _publisher_paths)
+            _publisher_paths.add(key)
+        try:
+            self.authority.publish(self.path)
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.thread.start()
+            return self
+        except Exception:
+            self.authority.close()
+            with _publisher_guard:
+                _publisher_paths.discard(key)
+            raise
+
+    def _run(self):
+        while not self.stop_event.wait(self.interval):
+            try:
+                self.authority.publish(self.path)
+            except Exception as error:  # noqa: BLE001 - host callbacks may raise arbitrary errors
+                self.failure = error
+                self.authority.close()
+                return
+
+    def __exit__(self, *_):
+        self.stop_event.set()
+        self.thread.join()
+        try:
+            self.authority.close()
+        finally:
+            with _publisher_guard:
+                _publisher_paths.discard(str(self.path))

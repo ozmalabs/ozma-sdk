@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -141,6 +142,127 @@ class AccountLeaseTests(unittest.TestCase):
         self.now = 109
         with self.assertRaises(PermissionError):
             self.open().snapshot()
+
+    def test_automatic_publication_and_expiry_refresh(self):
+        out = self.path.parent / "authority.json"
+        dbpath = self.path.parent / "published-authority.db"
+        host = AccountLeases(
+            dbpath,
+            resources=["seat"],
+            roles={"occupant": ["use"]},
+            authenticate=lambda: self.account,
+            may_manage=lambda _: True,
+            stopped=lambda: self.stopped,
+            clock=lambda: self.now,
+            publication_path=out,
+            initialize=True,
+        )
+        grant = host.grant("alice", "seat", "occupant", ttl_ms=5)
+        self.assertEqual(json.loads(out.read_bytes()), grant)
+        self.now = 105
+        with host.publisher(interval=0.01):
+            deadline = time.monotonic() + 1
+            while (
+                time.monotonic() < deadline and json.loads(out.read_bytes())["leases"]
+            ):
+                time.sleep(0.01)
+            self.assertEqual(json.loads(out.read_bytes())["leases"], [])
+        self.assertFalse(out.exists())
+        with self.assertRaises(PermissionError):
+            host.grant("alice", "seat", "occupant")
+
+    def test_never_replace_unrelated_database_or_symlink(self):
+        unrelated = self.path.parent / "unrelated"
+        unrelated.write_bytes(b"keep")
+        link = self.path.parent / "link"
+        link.symlink_to(unrelated)
+        for path in (self.path, Path(str(self.path) + "-wal"), unrelated, link):
+            with self.assertRaises(PermissionError):
+                self.host.publish(path)
+        self.assertEqual(unrelated.read_bytes(), b"keep")
+        self.assertEqual(self.host.available(), ["seat:0", "seat:1"])
+
+    def test_publisher_failure_withdraws_and_nonadmin_does_not_publish(self):
+        out = self.path.parent / "authority.json"
+        self.host.publication_path = out
+        self.account = "holder"
+        self.host.may_manage = lambda _: False
+        with self.assertRaises(PermissionError), self.host.publisher(interval=0.01):
+            self.fail("non-admin unexpectedly published")
+        self.assertFalse(out.exists())
+
+    def test_revoke_publishes_and_replacement_survives_close(self):
+        out = self.path.parent / "leased.json"
+        dbpath = self.path.parent / "leased.db"
+        host = AccountLeases(
+            dbpath,
+            resources=["seat"],
+            roles={"occupant": ["use"]},
+            authenticate=lambda: self.account,
+            may_manage=lambda _: True,
+            stopped=lambda: self.stopped,
+            clock=lambda: self.now,
+            publication_path=out,
+            initialize=True,
+        )
+        lease = host.grant("alice", "seat", "occupant")["leases"][0]
+        snap = host.revoke("seat", lease["generation"])
+        self.assertEqual(json.loads(out.read_bytes()), snap)
+        replacement = out.with_suffix(".replacement")
+        replacement.write_text("unrelated")
+        replacement.replace(out)
+        host.close()
+        self.assertEqual(out.read_text(), "unrelated")
+
+    def test_cross_process_style_competing_authority_refused(self):
+        out = self.path.parent / "exclusive.json"
+        kwargs = {
+            "resources": ["seat"],
+            "roles": {"occupant": ["use"]},
+            "authenticate": lambda: self.account,
+            "may_manage": lambda _: True,
+            "stopped": lambda: self.stopped,
+            "clock": lambda: self.now,
+            "publication_path": out,
+        }
+        path = self.path.parent / "exclusive.db"
+        first = AccountLeases(path, initialize=True, **kwargs)
+        try:
+            with self.assertRaises(PermissionError):
+                AccountLeases(path, initialize=False, **kwargs)
+        finally:
+            first.close()
+
+    def test_background_refresh_failure_withdraws_own_file(self):
+        out = self.path.parent / "failure.json"
+        dbpath = self.path.parent / "failure.db"
+        host = AccountLeases(
+            dbpath,
+            resources=["seat"],
+            roles={"occupant": ["use"]},
+            authenticate=lambda: self.account,
+            may_manage=lambda _: True,
+            stopped=lambda: self.stopped,
+            clock=lambda: self.now,
+            publication_path=out,
+            initialize=True,
+        )
+        original = host.publish
+        calls = [0]
+
+        def failing(path):
+            calls[0] += 1
+            if calls[0] > 1:
+                raise OSError("refresh failure")
+            return original(path)
+
+        host.publish = failing
+        with host.publisher(interval=0.01):
+            deadline = time.monotonic() + 1
+            while out.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertFalse(out.exists())
+        host.close()
 
 
 if __name__ == "__main__":

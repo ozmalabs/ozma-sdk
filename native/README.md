@@ -50,3 +50,8 @@ one optional set. A transport-complete QUIC module additionally requires
 its matching TLS helper and UAPI. Authenticate the generation head out of
 band before staging. Only use trusted build artifacts; signature trailers
 are format checks, and the guest kernel enforces module signatures.
+
+The optional `ops_loader`, `ops_standard` and `ops_compact` artifacts must
+travel together with the complete native set. They support the OzmaOS
+development kernel's BTF message admission profile. Full frame codec ABI
+qualification requires additional operations beyond this profile.

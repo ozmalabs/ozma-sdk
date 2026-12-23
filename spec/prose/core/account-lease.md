@@ -11,15 +11,18 @@ from ozma_sdk.delta_account_lease import AccountLeases
 
 host = AccountLeases(
     private_db, initialize=first_provisioning,
+    publication_path="/etc/ozma/account-leases-v1.json",
     resources=["seat:0", "seat:1", "seat:2"],
     roles={"occupant": ["launch", "use"], "auditor": ["inspect"]},
     conflicts=[["occupant", "auditor"]],
     authenticate=trusted_account, may_manage=is_host_admin, stopped=host_stopped,
 )
-reserved = host.grant("X", "seat:0", "occupant")["leases"][0]
-assert host.available() == ["seat:1", "seat:2"]
-host.grant("Y", "seat:1", "occupant", ttl_ms=3_600_000)
-host.publish("/etc/ozma/account-leases-v1.json")
+with host.publisher(interval=20) as publisher:
+    if first_provisioning:
+        reserved = host.grant("X", "seat:0", "occupant")["leases"][0]
+        assert host.available() == ["seat:1", "seat:2"]
+        host.grant("Y", "seat:1", "occupant", ttl_ms=3_600_000)
+    serve_host_requests(host, publisher)
 ```
 
 Provision once in a protected directory. Reopen with identical policy and
@@ -37,10 +40,17 @@ SQLite writer lock. The short local callback receives generation and current
 revision. Do not re-enter the database, block or rely on this lock to fence
 remote effects. A snapshot is a trusted host projection, never a bearer token.
 
-`publish` atomically replaces a private file. Publish after every change and
-refresh within 60 seconds for ozmad; if publication fails, withdraw the old
-file and stop dependent service until reconciled. Publication and database
-commit are separate. The `org.ozma.account-leases/1` snapshot contains scope
+On Linux `publication_path` acquires an exclusive file lock and publishes on
+startup and after every grant or revoke through that authority. Run all
+management through this instance. Open holder-only instances without the
+path. Supply a canonical absolute path in an owner-controlled directory.
+The publisher context refreshes at most 30 seconds apart and withdraws its
+file on shutdown. Monitor `publisher.failure` and stop dependent service on
+failure. Host callbacks must also work on the refresh thread. After an abrupt
+exit, inspect and remove a stale snapshot before reopening: the new process
+refuses to replace an unowned file. Database commit precedes publication;
+reconcile a failed call before retrying a change. `publish(path)` remains
+available for manual publication. The `org.ozma.account-leases/1` snapshot contains scope
 `host`, revision, `observedAt`, resource IDs, roles mapped to operation lists,
 unordered conflict pairs, and active leases. Each lease names `account`,
 `resource`, `role`, `generation`, `validFrom`, and mandatory `expiresAt`
