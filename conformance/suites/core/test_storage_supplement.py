@@ -86,3 +86,9 @@ class StorageSupplement(unittest.TestCase):
                 raise
             self.fail('exact retry conflicted for the second caller')
         self.assertEqual(retry, second)
+
+    def test_retry_media_type_conflict(self):
+        self.seed()
+        with self.assertRaisesRegex(Refused, '^conflict$'):
+            self.store.commit('a', 'id', 'item', None, b'x', media_type='application/octet-stream')
+        self.seed()
