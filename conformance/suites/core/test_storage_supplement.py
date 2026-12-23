@@ -92,3 +92,9 @@ class StorageSupplement(unittest.TestCase):
         with self.assertRaisesRegex(Refused, '^conflict$'):
             self.store.commit('a', 'id', 'item', None, b'x', media_type='application/octet-stream')
         self.seed()
+
+    def test_retry_expected_revision_conflict(self):
+        self.seed()
+        with self.assertRaisesRegex(Refused, '^conflict$'):
+            self.store.commit('a', 'id', 'item', '1', b'x')
+        self.seed()
