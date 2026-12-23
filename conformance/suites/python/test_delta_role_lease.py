@@ -106,6 +106,54 @@ class RoleTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.host.acquire("proposer", 2, request_id="c")
 
+    def test_old_lease_must_survive_renewal_commit(self):
+        lease = self.host.acquire("author", 5, request_id="start")
+        self.now = 104
+
+        def delayed(*_):
+            self.now = 105
+            return self.until
+
+        self.host.eligible = delayed
+        with self.assertRaises(PermissionError):
+            self.host.renew(lease, 20, request_id="late")
+        self.assertEqual(len(self.host.ledger.feed()), 1)
+        self.now = 104
+        with self.assertRaises(PermissionError):
+            self.open().fenced(
+                lease, "edit", lambda *_: self.fail("clock rollback admitted")
+            )
+
+    def test_refused_admission_preserves_new_policy_floor(self):
+        lease = self.host.acquire("author", 10, request_id="start")
+
+        def rotate(*_):
+            self.policy["epoch"] = 2
+            return self.until
+
+        self.host.eligible = rotate
+        with self.assertRaises(PermissionError):
+            self.host.renew(lease, 15, request_id="rotate")
+        self.policy["epoch"] = 1
+        with self.assertRaises(PermissionError):
+            self.open().fenced(
+                lease, "edit", lambda *_: self.fail("policy rollback admitted")
+            )
+
+    def test_expiry_during_final_eligibility(self):
+        calls = []
+
+        def delayed(*_):
+            calls.append(1)
+            if len(calls) == 2:
+                self.now += 5
+            return self.until
+
+        self.host.eligible = delayed
+        with self.assertRaises(PermissionError):
+            self.host.acquire("author", 5, request_id="late")
+        self.assertFalse(self.host.ledger.feed())
+
     def test_no_policy_rollback(self):
         lease = self.host.acquire("author", 10, request_id="a")
         self.policy["epoch"] = 2
@@ -114,6 +162,19 @@ class RoleTests(unittest.TestCase):
         self.policy["epoch"] = 1
         with self.assertRaises(PermissionError):
             self.host.fenced(lease, "edit", self.fail)
+
+    def test_expired_session_preserves_clock_floor(self):
+        lease = self.host.acquire("author", 10, request_id="start")
+        self.now = self.identity["expiresAt"]
+        with self.assertRaises(PermissionError):
+            self.host.fenced(
+                lease, "edit", lambda *_: self.fail("expired session admitted")
+            )
+        self.now = 101
+        with self.assertRaises(PermissionError):
+            self.open().fenced(
+                lease, "edit", lambda *_: self.fail("expired session revived")
+            )
 
     def test_explicit_revocation_during_pause(self):
         lease = self.host.acquire("author", 10, request_id="a")
