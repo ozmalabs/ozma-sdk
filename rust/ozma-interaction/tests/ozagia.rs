@@ -76,3 +76,52 @@ fn subject_uses_declared_fields_and_requires_both() {
     subject.input.clear();
     assert!(!subject.matches(&json!({"":17}), &payload));
 }
+
+#[test]
+fn route_distinguishes_snapshots_from_control_frames() {
+    use serde_json::json;
+    let web: WebService = from_str(include_str!(
+        "../../../spec/contracts/ozagia-console-web-draft-1.json"
+    ))
+    .unwrap();
+    let args = json!({"id":"a".repeat(32)});
+    let payload = json!({"session":"a".repeat(32),"schema":"ozagia.console.run.v1","state":"running","busy":true});
+    let snapshot = json!({"event":"snapshot", "data":payload});
+    let events = &web.routes["events"];
+    assert!(events.matches_subject(&args, &snapshot));
+    assert!(!events.matches_subject(&json!({"id":"b".repeat(32)}), &snapshot));
+    assert!(!events.matches_subject(&args, &payload));
+    assert!(!events.matches_subject(&args, &json!({"event":"snapshot"})));
+    assert!(!events.matches_subject(&args, &json!({"data":payload})));
+    for event in ["problem", "end", "other"] {
+        assert!(!events.matches_subject(
+            &args,
+            &json!({"event":event,"data":{"reason":"done","code":"busy","session":"a".repeat(32)}})
+        ));
+    }
+    assert!(web.routes["run"].matches_subject(&args, &payload));
+    assert!(!web.routes["run"].matches_subject(&args, &snapshot));
+    let mut unbound = events.clone();
+    unbound.subject = None;
+    assert!(!unbound.matches_subject(&args, &snapshot));
+}
+
+#[test]
+fn route_uses_configured_subject_inside_frame_only() {
+    use serde_json::json;
+    let web: WebService = from_str(include_str!(
+        "../../../spec/contracts/ozagia-console-web-draft-1.json"
+    ))
+    .unwrap();
+    let mut route = web.routes["events"].clone();
+    route.subject = Some(ozma_interaction::WebSubject {
+        input: "item".into(),
+        output: "chosen".into(),
+    });
+    let args = json!({"item":17});
+    assert!(route.matches_subject(&args, &json!({"event":"snapshot","data":{"chosen":17}})));
+    assert!(!route.matches_subject(
+        &args,
+        &json!({"event":"snapshot","chosen":17,"data":{"chosen":18}})
+    ));
+}

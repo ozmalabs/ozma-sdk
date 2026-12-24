@@ -295,3 +295,25 @@ impl WebSubject {
         )
     }
 }
+
+impl WebRoute {
+    /// Check a configured subject against a validated JSON response or decoded
+    /// `{event, data}` frame. Only snapshots carry replacement state. Returns
+    /// false for control frames and routes without a subject. This comparison
+    /// does not validate schemas, status, permissions or stream lifetime.
+    #[must_use]
+    pub fn matches_subject(&self, arguments: &Value, response: &Value) -> bool {
+        let Some(subject) = &self.subject else {
+            return false;
+        };
+        match self.response {
+            WebResponse::Json => subject.matches(arguments, response),
+            WebResponse::SnapshotSse => {
+                response.get("event").and_then(Value::as_str) == Some("snapshot")
+                    && response
+                        .get("data")
+                        .is_some_and(|data| subject.matches(arguments, data))
+            }
+        }
+    }
+}
