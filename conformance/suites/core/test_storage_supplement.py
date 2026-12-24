@@ -286,3 +286,18 @@ class StorageSupplement(unittest.TestCase):
             self.assertEqual(second.receipt('a', 'id'), committed)
         except (KeyError, Refused) as exc:
             self.fail(f'receipt crossed a collection boundary: {exc}')
+
+    def test_cursor_is_local_to_collection(self):
+        def allow(*_):
+            return True
+
+        first = Collection(allow, lambda _: 1)
+        second = Collection(allow, lambda _: 1)
+        first.commit('a', 'one', 'first', None, b'x')
+        first.commit('a', 'two', 'second', None, b'y')
+        rows, cursor = first.page('a', None)
+        self.assertEqual(rows, (('first', '1'),))
+        self.assertIsNotNone(cursor)
+        with self.assertRaisesRegex(Refused, '^cursor_invalid$'):
+            second.page('a', None, cursor=cursor)
+        self.assertEqual(first.page('a', None, cursor=cursor), ((('second', '2'),), None))
