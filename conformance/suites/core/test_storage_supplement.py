@@ -206,3 +206,21 @@ class StorageSupplement(unittest.TestCase):
             self.assertEqual(self.store.receipt('a', 'id'), ('committed', '1'))
         except (KeyError, Refused) as exc:
             self.fail(f'first authorized commit or receipt lookup failed: {exc}')
+
+    def test_denied_retry_preserves_rejection(self):
+        for status, expected in (('quota', None), ('stale_revision', '1')):
+            args = ('a', status, 'item', expected, b'x')
+            recorded = (status, None)
+            self.assertEqual(self.store.commit(*args, quota=(status == 'quota')), recorded)
+            self.store.authorize = lambda caller, op, item: op != 'commit'
+            try:
+                with self.assertRaisesRegex(Refused, '^denied$'):
+                    self.store.commit(*args)
+            finally:
+                self.store.authorize = lambda *_: True
+            try:
+                self.assertEqual(self.store.receipt('a', status), recorded)
+                self.assertEqual(self.store.commit(*args), recorded)
+            except (KeyError, Refused) as exc:
+                self.fail(f'denied retry damaged the original receipt: {exc}')
+            self.assertEqual(self.store.page('a', None), ((), None))
