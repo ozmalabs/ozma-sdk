@@ -192,3 +192,17 @@ class StorageSupplement(unittest.TestCase):
             except (Refused, KeyError) as exc:
                 self.fail(f'conflict damaged the rejection receipt: {exc}')
             self.assertEqual(self.store.page('a', None), ((), None))
+
+    def test_denied_commit_leaves_request_unused(self):
+        self.store.authorize = lambda caller, op, item: op != 'commit'
+        with self.assertRaisesRegex(Refused, '^denied$'):
+            self.store.commit('a', 'id', 'item', None, b'x')
+        self.store.authorize = lambda *_: True
+        try:
+            with self.assertRaisesRegex(Refused, '^not_found$'):
+                self.store.receipt('a', 'id')
+            self.assertEqual(self.store.page('a', None), ((), None))
+            self.assertEqual(self.store.commit('a', 'id', 'item', None, b'y'), ('committed', '1'))
+            self.assertEqual(self.store.receipt('a', 'id'), ('committed', '1'))
+        except (KeyError, Refused) as exc:
+            self.fail(f'first authorized commit or receipt lookup failed: {exc}')
