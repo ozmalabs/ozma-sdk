@@ -127,3 +127,14 @@ class StorageSupplement(unittest.TestCase):
             self.fail(f'exact retry failed after update: {exc}')
         self.assertEqual(self.store.page('a', None), ((('item', '2'),), None))
         self.assertEqual(self.store.commit('a', 'last', 'item', '2', b'z'), ('committed', '3'))
+
+    def test_quota_retry_has_no_write(self):
+        self.seed()
+        args = ('a', 'limited', 'item', '1', b'y')
+        self.assertEqual(self.store.commit(*args, quota=True), ('quota', None))
+        try:
+            self.assertEqual(self.store.commit(*args), ('quota', None))
+        except Refused as exc:
+            self.fail(f'quota replay refused: {exc}')
+        self.assertEqual(self.store.page('a', None), ((('item', '1'),), None))
+        self.assertEqual(self.store.commit('a', 'next', 'item', '1', b'z'), ('committed', '2'))
