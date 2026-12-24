@@ -1,0 +1,32 @@
+[
+  {"case":"self predecessor","envelope":{
+    "schema":"org.ozma.span/1","source":"svc","epoch":"boot1","id":"e1","occurrence":"occ1","attempt":"a1",
+    "graph":{"owner":"atlas","id":"validate","revision":"r1"},"edge":"valid","direction":"forward","purpose":"execution",
+    "phase":"completed","basis":"observed","actor":"service","time_ns":"1000000000","observed_ns":"1000000001",
+    "predecessors":["svc/boot1/e1"],"coverage":"complete"}},
+  {"case":"duplicate predecessor","envelope":{
+    "schema":"org.ozma.span/1","source":"svc","epoch":"boot1","id":"e1","occurrence":"occ1","attempt":"a1",
+    "graph":{"owner":"atlas","id":"validate","revision":"r1"},"edge":"valid","direction":"forward","purpose":"execution",
+    "phase":"completed","basis":"observed","actor":"service","time_ns":"1000000000","observed_ns":"1000000001",
+    "predecessors":["svc/boot1/e0","svc/boot1/e0"],"coverage":"complete"}},
+  {"case":"unscoped predecessor","envelope":{
+    "schema":"org.ozma.span/1","source":"svc","epoch":"boot1","id":"e1","occurrence":"occ1","attempt":"a1",
+    "graph":{"owner":"atlas","id":"validate","revision":"r1"},"edge":"valid","direction":"forward","purpose":"execution",
+    "phase":"completed","basis":"observed","actor":"service","time_ns":"1000000000","observed_ns":"1000000001",
+    "predecessors":["e0"],"coverage":"complete"}},
+  {"case":"timestamp overflow","envelope":{
+    "schema":"org.ozma.span/1","source":"svc","epoch":"boot1","id":"e1","occurrence":"occ1","attempt":"a1",
+    "graph":{"owner":"atlas","id":"validate","revision":"r1"},"edge":"valid","direction":"forward","purpose":"execution",
+    "phase":"completed","basis":"observed","actor":"service","time_ns":"18446744073709551616","observed_ns":"1000000001",
+    "predecessors":[],"coverage":"complete"}},
+  {"case":"missing span ID","envelope":{
+    "schema":"org.ozma.span/1","source":"svc","epoch":"boot1","id":"e1","occurrence":"occ1","attempt":"a1",
+    "graph":{"owner":"atlas","id":"validate","revision":"r1"},"edge":"valid","direction":"forward","purpose":"execution",
+    "phase":"completed","basis":"observed","actor":"service","time_ns":"1000000000","observed_ns":"1000000001",
+    "predecessors":[],"coverage":"complete","trace_id":"0123456789abcdef0123456789abcdef"}},
+  {"case":"authority field","envelope":{
+    "schema":"org.ozma.span/1","source":"svc","epoch":"boot1","id":"e1","occurrence":"occ1","attempt":"a1",
+    "graph":{"owner":"atlas","id":"validate","revision":"r1"},"edge":"valid","direction":"forward","purpose":"execution",
+    "phase":"completed","basis":"observed","actor":"service","time_ns":"1000000000","observed_ns":"1000000001",
+    "predecessors":[],"coverage":"complete","grant":"read"}}
+]
