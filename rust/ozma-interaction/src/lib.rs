@@ -279,3 +279,19 @@ impl Application {
         Ok(result)
     }
 }
+
+impl WebSubject {
+    /// Compare the configured fields of validated request arguments and a JSON
+    /// response or SSE snapshot payload. Pass the snapshot data, not its frame.
+    /// This checks equality only; callers still validate schemas and permissions.
+    #[must_use]
+    pub fn matches(&self, arguments: &Value, payload: &Value) -> bool {
+        if self.input.is_empty() || self.output.is_empty() {
+            return false;
+        }
+        matches!(
+            (arguments.get(&self.input), payload.get(&self.output)),
+            (Some(requested), Some(returned)) if requested == returned
+        )
+    }
+}
