@@ -2,6 +2,9 @@
 """Offline storage semantics model. No durability or provider qualification."""
 
 
+from uuid import uuid4
+
+
 class Refused(ValueError):
     """A typed reference-model failure."""
 
@@ -82,7 +85,7 @@ class Collection:
                 raise Refused('cursor_invalid')
         next_cursor = None
         if len(rows) > 1:
-            next_cursor = len(self.cursors) + 1
+            next_cursor = uuid4().hex
             self.cursors[next_cursor] = context, rows[1:]
         return rows[:1], next_cursor
 
