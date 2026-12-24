@@ -138,3 +138,15 @@ class StorageSupplement(unittest.TestCase):
             self.fail(f'quota replay refused: {exc}')
         self.assertEqual(self.store.page('a', None), ((('item', '1'),), None))
         self.assertEqual(self.store.commit('a', 'next', 'item', '1', b'z'), ('committed', '2'))
+
+    def test_stale_retry_has_no_write(self):
+        args = ('a', 'early', 'item', '1', b'y')
+        self.assertEqual(self.store.commit(*args), ('stale_revision', None))
+        self.seed()
+        # The expected revision now exists, but the first rejection is terminal.
+        try:
+            self.assertEqual(self.store.commit(*args), ('stale_revision', None))
+        except Refused as exc:
+            self.fail(f'stale replay refused: {exc}')
+        self.assertEqual(self.store.page('a', None), ((('item', '1'),), None))
+        self.assertEqual(self.store.commit('a', 'next', 'item', '1', b'y'), ('committed', '2'))
