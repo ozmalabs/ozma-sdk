@@ -113,6 +113,7 @@ export function webService(binding: Binding, service: Contract, check: Check) {
       const {route, op} = resolve(name, args);
       if (route.response !== 'snapshot-sse') throw new Error('Expected a subscription');
       const subject = route.subject;
+      const requested = subject ? args[subject.input] : undefined;
       let ended = false;
       return {
         url: path(route, args),
@@ -121,7 +122,7 @@ export function webService(binding: Binding, service: Contract, check: Check) {
           const frame = {event, data: parseUniqueJson(data)};
           if (!check(op.output, frame) || (event === 'snapshot' && subject &&
               (!record(frame.data) || !Object.hasOwn(frame.data, subject.output) ||
-               frame.data[subject.output] !== args[subject.input]))) {
+               frame.data[subject.output] !== requested))) {
             throw new Error('Invalid stream frame');
           }
           if (event === 'end') ended = true;
