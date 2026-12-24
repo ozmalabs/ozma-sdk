@@ -198,3 +198,84 @@ pub struct Binding {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub positional: Option<Vec<String>>,
 }
+
+/// Replay data for one application instance. Values include only observed writes.
+#[derive(Debug, Default, PartialEq)]
+pub struct ReplayState {
+    pub values: BTreeMap<String, Value>,
+    /// Outstanding request IDs mapped to their task names.
+    pub pending: BTreeMap<String, String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReplayError {
+    WrongApplication,
+    UnknownTask,
+    InvalidSlot,
+    DuplicateInvocation,
+    ConcurrentUpdate,
+    UnmatchedOutcome,
+}
+
+impl Application {
+    /// Correlate one session's prevalidated events without contacting a provider.
+    /// Validate schemas and resolve task contracts first. This does not authorize
+    /// effects or establish that a failed request is safe to retry.
+    pub fn replay(&self, trace: &[Interaction]) -> Result<ReplayState, ReplayError> {
+        use std::collections::BTreeSet;
+        let mut result = ReplayState::default();
+        let mut seen = BTreeSet::new();
+        let mut updating = BTreeSet::new();
+        for interaction in trace {
+            if interaction.app_id != self.app_id || interaction.revision != self.revision {
+                return Err(ReplayError::WrongApplication);
+            }
+            let (task, request_id) = match &interaction.event {
+                Event::Local { slot, value } => {
+                    if !matches!(self.state.get(slot).map(|s| &s.owner), Some(Owner::Local)) {
+                        return Err(ReplayError::InvalidSlot);
+                    }
+                    result.values.insert(slot.clone(), value.clone());
+                    continue;
+                }
+                Event::Invoke {
+                    task, request_id, ..
+                }
+                | Event::Return {
+                    task, request_id, ..
+                }
+                | Event::Fail {
+                    task, request_id, ..
+                } => (task, request_id),
+            };
+            let binding = self.tasks.get(task).ok_or(ReplayError::UnknownTask)?;
+            if let Some(slot) = &binding.updates {
+                if !matches!(self.state.get(slot).map(|s| &s.owner), Some(Owner::Service)) {
+                    return Err(ReplayError::InvalidSlot);
+                }
+            }
+            if matches!(interaction.event, Event::Invoke { .. }) {
+                if !seen.insert(request_id) {
+                    return Err(ReplayError::DuplicateInvocation);
+                }
+                if let Some(slot) = &binding.updates {
+                    if !updating.insert(slot) {
+                        return Err(ReplayError::ConcurrentUpdate);
+                    }
+                }
+                result.pending.insert(request_id.clone(), task.clone());
+            } else {
+                if result.pending.remove(request_id).as_ref() != Some(task) {
+                    return Err(ReplayError::UnmatchedOutcome);
+                }
+                if let Some(slot) = &binding.updates {
+                    updating.remove(slot);
+                    if let Event::Return { value, .. } = &interaction.event {
+                        result.values.insert(slot.clone(), value.clone());
+                    }
+                }
+            }
+        }
+        Ok(result)
+    }
+}
