@@ -224,3 +224,22 @@ class StorageSupplement(unittest.TestCase):
             except (KeyError, Refused) as exc:
                 self.fail(f'denied retry damaged the original receipt: {exc}')
             self.assertEqual(self.store.page('a', None), ((), None))
+
+    def test_denied_change_precedes_rejection_conflict(self):
+        for status, expected in (('quota', None), ('stale_revision', '1')):
+            args = ('a', status, 'item', expected)
+            recorded = (status, None)
+            self.assertEqual(self.store.commit(*args, b'x', quota=(status == 'quota')), recorded)
+            self.store.authorize = lambda caller, op, item: op != 'commit'
+            try:
+                with self.assertRaisesRegex(Refused, '^denied$'):
+                    self.store.commit(*args, b'y')
+            finally:
+                self.store.authorize = lambda *_: True
+            with self.assertRaisesRegex(Refused, '^conflict$'):
+                self.store.commit(*args, b'y')
+            try:
+                self.assertEqual(self.store.receipt('a', status), recorded)
+            except (KeyError, Refused) as exc:
+                self.fail(f'original receipt lost after changed retry: {exc}')
+            self.assertEqual(self.store.page('a', None), ((), None))
