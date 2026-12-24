@@ -301,3 +301,22 @@ class StorageSupplement(unittest.TestCase):
         with self.assertRaisesRegex(Refused, '^cursor_invalid$'):
             second.page('a', None, cursor=cursor)
         self.assertEqual(first.page('a', None, cursor=cursor), ((('second', '2'),), None))
+
+    def test_simultaneous_collection_cursors(self):
+        stores = [Collection(lambda *_: True, lambda _: 1) for _ in range(2)]
+        cursors = []
+        for prefix, store in zip(('left', 'right'), stores):
+            store.commit('a', 'one', prefix + '1', None, b'x')
+            store.commit('a', 'two', prefix + '2', None, b'y')
+            rows, cursor = store.page('a', 'text/plain')
+            self.assertEqual(rows, ((prefix + '1', '1'),))
+            self.assertIsNotNone(cursor)
+            cursors.append(cursor)
+        for index, store in enumerate(stores):
+            with self.assertRaisesRegex(Refused, '^cursor_invalid$'):
+                store.page('a', 'text/plain', cursor=cursors[1 - index])
+        for prefix, store, cursor in zip(('left', 'right'), stores, cursors):
+            self.assertIsInstance(cursor, str)
+            self.assertTrue(cursor)
+            self.assertEqual(store.page('a', 'text/plain', cursor=cursor),
+                             (((prefix + '2', '2'),), None))
