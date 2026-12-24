@@ -150,3 +150,17 @@ class StorageSupplement(unittest.TestCase):
             self.fail(f'stale replay refused: {exc}')
         self.assertEqual(self.store.page('a', None), ((('item', '1'),), None))
         self.assertEqual(self.store.commit('a', 'next', 'item', '1', b'y'), ('committed', '2'))
+
+    def test_receipt_request_authority(self):
+        self.seed()
+        self.store.authorize = lambda caller, op, item: (caller, op, item) != ('a', 'lookup', None)
+        for request in ('id', 'missing'):
+            with self.assertRaisesRegex(Refused, '^denied$'):
+                self.store.receipt('a', request)
+        self.store.authorize = lambda *_: True
+        try:
+            self.assertEqual(self.store.receipt('a', 'id'), ('committed', '1'))
+            with self.assertRaisesRegex(Refused, '^not_found$'):
+                self.store.receipt('a', 'missing')
+        except (Refused, KeyError) as exc:
+            self.fail(f'receipt lookup after restoring access failed: {exc}')
