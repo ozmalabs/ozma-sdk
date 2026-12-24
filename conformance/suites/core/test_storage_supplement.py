@@ -255,3 +255,16 @@ class StorageSupplement(unittest.TestCase):
                 self.assertEqual(self.store.receipt('a', status), recorded)
             except (KeyError, Refused) as exc:
                 self.fail(f'rejected receipt lookup failed: {exc}')
+
+    def test_rejection_does_not_reserve_another_callers_request(self):
+        for status, expected, revision in (('quota', None, '1'), ('stale_revision', 'missing', '2')):
+            recorded = (status, None)
+            self.assertEqual(self.store.commit('a', status, status, expected, b'x',
+                                               quota=(status == 'quota')), recorded)
+            try:
+                accepted = ('committed', revision)
+                self.assertEqual(self.store.commit('b', status, status, None, b'y'), accepted)
+                self.assertEqual(self.store.receipt('a', status), recorded)
+                self.assertEqual(self.store.receipt('b', status), accepted)
+            except (KeyError, Refused) as exc:
+                self.fail(f'request ID collision after rejection: {exc}')
