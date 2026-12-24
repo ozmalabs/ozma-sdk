@@ -83,3 +83,81 @@ fn clap_and_ratatui_resolve_the_same_task() {
         ["lab", "desk"][selection.selected().unwrap()]
     );
 }
+
+fn session() -> (Application, Vec<Interaction>) {
+    let f = fixture();
+    (
+        from_value(f["application"].clone()).unwrap(),
+        from_value(f["trace"].clone()).unwrap(),
+    )
+}
+
+#[test]
+fn replay_golden_and_interrupted_traces() {
+    let (app, trace) = session();
+    let state = app.replay(&trace).unwrap();
+    assert_eq!(
+        json!(state.values),
+        json!({"nodes":["desk"],"selected":"desk","focus":"desk"})
+    );
+    assert!(state.pending.is_empty());
+    let failed = app.replay(&trace[..7]).unwrap();
+    assert!(!failed.values.contains_key("focus"));
+    assert!(failed.pending.is_empty());
+    let pending = app.replay(&trace[..8]).unwrap();
+    assert_eq!(json!(pending.pending), json!({"4":"focus.activate"}));
+    assert_eq!(pending.values, failed.values);
+}
+
+#[test]
+fn replay_serializes_by_slot_and_allows_reverse_completion() {
+    use ozma_interaction::ReplayError;
+    let (mut app, trace) = session();
+    let independent = [0, 7, 8, 1].map(|i| trace[i].clone());
+    let state = app.replay(&independent).unwrap();
+    assert_eq!(
+        json!(state.values),
+        json!({"nodes":["desk"],"focus":"desk"})
+    );
+    assert!(state.pending.is_empty());
+    app.tasks.get_mut("nodes.list").unwrap().updates = Some("focus".into());
+    assert_eq!(app.replay(&independent), Err(ReplayError::ConcurrentUpdate));
+}
+
+#[test]
+fn replay_rejects_duplicate_invocations_and_unmatched_outcomes() {
+    use ozma_interaction::ReplayError;
+    let (app, trace) = session();
+    let run =
+        |ids: &[usize]| app.replay(&ids.iter().map(|&i| trace[i].clone()).collect::<Vec<_>>());
+    assert_eq!(run(&[5, 6, 5]), Err(ReplayError::DuplicateInvocation));
+    assert_eq!(run(&[0, 1, 0]), Err(ReplayError::DuplicateInvocation));
+    assert_eq!(run(&[5, 6, 7, 8, 6]), Err(ReplayError::UnmatchedOutcome));
+    assert_eq!(run(&[7, 8, 8]), Err(ReplayError::UnmatchedOutcome));
+    let mut wrong = trace[1].clone();
+    if let Event::Return { task, .. } = &mut wrong.event {
+        *task = "nodes.inspect".into();
+    }
+    assert_eq!(
+        app.replay(&[trace[0].clone(), wrong]),
+        Err(ReplayError::UnmatchedOutcome)
+    );
+}
+
+#[test]
+fn replay_checks_identity_and_slot_owners() {
+    use ozma_interaction::ReplayError;
+    let (mut app, mut trace) = session();
+    trace[0].revision.push('x');
+    assert_eq!(app.replay(&trace), Err(ReplayError::WrongApplication));
+    trace[1].app_id.push('x');
+    assert_eq!(app.replay(&trace[1..]), Err(ReplayError::WrongApplication));
+    if let Event::Local { slot, .. } = &mut trace[2].event {
+        *slot = "focus".into();
+    }
+    assert_eq!(app.replay(&trace[2..]), Err(ReplayError::InvalidSlot));
+    app.tasks.get_mut("focus.activate").unwrap().updates = Some("selected".into());
+    assert_eq!(app.replay(&trace[5..]), Err(ReplayError::InvalidSlot));
+    app.tasks.remove("focus.activate");
+    assert_eq!(app.replay(&trace[5..]), Err(ReplayError::UnknownTask));
+}
