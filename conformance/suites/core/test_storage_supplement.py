@@ -164,3 +164,17 @@ class StorageSupplement(unittest.TestCase):
                 self.store.receipt('a', 'missing')
         except (Refused, KeyError) as exc:
             self.fail(f'receipt lookup after restoring access failed: {exc}')
+
+    def test_rejected_receipt_item_authority(self):
+        for status, expected in (('quota', None), ('stale_revision', '1')):
+            recorded = (status, None)
+            outcome = self.store.commit('a', status, 'item', expected, b'x', quota=(status == 'quota'))
+            self.assertEqual(outcome, recorded)
+            self.store.authorize = lambda caller, op, item: (caller, op, item) != ('a', 'lookup', 'item')
+            with self.assertRaisesRegex(Refused, '^denied$'):
+                self.store.receipt('a', status)
+            self.store.authorize = lambda *_: True
+            try:
+                self.assertEqual(self.store.receipt('a', status), recorded)
+            except (Refused, KeyError) as exc:
+                self.fail(f'rejected receipt lost after restoring access: {exc}')
