@@ -268,3 +268,21 @@ class StorageSupplement(unittest.TestCase):
                 self.assertEqual(self.store.receipt('b', status), accepted)
             except (KeyError, Refused) as exc:
                 self.fail(f'request ID collision after rejection: {exc}')
+
+    def test_receipts_are_local_to_collection(self):
+        def allow(*_):
+            return True
+
+        first = Collection(allow, lambda _: 1)
+        second = Collection(allow, lambda _: 1)
+        rejected = ('quota', None)
+        committed = ('committed', '1')
+        self.assertEqual(first.commit('a', 'id', 'item', None, b'x', quota=True), rejected)
+        try:
+            with self.assertRaisesRegex(Refused, '^not_found$'):
+                second.receipt('a', 'id')
+            self.assertEqual(second.commit('a', 'id', 'item', None, b'y'), committed)
+            self.assertEqual(first.receipt('a', 'id'), rejected)
+            self.assertEqual(second.receipt('a', 'id'), committed)
+        except (KeyError, Refused) as exc:
+            self.fail(f'receipt crossed a collection boundary: {exc}')
