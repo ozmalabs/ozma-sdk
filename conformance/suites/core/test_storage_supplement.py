@@ -243,3 +243,15 @@ class StorageSupplement(unittest.TestCase):
             except (KeyError, Refused) as exc:
                 self.fail(f'original receipt lost after changed retry: {exc}')
             self.assertEqual(self.store.page('a', None), ((), None))
+
+    def test_rejected_receipts_are_local_to_caller(self):
+        for status, expected in (('quota', None), ('stale_revision', '1')):
+            recorded = (status, None)
+            self.assertEqual(self.store.commit('a', status, 'item', expected, b'x',
+                                               quota=(status == 'quota')), recorded)
+            try:
+                with self.assertRaisesRegex(Refused, '^not_found$'):
+                    self.store.receipt('other', status)
+                self.assertEqual(self.store.receipt('a', status), recorded)
+            except (KeyError, Refused) as exc:
+                self.fail(f'rejected receipt lookup failed: {exc}')
