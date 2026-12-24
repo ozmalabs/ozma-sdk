@@ -178,3 +178,17 @@ class StorageSupplement(unittest.TestCase):
                 self.assertEqual(self.store.receipt('a', status), recorded)
             except (Refused, KeyError) as exc:
                 self.fail(f'rejected receipt lost after restoring access: {exc}')
+
+    def test_conflict_preserves_rejected_receipt(self):
+        for status, expected in (('quota', None), ('stale_revision', '1')):
+            args = ('a', status, 'item', expected)
+            recorded = (status, None)
+            self.assertEqual(self.store.commit(*args, b'x', quota=(status == 'quota')), recorded)
+            with self.assertRaisesRegex(Refused, '^conflict$'):
+                self.store.commit(*args, b'y')
+            try:
+                self.assertEqual(self.store.receipt('a', status), recorded)
+                self.assertEqual(self.store.commit(*args, b'x'), recorded)
+            except (Refused, KeyError) as exc:
+                self.fail(f'conflict damaged the rejection receipt: {exc}')
+            self.assertEqual(self.store.page('a', None), ((), None))
