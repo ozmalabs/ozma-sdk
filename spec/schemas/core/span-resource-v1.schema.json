@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.ozma.span.resource/1",
+  "title": "OzmaSpan device gauge",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "observation", "device", "metric", "unit", "value", "window_ns"],
+  "properties": {
+    "schema": {"const": "org.ozma.span.resource/1"},
+    "observation": {"$ref": "../org.ozma.span/1", "properties": {
+      "purpose": {"const":"observation"}, "basis": {"const":"observed"}, "phase": {"const":"completed"}
+    }},
+    "device": {"$ref":"../org.ozma.span/1#/$defs/id"},
+    "metric": {"type":"string"},
+    "unit": {"type":"string"},
+    "value": {"type":"string", "pattern":"^-?(?:0|[1-9][0-9]{0,19})(?:\\.[0-9]{1,9})?(?![\\s\\S])"},
+    "window_ns": {"oneOf":[{"type":"null"},{"$ref":"../org.ozma.span/1#/$defs/ns"}]}
+  },
+  "oneOf": [
+    {"properties":{"metric":{"enum":["cpu.busy","gpu.busy","gpu.memory_busy"]},"unit":{"const":"%"}}},
+    {"properties":{"metric":{"const":"power.draw"},"unit":{"const":"W"}}},
+    {"properties":{"metric":{"const":"temperature"},"unit":{"const":"Cel"}}},
+    {"properties":{"metric":{"const":"memory.available"},"unit":{"const":"By"},"value":{"oneOf":[{"const":"0"},{"$ref":"../org.ozma.span/1#/$defs/ns"}]}}}
+  ],
+  "$comment":"Also enforce gauge bounds in span-resource.md and base observation semantic validation."
+}
