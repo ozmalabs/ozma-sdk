@@ -16,9 +16,12 @@ def check():
         paints = []
         cdp.on("LayerTree.layerPainted", lambda event: paints.append(event["clip"]))
         cdp.send("LayerTree.enable")
-        trace=[]
-        cdp.on('Tracing.dataCollected',lambda events:trace.extend(events['value']))
-        cdp.send('Tracing.start',{'categories':'devtools.timeline,cc','transferMode':'ReportEvents'})
+        trace = []
+        cdp.on("Tracing.dataCollected", lambda events: trace.extend(events["value"]))
+        cdp.send(
+            "Tracing.start",
+            {"categories": "devtools.timeline,cc", "transferMode": "ReportEvents"},
+        )
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.set_content('<div id="host"></div>')
         page.emulate_media(reduced_motion="no-preference")
@@ -47,14 +50,22 @@ def check():
         }""")
         # Keep the root geometry in place and verify the animation's final position.
         assert result["transform"].startswith("translate(50 "), result
-        complete=[]
-        cdp.once('Tracing.tracingComplete',lambda event:complete.append(True))
-        cdp.send('Tracing.end')
+        complete = []
+        cdp.once("Tracing.tracingComplete", lambda event: complete.append(True))
+        cdp.send("Tracing.end")
         import time
-        deadline=time.monotonic()+10
-        while not complete and time.monotonic()<deadline:page.wait_for_timeout(20)
+
+        deadline = time.monotonic() + 10
+        while not complete and time.monotonic() < deadline:
+            page.wait_for_timeout(20)
         assert complete
-        print('Trace events:',{name:sum(e['name']==name for e in trace) for name in ('Paint','RasterTask','DrawFrame','CompositeLayers')})
+        print(
+            "Trace events:",
+            {
+                name: sum(e["name"] == name for e in trace)
+                for name in ("Paint", "RasterTask", "DrawFrame", "CompositeLayers")
+            },
+        )
         assert (
             result["metrics"]["changedNodes"] == 1
             and result["metrics"]["damageBounds"]["width"] >= 40
@@ -135,6 +146,23 @@ def check():
             .startswith("translate(30 30)")
         )
         page.evaluate("ui.destroy()")
+        page.emulate_media(reduced_motion="no-preference")
+        page.evaluate(
+            """records=>{
+          window.runner=ozmaSceneSequence.mount(document.querySelector('#host'),records.intent.extensions['org.ozma.scene/1'],{fpsCap:30});
+          window.ball=document.querySelector('g[data-ozma-id=ball]');
+          window.updates=0;
+          new MutationObserver(changes=>updates+=changes.length).observe(ball,{attributes:true,attributeFilter:['transform']});
+        }""",
+            assets["records"],
+        )
+        page.wait_for_function(
+            "ball.getAttribute('transform').startsWith('translate(30 30)')",
+            timeout=5000,
+        )
+        assert page.evaluate("ball.isConnected && updates>0 && updates<=9")
+        print("Capped sequence transform updates:", page.evaluate("updates"))
+        page.evaluate("runner.destroy()")
         assert not errors, errors
         browser.close()
     print(

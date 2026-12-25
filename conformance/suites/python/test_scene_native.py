@@ -81,6 +81,16 @@ if __name__ == "__main__":
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 600)
         view._draw_gtk(None, cairo.Context(surface), 800, 600)
         assert surface.get_data()[4 * (5 * 800 + 92) + 3] > 0
+        first = bytes(surface.get_data())
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 600)
+        view._draw_gtk(None, cairo.Context(surface), 800, 600)
+        assert bytes(surface.get_data()) == first
+        stats = view.cache_stats()
+        assert (
+            stats["hits"] > 0
+            and stats["entries"] > 0
+            and stats["bytes"] <= 4 * 1024 * 1024
+        )
     else:
         from PyQt5.QtCore import QTimer
 
@@ -88,7 +98,24 @@ if __name__ == "__main__":
         QTimer.singleShot(250, view._app.quit)
         view._app.exec_()
         assert view.root.grab().toImage().pixelColor(92, 5).name() == "#123456"
+        first = view.root.grab().toImage()
+        view.root.repaint()
+        second = view.root.grab().toImage()
+        assert first == second
+        stats = view.cache_stats()
+        assert (
+            stats["hits"] > 0
+            and stats["entries"] > 0
+            and stats["bytes"] <= 4 * 1024 * 1024
+        )
     assert view.nodes["box"]["x"] == 90
+    assert stats["entries"] >= 2
+    for i in range(6):
+        view._cached_raster(("budget", i), lambda: (object(), 1024 * 1024))
+    assert (
+        view.cache_stats()["entries"] == 4
+        and view.cache_stats()["bytes"] == 4 * 1024 * 1024
+    )
     view.play(
         [dict(delayMs=10, durationMs=100, easing="linear", to={"box": {"x": 33}})],
         reduced_motion=True,

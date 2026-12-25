@@ -67,3 +67,43 @@ def test_noneditable_property_rejected():
     patch["edits"][0]["property"] = "color"
     with pytest.raises(ValueError):
         apply_patch(scene(), patch, lambda _: True)
+
+
+def test_disconnected_restart_conflict_and_stale_save(tmp_path):
+    import sqlite3
+    from ozma_sdk.scene_delta import PreviewStore
+
+    path = tmp_path / "preview.db"
+
+    def connect():
+        return PreviewStore(
+            sqlite3.connect(path), lambda s: s, lambda p, r, op: p != "denied"
+        )
+
+    store = connect()
+    offline = OfflineScene(scene())
+    offline.edit("box", "x", 90)
+    patch = make_patch(scene(), scene(x=5))
+    offline.reconcile(patch, lambda _: True)
+    assert store.save("a", "deck", offline, expected_version=0) == 1
+    store.db.close()
+    store = connect()
+    with pytest.raises(PermissionError):
+        store.restore("denied", "deck", scene())
+    with pytest.raises(ValueError):
+        store.restore("a", "deck", scene())
+    assert store.restore("b", "deck", scene())[0] == 0
+    version, fresh = store.restore("a", "deck", scene(x=5))
+    assert (
+        version == 1
+        and fresh.conflicts == {("box", "x")}
+        and fresh.preview == scene(x=90)
+    )
+    with pytest.raises(ValueError, match="replayed"):
+        fresh.reconcile(patch, lambda _: True)
+    fresh.edit("box", "x", 5)
+    assert not fresh.conflicts and not fresh.pending
+    assert store.save("a", "deck", fresh, expected_version=version) == 2
+    with pytest.raises(ValueError):
+        store.save("a", "deck", offline, expected_version=version)
+    store.db.close()

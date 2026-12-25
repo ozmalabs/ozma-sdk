@@ -128,7 +128,12 @@ scene extension for a host-specified upper cadence.
 `scene_native.NativeScene('gtk4', scene)` or `NativeScene('qt5', scene)` exposes
 `.root` and `.play(frames, fps=60, reduced_motion=False)`. Hosts select the
 motion preference and timer cadence and call `.stop()` before disposal. Native
-views retain node data and redraw the widget after changes; text metrics and
+views retain node data and redraw the widget after changes. A per-view least
+recently used cache reuses Cairo surfaces or Qt pixmaps for eligible shapes,
+and Cairo glyph paths or Qt plain static text. `cache_stats()` reports hits,
+entries and estimated bytes. The 4 MiB accounting budget includes pixel data
+and text estimates; it does not measure driver or toolkit allocations. Oversized
+shapes are drawn directly. Text metrics and
 overlapping translucent groups can differ between graphics backends. GTK
 requires Cairo bindings. The Rust library `ozma_delivery::temporal::Timeline`
 evaluates each compiled segment locally; the browser and native hosts own
@@ -143,9 +148,14 @@ explicit approval of the exact patch. `OfflineScene(scene).edit(id, property,
 value)` updates a local preview. `reconcile(patch, authorize)` advances the
 authoritative snapshot while retaining divergent local values in `pending`
 and marking `conflicts`. Explicitly edit a property to the authoritative value
-to discard a local change. Preview state is in memory; the host owns durable
-storage, authenticated transport, ordering and snapshot refresh. Refresh after
-4096 distinct reconciliations. Sampled frames never create patches.
+to discard a local change. `PreviewStore(db, principal_for_session, authorize)`
+persists pending edits, conflicts, the base digest and replay history. Its policy
+checks `(principal, resource, operation)` for `read` and `save`. Call
+`version, preview = store.restore(session, resource, original_snapshot)` and
+`store.save(session, resource, preview, expected_version=version)` on edits or
+reconciliation. The host retains the authoritative snapshot and provides
+authenticated transport, ordering and snapshot refresh. Refresh after 4096
+distinct reconciliations. Sampled frames never create patches.
 
 ```sh
 cargo build --locked --manifest-path rust/Cargo.toml -p ozma-delivery --example sample_timeline

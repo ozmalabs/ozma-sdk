@@ -1,6 +1,7 @@
 """Native retained scene widgets for GTK4 and Qt5."""
 
 import time
+from collections import OrderedDict
 
 from .temporal import Timeline, validate_timeline
 from .scene import validate_scene, Sequence
@@ -22,9 +23,35 @@ class NativeScene:
         for n in self.nodes.values():
             self.children.setdefault(n["parent"], []).append(n)
         self._generation = 0
+        self._raster_cache = OrderedDict()
+        self._cache_bytes = 0
+        self._cache_hits = 0
         self._timer = None
         self._load_toolkit()
         self.root = self._make_root()
+
+    def cache_stats(self):
+        """Return raster cache counters for this view."""
+        return {
+            "hits": self._cache_hits,
+            "entries": len(self._raster_cache),
+            "bytes": self._cache_bytes,
+        }
+
+    def _cached_raster(self, key, make):
+        value = self._raster_cache.get(key)
+        if value is not None:
+            self._cache_hits += 1
+            self._raster_cache.move_to_end(key)
+            return value[0]
+        value, size = make()
+        if size <= 4 * 1024 * 1024:
+            while self._raster_cache and self._cache_bytes + size > 4 * 1024 * 1024:
+                _, (_, old_size) = self._raster_cache.popitem(last=False)
+                self._cache_bytes -= old_size
+            self._raster_cache[key] = (value, size)
+            self._cache_bytes += size
+        return value
 
     def _load_toolkit(self):
         if self.toolkit == "gtk4":
@@ -72,8 +99,61 @@ class NativeScene:
         cr.scale(scale, scale)
         cr.set_source_rgba(*self._rgba(node.get("color", "#000000")), alpha)
         if node["kind"] == "text":
-            cr.move_to(0, node["height"])
-            cr.show_text(node.get("text", ""))
+
+            def glyphs():
+                import cairo
+
+                ctx = cairo.Context(
+                    cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+                )
+                ctx.move_to(0, 0)
+                ctx.text_path(node["text"])
+                path = ctx.copy_path()
+                return path, max(64, sum(64 for _ in path))
+
+            path = self._cached_raster(("glyphs", node["text"]), glyphs)
+            cr.save()
+            cr.translate(0, node["height"])
+            cr.append_path(path)
+            cr.fill()
+            cr.restore()
+        elif (
+            node["kind"] in ("rect", "ellipse")
+            and node.get("scale", 1) == 1
+            and node.get("rotation", 0) == 0
+            and node["width"] > 0
+            and node["height"] > 0
+            and node["width"] * node["height"] * 4 <= 4 * 1024 * 1024
+        ):
+            key = (
+                "gtk",
+                node["kind"],
+                node["width"],
+                node["height"],
+                node.get("color", "#000000"),
+            )
+
+            def create():
+                import cairo
+
+                w, h = int(node["width"]), int(node["height"])
+                surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+                ctx = cairo.Context(surface)
+                ctx.set_source_rgba(*self._rgba(node.get("color", "#000000")), 1)
+                if node["kind"] == "ellipse":
+                    ctx.save()
+                    ctx.translate(w / 2, h / 2)
+                    ctx.scale(w / 2, h / 2)
+                    ctx.arc(0, 0, 1, 0, 2 * 3.141592653589793)
+                    ctx.restore()
+                else:
+                    ctx.rectangle(0, 0, w, h)
+                ctx.fill()
+                return surface, w * h * 4
+
+            raster = self._cached_raster(key, create)
+            cr.set_source_surface(raster, 0, 0)
+            cr.paint_with_alpha(alpha)
         elif node["kind"] == "ellipse":
             cr.save()
             cr.translate(node["width"] / 2, node["height"] / 2)
@@ -109,7 +189,49 @@ class NativeScene:
                 painter.setPen(color)
                 rect = self._qtcore.QRectF(0, 0, node["width"], node["height"])
                 if node["kind"] == "text":
-                    painter.drawText(0, node["height"], node["text"])
+                    text_key = ("qt-text", node.get("text", ""), color.name())
+
+                    def make_text():
+                        static = self._qtgui.QStaticText(node.get("text", ""))
+                        static.setTextFormat(self._qtcore.Qt.PlainText)
+                        return static, max(1, len(node.get("text", "")) * 16)
+
+                    static = self._cached_raster(text_key, make_text)
+                    painter.drawStaticText(
+                        0, node["height"] - painter.fontMetrics().ascent(), static
+                    )
+                elif (
+                    node["kind"] in ("rect", "ellipse")
+                    and node.get("scale", 1) == 1
+                    and node.get("rotation", 0) == 0
+                    and node["width"] > 0
+                    and node["height"] > 0
+                    and node["width"] * node["height"] * 4 <= 4 * 1024 * 1024
+                ):
+                    key = (
+                        "qt",
+                        node["kind"],
+                        node["width"],
+                        node["height"],
+                        color.name(),
+                    )
+
+                    def create():
+                        w, h = int(node["width"]), int(node["height"])
+                        pix = self._qtgui.QPixmap(w, h)
+                        pix.fill(self._qtgui.QColor(0, 0, 0, 0))
+                        p = self._qtgui.QPainter(pix)
+                        p.setPen(self._qtcore.Qt.NoPen)
+                        p.setBrush(self._qtgui.QColor(node["color"]))
+                        r = self._qtcore.QRectF(0, 0, w, h)
+                        p.drawEllipse(r) if node["kind"] == "ellipse" else p.drawRect(r)
+                        p.end()
+                        return pix, w * h * 4
+
+                    pix = self._cached_raster(key, create)
+                    painter.setOpacity(alpha)
+                    painter.drawPixmap(0, 0, pix)
+                    painter.setOpacity(1)
                 elif node["kind"] == "ellipse":
                     painter.drawEllipse(rect)
                 else:

@@ -74,6 +74,10 @@ def check(host):
                 page.get_by_label("Slide body", exact=True).fill(
                     "Persisted presentation"
                 )
+                page.get_by_label('Slide entrance effect').select_option('fade')
+                page.get_by_label('Slide entrance easing').select_option('linear')
+                page.get_by_label('Duration (ms)').fill('400')
+                page.get_by_label('Duration (ms)').press('Tab')
                 page.get_by_role("button", name="Present", exact=True).click()
                 expect(page.locator(".ozd-present-title")).to_contain_text(
                     "Qualified slide"
@@ -90,6 +94,9 @@ def check(host):
                     page.get_by_label("Document editor", exact=True)
                 ).to_contain_text("qualification note")
             elif title == "Slides":
+                expect(page.get_by_label('Slide entrance effect')).to_have_value('fade')
+                expect(page.get_by_label('Slide entrance easing')).to_have_value('linear')
+                expect(page.get_by_label('Duration (ms)')).to_have_value('400')
                 expect(page.get_by_label("Slide title", exact=True)).to_have_value(
                     "Qualified slide"
                 )

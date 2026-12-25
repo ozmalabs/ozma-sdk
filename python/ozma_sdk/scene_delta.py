@@ -148,3 +148,86 @@ class OfflineScene:
             self.pending[key] = (actual, desired)
         self.preview = _checked(current)
         return deepcopy(self.preview)
+
+
+class PreviewStore:
+    """Persist disconnected edits separately from authoritative scene storage."""
+
+    def __init__(self, db, principal_for_session, authorize):
+        self.db = db
+        self.identity = principal_for_session
+        self.authorize = authorize
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS scene_previews(principal TEXT,resource TEXT,version INTEGER,body TEXT,PRIMARY KEY(principal,resource)) WITHOUT ROWID"
+        )
+
+    def _scope(self, session, resource, operation):
+        principal = self.identity(session)
+        if (
+            any(
+                type(k) != str or not k.strip() or len(k) > 256
+                for k in (principal, resource)
+            )
+            or self.authorize(principal, resource, operation) is not True
+        ):
+            raise PermissionError("preview access denied")
+        return principal, resource
+
+    def save(self, session, resource, offline, *, expected_version):
+        if type(expected_version) != int or not 0 <= expected_version < 2**63 - 1:
+            raise ValueError("invalid version")
+        if self.db.in_transaction:
+            raise ValueError("independent preview transaction required")
+        scope = self._scope(session, resource, "save")
+        body = json.dumps(
+            dict(
+                base=_revision(offline.authoritative),
+                pending=[
+                    [node, prop, value, (node, prop) in offline.conflicts]
+                    for (node, prop), (_, value) in sorted(offline.pending.items())
+                ],
+                seen=sorted(offline.seen),
+            ),
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+        if len(body) > 2**21:
+            raise ValueError("preview too large")
+        with self.db:
+            if expected_version == 0:
+                row = self.db.execute(
+                    "INSERT OR IGNORE INTO scene_previews VALUES(?,?,1,?)",
+                    (*scope, body),
+                )
+            else:
+                row = self.db.execute(
+                    "UPDATE scene_previews SET version=version+1,body=? WHERE principal=? AND resource=? AND version=?",
+                    (body, *scope, expected_version),
+                )
+            if row.rowcount != 1:
+                raise ValueError("stale preview version")
+        return expected_version + 1
+
+    def restore(self, session, resource, authoritative):
+        scope = self._scope(session, resource, "read")
+        row = self.db.execute(
+            "SELECT version,body FROM scene_previews WHERE principal=? AND resource=?",
+            scope,
+        ).fetchone()
+        offline = OfflineScene(authoritative)
+        if row is None:
+            return 0, offline
+        data = json.loads(row[1])
+        if data["base"] != _revision(offline.authoritative):
+            raise ValueError("restore requires original authoritative snapshot")
+        nodes = _nodes(offline.preview)
+        for node, prop, value, conflict in data["pending"]:
+            if node not in nodes or prop not in EDITABLE:
+                raise ValueError("invalid preview")
+            offline.pending[node, prop] = (nodes[node][prop], value)
+            nodes[node][prop] = value
+            if conflict:
+                offline.conflicts.add((node, prop))
+        offline.preview = _checked(offline.preview)
+        offline.seen = set(data["seen"])
+        return row[0], offline
