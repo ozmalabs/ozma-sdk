@@ -149,3 +149,77 @@ def test_document_transitions():
         ["node", "-e", script, source, json.dumps(DEFAULT_SAVE)], text=True
     )
     assert json.loads(value) == {"files": [{"name": "Test document", "data": "early"}]}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node required")
+def test_autosave_does_not_flush_newer_edits_on_receipt():
+    source = Path(__file__).resolve().parents[3] / "python/ozma_sdk/delivery_assets/workspace.js"
+    script = r"""
+    const assert = require('node:assert/strict');
+    require(process.argv[1]);
+    const policy = JSON.parse(process.argv[2]);
+    let clock = 0, timer;
+    Date.now = () => clock;
+    global.setTimeout = (fn, ms) => timer = {fn, due: clock + ms};
+    global.clearTimeout = handle => { if (handle === timer) timer = null; };
+    async function exercise(textOnly, idle, leave, duringCheckpoint = false) {
+      const machine = createOzmaWorkspace(), writes = [];
+      let finish, view, release;
+      const api = {
+        pending() {},
+        save(payload) {
+          writes.push(payload);
+          if (writes.length === 1) return new Promise(resolve => finish = resolve);
+          return {ok:true};
+        }
+      };
+      function apply(event) {
+        view = machine(event);
+        driver.update(view);
+        return view;
+      }
+      const driver = ozmaSaveDriver(api, () => true, apply, async () => {
+        if (duringCheckpoint && writes.length === 1 && !release)
+          await new Promise(resolve => release = resolve);
+      });
+      const saveIntent = {...policy, trigger:{...policy.trigger, afterIdleMs:idle}};
+      const {selected:id} = apply({type:'load', title:'Test', raw:'', textOnly, saveIntent});
+      apply({type:'edit', id, data:'first'});
+      clock = timer.due;
+      const saving = timer.fn();
+      await Promise.resolve();
+      apply({type:'edit', id, data:'later'});
+      let due = clock + idle;
+      const departure = leave && driver.flush('leave');
+      clock += 25;
+      finish({ok:true});
+      if (duringCheckpoint) {
+        await new Promise(resolve => setImmediate(resolve));
+        clock = due;
+        const expired = timer.fn();
+        apply({type:'edit', id, data:'latest'});
+        due = clock + idle;
+        release();
+        await expired;
+      }
+      await saving;
+      if (leave) assert.equal(await departure, true);
+      else {
+        assert.equal(writes.length, 1);
+        assert.equal(view.dirty, true);
+        assert.equal(timer.due, due);
+        clock = due;
+        await timer.fn();
+      }
+      assert.equal(view.dirty, false);
+      assert.deepEqual(writes.map(p => textOnly ? p : JSON.parse(p).files[0].data),
+                       ['first',duringCheckpoint ? 'latest' : 'later']);
+    }
+    (async () => {
+      await exercise(false,600,false,true);
+      for (const text of [false,true])
+        for (const idle of [600,1500])
+          for (const leave of [false,true]) await exercise(text,idle,leave);
+    })().catch(error => {console.error(error); process.exitCode = 1;});
+    """
+    subprocess.run(["node", "-e", script, source, json.dumps(DEFAULT_SAVE)], check=True)

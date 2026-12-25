@@ -154,6 +154,23 @@
   padding: 7px 10px;
   box-shadow: 0 2px 5px #10384008;
 }
+.oz-discard {
+  color: var(--office-ink);
+  width: min(32rem, 92vw);
+  max-height: 90dvh;
+  border: 1px solid var(--office-line);
+  border-radius: 12px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.oz-discard::backdrop { background: #102d3d66; }
+.oz-discard h2 { margin: 0; font-size: 1.25rem; }
+.oz-discard ul { max-height: 22dvh; overflow: auto; padding-left: 24px; }
+.oz-discard li { unicode-bidi: isolate; }
+.oz-discard li[aria-current] { font-weight: 650; }
+.oz-discard [role="status"] { color: #962c27; }
+.oz-discard > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.oz-discard button:last-child { color: #962c27; border-color: currentColor; }
 .oz-office button,
 .oz-office select,
 .oz-office input {
@@ -206,6 +223,9 @@
 }
 .oz-office-status.oz-bad {
   color: #a12c2c;
+}
+.oz-tools-toggle {
+  display: none;
 }
 .oz-edit-tools {
   display: flex;
@@ -315,16 +335,57 @@
   .oz-office-bar > button:first-of-type {
     grid-column: 2;
   }
+  .oz-tools-toggle,
   .oz-edit-tools {
     grid-column: 1/-1;
     min-width: 0;
   }
+  .oz-office .oz-tools-toggle:has(+ .oz-edit-tools > :nth-child(3)) {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    background: var(--paper);
+  }
+  .oz-tools-toggle span {
+    margin-right: auto;
+    padding: 0 7px;
+    border-radius: 1em;
+    background: white;
+    font-size: 13px;
+  }
+  .oz-tools-toggle::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .oz-tools-toggle[aria-expanded="true"]::after {
+    transform: rotate(225deg);
+  }
+  .oz-tools-toggle[aria-expanded="false"] + .oz-edit-tools:has(> :nth-child(3)) {
+    display: none;
+  }
   .oz-edit-tools {
-    flex-wrap: nowrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+    max-height: 162px;
     overflow: auto;
+    overscroll-behavior-y: contain;
+    scroll-snap-type: y mandatory;
   }
   .oz-edit-tools button {
-    padding-inline: 9px;
+    min-height: 52px;
+    padding: 4px;
+    overflow-wrap: anywhere;
+    scroll-snap-align: start;
+  }
+  .oz-edit-tools button:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
   .oz-paper {
     min-height: 440px;

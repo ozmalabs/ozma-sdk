@@ -629,7 +629,55 @@
         ? offline.collection(plan)
         : null;
     let local,
+      observedVersion = 0,
+      needsReadback = false,
       unavailable = false;
+
+    // A restored device copy may have been sent before the browser stopped.
+    // Recheck the current session and binding before comparing owner state.
+    async function verifyBinding(signal) {
+      const url = new URL("/plan", location.origin);
+      url.searchParams.set("app", plan.workspace?.id ?? plan.app.id);
+      if (plan.workspace) url.searchParams.set("surface", plan.workspace.selected);
+      const current = await request(url, { cache: "no-store", signal });
+      if (
+        generation !== state.generation ||
+        current.principal !== plan.principal ||
+        current.app?.id !== plan.app.id ||
+        current.app.kind !== plan.app.kind ||
+        current.app.application?.revision !== plan.app.application?.revision ||
+        current.pin !== plan.pin ||
+        current.revision !== plan.revision ||
+        current.workspace?.id !== plan.workspace?.id ||
+        current.workspace?.selected !== plan.workspace?.selected
+      ) throw Object.assign(new Error("Workspace changed"), { status: 409 });
+      return current;
+    }
+    async function readOwner(signal) {
+      const current = await verifyBinding(signal);
+      const owner = await request(stateEndpoint(current, false), { cache: "no-store", signal });
+      if (
+        generation !== state.generation ||
+        !Number.isSafeInteger(owner.version) ||
+        owner.version < Math.max(state.version, observedVersion) ||
+        typeof owner.value !== "string"
+      ) throw new Error("Invalid owner state");
+      observedVersion = owner.version;
+      if (local) await cache.observe(observedVersion);
+      if (generation !== state.generation || signal?.aborted)
+        throw new Error("Stale workspace");
+      return owner;
+    }
+    async function reconcile(value) {
+      const owner = await readOwner();
+      if (owner.value === value) {
+        state.version = owner.version;
+        return { ok: true };
+      }
+      if (owner.version !== state.version) return { ok: false, conflict: true };
+      // The conditional PUT still checks this base in case of a racing edit.
+      return null;
+    }
     return {
       plan,
       saveIntent,
@@ -660,11 +708,10 @@
           }
         }
         if (generation !== state.generation) throw new Error("Stale workspace");
-        const incompatible =
-          local &&
-          (local.plan.pin !== plan.pin ||
-            local.plan.revision !== plan.revision);
+        const incompatible = local && !cache.matches(local);
+        if (local && !incompatible) observedVersion = cache.minimumVersion(local);
         if (!navigator.onLine && local && !incompatible) {
+          needsReadback = true;
           state.version = local.version;
           return {
             raw: local.value,
@@ -675,12 +722,24 @@
         await loadState();
         if (generation !== state.generation || state.loadError)
           throw new Error(state.loadError || "State unavailable");
-        if (local?.dirty && local.value !== state.value) {
+        if (local && !incompatible && (!Number.isSafeInteger(state.version) ||
+            state.version < observedVersion || typeof state.value !== "string")) {
+          state.version = local.version;
+          return { raw: local.value, dirty: true, conflict: true };
+        }
+        if (local?.dirty && (incompatible || local.value !== state.value)) {
+          const changed = local.version !== state.version;
+          if (!incompatible) {
+            observedVersion = state.version;
+            await cache.observe(observedVersion, changed);
+            if (generation !== state.generation) throw new Error("Stale workspace");
+          }
+          state.version = local.version;
           return {
             raw: local.value,
             dirty: true,
             conflict:
-              local.conflict || incompatible || local.version !== state.version,
+              local.conflict || incompatible || changed,
           };
         }
         if (
@@ -695,13 +754,21 @@
         }
         return { raw: state.value || "" };
       },
-      reload() {
-        if (generation === state.generation)
-          openApp(
-            plan.workspace?.id ?? state.appId,
-            plan.offset,
-            plan.workspace?.selected,
-          );
+      replacement: readOwner,
+      async verifyReplacement(owner, signal) {
+        const latest = await readOwner(signal);
+        if (latest.version !== owner.version || latest.value !== owner.value)
+          throw new Error("Server collection changed");
+      },
+      async acceptReplacement(owner, current) {
+        const valid = () => generation === state.generation && !state.saving && current();
+        if (!valid()) throw new Error("Stale replacement");
+        if (local) await cache.write(owner.version, owner.value, false, false, valid);
+        if (!valid()) throw new Error("Stale replacement");
+        state.version = owner.version;
+        state.value = owner.value;
+        needsReadback = false;
+        state.documentFlush = null;
       },
       pending(flush) {
         if (generation !== state.generation) return;
@@ -712,9 +779,18 @@
           return { ok: false };
         state.saving = true;
         try {
+          if (needsReadback) {
+            const result = await reconcile(value);
+            if (result) {
+              if (result.ok) needsReadback = false;
+              return result;
+            }
+          }
           await putState(value);
+          needsReadback = false;
           return { ok: true };
         } catch (e) {
+          needsReadback = true;
           return { ok: false, conflict: e.status === 409 };
         } finally {
           state.saving = false;
