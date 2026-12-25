@@ -94,6 +94,21 @@ pub fn put(
         {
             return Err(400);
         }
+        if kind == "slides" {
+            for file in office["files"].as_array().unwrap() {
+                if let Some(slides) = file["data"]["slides"].as_array() {
+                    for motion in slides.iter().filter_map(|slide| slide.get("motion")) {
+                        if !motion.as_object().is_some_and(|m| m.len() == 3)
+                            || !matches!(motion["effect"].as_str(), Some("none" | "fade" | "lift"))
+                            || !matches!(motion["easing"].as_str(), Some("linear" | "smoothstep"))
+                            || !matches!(motion["durationMs"].as_u64(), Some(50..=5000))
+                        {
+                            return Err(400);
+                        }
+                    }
+                }
+            }
+        }
         review = matches!(kind, "writer" | "document")
             && office["files"].as_array().is_some_and(|files| {
                 files.iter().any(|file| {

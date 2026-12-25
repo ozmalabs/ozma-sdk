@@ -666,6 +666,9 @@
     }
     requireBinding(seen.size === controls.size);
     if (content) body.append(content);
+    const sceneRecord = intent.extensions?.["org.ozma.scene/1"];
+    const sceneHost = sceneRecord && section("div");
+    if (sceneHost) body.append(sceneHost);
     const find = section("input"),
       results = section("div");
     find.type = "search";
@@ -790,6 +793,8 @@
     root.append(choice, find, results, bar, body, feedback);
     layout();
     host.replaceChildren(root);
+    const scene =
+      sceneHost && globalThis.ozmaSceneSequence.mount(sceneHost, sceneRecord);
     const stop = timeline
       ? globalThis.ozmaTemporal.play(timeline, animated)
       : null;
@@ -809,6 +814,7 @@
       },
       destroy: () => {
         stop?.();
+        scene?.destroy();
         root.remove();
       },
     };

@@ -53,6 +53,28 @@ def check():
             [spec, times],
         )
         sampler = Timeline(spec)
+        if os.getenv("OZMA_RUST_TIMELINE"):
+            import subprocess, json
+
+            for easing in ("linear", "smoothstep"):
+                for reduced in (True, False):
+                    profile = dict(spec, easing=easing)
+                    output = subprocess.check_output(
+                        [os.environ["OZMA_RUST_TIMELINE"]],
+                        input=json.dumps(
+                            dict(spec=profile, times=times, reducedMotion=reduced)
+                        ).encode(),
+                        timeout=10,
+                    )
+                    rust = json.loads(output)
+                    reference = Timeline(profile)
+                    assert len(rust) == len(times)
+                    for t, actual in zip(times, rust):
+                        for k, v in reference.sample(t, reduced_motion=reduced)[
+                            "marker"
+                        ].items():
+                            assert abs(actual["marker"][k] - v) < 1e-9
+            print("Rust/Python samples:", len(times) * 4)
         for t, value in zip(times, values):
             for k, v in sampler.sample(t)["marker"].items():
                 assert abs(value["marker"][k] - v) < 1e-9

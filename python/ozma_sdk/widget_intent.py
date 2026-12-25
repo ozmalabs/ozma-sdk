@@ -36,6 +36,8 @@ def compile_tree(
     model_contracts=None,
     transitions=None,
     timeline=None,
+    scene=None,
+    keyframes=None,
 ):
     """Bindings map widget IDs to explicit Application IR task declarations."""
     identifier(app_id)
@@ -185,6 +187,16 @@ def compile_tree(
         rules=[],
         extensions={PROFILE: dict(nodes=nodes, diagnostics=issues)},
     )
+    if scene is not None:
+        from .scene import Sequence, validate_scene
+
+        checked = validate_scene(scene)
+        segments = [] if keyframes is None else Sequence(checked, keyframes).segments()
+        intent["extensions"]["org.ozma.scene/1"] = dict(
+            scene=checked, keyframes=keyframes, segments=segments
+        )
+    elif keyframes is not None:
+        raise ValueError("scene required for keyframes")
     if timeline is not None:
         from .temporal import validate_timeline
 
@@ -245,6 +257,12 @@ def validate_records(records):
             resources=application.get("resources"),
             transitions=application.get("transitions"),
             timeline=records["intent"]["extensions"].get("org.ozma.temporal/1"),
+            scene=records["intent"]["extensions"]
+            .get("org.ozma.scene/1", {})
+            .get("scene"),
+            keyframes=records["intent"]["extensions"]
+            .get("org.ozma.scene/1", {})
+            .get("keyframes"),
             model_contracts=records["intent"]["extensions"].get(MODELS),
         )
         if json.dumps(records, sort_keys=True) != json.dumps(expected, sort_keys=True):

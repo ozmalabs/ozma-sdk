@@ -120,6 +120,27 @@
   padding: 20px;
   min-width: 0;
 }
+.ozd-motion-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 0;
+  min-width: 0;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+  padding: 12px;
+}
+.ozd-motion-controls input[type=number] { width: 7em; }
+.ozd-motion-preview {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-height: 12rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ozd-motion-preview .ozd-present-title { font-size: 1.25rem; }
+.ozd-motion-preview .ozd-present-body { font-size: 1rem; }
 .ozd-slide-tools {
   display: flex;
   align-items: center;

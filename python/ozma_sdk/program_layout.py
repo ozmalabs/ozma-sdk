@@ -48,7 +48,13 @@ def presentation(records, *, rules=None, models=None):
         "models": checked,
         "script": "\n".join(
             assets.joinpath(name).read_text(encoding="utf8")
-            for name in ("temporal.js", "command_bar.js", "program_models.js")
+            for name in (
+                "temporal.js",
+                "scene.js",
+                "scene_sequence.js",
+                "command_bar.js",
+                "program_models.js",
+            )
         ),
         "style": assets.joinpath("suite.css").read_text(encoding="utf8"),
     }

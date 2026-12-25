@@ -44,8 +44,11 @@ and `opacity` ranges from 0 to 1.
 `program_layout.presentation` includes the browser player. Mounting an admitted
 program plays its timeline once. Studio uses the same player for a 240 ms
 slide entrance. The title and body move into place and the body fades in.
-Slide navigation cancels the previous entrance. No motion data is added to the
-deck. This release has no slide animation authoring UI.
+Slide navigation cancels the previous entrance. Studio's Slide entrance controls
+save optional `motion` metadata only on explicit edits. Choose `none`, `fade`
+or `lift`, a duration of 50–5000 ms, and linear or smoothstep easing. Scrubbing
+and playing the preview leave the deck untouched. Decks without motion metadata
+use the original lift entrance. The controls apply to slide titles and bodies.
 
 For other retained scenes, `ozmaTemporal.compile(spec)` exposes `sample(ms)`
 and `changes(ms)`. `ozmaTemporal.play(spec, elements)` takes a target-to-element
@@ -80,3 +83,78 @@ for unexpected HTTP requests, authorization, task dispatch and deck changes.
 Browser callback timing does not establish physical refresh rate, raster cost,
 input-to-photon latency or energy use. Measure those separately on target
 hardware before setting device budgets.
+
+## Retained graphical scenes
+
+```python
+from ozma_sdk.scene import Sequence
+from ozma_sdk.widget_intent import compile_tree, validate_records
+
+scene = dict(schema='org.ozma.scene/1', width=320, height=160, nodes=[
+    dict(id='marker', parent=None, kind='ellipse', width=24, height=24,
+         x=0, y=0, rotation=0, opacity=1, scale=1, color='#3288ed', text='')
+])
+frames = [
+    dict(delayMs=0, durationMs=200, easing='linear', to={'marker': {'x':100, 'y':40}}),
+    dict(delayMs=50, durationMs=300, easing='smoothstep', to={'marker': {'x':200}}),
+]
+nodes = [dict(id='main', parent=None, role='window', label='Route', visible=True, enabled=True)]
+records = compile_tree('route', nodes, scene=scene, keyframes=frames)
+assert validate_records(records) == records
+player = Sequence(scene, frames)
+assert player.sample(100)['marker'] == {'x':50, 'y':20}
+next_player = player.retarget(100, frames)
+assert next_player.sample(0) == player.sample(100)
+```
+
+Scenes contain 1–1024 ordered `rect`, `ellipse` or `text` nodes. Every parent
+must precede its children; maximum depth is 16. Use whole dimensions from 1
+to 8192, six-digit hex colors, at most 1024 text characters, and the same five
+numeric properties as a timeline. Transforms are local to the parent, with the
+origin at the top left. `Sequence` accepts up to 128 ordered keyframes, 256
+tracks per segment, 4096 tracks in total, and ten minutes including delays.
+Properties in a segment run in parallel; unspecified values hold. Retargeting
+preserves position at the switch. It does not preserve velocity.
+
+The generic browser presenter mounts the admitted scene automatically. For
+standalone SVG use `ozmaScene.mount(host, scene)` and call `apply`, `play`,
+`retarget`, `stop` or `destroy`. Retargeting starts at the last displayed
+pose. `metrics()` reports changed node count and the union of their previous
+and current SVG client bounds, in viewport coordinates. The sequence presenter
+can skip samples when update cost approaches the observed callback interval.
+Use `ozmaSceneSequence.mount(host, record, {fpsCap:30})` with the compiled
+scene extension for a host-specified upper cadence.
+
+`scene_native.NativeScene('gtk4', scene)` or `NativeScene('qt5', scene)` exposes
+`.root` and `.play(frames, fps=60, reduced_motion=False)`. Hosts select the
+motion preference and timer cadence and call `.stop()` before disposal. Native
+views retain node data and redraw the widget after changes; text metrics and
+overlapping translucent groups can differ between graphics backends. GTK
+requires Cairo bindings. The Rust library `ozma_delivery::temporal::Timeline`
+evaluates each compiled segment locally; the browser and native hosts own
+playback scheduling.
+
+## Incremental changes and offline preview
+
+`scene_delta.make_patch(before, after)` derives property edits using OzmaDelta
+JSON differences and binds both snapshot digests. Geometry, hierarchy and text
+changes require a new snapshot. `apply_patch(scene, patch, authorize)` requires
+explicit approval of the exact patch. `OfflineScene(scene).edit(id, property,
+value)` updates a local preview. `reconcile(patch, authorize)` advances the
+authoritative snapshot while retaining divergent local values in `pending`
+and marking `conflicts`. Explicitly edit a property to the authoritative value
+to discard a local change. Preview state is in memory; the host owns durable
+storage, authenticated transport, ordering and snapshot refresh. Refresh after
+4096 distinct reconciliations. Sampled frames never create patches.
+
+```sh
+cargo build --locked --manifest-path rust/Cargo.toml -p ozma-delivery --example sample_timeline
+OZMA_RUST_TIMELINE=rust/target/debug/examples/sample_timeline python tools/check_temporal_browser.py
+python tools/check_scene_browser.py
+python tools/check_studio_motion.py
+GTK_A11Y=none QT_QPA_PLATFORM=offscreen xvfb-run -a python3 -m pytest -q conformance/suites/python/test_scene*.py
+```
+
+Set `OZMA_CHROMIUM` to the installed Chromium executable. Chromium trace
+counts include page setup; compositor layer clips may be unavailable in headless
+mode. Missing events do not establish zero rendering cost.

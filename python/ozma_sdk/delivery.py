@@ -1467,6 +1467,24 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 ):
                     raise Denied(400)
+            if kind == "slides":
+                for item in office["files"]:
+                    data = item["data"]
+                    if not isinstance(data, dict) or not isinstance(data.get("slides"), list):
+                        continue
+                    for slide in data["slides"]:
+                        if not isinstance(slide, dict) or "motion" not in slide:
+                            continue
+                        m = slide["motion"]
+                        if (
+                            type(m) != dict
+                            or set(m) != {"effect", "durationMs", "easing"}
+                            or m["effect"] not in ("none", "fade", "lift")
+                            or type(m["durationMs"]) != int
+                            or not 50 <= m["durationMs"] <= 5000
+                            or m["easing"] not in ("linear", "smoothstep")
+                        ):
+                            raise Denied(400)
             if kind in ("contacts", "calendar"):
                 items = json.loads(value)
                 if not isinstance(items, list) or not all(
@@ -1657,6 +1675,8 @@ class Host(ThreadingHTTPServer):
                 "grid_ops.js",
                 "sheets.js",
                 "temporal.js",
+                "scene.js",
+                "scene_sequence.js",
                 "design.js",
                 "drawio.js",
                 "lenses.js",

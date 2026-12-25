@@ -121,6 +121,10 @@ on:
       - 'tools/check_program_*.py'
       - 'tools/qualify_program.py'
       - 'tools/check_temporal*'
+      - 'tools/check_scene_browser.py'
+      - 'tools/check_studio_motion.py'
+      - 'python/ozma_sdk/scene*.py'
+      - 'conformance/suites/python/test_scene*.py'
       - 'python/ozma_sdk/temporal.py'
       - 'conformance/suites/python/test_temporal.py'
       - 'conformance/suites/python/test_program_*.py'
@@ -246,6 +250,10 @@ on:
       - 'tools/check_program_*.py'
       - 'tools/qualify_program.py'
       - 'tools/check_temporal*'
+      - 'tools/check_scene_browser.py'
+      - 'tools/check_studio_motion.py'
+      - 'python/ozma_sdk/scene*.py'
+      - 'conformance/suites/python/test_scene*.py'
       - 'python/ozma_sdk/temporal.py'
       - 'conformance/suites/python/test_temporal.py'
       - 'conformance/suites/python/test_program_*.py'
@@ -286,6 +294,8 @@ jobs:
           xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_native_document_operations.py
           xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_writer_operations.py
           xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_program_*.py
+          sudo apt-get install -y python3-gi-cairo
+          xvfb-run -a /usr/bin/python3 -m pytest -q conformance/suites/python/test_scene*.py
       - name: Test Rust crates
         run: cargo test --locked --manifest-path rust/Cargo.toml -p ozma-projections -p ozma-authority -p ozma-delta -p ozma-queue -p ozma-delivery
       - name: Build projections provider
@@ -302,7 +312,10 @@ jobs:
           node tools/check_temporal.cjs
           python -m pytest -q conformance/suites/python/test_temporal.py
           python tools/check_temporal.py
-          python tools/check_temporal_browser.py
+          cargo build --locked --manifest-path rust/Cargo.toml -p ozma-delivery --example sample_timeline
+          OZMA_RUST_TIMELINE=rust/target/debug/examples/sample_timeline python tools/check_temporal_browser.py
+          python tools/check_scene_browser.py
+          python tools/check_studio_motion.py
           node tools/check_writer_ops.cjs
           node tools/check_suggestions.cjs
           node tools/check_text_anchors.cjs

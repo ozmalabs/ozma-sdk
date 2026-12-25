@@ -41,8 +41,7 @@
     if (typeof change === "function") change(copy(data));
   }
   window.ozmaSlides = function (container, data, change, bind) {
-    // The deck is unchanged: the presentation host owns the entrance timeline.
-    const entrance = {
+    const defaultEntrance = {
       schema: "org.ozma.temporal/1",
       durationMs: 240,
       easing: "smoothstep",
@@ -52,7 +51,7 @@
         { target: "body", property: "opacity", from: 0.35, to: 1 },
       ],
     };
-    let cancelEntrance;
+    let cancelEntrance, cancelPreview;
     let doc =
       data && Array.isArray(data.slides)
         ? copy(data)
@@ -74,6 +73,42 @@
       ocean: ["#ecfeff", "#0891b2"],
       sunset: ["#fff7ed", "#ea580c"],
       mono: ["#f3f4f6", "#374151"],
+    };
+    const motionFor = (slide) => {
+      const motion = slide.motion;
+      if (
+        !motion ||
+        !["none", "fade", "lift"].includes(motion.effect) ||
+        !Number.isInteger(motion.durationMs) ||
+        motion.durationMs < 50 ||
+        motion.durationMs > 5000 ||
+        !["smoothstep", "linear"].includes(motion.easing)
+      )
+        return { effect: "lift", durationMs: 240, easing: "smoothstep" };
+      return motion;
+    };
+    const motionSpec = (motion) => {
+      const tracks = [];
+      if (motion.effect === "lift") {
+        tracks.push(
+          { target: "title", property: "y", from: 12, to: 0 },
+          { target: "body", property: "y", from: 20, to: 0 },
+        );
+      }
+      if (motion.effect === "fade") {
+        tracks.push(
+          { target: "title", property: "opacity", from: 0, to: 1 },
+          { target: "body", property: "opacity", from: 0, to: 1 },
+        );
+      } else if (motion.effect === "lift") {
+        tracks.push({ target: "body", property: "opacity", from: 0.35, to: 1 });
+      }
+      return {
+        schema: "org.ozma.temporal/1",
+        durationMs: motion.durationMs,
+        easing: motion.easing,
+        tracks: tracks.length ? tracks : defaultEntrance.tracks,
+      };
     };
     const update = () => {
       emit(doc, change);
@@ -104,6 +139,8 @@
     }
     function render() {
       cancelEntrance?.();
+      cancelPreview?.();
+      cancelPreview = undefined;
       cancelEntrance = undefined;
       toolbar.replaceChildren();
       toolbar.append(
@@ -215,10 +252,18 @@
           node("p", "ozd-present-body", s.body || ""),
         );
         stage.append(card);
-        cancelEntrance = globalThis.ozmaTemporal.play(entrance, {
-          title: card.firstElementChild,
-          body: card.lastElementChild,
-        });
+        const motion = s.motion ? motionFor(s) : null;
+        const spec =
+          motion && motion.effect === "none"
+            ? null
+            : motion
+              ? motionSpec(motion)
+              : defaultEntrance;
+        if (spec)
+          cancelEntrance = globalThis.ozmaTemporal.play(spec, {
+            title: card.firstElementChild,
+            body: card.lastElementChild,
+          });
         return;
       }
       const top = node("div", "ozd-slide-tools");
@@ -264,6 +309,147 @@
       );
       card.append(title, body, colors);
       stage.append(card);
+      const motion = motionFor(s);
+      const controls = node("fieldset", "ozd-motion-controls");
+      controls.append(node("legend", "", "Slide entrance"));
+      const effectLabel = node("label", "ozd-label", "Effect");
+      const effect = node("select", "ozd-select");
+      effect.setAttribute("aria-label", "Slide entrance effect");
+      [
+        ["none", "None"],
+        ["fade", "Fade"],
+        ["lift", "Lift"],
+      ].forEach(([v, label]) => {
+        const option = node("option", "", label);
+        option.value = v;
+        effect.append(option);
+      });
+      effect.value = motion.effect;
+      effectLabel.append(effect);
+      const durationLabel = node("label", "ozd-label", "Duration (ms)");
+      const duration = node("input", "ozd-select");
+      duration.type = "number";
+      duration.min = "50";
+      duration.max = "5000";
+      duration.step = "1";
+      duration.value = String(motion.durationMs);
+      duration.setAttribute("aria-label", "Duration (ms)");
+      durationLabel.append(duration);
+      const easingLabel = node("label", "ozd-label", "Easing");
+      const easing = node("select", "ozd-select");
+      easing.setAttribute("aria-label", "Slide entrance easing");
+      [
+        ["smoothstep", "Smoothstep"],
+        ["linear", "Linear"],
+      ].forEach(([v, label]) => {
+        const option = node("option", "", label);
+        option.value = v;
+        easing.append(option);
+      });
+      easing.value = motion.easing;
+      easingLabel.append(easing);
+      const scrubLabel = node("label", "ozd-label", "Preview time");
+      const scrub = node("input", "ozd-select");
+      scrub.type = "range";
+      scrub.min = "0";
+      scrub.max = "1000";
+      scrub.step = "1";
+      scrub.value = "0";
+      scrub.setAttribute("aria-label", "Preview entrance progress");
+      scrubLabel.append(scrub);
+      const previewStatus = node("output", "ozd-muted", "Preview: 0%");
+      let previewTitle, previewBody;
+      const previewTargets = () => {
+        if (!previewTitle || !previewBody) {
+          previewTitle = node("h2", "ozd-present-title", s.title || "");
+          previewBody = node("p", "ozd-present-body", s.body || "");
+          const pane = node("div", "ozd-motion-preview");
+          pane.setAttribute("aria-hidden", "true");
+          pane.append(previewTitle, previewBody);
+          controls.append(pane);
+        }
+        previewTitle.textContent = s.title || "";
+        previewBody.textContent = s.body || "";
+        return { title: previewTitle, body: previewBody };
+      };
+      const preview = () => {
+        cancelPreview?.();
+        cancelPreview = undefined;
+        if (!duration.validity.valid || !duration.value) return;
+        const current = {
+          effect: effect.value,
+          durationMs: Number(duration.value),
+          easing: easing.value,
+        };
+        previewStatus.value =
+          "Preview: " + Math.round(Number(scrub.value) / 10) + "%";
+        previewStatus.textContent = previewStatus.value;
+        const targets = previewTargets();
+        for (const el of Object.values(targets)) {
+          el.style.opacity = "1";
+          el.style.transform = "";
+        }
+        if (current.effect === "none") {
+          targets.title.style.opacity = "1";
+          targets.title.style.transform = "";
+          targets.body.style.opacity = "1";
+          targets.body.style.transform = "";
+          return;
+        }
+        const sampled = globalThis.ozmaTemporal
+          .compile(motionSpec(current))
+          .sample((current.durationMs * Number(scrub.value)) / 1000);
+        for (const [name, props] of Object.entries(sampled)) {
+          const el = targets[name];
+          if (props.opacity !== undefined)
+            el.style.opacity = String(props.opacity);
+          if (props.y !== undefined)
+            el.style.transform = `translate(0px, ${props.y}px) rotate(0deg) scale(1)`;
+        }
+      };
+      const authored = () => {
+        const durationMs = Number(duration.value);
+        if (
+          !Number.isInteger(durationMs) ||
+          durationMs < 50 ||
+          durationMs > 5000
+        ) {
+          duration.setCustomValidity("Enter a whole number from 50 to 5000.");
+          duration.reportValidity();
+          return;
+        }
+        duration.setCustomValidity("");
+        s.motion = { effect: effect.value, durationMs, easing: easing.value };
+        emit(doc, change);
+        preview();
+      };
+      effect.addEventListener("change", authored);
+      duration.addEventListener("change", authored);
+      easing.addEventListener("change", authored);
+      scrub.addEventListener("input", preview);
+      controls.append(
+        effectLabel,
+        durationLabel,
+        easingLabel,
+        scrubLabel,
+        previewStatus,
+        button("Play preview", () => {
+          if (!duration.validity.valid || !duration.value) return;
+          const current = {
+            effect: effect.value,
+            durationMs: Number(duration.value),
+            easing: easing.value,
+          };
+          const targets = previewTargets();
+          if (current.effect === "none") return preview();
+          const spec = motionSpec(current);
+          cancelPreview?.();
+          scrub.value = "0";
+          preview();
+          cancelPreview = globalThis.ozmaTemporal.play(spec, targets);
+        }),
+      );
+      stage.append(controls);
     }
     function colorField(label, value, fn) {
       const l = node("label", "ozd-color-label", label);
