@@ -42,6 +42,45 @@ class Snapshot(unittest.TestCase):
             self.assertEqual(index[f'https://ozma.dev/contracts/inference/{kind}.schema.json'], target)
             self.assertEqual(index[f'https://ozagia.local/contracts/ozma-inference-v1/{kind}.schema.json'], target)
 
+    def test_registry_marker_and_document_boundaries(self):
+        with TemporaryDirectory() as directory:
+            spec = Path(directory) / 'spec'
+            spec.mkdir()
+            registry = spec / 'registry.json'
+            notes = spec / 'notes.md'
+            notes.write_text('plain prose')
+            package = spec / 'custom.json'
+            package.write_text(json.dumps({'$id': 'urn:local'}))
+            marker = {'id': 'urn:marker'}
+            schema = {'id': 'urn:schema', 'document': 'custom.json'}
+            document = {'id': 'urn:notes', 'path': 'notes.md'}
+            registry.write_text(json.dumps({'schemas': [marker, schema], 'documents': [document]}))
+            index = load_registry(spec)
+            self.assertIsNone(index['urn:marker'])
+            self.assertEqual(index['urn:notes'], notes.resolve())
+            self.assertEqual(index['urn:schema'], package.resolve())
+            self.assertEqual(index['urn:local'], package.resolve())
+            with self.assertRaises(KeyError):
+                index['urn:marker/1']
+
+            registry.write_text(json.dumps({'schemas': [], 'documents': [{'id': 'urn:notes'}]}))
+            with self.assertRaisesRegex(ValueError, 'missing path: urn:notes'):
+                load_registry(spec)
+
+    def test_registry_rejects_paths_outside_the_snapshot(self):
+        with TemporaryDirectory() as directory:
+            spec = Path(directory) / 'spec'
+            spec.mkdir()
+            outside = spec.parent / 'other.json'
+            outside.write_text(json.dumps({'$id': 'urn:outside'}))
+            for section, field in [('schemas', 'document'), ('documents', 'path')]:
+                with self.subTest(section=section):
+                    rows = {'schemas': [], 'documents': []}
+                    rows[section].append({'id': 'outside', field: '../other.json'})
+                    (spec / 'registry.json').write_text(json.dumps(rows))
+                    with self.assertRaisesRegex(ValueError, 'invalid registry path'):
+                        load_registry(spec)
+
     def test_ambiguous_alias_fails_loading(self):
         with TemporaryDirectory() as directory:
             spec = Path(directory)
