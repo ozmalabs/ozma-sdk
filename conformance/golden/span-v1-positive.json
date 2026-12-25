@@ -1,0 +1,19 @@
+{
+  "schema": "org.ozma.span/1",
+  "source": "svc",
+  "epoch": "boot1",
+  "id": "e1",
+  "occurrence": "occ1",
+  "attempt": "a1",
+  "graph": {"owner": "atlas", "id": "validate", "revision": "r1"},
+  "edge": "valid",
+  "direction": "forward",
+  "purpose": "execution",
+  "phase": "completed",
+  "basis": "observed",
+  "actor": "service",
+  "time_ns": "1000000000",
+  "observed_ns": "1000000001",
+  "predecessors": [],
+  "coverage": "complete"
+}

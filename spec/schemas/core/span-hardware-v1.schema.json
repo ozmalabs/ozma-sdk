@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.ozma.span.hardware/1",
+  "title": "OzmaSpan directional hardware sample",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema","observation","device","port","pool","layer","flow","clock","counter_epoch","monotonic_ns","uncertainty_ns","bytes","capacity_bps"],
+  "properties": {
+    "schema": {"const":"org.ozma.span.hardware/1"},
+    "observation": {"$ref":"../org.ozma.span/1", "properties": {
+      "purpose":{"const":"transport"}, "phase":{"const":"completed"}, "basis":{"const":"observed"}
+    }},
+    "device":{"$ref":"../org.ozma.span/1#/$defs/id"},
+    "port":{"$ref":"../org.ozma.span/1#/$defs/id"},
+    "layer":{"$ref":"../org.ozma.span/1#/$defs/id"},
+    "pool":{"$ref":"../org.ozma.span/1#/$defs/id"},
+    "flow":{"enum":["receive","transmit"]},
+    "clock":{"$ref":"../org.ozma.span/1#/$defs/id"},
+    "counter_epoch":{"$ref":"../org.ozma.span/1#/$defs/id"},
+    "monotonic_ns":{"$ref":"#/$defs/uint"},
+    "uncertainty_ns":{"$ref":"#/$defs/uint"},
+    "bytes":{"$ref":"#/$defs/uint"},
+    "capacity_bps":{"oneOf":[{"type":"null"},{"$ref":"../org.ozma.span/1#/$defs/ns"}]}
+  },
+  "$defs":{"uint":{"oneOf":[{"const":"0"},{"$ref":"../org.ozma.span/1#/$defs/ns"}]}}
+}

@@ -1,0 +1,21 @@
+{
+  "schema": "org.ozma.span/1",
+  "source": "viewer",
+  "epoch": "boot2",
+  "id": "e1",
+  "occurrence": "review:1",
+  "attempt": "a1",
+  "graph": {"owner": "atlas", "id": "validate", "revision": "r1"},
+  "edge": "valid",
+  "direction": "reverse",
+  "purpose": "inspection",
+  "phase": "started",
+  "basis": "observed",
+  "actor": "reviewer",
+  "time_ns": "18446744073709551615",
+  "observed_ns": "18446744073709551614",
+  "predecessors": ["viewer/boot1/e1", "index/boot2/e1"],
+  "coverage": "partial",
+  "trace_id": "0123456789abcdef0123456789abcdef",
+  "span_id": "0123456789abcdef"
+}

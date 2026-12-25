@@ -28,3 +28,4 @@ export * from "./graph-workload.js";
 export * from "./world-view.js";
 export * from "./cooked-view.js";
 export * from "./authored-world.js";
+export * from "./span.js";
