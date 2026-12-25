@@ -109,7 +109,8 @@ export function webService(binding: Binding, service: Contract, check: Check) {
         throw new WebServiceError(status, write ? 'uncertain' : 'unavailable', write);
       }
     },
-    stream(name: string, args: Fields) {
+    stream(name: string, input: Fields) {
+      const args = structuredClone(input);
       const {route, op} = resolve(name, args);
       if (route.response !== 'snapshot-sse') throw new Error('Expected a subscription');
       const subject = route.subject;

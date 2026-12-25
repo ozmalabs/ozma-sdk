@@ -139,3 +139,15 @@ test('stream keeps the subject used to build its URL when callers reuse argument
   assert.throws(() => second.accept('snapshot', snapshot(id)), /Invalid stream frame/);
   assert.equal(Reflect.get(second.accept('snapshot', snapshot('b'.repeat(32))).data, 'session'), 'b'.repeat(32));
 });
+
+test('stream reads query arguments once before validation and URL construction', () => {
+  let reads = 0;
+  const args = {get id() { return ++reads === 1 ? id : 'b'.repeat(32); }};
+  const stream = api.stream('events', args);
+  assert.equal(reads, 1);
+  assert.equal(stream.url, `/api/runs/events?id=${id}`);
+  const snapshot = {schema:'ozagia.console.run.v1', session:id, state:'running', busy:true};
+  assert.deepEqual(stream.accept('snapshot', JSON.stringify(snapshot)).data, snapshot);
+  assert.throws(() => stream.accept('snapshot', JSON.stringify({...snapshot, session:'b'.repeat(32)})));
+  assert.equal(reads, 1);
+});
