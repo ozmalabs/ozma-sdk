@@ -84,7 +84,7 @@ export function webService(binding: Binding, service: Contract, check: Check) {
         } as const;
         const response = await fetch(post ? route.path : path(route, body), init);
         status = response.status;
-        if (response.headers.get('content-type')?.split(';')[0] !== 'application/json') throw new Error();
+        if (response.headers.get('content-type')?.split(';', 1)[0]?.replace(/[ \t]+$/, '').toLowerCase() !== 'application/json') throw new Error();
         const value = parseUniqueJson(await response.text());
         options.signal.throwIfAborted();
         if (status !== route.status) {

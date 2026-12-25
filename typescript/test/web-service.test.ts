@@ -151,3 +151,22 @@ test('stream reads query arguments once before validation and URL construction',
   assert.throws(() => stream.accept('snapshot', JSON.stringify({...snapshot, session:'b'.repeat(32)})));
   assert.equal(reads, 1);
 });
+
+test('JSON media type matching preserves successful replies without retrying writes', async t => {
+  const result = {schema:'ozagia.console.run_request_created.v1', request:{id}, replayed:false};
+  let type = '';
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return new Response(JSON.stringify(result), {status:201, headers:{'Content-Type':type}});
+  });
+  const send = () => api.call('submit', {request:'Example', idempotency_key:'test-1'},
+    {signal, approvePost:async () => ({localOperator:true as const})});
+  for (type of ['Application/JSON', 'application/json ; charset=utf-8']) {
+    assert.deepEqual(await send(), result);
+  }
+  for (type of ['text/json', 'application/jsonp', 'application/problem+json', 'application/json, text/html']) {
+    await assert.rejects(send(), e => e instanceof WebServiceError && e.status === 201 && e.uncertain);
+  }
+  assert.equal(calls, 6);
+});
