@@ -53,8 +53,8 @@ Use the [worked review](world-workspace-ge-review.md) at the existing gates:
 
 ### 18 December SDK priority
 
-Run two small offline experiments before adding further presentation features.
-First exercise the unseen pairing below. Then replay the [repeat-use cases](composition-without-pairs-research.md#the-time-dimension-pay-for-a-change-not-every-use)
+The offline exercises below already have a recorded run. To reproduce them,
+exercise the unseen pairing and replay the [repeat-use cases](composition-without-pairs-research.md#the-time-dimension-pay-for-a-change-not-every-use)
 through a counting test provider. Record discovery calls, attempted effects,
 restarts, refusals and receiver-visible results. Include an unsafe-to-try case
 where a check is required. Report fixture and real host coverage separately.
@@ -64,9 +64,16 @@ plus `conformance/suites/core/test_workspace_composition_repeat_use.py` and
 `conformance/suites/core/workspace_repeat_use.py` exercise the held-out role
 pairings and counted safe-default, warm, restart, active, unrelated-change,
 incompatible-change, lost-reply and stale-incarnation cases. Exact focused
-command: `python -m unittest conformance.suites.core.test_workspace_composition_repeat_use
-conformance.suites.core.test_application_composition_join
-conformance.suites.core.test_service_dispatch -v` → 21 passed.
+command from the SDK root (21 passed in that checkpoint):
+
+```sh
+python -m unittest conformance.suites.core.test_workspace_composition_repeat_use conformance.suites.core.test_application_composition_join conformance.suites.core.test_service_dispatch -v
+```
+
+The [Workshop example](../examples/workshop/README.md) uses scripted robots.
+For the live-agent gate, require a separately authorized journal, provider
+and observed effect. A successful offline replay covers neither identity nor
+physical admission.
 This is offline fixture-oracle evidence only: endpoint freeze/no-glue is
 self-declared test input, counts are synthetic, and no actual request, host
 restart, receiver effect, latency or transport was observed. The experiment

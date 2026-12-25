@@ -7,6 +7,12 @@ semantic edges stay in the graph. All work is SDK-local, offline and subject
 to normal approval, claim, resource and evidence checks. A candidate is not a
 dispatch. No other repository, production pin or stable contract is writable.
 
+The checked-in [graph tool](../tools/sdk_graph.py) and [offline tests](../conformance/suites/core/test_sdk_graph.py)
+support the G00–G06 records below. G07 needs owner-supplied consumer evidence;
+G08 compares pinned revisions independently. A local runner receipt or a
+candidate binding is insufficient to update either row. Keep the original
+namespace and dependency identifiers when importing this table.
+
 | ID | Needs | Status | Owner | Deliverable and acceptance |
 |---|---|---|---|---|
 | G00 | — | done | sdk-review | Independently review the initial graph and seven rules. Compare lease observation/event acceptance at ab90466 and the proposed revision. Record affected consumers and the migration decision before promotion. [Offline review and limits](results/meta-G00.md). |

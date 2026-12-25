@@ -52,7 +52,7 @@ barrier `capability_lease_handoff.rs`.
 ## Ozagia B3 handoff
 
 Target B3 in
-[`../ozagia-bootstrap/docs/plans/2026-12-17_ozma_bootstrap.md`](../ozagia-bootstrap/docs/plans/2026-12-17_ozma_bootstrap.md).
+[Ozagia bootstrap order](https://github.com/ozmalabs/ozagia/blob/60f3953e/docs/plans/2026-12-17_ozma_bootstrap.md).
 
 - B3's deterministic local coordinator owns queue admission, task claims,
   claim epochs, effect fences, durable intent and receipts, subject to the B2

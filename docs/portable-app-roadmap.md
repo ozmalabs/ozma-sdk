@@ -11,6 +11,12 @@ Items below describe planned work and confer no provider qualification.
 
 ## 1. Close the manifest gap
 
+For a new integration, record the application source, actual manifest, host and
+validator revisions separately. The Core Dashboard terminal and package fixtures
+exercise different boundaries. The host's `scripts/dashboard_portable_manifest.py`
+selects its validator. Keep that pin for its reproduction. The pair below is
+historical context for schema work, not a request to repin a runtime.
+
 Follow the [application composition and rollout checks](contract-coherence.md#application-composition-and-rollout).
 The later OzmaOS `4d679ef` Dashboard manifest validates against SDK `f0126b9`;
 the earlier mismatch below is historical. Shape validation alone does not
