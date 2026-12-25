@@ -125,3 +125,48 @@ test('GET requires explicit effect-free read evidence and has safe lost-reply ce
     read:{pattern:'read',effects:[],input:{type:'object'},output:{type:'object'}}}};
   assert.throws(() => webService({...mapping, routes:{read:{...mapping.routes.read, safeGet:undefined}}}, pure, () => true));
 });
+
+test('stream keeps the subject used to build its URL when callers reuse arguments', () => {
+  const args = {id};
+  const first = api.stream('events', args);
+  args.id = 'b'.repeat(32);
+  const second = api.stream('events', args);
+  const snapshot = (session: string) => JSON.stringify({schema:'ozagia.console.run.v1', session, state:'running', busy:true});
+  assert.equal(new URL(first.url, 'https://example.invalid').searchParams.get('id'), id);
+  assert.throws(() => first.accept('snapshot', snapshot(args.id)), /Invalid stream frame/);
+  assert.equal(Reflect.get(first.accept('snapshot', snapshot(id)).data, 'session'), id);
+  args.id = id;
+  assert.throws(() => second.accept('snapshot', snapshot(id)), /Invalid stream frame/);
+  assert.equal(Reflect.get(second.accept('snapshot', snapshot('b'.repeat(32))).data, 'session'), 'b'.repeat(32));
+});
+
+test('stream reads query arguments once before validation and URL construction', () => {
+  let reads = 0;
+  const args = {get id() { return ++reads === 1 ? id : 'b'.repeat(32); }};
+  const stream = api.stream('events', args);
+  assert.equal(reads, 1);
+  assert.equal(stream.url, `/api/runs/events?id=${id}`);
+  const snapshot = {schema:'ozagia.console.run.v1', session:id, state:'running', busy:true};
+  assert.deepEqual(stream.accept('snapshot', JSON.stringify(snapshot)).data, snapshot);
+  assert.throws(() => stream.accept('snapshot', JSON.stringify({...snapshot, session:'b'.repeat(32)})));
+  assert.equal(reads, 1);
+});
+
+test('JSON media type matching preserves successful replies without retrying writes', async t => {
+  const result = {schema:'ozagia.console.run_request_created.v1', request:{id}, replayed:false};
+  let type = '';
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return new Response(JSON.stringify(result), {status:201, headers:{'Content-Type':type}});
+  });
+  const send = () => api.call('submit', {request:'Example', idempotency_key:'test-1'},
+    {signal, approvePost:async () => ({localOperator:true as const})});
+  for (type of ['Application/JSON', 'application/json ; charset=utf-8']) {
+    assert.deepEqual(await send(), result);
+  }
+  for (type of ['text/json', 'application/jsonp', 'application/problem+json', 'application/json, text/html']) {
+    await assert.rejects(send(), e => e instanceof WebServiceError && e.status === 201 && e.uncertain);
+  }
+  assert.equal(calls, 6);
+});

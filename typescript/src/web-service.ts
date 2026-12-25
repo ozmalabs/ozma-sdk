@@ -84,7 +84,7 @@ export function webService(binding: Binding, service: Contract, check: Check) {
         } as const;
         const response = await fetch(post ? route.path : path(route, body), init);
         status = response.status;
-        if (response.headers.get('content-type')?.split(';')[0] !== 'application/json') throw new Error();
+        if (response.headers.get('content-type')?.split(';', 1)[0]?.replace(/[ \t]+$/, '').toLowerCase() !== 'application/json') throw new Error();
         const value = parseUniqueJson(await response.text());
         options.signal.throwIfAborted();
         if (status !== route.status) {
@@ -109,10 +109,12 @@ export function webService(binding: Binding, service: Contract, check: Check) {
         throw new WebServiceError(status, write ? 'uncertain' : 'unavailable', write);
       }
     },
-    stream(name: string, args: Fields) {
+    stream(name: string, input: Fields) {
+      const args = structuredClone(input);
       const {route, op} = resolve(name, args);
       if (route.response !== 'snapshot-sse') throw new Error('Expected a subscription');
       const subject = route.subject;
+      const requested = subject ? args[subject.input] : undefined;
       let ended = false;
       return {
         url: path(route, args),
@@ -121,7 +123,7 @@ export function webService(binding: Binding, service: Contract, check: Check) {
           const frame = {event, data: parseUniqueJson(data)};
           if (!check(op.output, frame) || (event === 'snapshot' && subject &&
               (!record(frame.data) || !Object.hasOwn(frame.data, subject.output) ||
-               frame.data[subject.output] !== args[subject.input]))) {
+               frame.data[subject.output] !== requested))) {
             throw new Error('Invalid stream frame');
           }
           if (event === 'end') ended = true;
