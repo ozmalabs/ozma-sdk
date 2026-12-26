@@ -107,3 +107,33 @@ redacted, unsupported, truncated and trailing streams. Verify replay checksums,
 retain exact bytes and a `<QQI4x>` offset, length, kind index. Export validates
 before emitting bytes. No pool access or automatic receive. Tests include
 synthetic streams and optional native `zstream dump` verification.
+## Shared block dependencies
+
+For an already trusted, stable local catalog, select committed bindings
+explicitly. A pin includes the generation as well as the revision because
+retained generations can refer to the same revision.
+
+```python
+from ozma_sdk.ozmapack_dependencies import Pin, dependencies
+
+point = pack.head
+pins = [Pin(point, key, 'native', pack.resolve(key, at=point).revision)
+        for key in ('source', 'table')]
+inventory = dependencies(pack, pins)
+for digest, block in inventory.blocks.items():
+    dependents = [inventory.pins[i] for i in block.references]
+```
+
+Each distinct block is read once. Child slots preserve repeated references;
+the dependent list counts each request once per block. Keep protection and
+cache requirements attached to each request, including when one resource's
+root is another's leaf. Sharing a block does not create an independent copy.
+The inventory covers only the supplied pins: absence from this result cannot
+authorize deletion or reduced protection. Catalog, lineage, lookup data and
+volume bootstrap state require separate recovery evidence. External block
+providers are excluded. Links and nested packages are not followed.
+
+Requests are limited to 128 pins, 8192 distinct blocks, 65536 child slots
+and 65536 request-to-block memberships. Callers can lower the latter three
+limits with `max_blocks`, `max_edges` and `max_memberships`. Exceeding a
+limit raises an error without returning a partial inventory.
