@@ -271,6 +271,35 @@ operation. Exhaustion raises without a partial report. Keep the handle idle
 and exclusive. Reassess on catalog changes and use current generation and
 revision preconditions for any later explicit conversion.
 
+### Compare explicit relayout targets
+
+Use a trusted catalog head separately from the source pin, which can be
+historical. On an idle, stable local handle:
+
+```python
+from ozma_sdk.ozmapack_layout_comparison import compare_layouts
+
+report = compare_layouts(pack, package_id, pin, expected_head=trusted_head,
+                         layouts=('stream', 'grouped', 'paged'),
+                         max_bytes=24*1024**2, max_blocks=8192, max_operations=65536)
+```
+
+Supply a nonempty list or tuple of distinct layout names. The source root,
+height and size identify the pinned tree. `options` retains caller order;
+each entry contains `estimate`, `reused_blocks` and `reused_bytes`. Only
+requested targets are built. A target can reuse every block while changing
+the source tree. Each estimate uses the same catalog, including retained
+history. No hypothetical output is added to another candidate's reuse set.
+
+The three mandatory nonnegative integer budgets cover the entire call:
+128 MiB logical input at most (source size once per target), 32768 distinct
+output blocks summed per target and 262144 estimator operations. Charge a
+shared output digest once for each target that emits it. Operations count
+source block reads, emissions and distinct lookups. Even unchanged targets
+consume budget. A stale head, detected catalog change or failed estimate
+raises without a partial report. No ranking, allocation prediction, edit
+authorization or automatic layout change is implied.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
