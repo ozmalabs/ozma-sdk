@@ -384,6 +384,43 @@ reason `current layout infeasible`. Scores and exclusions remain available.
 Missing evidence, infeasibility and ties never select a fallback. The floor
 does not predict future savings, authorize edits or perform a conversion.
 
+### Compare measured layout and cache combinations
+
+Use `ozma_sdk.ozmapack_joint_comparison` for a caller-controlled trial with
+positive range reads, a cold cache and external leaf retrieval through the
+bounded piece reader. First call `measure_layouts` with a `Source` naming
+the package, current head, current pin and source root. Supply `layouts`,
+`max_bytes`, `max_blocks` and `max_operations` as for `compare_layouts`.
+Keep the returned snapshot intact. It can be reused offline for comparisons
+of that same catalog state; repeat measurement after a catalog change.
+
+Declare a common `Workload` with the trace and permission digests, cache
+capacity, request count and logical bytes. For each of 1–128 expected `Pair`
+values, bind the layout and conversion root to the post-edit read root and
+digests of the cache configuration and protection plan. Use the same edits
+and retention rules across candidates. Identify the counting protocol,
+admission rules, reference restrictions, quotas and available routes in the
+corresponding caller manifests. Supply one `Observation` per pair.
+
+```python
+from ozma_sdk.ozmapack_joint_comparison import compare_pairs
+
+result = compare_pairs(snapshot, workload, candidates=pairs, observations=trials,
+                       objective='piece_bytes', ceilings=limits)
+```
+
+Each field of `Costs` requires an inclusive nonnegative integer ceiling below
+2**63. Choose any one field to minimize. `scan_calls` counts provider calls
+during scans. `piece_bytes` counts returned piece bytes, including padding;
+`requested_piece_bytes` also charges unavailable attempts. `retained_bytes`
+counts new conversion payload plus edits, excluding external protection.
+`rows` lists violations and `minima` preserves all tied pairs in caller order.
+Only complete evidence can yield `unique`, `tied` or `infeasible`. Missing
+or incomplete trials and exhausted measurement budgets yield
+`insufficient_evidence`. Inconsistent observations raise. Comparison performs
+no catalog reads, validates no live grants and cannot authenticate caller
+measurements. It never activates a cache or authorizes a conversion.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
