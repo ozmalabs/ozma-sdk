@@ -359,7 +359,14 @@ across changes, including pending input in `widget_edit.editable_table`.
 Enter in native search activates a unique matching command. Accelerators use
 Alt+Shift plus the declared letter. Both paths use the normal activation checks.
 
-Browsers share a per-principal choice on the same origin. For a host-managed
+Browser programs and the document suite read the same per-principal layout
+on mount within one browser profile and origin. Mounted views do not update
+live. If browser storage rejects a change, a warning appears and the current
+page remembers the choice across program switches. Reloading can lose it.
+A successful selection clears that fallback. The GTK/WebKit delivery shell
+uses an ephemeral session; do not rely on persistence across restarts.
+
+An explicit host `preference` takes precedence on mount. For a host-managed
 preference, pass `preference` and `onLayout` (Python: `on_layout`) to bridge
 the choice to a trusted settings store. No preference grants task authority.
 Cross-device synchronization is the responsibility of that store.

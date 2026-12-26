@@ -335,11 +335,7 @@
     const body = section("div"),
       feedback = section("output");
     feedback.setAttribute("aria-live", "polite");
-    const choice = layoutChoice(root, principal);
-    if (preference !== undefined) {
-      requireBinding(["office", "docs", "native"].includes(preference));
-      root.dataset.layout = choice.value = preference;
-    }
+    const choice = layoutChoice(root, principal, preference);
     choice.addEventListener("change", async () => {
       if (!onLayout) return;
       choice.disabled = true;
@@ -819,7 +815,10 @@
       },
     };
   }
-  function layoutChoice(root, principal) {
+  // Keep only unsaved choices across remounts. Successful writes leave the
+  // next mount free to observe a newer preference from another tab.
+  const unsavedLayouts = new Map();
+  function layoutChoice(root, principal, preference) {
     const layoutKey = `ozma-suite-layout:1:${principal || "guest"}`;
     const style = document.createElement("select");
     style.className = "oz-layout-choice";
@@ -830,16 +829,35 @@
       ["docs", "Google Docs-style"],
     ])
       style.add(new Option(label, key));
-    try {
-      style.value = localStorage.getItem(layoutKey) || "native";
-    } catch {}
+    const notice = document.createElement("div");
+    notice.setAttribute("role", "status");
+    function warn() {
+      notice.textContent = "Browser could not save this layout. Reloading may restore a previous choice.";
+      root.prepend(notice);
+    }
+    if (preference !== undefined) {
+      requireBinding(["office", "docs", "native"].includes(preference));
+      style.value = preference;
+    } else if (unsavedLayouts.has(layoutKey)) {
+      style.value = unsavedLayouts.get(layoutKey);
+      warn();
+    } else {
+      try {
+        style.value = localStorage.getItem(layoutKey) || "native";
+      } catch {}
+    }
     if (!style.value) style.value = "native";
     root.dataset.layout = style.value;
     style.onchange = () => {
       root.dataset.layout = style.value;
       try {
         localStorage.setItem(layoutKey, style.value);
-      } catch {}
+        unsavedLayouts.delete(layoutKey);
+        notice.remove();
+      } catch {
+        unsavedLayouts.set(layoutKey, style.value);
+        warn();
+      }
       root
         .querySelectorAll(".oz-office, [data-intent-presenter]")
         .forEach((section) => section.dispatchEvent(new Event("ozma-layout")));
