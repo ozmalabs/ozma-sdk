@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: MIT
+"""Bounded source-backed readback for one explicit local pin selection."""
+
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping
+
+from .ozmapack import CHUNK
+from .ozmapack_batch_readback import BatchReadback, PieceCheck
+from .ozmapack_plan_coverage import PlanCoverage, plan_coverage
+from .ozmapack_reader import Unavailable, _label
+from .ozmapack_source_readback import check_staged_from_source
+
+
+@dataclass(frozen=True)
+class PlanScrub:
+    coverage: PlanCoverage
+    leaves: Mapping[str, BatchReadback]
+    originals: Mapping[str, str]
+    max_reads: int
+    max_bytes: int
+    original_reads: int
+    target_reads: int
+    original_bytes: int
+    target_bytes: int
+    limit_hit: str | None
+    authority: str = 'none'
+
+    @property
+    def unchecked(self):
+        """Target locations for which no read was attempted."""
+        return tuple(c.location for leaf in self.leaves.values() for c in leaf.checks if not c.target_reads)
+
+    @property
+    def unconfirmed(self):
+        """Every location lacking a match, including attempted but inconclusive reads."""
+        return tuple(c.location for leaf in self.leaves.values() for c in leaf.checks if c.outcome != 'matched')
+
+    @property
+    def partial(self):
+        """At least one target was attempted and at least one was skipped."""
+        return self.target_reads > 0 and bool(self.unchecked)
+
+    @property
+    def all_matched(self):
+        """Only the supplied leaf plans, at their individual observation times."""
+        return (self.coverage.exact and self.limit_hit is None and bool(self.leaves)
+                and self.leaves.keys() == self.coverage.leaves.keys()
+                and all(row.all_matched for row in self.leaves.values()))
+
+
+def scrub_plans(pack, expected_package, pins, entries, *, scope, stages, authorize,
+                original, authorize_target, readback, max_reads, max_bytes, max_blocks=8192):
+    """Check exact plans once per selected digest, in dependency traversal order.
+
+    The caller authorizes the stable local inventory separately. max_blocks
+    bounds that traversal. max_reads and max_bytes charge attempted external
+    reads and requested payload lengths, including misses. stages maps unique
+    location IDs to distinct expected attempt IDs. original(key, size) must
+    supply independent leaf bytes. Use fresh, uncached callbacks throughout.
+    """
+    if (type(max_reads) is not int or not 0 <= max_reads <= 73728
+            or type(max_bytes) is not int or not 0 <= max_bytes <= 73728 * CHUNK):
+        raise ValueError('invalid scrub limits')
+    if not all(callable(fn) for fn in (authorize, original, authorize_target, readback)):
+        raise TypeError('expected scrub callbacks')
+    if original is readback:
+        raise ValueError('separate source and target readers required')
+    if type(entries) not in (list, tuple) or len(entries) > 8192:
+        raise ValueError('invalid plan entries')
+    entries = tuple(entries)
+    coverage = plan_coverage(pack, expected_package, pins, entries, scope=scope, max_blocks=max_blocks)
+    if not coverage.exact:
+        raise ValueError('exact plan coverage required')
+    if type(stages) is not dict or len(stages) > 65536:
+        raise ValueError('invalid stages')
+    stages = stages.copy()
+    for loc, stage in stages.items():
+        _label(loc)
+        _label(stage)
+    if len(set(stages.values())) != len(stages):
+        raise ValueError('duplicate stage ID')
+
+    work = {}
+    locations = set()
+    for key in coverage.leaves:
+        plan = entries[coverage.plan_entries[key][0]][1]
+        sizes = dict.fromkeys(plan.copies, plan.length)
+        for group in plan.groups:
+            sizes.update(dict.fromkeys(group.slots, (plan.length + 1) // 2))
+        work[key] = plan, sizes
+        locations.update(sizes)
+    if not stages.keys() <= locations:
+        raise ValueError('unknown stage location')
+
+    def require_access(key):
+        if authorize(key) is not True:
+            raise PermissionError('original access denied')
+
+    results, originals = {}, {}
+    source_count = target_count = source_bytes = target_bytes = 0
+    limit = None
+    for key, (plan, sizes) in work.items():
+        active = {loc: stages[loc] for loc in sizes if loc in stages}
+        # Reserve the original and a prefix of staged slots. Never fetch an
+        # original if even the first comparison cannot fit. Stop at first gap.
+        count, cost = 0, plan.length
+        if limit is None:
+            for loc in active:
+                if source_count + target_count + count + 2 > max_reads:
+                    limit = 'reads'
+                    break
+                if source_bytes + target_bytes + cost + sizes[loc] > max_bytes:
+                    limit = 'bytes'
+                    break
+                count += 1
+                cost += sizes[loc]
+        outcome = 'total_limit'
+        if count:
+            require_access(key)
+            source_count += 1
+            source_bytes += plan.length
+            try:
+                data = original(key, plan.length)
+            except Unavailable:
+                require_access(key)
+                outcome = 'source_unavailable'
+                # No targets consumed: recalculate the next leaf's allowance.
+                limit = None
+            else:
+                require_access(key)
+                batch = check_staged_from_source(key, data, plan=plan, stages=active,
+                    authorize=authorize, authorize_target=authorize_target, readback=readback,
+                    max_total_reads=count)
+                results[key] = batch
+                originals[key] = 'verified'
+                target_count += sum(row.target_reads for row in batch.checks)
+                target_bytes += sum(sizes[row.location] * row.target_reads for row in batch.checks)
+                continue
+        originals[key] = outcome if active else 'missing_stage'
+        rows = tuple(PieceCheck(loc, stages.get(loc), outcome if loc in active else 'missing_stage', 0, 0)
+                     for loc in sizes)
+        results[key] = BatchReadback(key, plan, rows)
+    return PlanScrub(coverage, MappingProxyType(results), MappingProxyType(originals),
+                     max_reads, max_bytes, source_count, target_count, source_bytes, target_bytes, limit)

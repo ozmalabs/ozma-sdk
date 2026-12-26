@@ -559,6 +559,37 @@ The caller must establish the original's independence and freshness. A match
 does not show that a surviving sibling can reconstruct the target. Use
 `check_staged_pieces` separately to test that property.
 
+### Scrubbing a selection of leaf plans
+
+Use `scrub_plans` to check the supplied plans against independent originals
+under one read budget. Pass an authorized, stable local catalog and every
+pin relevant to this check, including retained revisions:
+
+```python
+from ozma_sdk.ozmapack_plan_scrub import scrub_plans
+
+report = scrub_plans(
+    local, expected_package, pins, entries, scope='archive/batch-7',
+    stages=attempt_ids_by_location, authorize=authorize,
+    original=read_original, authorize_target=authorize_target,
+    readback=readback, max_reads=256, max_bytes=4 * 1024**2)
+```
+
+Plans must cover the selected leaves exactly before external reads begin.
+`read_original(digest, size)` supplies independent bytes once per distinct
+leaf checked. The helper compares fresh targets in plan order. It stops at
+the first budget gap and skips an original if even its first staged target
+cannot fit. Missing stages remain unchecked. Both budgets count attempted
+external reads, including misses, at their requested lengths. Local catalog
+traversal is separately bounded. Callers must bound their own I/O.
+
+Use `all_matched` as the success condition. `unchecked` lists unattempted
+targets; `unconfirmed` also includes failed comparisons. `partial` means a
+mix of attempted and skipped targets, so it is false even when none were
+attempted. `limit_hit` identifies an exhausted read or byte budget. Denial
+or interruption aborts the call. No result certifies omitted references,
+branch or catalog recovery, durability, or permission to repair data.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all
