@@ -51,6 +51,116 @@ def thin(tmp_path):
     return path, store, old
 
 
+def test_partition_lru_isolation_and_reporting(thin):
+    path, store, old = thin
+    with Package.open(path, blocks=store.fetch) as p:
+        hot, a, b, c = p.resolve('a', at=old), *(p.resolve(k) for k in 'abc')
+        quotas = {'hot': 4, 'cold': 8}
+        claims = [(hot.root, 'hot')] + [(r.root, 'cold') for r in (a, b, c)]
+        p.enable_block_cache(max_bytes=12, partitions=quotas, claims=claims,
+                             authorize=store.live, admit=store.admit)
+        quotas['cold'] = 100
+        claims.clear()
+        for r in (hot, a, b, a, c, hot):
+            r.read(0, 1)
+            info = p.block_cache_info()
+            assert sum(x['resident_bytes'] for x in info['partitions'].values()) == info['resident_bytes'] <= 12
+        assert info['partitions']['cold'] == dict(max_bytes=8, resident_bytes=8, resident=(a.root, c.root))
+        assert info['resident'] == (a.root, c.root, hot.root)
+        assert (info['evictions'], info['hits'], info['fetches']) == (1, 2, 4)
+        assert p.block_cache_traffic() == dict(provider_bytes=16, cached_leaf_bytes=8)
+        info['partitions']['hot']['resident_bytes'] = 0
+        assert p.block_cache_info()['partitions']['hot']['resident_bytes'] == 4
+        assert p.evict_block(a.root) and not p.evict_block(a.root)
+        assert p.block_cache_info()['partitions']['cold']['resident_bytes'] == 4
+        p.clear_block_cache()
+        assert all(not x['resident'] and not x['resident_bytes'] for x in p.block_cache_info()['partitions'].values())
+        assert p.block_cache_info()['evictions'] == 2
+        assert p.block_cache_traffic()['cached_leaf_bytes'] == 8
+    assert p.block_cache_info() is None
+
+
+@pytest.mark.parametrize('names', [(), ('unknown',), (None,), ('x','y','x'), ('y','x'), ('x',None), ('unknown','x')])
+def test_shared_unclassified_or_conflicted_digest_bypasses(thin, names):
+    path, store, old = thin
+    with Package.open(path, blocks=store.fetch) as p:
+        r = p.resolve('a', at=old)
+        p.enable_block_cache(max_bytes=8, partitions={'x': 4, 'y': 4}, claims=[(r.root, n) for n in names],
+                             authorize=store.live, admit=lambda *_: pytest.fail('ineligible leaf'))
+        assert r.read(0, 1) == p.resolve('alias', 'alt').read(0, 1) == b'a'
+        assert p.block_cache_info()['bypasses'] == 2 and not p.block_cache_info()['resident']
+        store.denied.add(r.root)
+        with pytest.raises(PermissionError):
+            r.read(0, 1)
+        assert len(store.checks) == 3 and len(store.fetches) == 2
+
+
+def test_partition_admission_and_revocation(thin):
+    path, store, _ = thin
+    with Package.open(path, blocks=store.fetch) as p:
+        a, b = p.resolve('a'), p.resolve('b')
+        p.enable_block_cache(max_bytes=8, partitions={'x': 4, 'y': 4},
+                             claims=((a.root,'x'), (b.root,'y'), (b.root,'y')),
+                             authorize=store.live, admit=store.admit,
+                             admit_range=lambda key, size, offset, length: offset == 0)
+        b.read(0, 1)
+        assert p.resolve('clone').read(0, 1) == b'b'
+        assert p.block_cache_info()['hits'] == 1
+        a.read(0, 1)
+        a.read(1, 1)
+        assert p.block_cache_info()['resident'] == (b.root,)
+        a.read(0, 1)
+        store.bypass.add(a.root)
+        a.read(0, 1)
+        assert p.block_cache_info()['partitions']['x']['resident_bytes'] == 0
+        store.denied.add(b.root)
+        with pytest.raises(PermissionError):
+            b.read(0, 1)
+        assert p.block_cache_info()['resident_bytes'] == 0
+        assert p.block_cache_info()['partitions']['y']['resident'] == ()
+        assert len(store.checks) == 7 and len(store.fetches) == 5
+
+
+def test_partition_validation_and_no_borrowing(thin):
+    path, store, _ = thin
+    with Package.open(path, blocks=store.fetch) as p:
+        a, b = p.resolve('a'), p.resolve('b')
+        for quotas, claims in [({}, ()), ({'x': 9}, ()), ({'x': True}, ()), ({'x': -1}, ()),
+                               ({'x': 4}, None), (None, ()), ({'x': 4}, [(a.root, 1)]),
+                               ({'x': 4}, [('bad', 'x')]), ({'x': 4}, {a.root: 'x'}),
+                               ({str(i): 0 for i in range(65)}, ()), ({'x': 4}, [(a.root,'x')]*65537)]:
+            with pytest.raises(ValueError):
+                p.enable_block_cache(max_bytes=8, partitions=quotas, claims=claims,
+                                     authorize=store.live, admit=store.admit)
+            assert p.block_cache_info() is None
+        p.enable_block_cache(max_bytes=8, partitions={'x': 3, 'y': 0, 'unused': 4},
+                             claims=((a.root,'x'), (b.root,'y')), authorize=store.live, admit=store.admit)
+        a.read(0, 1)
+        b.read(0, 1)
+        assert p.block_cache_info()['bypasses'] == 2 and not p.block_cache_info()['resident']
+
+
+def test_partition_multiple_victims_and_origin_change(thin):
+    path, store, _ = thin
+    with Package.open(path, blocks=store.fetch) as p:
+        a, b, c = (p.resolve(k) for k in 'abc')
+        stream = p.resolve('stream')
+        large = next(k for k, data in store.data.items() if len(data) == CHUNK)
+        claims = [(a.root,'x'), (b.root,'x'), (large,'x'), (c.root,'y')]
+        p.enable_block_cache(max_bytes=CHUNK+4, partitions={'x': CHUNK, 'y': 4}, claims=claims,
+                             authorize=store.live, admit=store.admit)
+        for r in (c, a, b, stream):
+            r.read(0, 1)
+        info = p.block_cache_info()
+        assert info['resident'] == (c.root, large) and info['evictions'] == 2
+        assert info['partitions']['x']['resident_bytes'] == CHUNK
+        p.blocks = lambda _: pytest.fail('changed origin')
+        with pytest.raises(ValueError, match='changed block origin'):
+            c.read(0, 1)
+        assert not p.block_cache_info()['resident']
+        assert all(not part['resident_bytes'] for part in p.block_cache_info()['partitions'].values())
+
+
 def test_duplicates_history_and_local_boundary(thin):
     path, store, old = thin
     before = path.read_bytes()

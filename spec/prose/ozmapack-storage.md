@@ -222,3 +222,44 @@ byte strings and reads for verification or hydration. The latter counts full
 verified leaves reused on hits. A small range can count a whole leaf. These
 totals exclude transport overhead and any underlying replica or shard reads
 inside the provider. Clearing the cache preserves both totals.
+
+### Optional fixed partitions on one thin handle
+
+Omit `partitions` and `claims` to keep one shared LRU and the existing
+report shape. To isolate eviction pressure, supply both when enabling the
+cache. For example, given an authorized inventory of all relevant pins and
+a caller-chosen `classes` tuple aligned with those pins:
+
+```python
+claims = [(digest, classes[i])
+          for digest, dep in inventory.blocks.items() if not dep.height
+          for i in dep.references]
+pack.enable_block_cache(max_bytes=128 * 1024,
+                        partitions={'index': 48 * 1024, 'log': 80 * 1024},
+                        claims=claims, authorize=check_live_access_and_presence,
+                        admit=allow_retention)
+```
+
+The example quotas are illustrative. `partitions` is a dictionary of 1–64
+SDK identifiers to nonnegative integer byte quotas. Their sum cannot exceed
+`max_bytes`. Unassigned or idle space is never borrowed. Each partition has
+its own LRU. An oversized leaf or zero partition quota bypasses retention.
+The payload cap excludes classification metadata and Python overhead.
+
+`claims` is a list or tuple of up to 65536 `(leaf_digest, partition_name)`
+pairs. Submit every applicable claim, including repeats, before collapsing
+by digest. One digest has one entry across all aliases and history. Repeated
+identical names agree. Missing claims, `None`, unknown names or conflicting
+names bypass retention for that digest. Malformed inputs raise `ValueError`.
+The SDK cannot detect omitted references. If classification is incomplete,
+include an explicit `None` claim or leave the digest unclassified. Supply
+only evidence appropriate to the handle's single authorization scope.
+
+The cache snapshots both inputs at enablement; reopen for a changed scope or
+classification. Live authorization still runs on every external access.
+Eligible reads still require `admit` and any supplied `admit_range`, including
+hits. A partition confers no authority, durability or minimum residency.
+The existing counters and `block_cache_traffic()` remain handle-wide.
+`block_cache_info()` additionally reports `partitions[name]` with `max_bytes`,
+`resident_bytes` and `resident` in partition LRU order. The top-level order
+tracks recency across the handle; only partition order determines victims.

@@ -78,13 +78,51 @@ def _leaf(data):
     return hashlib.sha256(b'\0' + data).hexdigest()
 
 
+class _Partitions:
+    """Fixed digest assignments. Entries and lifetime counters stay on the handle."""
+
+    def __init__(self, limit, quotas, claims):
+        _require(type(quotas) is dict and 1 <= len(quotas) <= 64, 'invalid cache partitions')
+        self.quotas = quotas.copy()
+        for name, quota in self.quotas.items():
+            _id(name)
+            _require(type(quota) is int and quota >= 0, 'invalid partition quota')
+        _require(sum(self.quotas.values()) <= limit, 'partition quotas exceed cache quota')
+        _require(type(claims) in (list, tuple) and len(claims) <= 65536, 'invalid partition claims')
+        self.owner = {}
+        for pair in claims:
+            _require(type(pair) is tuple and len(pair) == 2, 'invalid partition claim')
+            key, name = pair
+            _require(type(key) is str and len(key) == 64 and all(c in '0123456789abcdef' for c in key),
+                     'invalid partition digest')
+            if name is not None:
+                _id(name)
+            # Unknown and conflicting claims are sticky, independent of input order.
+            if name not in self.quotas or self.owner.get(key, name) != name:
+                name = None
+            self.owner[key] = name
+        self.lru = {name: OrderedDict() for name in self.quotas}
+        self.used = dict.fromkeys(self.quotas, 0)
+
+    def info(self):
+        return {name: dict(max_bytes=quota, resident_bytes=self.used[name], resident=tuple(self.lru[name]))
+                for name, quota in self.quotas.items()}
+
+    def clear(self):
+        for name, keys in self.lru.items():
+            keys.clear()
+            self.used[name] = 0
+
+
 class _ThinCache:
     """One read-only handle, one immutable origin and authorization scope."""
 
-    def __init__(self, origin, max_bytes, authorize, admit, admit_range):
+    def __init__(self, origin, max_bytes, authorize, admit, admit_range, partitions, claims):
         _require(type(max_bytes) is int and max_bytes >= 0, 'invalid cache quota')
         _require(callable(origin) and callable(authorize) and callable(admit), 'missing cache policy or origin')
         _require(admit_range is None or callable(admit_range), 'invalid range admission callback')
+        _require((partitions is None) == (claims is None), 'supply both partitions and claims')
+        self.parts = None if partitions is None else _Partitions(max_bytes, partitions, claims)
         self.admit_range = admit_range
         self.origin = origin
         self.authorize = authorize
@@ -98,18 +136,27 @@ class _ThinCache:
         self.cached_leaf_bytes = 0
 
     def info(self):
-        return dict(self.counts, max_bytes=self.limit, resident_bytes=self.used,
-                    resident=tuple(self.entries))
+        result = dict(self.counts, max_bytes=self.limit, resident_bytes=self.used,
+                      resident=tuple(self.entries))
+        if self.parts is not None:
+            result['partitions'] = self.parts.info()
+        return result
 
     def clear(self):
         self.entries.clear()
         self.used = 0
+        if self.parts is not None:
+            self.parts.clear()
 
     def discard(self, key):
         raw = self.entries.pop(key, None)
         if raw is None:
             return False
         self.used -= len(raw)
+        if self.parts is not None:
+            name = self.parts.owner[key]
+            del self.parts.lru[name][key]
+            self.parts.used[name] -= len(raw)
         self.counts['evictions'] += 1
         return True
 
@@ -124,7 +171,12 @@ class _ThinCache:
             # live grant even when the verified bytes are already resident.
             if self.authorize(key) is not True:
                 raise PermissionError('shared block unavailable or denied')
-            eligible = (not height and requested is not None and 0 < size <= self.limit
+            parts = self.parts
+            limit = self.limit
+            if parts is not None:
+                name = parts.owner.get(key)
+                limit = parts.quotas.get(name, 0)
+            eligible = (not height and requested is not None and 0 < size <= limit
                         and self.admit(key, size) is True)
             if eligible and self.admit_range is not None:
                 eligible = self.admit_range(key, size, *requested) is True
@@ -134,6 +186,8 @@ class _ThinCache:
                     self.clear()
                     raise ValueError('corrupt cached leaf')
                 self.entries.move_to_end(key)
+                if parts is not None:
+                    parts.lru[name].move_to_end(key)
                 self.counts['hits'] += 1
                 self.cached_leaf_bytes += len(raw)
                 return raw
@@ -149,8 +203,15 @@ class _ThinCache:
                 return raw  # The caller validates branch structure; never retain it.
             _require(len(raw) == size and _leaf(raw) == key, 'corrupt leaf')
             if eligible:
-                while self.used + size > self.limit:
-                    self.discard(next(iter(self.entries)))
+                if parts is None:
+                    while self.used + size > limit:
+                        self.discard(next(iter(self.entries)))
+                else:
+                    keys = parts.lru[name]
+                    while parts.used[name] + size > limit:
+                        self.discard(next(iter(keys)))
+                    keys[key] = None
+                    parts.used[name] += size
                 self.entries[key] = raw
                 self.used += size
                 self.counts['admissions'] += 1
@@ -466,7 +527,8 @@ class Package:
     def open(cls, path, *, writable=False, keys=None, require_key=None, blocks=None):
         return cls(path, writable=writable, keys=keys, require_key=require_key, blocks=blocks)
 
-    def enable_block_cache(self, *, max_bytes, authorize, admit, admit_range=None):
+    def enable_block_cache(self, *, max_bytes, authorize, admit, admit_range=None,
+                           partitions=None, claims=None):
         """Enable volatile thin-leaf caching for this read-only handle only.
 
         authorize(key) must check live access and origin presence on every
@@ -474,11 +536,13 @@ class Package:
         literal True grants either decision. Optional admit_range(key, size,
         offset, length) can further restrict reuse and retention: it must return
         True for the requested slice within this leaf. Keep origin and scope fixed.
+        Optional partitions maps names to fixed byte quotas. Supply claims as
+        (digest, name) pairs; absent, unknown or conflicting names bypass retention.
         """
         _require(not self.writable and not self.volume and self._thin_cache is None,
                  'cache requires an uncached read-only compact package')
         self.db.execute('SELECT 1')
-        self._thin_cache = _ThinCache(self.blocks, max_bytes, authorize, admit, admit_range)
+        self._thin_cache = _ThinCache(self.blocks, max_bytes, authorize, admit, admit_range, partitions, claims)
 
     def block_cache_info(self):
         """Snapshot of counters and resident leaf IDs from least to most recently used."""
