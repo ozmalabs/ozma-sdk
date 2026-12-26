@@ -262,6 +262,91 @@ ordered requests. The helper checks before preflight and again before writing.
 After interruption, reopen and check the visible generation before acting.
 
 
+### Check a retained preview against two protection ceilings
+
+Keep the baseline, conversion and edit pins, even when two positions share
+a leaf. Here a three-byte copy stays in the plan, another drops out and two
+new copies enter. Staging needs six bytes before removals; the final plan
+needs nine. Neither ceiling measures physical allocation.
+
+```python
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_batch_comparison import Context, Costs, Measurement
+from ozma_sdk.ozmapack_batch_relayout import estimate_batch_relayout
+from ozma_sdk.ozmapack_dependencies import Pin, dependencies
+from ozma_sdk.ozmapack_preview_identity import PreviewManifest, verify_preview
+from ozma_sdk.ozmapack_reader import LeafPlan
+from ozma_sdk.ozmapack_verified_comparison import (
+    Preview, TrustedOption, TrustedSelection, compare_verified,
+)
+
+def tag(label):
+    return sha256(label.encode()).hexdigest()
+
+def point(p):
+    return Pin(p.head, 'note', 'native', p.resolve('note').revision)
+
+with TemporaryDirectory() as tmp:
+    base, trial = Path(tmp) / 'base', Path(tmp) / 'trial'
+    with Package.create(base, package_id='demo') as p:
+        with p.workspace(expected=p.head) as w:
+            w.put('note', b'abc')
+        old = point(p)
+        p.snapshot(trial)
+    with Package.open(trial, writable=True) as p:
+        with p.workspace(expected=old.generation) as w:
+            w.relayout('note', layout='paged', expected=old.revision, max_bytes=3)
+        converted = point(p)
+        with p.workspace(expected=converted.generation) as w:
+            w.patch('note', 0, b'X', expected=converted.revision)
+        edited = point(p)
+
+    with Package.open(base) as source, Package.open(trial) as preview:
+        ctx = Context('demo', old.generation, (old,), tag('edit then read note'),
+                      tag('local'), tag('retain history'), tag('uncached'), 0)
+        pins = (old, converted, edited)
+        tree = dependencies(preview, pins)
+        ids = (tag('archive'), tag('working'), tag('current'))
+        manifest = PreviewManifest(ctx, ('paged',), edited.generation, pins, tree.roots, ids)
+        policy = ((old, tag('archive')), (converted, tag('working')), (edited, tag('current')))
+        work = dict(max_bytes=64, max_blocks=64, max_operations=256, max_new_bytes=4096)
+        bounds = dict(max_positions=16, max_inventory_blocks=64, max_edges=64, max_memberships=64)
+        batch = estimate_batch_relayout(source, 'demo', ((old, 'paged'),),
+                                        expected_head=ctx.head, **work)
+        verify_preview(source, preview, manifest, context=ctx, batch=batch,
+                       policy=policy, **work, **bounds)
+
+        # Synthetic traffic: one three-byte provider read per pass, no cache.
+        costs = Costs(sum(b.block_bytes for b in tree.blocks.values()), 1, 3, 1, 3, 0)
+        sample = Measurement(ctx, ('paged',), (tree.roots[1],), costs)
+        first = source.resolve('note').root  # stream leaf shared with the conversion
+        last, = (k for k, b in tree.blocks.items() if not b.height and k != first)
+        baseline = ((first, LeafPlan(3, ('keep', 'drop'))),)
+        plans = ((first, LeafPlan(3, ('keep',))), (last, LeafPlan(3, ('a', 'b'))))
+        selection = TrustedSelection('demo', baseline, (TrustedOption(manifest, sample, plans),))
+        def compare(staging, final):
+            return compare_verified(source, ctx, selection=selection, baseline=baseline,
+                previews=(Preview(preview, sample, policy),), scope='demo', ceilings={},
+                max_staging=staging, max_final=final, max_entries=16, max_locations=16,
+                max_piece_bytes=128, **work, **bounds)
+
+        assert compare(5, 9).rows[0].excluded_by == ('staging',)
+        assert compare(6, 8).rows[0].excluded_by == ('final',)
+        result = compare(6, 9)
+        assert result.outcome == 'complete' and result.authority == 'none'
+        assert preview.resolve('note', at=converted.generation).read(0, 3) == b'abc'
+        assert preview.resolve('note').read(0, 3) == b'Xbc'
+```
+
+The example supplies both sides of the check. In production, establish the
+trusted selection separately from observed policy, measurements and baseline.
+Stop on mismatches or incomplete evidence. A complete comparison grants no
+permission to write or delete pieces and does not prove their availability.
+
+
 ## Repository context and inference
 
 - [`repository_context`](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/profiles/repository-context.md): packaged
