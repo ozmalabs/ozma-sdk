@@ -72,6 +72,45 @@ class Verified(unittest.TestCase):
     def compare(self,**changes):
         return api.compare_verified(self.source,self.ctx,**(self.opts | changes))
 
+    def test_comparison_payload_does_not_certify_staged_parity(self):
+        from ozma_sdk.ozmapack_encode import prepare_leaf
+        from ozma_sdk.ozmapack_plan_scrub import scrub_plans
+        from ozma_sdk.ozmapack_readback import PieceReadback
+        from ozma_sdk.ozmapack_reader import Unavailable, XorGroup, leaf_reader
+
+        old, new = _leaf(b'odd'), _leaf(b'Xdd')
+        originals = {old:b'odd', new:b'Xdd'}
+        entries = self.base + ((new, LeafPlan(3, groups=(XorGroup('g', ('a','b','p')),))),)
+        options = tuple(replace(t, entries=entries) for t in self.options)
+        result = self.compare(selection=replace(self.trusted, options=options), max_staging=6,
+                              max_final=9, max_locations=20, max_piece_bytes=45)
+        self.assertEqual(result.authority, 'none')
+        self.assertEqual([(r.staging,r.final) for r in result.rows], [(6,9)]*2)
+        for option, view, row in zip(options, self.previews, result.rows):
+            # Explicit fixture setup; retain the old copy, stage only the new group.
+            pieces = {'copy':b'odd'}
+            fresh = prepare_leaf(new, originals[new], plan=entries[1][1])
+            self.assertEqual(sum(map(len, fresh.values())), row.staging)
+            pieces.update(fresh)
+            self.assertEqual(sum(map(len, pieces.values())), row.final)
+            stages = {loc:'attempt-'+loc for loc in pieces}
+            pieces['p'] = b'xx'
+            read = leaf_reader(authorize=originals.__contains__, plan=dict(entries).__getitem__,
+                               fetch=lambda loc,n: pieces[loc])
+            self.assertEqual(read(new), b'Xdd')
+            def observe(loc, n):
+                if loc == 'copy':
+                    raise Unavailable()
+                return PieceReadback(new, loc, stages[loc], pieces[loc])
+            check = scrub_plans(view.pack, self.ctx.package_id, option.manifest.pins, entries,
+                scope='s', stages=stages, authorize=originals.__contains__, original=lambda k,n: originals[k],
+                authorize_target=lambda k,loc,s: stages[loc] == s,
+                readback=observe,
+                max_reads=6, max_bytes=15)
+            self.assertFalse(check.all_matched)
+            self.assertEqual(check.target_bytes, row.final)
+            self.assertEqual(check.unconfirmed, ('copy','p'))
+
     def test_ties_exclusions_and_fresh_work(self):
         with patch.object(api,'history_plan_delta',wraps=api.history_plan_delta) as delta, \
                 patch.object(api,'verify_preview',wraps=api.verify_preview) as verify:
