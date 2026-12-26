@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 SUITE = Path(__file__).resolve().parents[2] / 'roundtrip'
 FAULTY = Path(__file__).resolve().parent / 'roundtrip_adapters/faulty.py'
@@ -27,6 +28,64 @@ def faulty(mode):
 
 def statuses(rows, outcome):
     return {dialect: row[outcome]['status'] for dialect, row in rows.items()}
+
+
+class AdapterOutcomes(unittest.TestCase):
+    """Exercise the checker with synthetic replies at the adapter boundary."""
+
+    def run_profile(self, *, refuse='export', code=2, output=b'', evidence=b''):
+        dialect = 'widget-ir/1'
+        profile = parse_json((SUITE / 'profiles.json').read_bytes())[dialect]
+        fixtures = SUITE / 'fixtures'
+        source = (fixtures / profile['fixture']).read_bytes()
+        probe = (fixtures / profile['probe']['fixture']).read_bytes()
+        negative = (fixtures / profile['reject'][0]['fixture']).read_bytes()
+        # Export and observe must receive the imported state, not native bytes.
+        stages = {
+            'import': ('import', dialect, negative),
+            'export': ('export', dialect, b'negative-ir'),
+            'cross': ('export', 'example.unsupported/' + dialect, b'main-ir'),
+        }
+        replies = {
+            ('import', dialect, source): (0, b'main-ir'),
+            ('export', dialect, b'main-ir'): (0, source),
+            ('observe', dialect, b'main-ir'): (0, source),
+            ('import', dialect, probe): (0, b'probe-ir'),
+            ('observe', dialect, b'probe-ir'): (0, probe),
+            ('evidence', dialect, b''): (0, evidence),
+            stages['import']: (0, b'negative-ir'),
+            stages['export']: (2, b''),
+            stages['cross']: (2, b''),
+        }
+        replies[stages[refuse]] = (code, output)
+
+        def respond(command, op, target, data):
+            status, stdout = replies[op, target, data]
+            return subprocess.CompletedProcess(command, status, stdout, b'diagnostic')
+
+        with patch('check.run', side_effect=respond):
+            try:
+                return check(['synthetic'], {dialect: profile})[dialect]
+            except CheckFailed as failure:
+                return failure.report[dialect]
+
+    def test_refusal_requires_status_two_and_empty_stdout(self):
+        for stage in ('import', 'export', 'cross'):
+            for code, output, expected in ((2, b'', 'pass'), (2, b'partial', 'fail'), (1, b'', 'fail')):
+                with self.subTest(stage=stage, code=code, output=output):
+                    row = self.run_profile(refuse=stage, code=code, output=output)
+                    self.assertEqual(row['source-recovery']['status'], 'pass')
+                    self.assertEqual(row['interpretation']['status'], 'self-reported')
+                    self.assertEqual(row['reject-rather-than-drop']['status'], expected)
+
+    def test_invalid_declaration_fails_only_interpretation(self):
+        for evidence in (b'{', b'{"kind":"interpreter"}', b'{"kind":"renderer","name":""}',
+                         b'{"kind":"unknown","name":"fixture"}'):
+            with self.subTest(evidence=evidence):
+                row = self.run_profile(evidence=evidence)
+                self.assertEqual(row['source-recovery']['status'], 'pass')
+                self.assertEqual(row['interpretation']['status'], 'fail')
+                self.assertEqual(row['reject-rather-than-drop']['status'], 'pass')
 
 
 class NativeRoundTrip(unittest.TestCase):
