@@ -63,6 +63,13 @@ def _coverage(pack, expected_package, pins, entries, scope, max_blocks, max_edge
         # validate_plan_set deliberately requires a nonempty preparation batch.
         _label(scope)
         plans, indexes = {}, MappingProxyType({})
+    return _inventory_coverage(pack, expected_package, pins, scope, plans, indexes,
+                               max_blocks, max_edges, max_memberships, large)
+
+
+def _inventory_coverage(pack, expected_package, pins, scope, plans, indexes,
+                        max_blocks, max_edges, max_memberships, large):
+    """Internal join of already validated declarations with one local inventory."""
     limits = dict(max_blocks=max_blocks, max_edges=max_edges, max_memberships=max_memberships)
     if large:
         inventory = dependencies_large(pack, expected_package, pins, **limits)

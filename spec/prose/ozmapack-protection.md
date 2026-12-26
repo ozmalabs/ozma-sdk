@@ -653,6 +653,34 @@ conflicting requirements. A limit violation raises without a partial report.
 The report describes requested protection; it grants no authority and does
 not establish recoverability or bound process memory in bytes.
 
+### Count protection pieces across retained revisions
+
+Use `account_history` with two nonempty groups of authorized pins from one
+stable local catalog. Include intermediate revisions if they must remain
+protected. Supply a single complete plan for each distinct leaf in the union.
+
+```python
+from ozma_sdk.ozmapack_history_accounting import account_history
+
+report = account_history(
+    pack, package_id, baseline_pins=archive, current_pins=working_history,
+    entries=union_entries, scope='archive', max_blocks=8192, max_edges=65536,
+    max_memberships=65536, max_entries=8192, max_locations=65536,
+    max_piece_bytes=1024**3)
+```
+
+`baseline_only`, `shared` and `added_only` classify leaves by which groups
+reference them. Each leaf's entire plan is counted once in `union`, including
+replicas and all coding groups. `padding_bytes` is already included in
+`data1_bytes`. Missing or conflicting coverage and exhausted budgets raise.
+
+`added_only.piece_bytes` excludes additional coding or replicas on shared
+leaves. To measure the net change, independently validate and cost the prior
+plans and subtract their total from `union.piece_bytes`. Compare plans for
+the same pins separately to identify changed locations. Counts exclude file
+headers, allocation and branch protection. They grant no authority to move,
+replace or retire any piece.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all
