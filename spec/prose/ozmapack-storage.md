@@ -263,3 +263,33 @@ The existing counters and `block_cache_traffic()` remain handle-wide.
 `block_cache_info()` additionally reports `partitions[name]` with `max_bytes`,
 `resident_bytes` and `resident` in partition LRU order. The top-level order
 tracks recency across the handle; only partition order determines victims.
+
+### Deriving partition claims from pinned resources
+
+For a trusted local catalog, pair each authorized `Request` with its proposed
+partition. Include every relevant alias and retained revision, even if two
+requests reference identical bytes.
+
+```python
+from ozma_sdk.ozmapack_cache_projection import Declaration, project_cache_claims
+
+quotas = {'index': 49152, 'log': 81920}
+report = project_cache_claims(
+    local, expected_package,
+    [Declaration(index_request, 'index'), Declaration(log_request, 'log')],
+    scopes=('ram',), scope='ram', partitions=tuple(quotas))
+```
+
+`report.leaves[digest].references` indexes the original declarations. A leaf
+receives a named claim only when every supplied reference explicitly permits
+the requested scope and selects the same configured partition. For example,
+a page shared between the index and log above gets `None` for both references.
+Missing requirements, unknown assignments and unsupported requested scopes
+also bypass retention. `scopes` must include the vocabulary used by the
+requirements; malformed declarations raise an error.
+
+Only after independently establishing complete coverage for the intended
+handle, pass `partitions=quotas, claims=report.claims` to `enable_block_cache`
+on the corresponding thin package. Projection cannot discover omitted aliases
+or grant access. A warm hit can still return correct bytes after an underlying
+piece becomes corrupt. Verify current source pieces independently of the cache.
