@@ -139,6 +139,52 @@ excluded**, as are decoding keys, external links, other revisions and any
 proof of application-level recovery. This report grants no authority and
 performs no placement, repair or reconstruction.
 
+### Which stored byte ranges depend on a gap?
+
+Keep a trusted single-pin `dependencies` inventory and the matching
+`assess_resource` report from the same snapshot. For a resource of at least
+six bytes, inspect the first six and last four bytes:
+
+```python
+from ozma_sdk.ozmapack_ranges import assess_ranges
+
+size = inventory.blocks[report['root']].logical_bytes
+view = assess_ranges(inventory, report, ((0, 6), (size - 4, 4)), now=now)
+for row in view['ranges']:
+    for digest in row['recovery_gaps']:
+        detail = view['gap_details'][digest]
+        print(row['offset'], digest, detail['kind'], detail['evidence'])
+```
+
+Supply a tuple of 1–128 nonempty `(offset, length)` pairs within the stored
+representation. Ranges are half-open and never clipped. Empty files have no
+eligible ranges. The result keeps input order and duplicates. Each row lists
+distinct dependencies including the root and all intersecting ancestors.
+For example, if the same branch supplies both middle regions of a four-region
+tree, its absence affects either middle region and any range crossing into
+one. The prefix and tail can still have supported recovery.
+
+`recovery_gaps`, `count_gaps` and the `gaps` for each named loss set are
+separate intersections with the whole report. `gap_details` references the
+original affected block rows, including unknown domains, exclusions and
+unsupported evidence. Treat both reports as immutable. An unproven range may
+still read successfully. A supported range grants no access and says nothing
+about live reader budgets, other bytes, catalog or bootstrap recovery. This
+does not map decoded offsets, reopen a package or renew evidence.
+
+Pass the actual assessment clock instant as `now`. Changed time, different
+pin, incompatible tree or inconsistent summaries require a fresh assessment.
+Use trusted inputs only: structural checks cannot authenticate a report,
+detect undisclosed revocations or establish that a historical pin is current.
+The caller must independently check intent, freshness and access scope.
+
+The projection checks the bounded inventory once and uses ordered child
+lengths. Fully covered subtrees are visited once per range; partial visits
+use their own offsets. No logical sparse expansion or payload I/O occurs.
+At most 65536 range/digest memberships and 1048576 child-slot examinations
+are allowed across a call. Invalid or excessive requests raise `ValueError`
+without a partial report.
+
 ### Assessing observations
 
 ```python
