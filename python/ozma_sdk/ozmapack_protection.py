@@ -111,11 +111,20 @@ def assess(pack, key, *, at, expected, bindings, observations, now, losses, path
     Current topology, completeness of dependency labels and verification of
     each encoding instance are caller responsibilities. No codecs or probes.
     """
+    _limits(bindings, observations, now, losses, 128)
+    target = identify(pack, key, at=at, expected=expected, path=path, rep=rep)
+    rows = _validated({target.digest: target}, bindings, observations, now)
+    return _counts(target, rows[target.digest], now, losses)
+
+
+def _limits(bindings, observations, now, losses, maximum):
     _time(now)
     _require(type(losses) is int and 0 <= losses <= 8, 'invalid loss budget')
     _require(type(bindings) is tuple and len(bindings) <= 128 and type(observations) is tuple
-             and len(observations) <= 128, 'evidence bound')
-    target = identify(pack, key, at=at, expected=expected, path=path, rep=rep)
+             and len(observations) <= maximum, 'evidence bound')
+
+
+def _validated(targets, bindings, observations, now):
     evidence = set()
 
     def fresh(row):
@@ -141,7 +150,7 @@ def assess(pack, key, *, at, expected, bindings, observations, now, losses, path
             _require(len(set(domains)) == len(domains), 'duplicate domain')
         current[binding.identity] = (binding, fresh(binding))
 
-    durable, cache, excluded = [], [], []
+    rows = {digest: ([], [], []) for digest in targets}
     slots, groups, fragments = set(), {}, {}
     for obs in observations:
         _require(type(obs) is Observation and type(obs.block) is Block, 'invalid observation')
@@ -151,8 +160,11 @@ def assess(pack, key, *, at, expected, bindings, observations, now, losses, path
             _label(label)
         _require(obs.role in ('durable', 'cache') and obs.state in ('verified', 'unknown', 'unavailable'),
                  'invalid observation state or role')
+        target = targets.get(obs.block.digest)
         _require(type(obs.block.logical_size) is int and type(obs.block.height) is int
                  and obs.block == target, 'wrong block or point')
+        durable, cache, excluded = rows[target.digest]
+        _require(len(durable) + len(cache) + len(excluded) < 128, 'block evidence bound')
         valid = fresh(obs)
         slot = (obs.binding, obs.incarnation, obs.slot)
         _require(slot not in slots, 'ambiguous slot')
@@ -165,7 +177,7 @@ def assess(pack, key, *, at, expected, bindings, observations, now, losses, path
             _digest(part.digest)
             _require(all(type(i) is int for i in (part.k, part.n, part.index))
                      and 1 <= part.k <= part.n <= 256 and 0 <= part.index < part.n, 'invalid coding parameters')
-            spec = (part.codec, part.k, part.n)
+            spec = (target.digest, part.codec, part.k, part.n)
             _require(groups.setdefault(part.group, spec) == spec, 'conflicting coding group')
             pair = (part.group, part.index)
             _require(fragments.setdefault(pair, part.digest) == part.digest, 'conflicting fragment identity')
@@ -186,11 +198,18 @@ def assess(pack, key, *, at, expected, bindings, observations, now, losses, path
             durable.append((obs, binding))
             continue
         excluded.append((obs, reason))
+    return rows
 
+
+def _counts(target, rows, now, losses, *, budget=None, clauses=0):
+    durable, cache, excluded = rows
     domains = sorted({d for _, binding in durable for d in binding.domains})
     depth = min(losses, len(domains))
-    _require(len(domains) <= 64 and sum(comb(len(domains), n) for n in range(depth + 1)) <= 4096,
-             'failure scenario bound')
+    scenarios = sum(comb(len(domains), n) for n in range(depth + 1))
+    _require(len(domains) <= 64 and scenarios <= 4096, 'failure scenario bound')
+    if budget is not None:
+        budget[0] -= (scenarios + clauses) * max(1, len(durable))
+        _require(budget[0] >= 0, 'resource scenario work bound')
     checked, gap = 0, None
     for n in range(depth + 1):
         for failed in combinations(domains, n):
@@ -228,6 +247,14 @@ def assess_scenarios(pack, expected_package, requests, *, scopes, index, binding
     selected = tuple(i for i in dependency.references if requests[i].pin == pin)
     other = tuple(i for i in dependency.references if requests[i].pin != pin)
     declarations = _summarize(selected, requests, scopes)
+    return dict(package_id=inventory.package_id, index=index, path=path, requests=requests,
+                selected=selected, other_references=other, cache_scopes=scopes,
+                declarations=declarations, shared_declarations=_summarize(dependency.references, requests, scopes),
+                named=_named(counts, declarations), count_assessment=counts,
+                coverage='supplied requests, selected pin and block only', authority='none')
+
+
+def _named(counts, declarations):
     domains = set(counts['domains'])
     named = []
     for clause in declarations['survival']:
@@ -236,8 +263,64 @@ def assess_scenarios(pack, expected_package, requests, *, scopes, index, binding
         supported = not unknown and _recover(counts['durable'], frozenset(failed))
         named.append(dict(**clause, unknown_domains=unknown,
                           survival='supported' if supported else 'unproven'))
-    return dict(package_id=inventory.package_id, index=index, path=path, requests=requests,
-                selected=selected, other_references=other, cache_scopes=scopes,
-                declarations=declarations, shared_declarations=_summarize(dependency.references, requests, scopes),
-                named=tuple(named), count_assessment=counts,
-                coverage='supplied requests, selected pin and block only', authority='none')
+    return tuple(named)
+
+
+def assess_resource(pack, expected_package, request, *, scopes, bindings, observations,
+                    now, losses, unsupported=()):
+    """Assess one committed stored tree. No catalog, bootstrap or policy verdict.
+
+    unsupported names in-tree digests for which the caller cannot supply
+    qualified observations. Missing evidence never implies a durable copy.
+    """
+    from .ozmapack_requirements import _selection, _summarize
+
+    _limits(bindings, observations, now, losses, 8192)
+    _require(type(unsupported) is tuple and len(unsupported) <= 8192, 'unsupported list bound')
+    requests, inventory = _selection(pack, expected_package, (request,), scopes)
+    pin = request.pin
+    declarations = _summarize((0,), requests, scopes)
+    targets = {digest: Block(pin.generation, pin.revision, digest, dep.logical_bytes, dep.height)
+               for digest, dep in inventory.blocks.items()}
+    skipped = set()
+    for digest in unsupported:
+        _digest(digest)
+        _require(digest in targets and digest not in skipped, 'invalid unsupported block')
+        skipped.add(digest)
+    rows = _validated(targets, bindings, observations, now)
+    blocks = {}
+    budget = [1_000_000]
+    gaps = [[] for _ in declarations['survival']]
+    recovery_gaps, count_gaps = [], []
+    for digest, target in targets.items():
+        counts = _counts(target, rows[digest], now, losses, budget=budget, clauses=len(gaps))
+        named = _named(counts, declarations)
+        if digest in skipped:
+            _require(not any(rows[digest]), 'unsupported block has observations')
+            status = 'unsupported'
+        elif not any(rows[digest]):
+            status = 'missing'
+        elif not counts['durable']:
+            status = 'no eligible durable evidence'
+        else:
+            status = 'observed'
+        if counts['recovery'] != 'supported':
+            recovery_gaps.append(digest)
+        if counts['survival'] != 'supported':
+            count_gaps.append(digest)
+        for i, scenario in enumerate(named):
+            if scenario['survival'] != 'supported':
+                gaps[i].append(digest)
+        blocks[digest] = dict(kind='branch' if target.height else 'leaf', evidence=status,
+                              count_assessment=counts, named=named)
+
+    def result(missing):
+        return 'unproven' if missing else 'supported'
+
+    named = tuple(dict(**clause, survival=result(missing), gaps=tuple(missing))
+                  for clause, missing in zip(declarations['survival'], gaps))
+    return dict(package_id=inventory.package_id, request=request, root=inventory.roots[0],
+                as_of=now, requested_losses=losses, cache_scopes=scopes, declarations=declarations,
+                blocks=blocks, recovery=result(recovery_gaps), recovery_gaps=tuple(recovery_gaps),
+                count_survival=result(count_gaps), count_gaps=tuple(count_gaps), named=named,
+                coverage='one pinned stored tree only; excludes catalog and bootstrap', authority='none')

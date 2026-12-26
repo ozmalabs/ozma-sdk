@@ -84,6 +84,61 @@ selection is limited to 128 requests with up to 16 clauses of 16 labels each,
 so at most 2048 distinct named sets are checked. The count check keeps its
 own scenario cap. Invalid evidence or exceeded limits abort the whole call.
 
+### Assess one complete stored resource tree
+
+`assess_resource` takes one `Request` with an exact generation, resource,
+representation and revision. Supply the trusted package ID and a flat tuple
+of authorized observations for that pin. For example:
+
+```python
+from ozma_sdk.ozmapack_protection import assess_resource
+
+report = assess_resource(pack, package_id, request, scopes=('ram',),
+                         bindings=bindings, observations=observations,
+                         now=now, losses=1)
+for digest in report['count_gaps']:
+    row = report['blocks'][digest]
+    print(digest, row['kind'], row['evidence'], row['count_assessment']['excluded'])
+```
+
+One committed local dependency inventory supplies every distinct digest,
+including the root, intermediate branches and empty or repeated leaves.
+Each digest has one `blocks` row with `count_assessment` and `named` as in
+the single-block report. A repeated reference adds no independent evidence.
+The binding snapshot is shared. Evidence IDs and (binding, incarnation, slot)
+identities must be unique across the report; an encoding group belongs to
+one original block. Foreign or conflicting observations abort the report.
+
+`recovery` requires evidence for every block now. `count_survival` requires
+every block to survive the count budget. `recovery_gaps` and `count_gaps`
+identify failing digests. Each named result independently requires every
+block to support that simultaneous loss set; see its `gaps` and each block's
+`unknown_domains`. Only labels in that block's eligible durable evidence
+are known. `requested_by` refers to the single request at index 0. With no
+named clauses, `named` is empty and `declarations['survival_unspecified']`
+retains the missing guidance. No combined policy verdict follows.
+
+If the evidence source cannot assess particular digests, pass them in
+`unsupported=(...)` without observations for those blocks. A digest with
+no rows otherwise reports `missing`. Cache-only or excluded rows give
+`no eligible durable evidence`; inspect `cache` and `excluded` for details
+including stale attestations. `observed` means some durable evidence exists;
+it can still be insufficient for recovery. Even perfect leaf coverage cannot
+establish recovery of a missing branch. Unreadable or corrupt local trees
+abort inventory rather than yielding a partial result.
+
+Limits: the existing inventory caps (8192 distinct blocks, 65536 edges and
+65536 memberships), 128 bindings, 8192 observations total, 128 per block,
+8192 unsupported digests, and existing per-block scenario bounds. The sum
+over blocks of (possible count cases + distinct named clauses) times the
+larger of one and the eligible durable row count must not exceed 1,000,000.
+Exceeding limits raises an error without a partial success.
+
+Coverage is the selected stored tree only. **Catalog and bootstrap are
+excluded**, as are decoding keys, external links, other revisions and any
+proof of application-level recovery. This report grants no authority and
+performs no placement, repair or reconstruction.
+
 ### Assessing observations
 
 ```python
@@ -165,6 +220,52 @@ hold indices 0 and 1 of one 2-of-3 group, both on power Y. Losing X leaves
 B+C; losing Y leaves A. Losing X and Y together leaves no demonstrated route.
 Replacing A with a cache leaves current recovery via B+C but loses the
 one-domain guarantee. No fixed disk type, replica count or stripe is assumed.
+
+## Reading mixed external leaves
+
+`ozma_sdk.ozmapack_reader` is an optional read adapter for a thin package.
+The caller supplies an authorized plan per leaf digest. For example, one
+leaf can have two copies and the next a single parity group:
+
+```python
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_reader import LeafPlan, XorGroup, leaf_reader
+
+plans = {
+    first_digest: LeafPlan(4096, copies=('A:0', 'B:0')),
+    tail_digest: LeafPlan(1001, groups=(XorGroup('tail-v1', ('A:1', 'C:1', 'D:1')),)),
+}
+reader = leaf_reader(authorize=check_live_access_and_presence,
+                     plan=plans.__getitem__, fetch=fetch_piece, max_fetches=8)
+with Package.open(thin_path, blocks=reader) as pack:
+    pack.verify(expected=independently_retained_head)
+```
+
+Supply plans for all external leaves, including retained history and empty
+leaves. `fetch_piece(location, length)` must enforce access, bound transport
+and return exact bytes. Raise `Unavailable` for authorized missing pieces;
+permission denial must raise `PermissionError` and stops fallback. The reader
+checks live authorization before planning and before each fetch. With the
+[optional cache](ozmapack-storage.md#optional-volatile-cache-for-thin-reads),
+pass the same live check to the cache because hits bypass the adapter.
+
+Whole copies are tried first, then groups independently. Each group stores
+the first half rounded up, the second half padded on the right with a zero
+byte if necessary, and their bytewise XOR. Any two valid pieces suffice.
+Use `None` for an absent slot. Candidates must match the original leaf ID.
+Each invocation permits 1–32 fetches (default 8), including failed attempts.
+Plans describe existing data; this adapter does not write, place or repair it.
+
+## Recovery boundary
+
+Reopening a package and comparing its head string cannot establish that all
+change rows and payloads survived. Run `verify(expected=...)` with a trusted
+head retained separately. Without that pin a consistent older generation
+can pass. Preserve the compact catalog and reachable history. Thin snapshots
+still need their external leaves; verify a hydrated `standalone()` copy
+before relying on it independently. Aligned volumes also need a valid root
+record, its matching catalog and extents at the recorded offsets. Multiple
+roots can share extents. External link targets need separate verification.
 
 ## Refusal and bounds
 
