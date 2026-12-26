@@ -16,6 +16,7 @@ from .ozmafs import PinnedFile, namespace
 
 MAGIC = 0x4F5A504B
 CHUNK = 65536
+PAGE = 4096
 FANOUT = 64
 DDL = """
 CREATE TABLE package(id TEXT PRIMARY KEY) WITHOUT ROWID;
@@ -769,7 +770,13 @@ class Workspace:
             self.pack.db.execute('INSERT INTO blocks VALUES(?,?)', (key, stored))
         return key, n
 
-    def _tree(self, source, physical=None):
+    def _page_group(self, data):
+        # Keep a uniform extra level even for the last, short region. Branch
+        # lengths let existing readers and copy-on-write edits find each page.
+        pages = [self._store(data[i : i + PAGE]) for i in range(0, len(data), PAGE)]
+        return self._store(None, pages)
+
+    def _tree(self, source, physical=None, *, paged=False):
         levels = [[]]
 
         def add(level, pair):
@@ -793,7 +800,10 @@ class Workspace:
                 if not extra:
                     break
                 data += extra
-            add(0, self._store(data, physical=physical))
+            if paged:
+                add(1, self._page_group(data))
+            else:
+                add(0, self._store(data, physical=physical))
             if physical is not None:
                 physical += len(data)
         if not any(levels):
@@ -836,9 +846,19 @@ class Workspace:
         return self._stage(key, rep, revision)
 
     def put(
-        self, key, source, *, rep='native', kind='bytes', metadata=None, codec=None, keys=None, reflink=False
+        self, key, source, *, rep='native', kind='bytes', metadata=None, codec=None, keys=None, reflink=False,
+        layout='stream',
     ):
+        """Write a stream tree (default) or independent 4 KiB copy-on-write pages.
+
+        Layout is per write. Patching preserves the tree; replacing chooses anew.
+        Tree shape contributes to revision identity. No host allocation is implied.
+        """
         self._active()
+        _require(type(layout) is str and layout in ('stream', 'paged'), 'unknown OzmaPack layout')
+        if layout == 'paged':
+            _require(not reflink and codec is None and kind != 'org.ozma.frame/1',
+                     'paged layout requires plain data without reflink')
         if reflink:
             _require(
                 self.pack.volume and codec is None, 'physical sharing requires an untransformed local volume'
@@ -865,7 +885,8 @@ class Workspace:
                     'required_key': codec.key_id if isinstance(codec, Codec) else None,
                 }
                 return self.put(key, output, rep=rep, kind='org.ozma.frame/1', metadata=meta)
-        return self._revision(key, rep, kind, _json({} if metadata is None else metadata), self._tree(source))
+        text = _json({} if metadata is None else metadata)
+        return self._revision(key, rep, kind, text, self._tree(source, paged=layout == 'paged'))
 
     def ocelot(self, key, source, *, seed=True, rep='native', metadata=None):
         from .ocelot_data import Seed, Graph

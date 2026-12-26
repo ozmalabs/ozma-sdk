@@ -21,8 +21,30 @@ independent locking, torn-write recovery, index and compaction implementations.
 SQLite overwrites physical pages, so generations use immutable logical roots.
 All local writers must cooperate with SQLite locking. Never copy a live file
 or distribute a hot journal. Use the snapshot operation. No network filesystem
-locking claim. Logical identities are deterministic for identical ordered input
-and package ID; SQLite page layout is not canonical.
+locking claim. Logical identities are deterministic for identical ordered input,
+resource tree layout and package ID; SQLite page layout is not canonical.
+
+## Per-resource layouts in the Python writer
+
+One generation can combine a sequential resource and a frequently edited one:
+
+```python
+with pack.workspace(expected=pack.head) as writer:
+    writer.put('video', video_stream)  # layout='stream' by default
+    writer.put('index', index_bytes, layout='paged')
+```
+
+`stream` keeps the original 64 KiB leaves. `paged` groups up to sixteen
+4 KiB leaves under each 64 KiB region. The extra branches increase lookup
+work during scans but let a small patch share untouched pages with older
+generations. A patch or clone preserves the existing tree. A replacement
+selects its layout again; the same bytes in a different tree can produce a
+different revision. Empty resources share the standard empty leaf.
+
+These are v1 tree shapes. Readers follow child lengths without a new format
+flag. Paged writes require plain data and reject codecs, framed resources
+and reflink import. The layout controls logical block boundaries only;
+physical storage costs also depend on deduplication, alignment and journaling.
 
 ## Wire contract
 
