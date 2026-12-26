@@ -632,6 +632,34 @@ therefore return `incomplete` without rows even if the summed costs fit.
 `infeasible` retains exclusion reasons. Invalid evidence raises. No result
 authorizes execution or establishes that the declared pieces are available.
 
+### Compare cache settings with verified protection costs
+
+`ozma_sdk.ozmapack_verified_cache.compare_verified_cache` takes a source
+and keyword arguments `contexts`, `selections` and `previews` in matching
+order. Supply one `TrustedSelection` and one tuple of live `Preview` values
+per cache context. Use 1–128 distinct contexts and the same 1–32 ordered
+layout alternatives in each, up to 512 combinations. Only cache identity
+and warm traffic and peak measurements may vary. Share the same trusted
+baseline tuple across selections. For each layout reuse the same open
+preview handle and union entries tuple, with matching history and policy
+evidence. Supply `baseline` and `scope` independently as in `compare_verified`.
+
+Independently authorize access before opening catalogs. For each cell,
+`confirm(context, trusted_option, preview)` must return literal `True` for
+the exact binding and current grants before evaluation and again before
+returning complete or infeasible results, including excluded rows. Keep the
+grants valid throughout. The callback cannot establish measurement provenance
+on its own. No result authorizes a write or cache activation.
+
+Use the same `ceilings`, `max_staging`, `max_final` and work arguments as
+`compare_verified`. The four estimation budgets use the `compare_batches`
+caps and split equally across three passes. The position budget also covers
+the cache pass and retained positions for each additional context. The
+remaining inventory and plan limits apply to the common protection check.
+Incomplete comparisons withhold all rows. Complete comparisons preserve
+every exclusion and report the eight-axis `frontier` and equal-cost `ties`.
+No history or grant is reused across calls.
+
 ### Estimate an aligned snapshot prefix
 
 For an independently authorized, trusted local aligned source on an idle,
