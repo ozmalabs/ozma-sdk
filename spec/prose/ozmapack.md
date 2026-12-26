@@ -476,6 +476,47 @@ unchanged, `catalog_start` is `None`; a changed binding with all blocks
 reused still has a catalog boundary. No writes, allocation estimate, catalog
 length, publication guarantee or space reservation are provided.
 
+### Commit an explicitly authorized batch
+
+For a trusted idle writable local handle, use a current head and exact
+ordered `(Pin, layout)` pairs. Supply an independent authorization callback
+and the four mandatory `estimate_batch_relayout` budgets:
+
+```python
+from ozma_sdk.ozmapack_checked_batch import checked_batch_relayout
+
+result = checked_batch_relayout(pack, package_id, requests,
+    expected_head=trusted_head, authorize=approve_selection,
+    max_bytes=8388608, max_blocks=4096, max_operations=32768,
+    max_new_bytes=1048576, evidence={'operation': 'relayout'})
+```
+
+`approve_selection(package_id, head, ordered_requests)` must return literal
+`True` for the exact tuple before preflight and again before a changed batch
+enters its workspace. Use a trusted side-effect-free callback and keep the
+grant valid through the operation. The helper obtains a fresh estimate and
+never accepts advice or an earlier report. It rechecks the catalog and every
+binding under the write lock before staging changed items in request order.
+Staged revisions must match the estimated roots, dimensions and source metadata.
+
+`result.pins` follows request order at `result.head`, including unchanged
+bindings. All unchanged returns `committed=False` without a workspace or
+generation. A changed target reusing every block still commits. Pre-commit
+errors abort the entire workspace. Aligned volumes can retain unreachable
+bytes after rollback; publication errors after SQLite commit follow the
+ordinary volume recovery rules. Reopen and reassess before any later action.
+No retry, provider access, cache use or external write is attempted. Keep
+exclusive use of the handle. Estimation budgets cover preflight, not the
+additional writer pass or physical allocation.
+
+The transaction covers the local catalog only. After an interruption,
+reopen the package and identify the visible generation before checking
+external protection. A zero-byte re-estimate and successful reads can
+coexist with a missing replica or parity piece. Scrub the complete retained
+selection against its intended plans and require `all_matched` to confirm
+the pieces at inspection time. A rollback leaves external staging separate;
+it gives no permission to discard those pieces.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:

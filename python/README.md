@@ -130,12 +130,26 @@ with TemporaryDirectory() as tmp, Package.create(Path(tmp) / 'demo', package_id=
         max_entries=128, max_locations=128, max_piece_bytes=200000)
     assert history.shared.piece_bytes == 3  # one copy of the shared tail
     assert history.authority == advice.authority == 'none'
+
+    # Keep the original copies and add a second copy of the shared tail.
+    from ozma_sdk.ozmapack_history_plan_delta import history_plan_delta
+
+    prior = [(k, p) for k, p in plans if 0 in tree.blocks[k].references]
+    proposed = [(k, LeafPlan(p.length, p.copies + ('tail-backup',))
+                 if len(tree.blocks[k].references) == 2 else p) for k, p in plans]
+    delta = history_plan_delta(pack, 'demo', baseline_pins=[old], current_pins=[new],
+        baseline_entries=prior, union_entries=proposed, scope='demo', max_blocks=128,
+        max_edges=128, max_memberships=128, max_entries=128, max_locations=128,
+        max_piece_bytes=200000, max_staged_bytes=4099)
+    assert delta.shared.staged_bytes == 3
+    assert delta.total.staged_bytes == 4099  # one distinct page plus the backup
 ```
 
 Ties and missing evidence select no layout. Supply every retained role and
 one complete plan per digest. Extra protection on a shared leaf belongs to
 `shared`, so `added_only` alone cannot measure the change in planned bytes.
-Compare the union with the independently validated baseline to find the net change.
+Use the actual baseline plans in production. The staging budget counts fresh
+pieces before subtracting removals. A proposed removal does not authorize deletion.
 
 ## Repository context and inference
 
