@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - 'tools/check_office_browser.py'
+      - 'examples/delivery/office.json'
+      - 'conformance/suites/python/test_layout_preference.py'
+      - 'conformance/suites/python/test_linked_reading_denial.py'
+      - 'conformance/suites/python/test_writer_interrupted.py'
       - 'rust/crates/ozma-projections/**'
       - 'rust/crates/ozma-authority/**'
       - 'rust/crates/ozma-delta/**'
@@ -134,6 +138,10 @@ on:
   pull_request:
     paths:
       - 'tools/check_office_browser.py'
+      - 'examples/delivery/office.json'
+      - 'conformance/suites/python/test_layout_preference.py'
+      - 'conformance/suites/python/test_linked_reading_denial.py'
+      - 'conformance/suites/python/test_writer_interrupted.py'
       - 'rust/crates/ozma-projections/**'
       - 'rust/crates/ozma-authority/**'
       - 'rust/crates/ozma-delta/**'
@@ -310,6 +318,11 @@ jobs:
           python -m pip install 'playwright>=1.51,<2'
           python -m playwright install --with-deps chromium
           export OZMA_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          test -x "$OZMA_CHROMIUM"
+          python -m pytest -q \
+            conformance/suites/python/test_layout_preference.py \
+            conformance/suites/python/test_linked_reading_denial.py \
+            conformance/suites/python/test_writer_interrupted.py
           node tools/check_review.cjs
           node tools/check_temporal.cjs
           python -m pytest -q conformance/suites/python/test_temporal.py
