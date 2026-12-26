@@ -1,5 +1,18 @@
 # OZMARO01: native immutable OzmaPack projection (experimental)
 
+## Bounding logical export work
+
+The Python exporter accepts an optional inclusive limit, for example
+`export(pack, path, expected=pack.head, max_logical_bytes=1 << 30)` for
+1 GiB. It counts each distinct referenced revision once across history,
+including retired resources. Different revisions sharing a root each count
+their full logical length. Shrinking a sparse file does not remove its
+earlier revisions from this calculation.
+
+An over-budget export raises `ValueError` before payload reads, staging or
+publication. The default (`None`) imposes no limit. This option does not
+bound metadata, scratch space or the physical size of the resulting image.
+
 ## Design review
 
 * [EROFS](https://docs.kernel.org/filesystems/erofs.html) is the closest

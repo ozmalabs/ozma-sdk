@@ -69,8 +69,14 @@ def export(
     alignment=4096,
     publish=None,
     base=None,
+    max_logical_bytes=None,
 ):
-    """Build from a verified compact/aligned package. Scratch indexes stay on the host."""
+    """Build from a verified compact/aligned package. Scratch indexes stay on the host.
+
+    Optional nonnegative max_logical_bytes counts each referenced revision's
+    payload once across history, before compression or sharing. It does not
+    bound metadata, scratch space or the physical size of the image.
+    """
     import sqlite3
     from contextlib import closing
     from .ozmapack import Resource
@@ -88,6 +94,23 @@ def export(
     matched = set()
     reused = 0
     reused_pages = 0
+    if max_logical_bytes is not None:
+        if type(max_logical_bytes) is not int or max_logical_bytes < 0:
+            raise ValueError("max_logical_bytes must be a nonnegative integer")
+        # Match the M-record deduplication below. Shared roots still incur
+        # one full read per distinct revision. Avoid SQLite SUM overflow.
+        remaining = max_logical_bytes
+        for (size,) in pack.db.execute(
+            """SELECT r.size FROM (
+                   SELECT DISTINCT revision FROM changes
+                   WHERE seq<=? AND revision IS NOT NULL
+               ) AS c LEFT JOIN revisions AS r ON r.hash=c.revision""",
+            (pack._seq(expected),),
+        ):
+            check(type(size) is int and size >= 0)
+            if size > remaining:
+                raise ValueError("OzmaPack logical byte budget exceeded")
+            remaining -= size
     pack.verify(expected=expected)
     path = Path(path)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
