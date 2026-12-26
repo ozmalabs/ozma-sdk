@@ -32,6 +32,30 @@ class Readback(unittest.TestCase):
     def check(self, a, b, **kw):
         return check_snapshot_readback(a,b,**(self.args | kw))
 
+    def test_edited_copy_requires_a_new_snapshot_even_at_matching_head(self):
+        from ozma_sdk.ozmapack_snapshot_estimate import estimate_aligned_snapshot
+
+        fresh = self.dst.parent/'fresh'
+        with Package.open(self.src) as a, Package.open(self.dst) as b:
+            self.check(a,b)
+            self.assertEqual(a.verify(expected=self.head),b.verify(expected=self.head))
+        with Package.open(self.dst,writable=True) as p:
+            with p.workspace(expected=self.head) as w:
+                w.patch('two',0,b'new',expected=p.resolve('two').revision)
+            head = p.head
+        with Package.open(self.dst) as edited:
+            estimate = estimate_aligned_snapshot(edited,'test',expected_head=head,alignment=4096,
+                                                 max_bytes=2**20,max_blocks=256,max_catalog_start=2**22)
+            self.assertEqual(estimate.source_serial,1)
+            edited.snapshot(fresh)
+            with Package.open(fresh) as copy:
+                self.assertEqual(copy.verify(expected=head),edited.verify(expected=head))
+                self.assertEqual(copy.resolve('two',at=self.head).read(0,3),b'xyz')
+                self.assertEqual(copy.resolve('two').read(0,3),b'new')
+                self.assertEqual(self.check(edited,copy,expected_head=head,max_length=2**22).estimate,estimate)
+                with self.assertRaisesRegex(ValueError,'fresh snapshot'):
+                    self.check(copy,edited,expected_head=head,max_length=2**22)
+
     def test_history_exact_limits_and_no_mutation(self):
         def hashes():
             return [sha256(path.read_bytes()).digest() for path in (self.src,self.dst)]

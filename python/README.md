@@ -347,6 +347,60 @@ Stop on mismatches or incomplete evidence. A complete comparison grants no
 permission to write or delete pieces and does not prove their availability.
 
 
+### Estimate, export and check a fresh aligned snapshot
+
+Use stable files under exclusive control. This synthetic example assumes
+read access and models a separate export grant. In production, obtain the
+trusted head and live permissions independently. An estimate neither grants
+access nor predicts catalog length, disk allocation or scratch space.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_snapshot_estimate import estimate_aligned_snapshot
+from ozma_sdk.ozmapack_snapshot_readback import check_snapshot_readback
+
+with TemporaryDirectory() as tmp:
+    src, dst = Path(tmp) / 'source', Path(tmp) / 'fresh'
+    with Package.create(src, package_id='demo', alignment=4096) as pack:
+        with pack.workspace(expected=pack.head) as w:
+            w.put('note', b'old')
+        prior = pack.head
+        with pack.workspace(expected=prior) as w:
+            w.put('note', b'new')
+        head = pack.head
+
+    limits = dict(expected_head=head, alignment=65536, max_blocks=16, max_bytes=4096)
+    grant = ('demo', head, src, dst, 65536)  # fixture only
+    with Package.open(src) as source:
+        source.verify(expected=head)
+        prefix = estimate_aligned_snapshot(source, 'demo', **limits, max_catalog_start=2**20)
+        if (source.id, source.head, src, dst, limits['alignment']) != grant:
+            raise PermissionError('export denied')
+        source.snapshot(dst, alignment=limits['alignment'])
+
+    with Package.open(src) as source, Package.open(dst) as copy:
+        source.verify(expected=head)
+        checked = check_snapshot_readback(source, copy, 'demo', **limits, max_length=2**20)
+        copy.verify(expected=head)
+        assert checked.estimate == prefix
+        assert checked.committed_end == checked.file_length == dst.stat().st_size
+        assert prefix.catalog_start + checked.catalog_bytes == checked.file_length
+        offsets = {b.digest: b.start for b in checked.estimate.placements}
+        for point, data in ((prior, b'old'), (head, b'new')):
+            note = copy.resolve('note', at=point)
+            assert note.read(0, 3) == data
+            for logical, physical, length, digest in note.extents():
+                assert physical == offsets[digest]  # use the copy's extent map
+```
+
+Readback requires a fresh serial-zero destination with no trailing bytes.
+`max_length` includes the actual catalog. Reopen and refresh offsets after
+repacking; matching content does not imply matching file offsets. Readback
+does not authorize activation or removal of either file.
+
+
 ## Repository context and inference
 
 - [`repository_context`](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/profiles/repository-context.md): packaged
