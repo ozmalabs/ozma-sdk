@@ -21,13 +21,16 @@ def test_writer_interrupted_recovery():
     app = {**source, **records(source)}
     plan = dict(app=app, principal="fixture", revision=app["application"]["revision"],
                 apps=[source], pin="a" * 64)
-    value = json.dumps({"files": [
-        {"name": name, "data": {"runs": [{"text": "Local " + name}]}}
-        for name in ("Alpha", "Beta")
-    ]}, separators=(",", ":"))
     with pw.sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=os.environ["OZMA_CHROMIUM"])
-        for scenario in ("pending", "denied", "busy", "unguarded", "conflict"):
+        cases = [(scenario, ("Alpha", "Beta"))
+                 for scenario in ("pending", "denied", "busy", "unguarded", "conflict")]
+        cases.append(("conflict", ("Budget draft", "Budget  draft")))
+        for scenario, names in cases:
+            value = json.dumps({"files": [
+                {"name": name, "data": {"runs": [{"text": text}]}}
+                for name, text in zip(names, ("Local Alpha", "Local Beta"))
+            ]}, separators=(",", ":"))
             page = browser.new_page(viewport={"width": 320, "height": 680})
             page.set_default_timeout(3000)
             trace, errors = [], []
@@ -65,7 +68,7 @@ def test_writer_interrupted_recovery():
             }''', [plan, value, scenario])
             page.add_script_tag(path=ASSETS / "suite.js")
             pw.expect(page.locator(".oz-paper")).to_have_text("Local Alpha")
-            page.get_by_label("Switch document").select_option(label="Beta")
+            page.get_by_label("Switch document").select_option(index=1)
             status = page.locator(".oz-office-status")
             recovery = page.get_by_role("button", name="Download unsaved documents")
             discard = page.get_by_role("button", name="Discard all changes…")
@@ -93,7 +96,16 @@ def test_writer_interrupted_recovery():
             assert (("GET", "/state/writer") in trace) == (scenario not in ("busy", "pending"))
             if scenario == "conflict":
                 discard.click()
-                recovery = page.get_by_role("dialog").get_by_text("Download unsaved documents")
+                dialog = page.get_by_role("dialog", name="Discard all unsaved changes?")
+                cancel = dialog.get_by_role("button", name="Cancel")
+                pw.expect(cancel).to_be_focused()
+                pw.expect(dialog).to_contain_text(f"entire {app['title']} collection (2 documents)")
+                pw.expect(dialog).to_contain_text("The device copy will keep the server version.")
+                # Text matchers normalize whitespace; compare the rendered names literally.
+                assert dialog.locator("li").all_inner_texts() == list(names)
+                assert dialog.locator('li[aria-current="true"]').inner_text() == names[1]
+                assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+                recovery = dialog.get_by_text("Download unsaved documents")
             page.evaluate('''() => {
                 window.createURL = URL.createObjectURL;
                 URL.createObjectURL = () => { throw new Error('fixture'); };
@@ -111,7 +123,9 @@ def test_writer_interrupted_recovery():
             pw.expect(error).to_have_count(0)
             pw.expect(page.get_by_text("Check writer-recovery.json (2 documents)")).to_be_visible()
             if scenario == "conflict":
-                page.get_by_role("dialog").get_by_text("Cancel").click()
+                cancel.click()
+                pw.expect(discard).to_be_focused()
+                assert page.get_by_label("Switch document").evaluate("el => el.selectedIndex") == 1
             else:
                 pw.expect(warning).to_contain_text(reason)
                 pw.expect(status).to_have_text("Save unconfirmed")
