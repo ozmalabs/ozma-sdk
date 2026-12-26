@@ -98,6 +98,34 @@ If a readable mixed-width tree matches neither layout, a caller can choose
 an explicit target and byte limit for `relayout` below. Check the new pin
 before further edits. Conversion leaves the historical tree unchanged.
 
+### Append with a fresh layout check
+
+For a single edit on an idle writable local handle, use the independently
+trusted package ID and current `Pin` from the example above:
+
+```python
+from ozma_sdk.ozmapack_layout import checked_append
+
+updated = checked_append(pack, package_id, pin, b'next', layout='paged',
+                         evidence={'operation': 'extend'})
+```
+
+The helper runs `check_layout` anew with the same `max_nodes` and `max_edges`
+options, then owns one workspace and returns the new `Pin` after successful
+publication. Pass `stream` or `paged` explicitly. Either can start an empty
+binding. The append accepts 1 byte through 8 MiB of immutable bytes; check
+limits apply to the input tree. A mismatched shape or exceeded traversal
+limit fails before workspace entry. No earlier layout report is accepted.
+
+The trusted pin selects both resource and representation. The workspace
+checks its generation under the write lock and `append` checks the revision
+again. A concurrent commit can invalidate preflight even if the resource
+itself did not change. Reopen stale handles and reassess the desired pin.
+Use the handle exclusively. Calling inside another workspace is rejected;
+the helper cannot join a larger atomic batch. Ordinary `writer.append`
+retains its existing right-edge behavior. Geometry alone does not verify
+retained bytes, establish writer provenance or grant permission to edit.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:

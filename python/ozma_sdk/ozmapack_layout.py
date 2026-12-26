@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Optional branch-only inspection of one committed plain OzmaPack binding."""
+"""Optional branch inspection and checked append for plain OzmaPack bindings."""
 
 from dataclasses import dataclass
 
@@ -83,3 +83,31 @@ def check_layout(pack, expected_package, pin, *, max_nodes=8192, max_edges=65536
 
     visit(r.root, r.size, r.height)
     return LayoutCheck(pack.id, pin, r.root, r.size, r.height, tuple(candidates), len(seen), branches, edges)
+
+
+def checked_append(pack, expected_package, pin, data, *, layout, evidence=None,
+                   max_nodes=8192, max_edges=65536):
+    """Check the committed shape afresh, append in one owned batch, and return its new Pin.
+
+    Requires a trusted local package and exclusive use of this handle. This is
+    a geometry check, not verification of retained payloads or authorization.
+    """
+    _require(pack.writable and not pack.db.in_transaction and getattr(pack, '_batch', None) is None,
+             'idle writable package required')
+    _require(type(expected_package) is str and pack.id == expected_package, 'wrong package')
+    _require(type(pin) is Pin, 'invalid pin')
+    _digest(pin.generation)
+    _require(pack.head == pin.generation, 'stale generation')
+    _require(type(layout) is str and layout in ('stream', 'paged'), 'unknown OzmaPack layout')
+    _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid append')
+    checked = check_layout(pack, expected_package, pin, max_nodes=max_nodes, max_edges=max_edges)
+    _require(layout in checked.compatible, 'tree does not match append layout')
+    _require(checked.logical_bytes + len(data) < 2**63, 'invalid append')
+
+    # The workspace checks the generation under its write lock. Append resolves
+    # the same binding and checks its revision again before storing any blocks.
+    with pack.workspace(expected=pin.generation, evidence=evidence) as writer:
+        _require(pack.id == expected_package, 'wrong package')
+        revision = writer.append(pin.resource, data, rep=pin.representation,
+                                 expected=pin.revision, layout=layout)
+    return Pin(writer.generation, pin.resource, pin.representation, revision)
