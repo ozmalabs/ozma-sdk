@@ -77,8 +77,7 @@ def _summarize(indexes, requests, scopes):
                 incompatible_durable_restrictions=disjoint)
 
 
-def project(pack, expected_package, requests, *, scopes):
-    """Report only the supplied requests. Never use this view to authorize a change."""
+def _selection(pack, expected_package, requests, scopes):
     if type(expected_package) is not str or pack.id != expected_package:
         raise ValueError('wrong package')
     _names(scopes)
@@ -94,7 +93,11 @@ def project(pack, expected_package, requests, *, scopes):
             if request.requirement.source in sources:
                 raise ValueError('ambiguous declaration ID')
             sources.add(request.requirement.source)
-    inv = dependencies(pack, [r.pin for r in requests])
+    return requests, dependencies(pack, [r.pin for r in requests])
+
+def project(pack, expected_package, requests, *, scopes):
+    """Report only the supplied requests. Never use this view to authorize a change."""
+    requests, inv = _selection(pack, expected_package, requests, scopes)
     pins = [dict(index=i, root=inv.roots[i], blocks=[], **asdict(r)) for i, r in enumerate(requests)]
     blocks = {}
     for digest, block in inv.blocks.items():

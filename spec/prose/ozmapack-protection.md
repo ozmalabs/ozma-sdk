@@ -37,6 +37,53 @@ leaf. `all_selected_allow` describes the selection only. The report grants
 no authority to cache, delete, move or reduce protection. Never use it as an
 authorization callback. Retirement does not supersede retained declarations.
 
+### Compare named losses for one pinned block
+
+Use the same authorized selection as `project`. Select a request by its
+zero-based index and a child path within its tree. For example, with two
+durable copies on separate domains X and Y, loss of either alone can be
+supported while the simultaneous loss of both is unproven:
+
+```python
+from ozma_sdk.ozmapack_protection import assess_scenarios
+from ozma_sdk.ozmapack_requirements import Request, Requirement
+
+requests = [Request(pin, Requirement('retention/v1', (('X',), ('X', 'Y')), ()))]
+result = assess_scenarios(pack, package_id, requests, scopes=('ram',),
+                          index=0, path=(0,), now=now, losses=1,
+                          bindings=bindings, observations=observations)
+counts = result['count_assessment']
+for clause in result['named']:
+    sources = [result['requests'][i].requirement.source for i in clause['requested_by']]
+    print(sources, clause['simultaneous_losses'], clause['unknown_domains'], clause['survival'])
+```
+
+`count_assessment` is the unchanged `assess` report, including the exact
+block, time, eligible evidence, cache observations and exclusions. `losses`
+controls only its count-based check. Each `named` row evaluates one complete
+set of simultaneous losses against the same eligible durable rows, even if
+the set exceeds `losses`. Domain labels are exact. A label absent from the
+eligible durable domain set stays in `unknown_domains` and makes the clause
+`unproven`. It may be missing, stale, cache-only or outside this selection.
+Never substitute the size of a clause for its labels. No named result
+establishes coverage of other combinations.
+
+`selected` includes all request indexes for the exact generation, resource,
+representation and revision. `declarations` summarizes these requests;
+the same clause in different orders is reported once with all its sources.
+`survival_unspecified` in that summary preserves missing guidance. An empty
+`named` tuple makes no claim. `other_references` lists supplied references
+to the same digest at other pins; their clauses are **not assessed** here.
+`shared_declarations` retains the full selected digest summary, including
+cache disagreements and jurisdiction conflicts. Assess other pins separately
+with their own observations. No cache or jurisdiction compliance, authority,
+complete inventory of owners or aggregate policy verdict follows.
+
+The dependency inventory and evidence checks apply before reporting. The
+selection is limited to 128 requests with up to 16 clauses of 16 labels each,
+so at most 2048 distinct named sets are checked. The count check keeps its
+own scenario cap. Invalid evidence or exceeded limits abort the whole call.
+
 ### Assessing observations
 
 ```python

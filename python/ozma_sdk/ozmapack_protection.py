@@ -204,3 +204,40 @@ def assess(pack, key, *, at, expected, bindings, observations, now, losses, path
                 cache=tuple(cache), excluded=tuple(excluded), checked=checked, first_gap=gap,
                 recovery='supported' if gap != () else 'unproven',
                 survival='supported' if gap is None else 'unproven')
+
+
+def assess_scenarios(pack, expected_package, requests, *, scopes, index, bindings, observations,
+                     now, losses, path=()):
+    """Compare named simultaneous losses for one selected pin and child path.
+
+    All indexes refer to the supplied selection. A shared digest does not
+    transfer evidence. No aggregate policy or coverage decision is made.
+    """
+    from .ozmapack_requirements import _selection, _summarize
+
+    requests, inventory = _selection(pack, expected_package, requests, scopes)
+    _require(type(index) is int and 0 <= index < len(requests), 'invalid request index')
+    pin = requests[index].pin
+    counts = assess(pack, pin.resource, at=pin.generation, expected=pin.revision, rep=pin.representation,
+                    path=path, bindings=bindings, observations=observations, now=now, losses=losses)
+    block = counts['block']
+    dependency = inventory.blocks.get(block.digest)
+    _require(dependency is not None and index in dependency.references
+             and (dependency.height, dependency.logical_bytes) == (block.height, block.logical_size),
+             'inconsistent block dependency')
+    selected = tuple(i for i in dependency.references if requests[i].pin == pin)
+    other = tuple(i for i in dependency.references if requests[i].pin != pin)
+    declarations = _summarize(selected, requests, scopes)
+    domains = set(counts['domains'])
+    named = []
+    for clause in declarations['survival']:
+        failed = clause['simultaneous_losses']
+        unknown = tuple(d for d in failed if d not in domains)
+        supported = not unknown and _recover(counts['durable'], frozenset(failed))
+        named.append(dict(**clause, unknown_domains=unknown,
+                          survival='supported' if supported else 'unproven'))
+    return dict(package_id=inventory.package_id, index=index, path=path, requests=requests,
+                selected=selected, other_references=other, cache_scopes=scopes,
+                declarations=declarations, shared_declarations=_summarize(dependency.references, requests, scopes),
+                named=tuple(named), count_assessment=counts,
+                coverage='supplied requests, selected pin and block only', authority='none')
