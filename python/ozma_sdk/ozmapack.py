@@ -945,36 +945,15 @@ class Package:
             self.db.rollback()
 
 
-class Workspace:
-    def __init__(self, pack, head, evidence):
-        self.pack = pack
-        self.base = head
-        self.seq = pack._seq(head) + 1
-        self.text = _json(evidence)
-        _object(self.text)
-        self.pending = {}
-        self.generation = None
+def _block_record(data, children):
+    if children is None:
+        return _leaf(data), len(data), data
+    data = _json(['branch', children]).encode()
+    return hashlib.sha256(data).hexdigest(), sum(x[1] for x in children), data
 
-    def _store(self, data, children=None, physical=None):
-        if children is None:
-            key = _leaf(data)
-            n = len(data)
-        else:
-            data = _json(['branch', children]).encode()
-            key = hashlib.sha256(data).hexdigest()
-            n = sum(x[1] for x in children)
-        old = self.pack.db.execute('SELECT data FROM blocks WHERE hash=?', (key,)).fetchone()
-        volume = self.pack.volume
-        if old:
-            _require((volume.read(old[0]) if volume else old[0]) == data, 'corrupt existing block')
-        else:
-            from .ozmapack_disk import SPAN
 
-            stored = (
-                SPAN.pack(physical, n) if physical is not None else volume.write(data) if volume else data
-            )
-            self.pack.db.execute('INSERT INTO blocks VALUES(?,?)', (key, stored))
-        return key, n
+class _TreeBuilder:
+    """Canonical packing shared by the writer and read-only cost sink."""
 
     def _page_group(self, data, unit=PAGE):
         # Keep a uniform extra level even for the last, short region. Branch
@@ -1028,6 +1007,31 @@ class Workspace:
             if h == len(levels) - 1 and len(level) == 1:
                 return self._finish_tree(level[0], h, layout)
             add(h + 1, self._store(None, level))
+
+class Workspace(_TreeBuilder):
+    def __init__(self, pack, head, evidence):
+        self.pack = pack
+        self.base = head
+        self.seq = pack._seq(head) + 1
+        self.text = _json(evidence)
+        _object(self.text)
+        self.pending = {}
+        self.generation = None
+
+    def _store(self, data, children=None, physical=None):
+        key, n, data = _block_record(data, children)
+        old = self.pack.db.execute('SELECT data FROM blocks WHERE hash=?', (key,)).fetchone()
+        volume = self.pack.volume
+        if old:
+            _require((volume.read(old[0]) if volume else old[0]) == data, 'corrupt existing block')
+        else:
+            from .ozmapack_disk import SPAN
+
+            stored = (
+                SPAN.pack(physical, n) if physical is not None else volume.write(data) if volume else data
+            )
+            self.pack.db.execute('INSERT INTO blocks VALUES(?,?)', (key, stored))
+        return key, n
 
     def _active(self):
         _require(

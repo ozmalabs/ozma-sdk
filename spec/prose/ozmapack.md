@@ -243,6 +243,34 @@ success. This is read-only evidence at observation time for supplied leaf
 plans only. It grants no repair authority. `scrub_plans` keeps its original
 inventory limits.
 
+### Estimate additional retained block bytes
+
+On a stable trusted local catalog, supply an explicit committed plain-byte
+pin and one target layout. The estimate reads the complete source and uses
+the writer's canonical packing without opening a workspace or storing blocks.
+
+```python
+from ozma_sdk.ozmapack_relayout_estimate import estimate_relayout
+
+cost = estimate_relayout(pack, package_id, pin, layout='grouped',
+                         max_bytes=8388608, max_blocks=4096, max_operations=32768)
+```
+
+`output_bytes` sums each distinct target leaf and serialized branch once.
+`new_bytes` counts only digests absent from the local store at `catalog_head`,
+including reuse from other bindings and history. For a historical source the
+reuse set is still today's open catalog. `unchanged` compares tree identity
+with the source: a different tree may also cost zero new bytes. Empty inputs
+are refused. The estimate excludes metadata, physical alignment, journals,
+catalog publication and time. It gives no write authority or reservation.
+
+All limits are required nonnegative integers: at most 128 MiB logical input,
+32768 distinct output blocks and 262144 operations. Each source block fetch,
+output emission (including repeats) and distinct target lookup costs one
+operation. Exhaustion raises without a partial report. Keep the handle idle
+and exclusive. Reassess on catalog changes and use current generation and
+revision preconditions for any later explicit conversion.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
