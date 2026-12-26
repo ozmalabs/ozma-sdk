@@ -101,9 +101,9 @@
       ...(watch ? { watch: "1" } : {}),
     });
     let timer, active, cursor;
-    function clearReadings() {
+    function clearReadings(denied = false) {
       cursor = null;
-      draw([]);
+      draw([], denied);
     }
     function pause() {
       clearTimeout(timer);
@@ -153,7 +153,7 @@
       } catch (e) {
         if (active !== controller) return;
         resume = false;
-        clearReadings();
+        clearReadings(e.status === 403);
         if ([401, 403, 404].includes(e.status)) stop();
       } finally {
         clearTimeout(deadline);
@@ -281,15 +281,20 @@
       ) {
         const strip = el("dl", "oz-readings");
         strip.setAttribute("aria-label", "Linked values");
+        const access = el("div");
+        access.setAttribute("role", "status");
         const deadlines = [];
         function cancelExpiry() {
           for (const timer of deadlines) clearTimeout(timer);
           deadlines.length = 0;
         }
-        const draw = (readings) => {
+        const draw = (readings, denied = false) => {
           cancelExpiry();
           strip.replaceChildren();
           strip.hidden = !readings.length;
+          // An omitted source or unavailable value says nothing about access.
+          access.className = denied ? "oz-notice error" : "";
+          access.textContent = denied ? "Access to linked values was denied." : "";
           for (const reading of readings) {
             const pair = el("div");
             const value = el("dd", "", displayReading(reading));
@@ -379,7 +384,7 @@
           state.stopReadings = () => { stop(); cancelExpiry(); };
           delete state.plan.readings;
         }
-        main.append(strip);
+        main.append(strip, access);
       }
     }
     const content = el("section", "oz-content");
