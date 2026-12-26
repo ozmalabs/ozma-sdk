@@ -551,6 +551,30 @@ Invalid evidence raises. Missing costs or exhausted evaluation budgets yield
 row qualifies. No candidate generation, weighting, authorization or write
 is performed.
 
+### Check the history of a local workload preview
+
+`ozma_sdk.ozmapack_preview_identity.verify_preview` checks a trusted
+`PreviewManifest(context, layouts, tip, pins, roots, policy_ids)` against two
+idle read-only compact local packages. The source must have exactly one
+baseline generation after genesis. The preview must contain that baseline,
+the ordered batch conversion and every subsequent edit generation. Only
+plain byte resources are supported. Supply all bindings in context order for
+each group, including unchanged bindings. For an entirely unchanged batch,
+repeat the baseline group for the conversion without creating a generation.
+Keep each position's root and policy digest even when its pin repeats.
+
+Pass the source, preview and manifest positionally. Supply `context`, the
+expected `batch` estimate, and `policy` (an independently obtained ordered
+tuple of `(Pin, policy_digest)` pairs) by keyword. Set `max_positions` (at
+most 128), the four batch estimation limits and the dependency inventory
+limits `max_inventory_blocks`, `max_edges` and `max_memberships` explicitly.
+The verifier recomputes the estimate and checks the generation chain,
+conversion revisions and reachable dependency inventory. Success returns
+`None`; stop on failure. The caller must establish the trusted scope and
+policy provenance separately. Structural agreement cannot authenticate
+performance measurements, reveal omitted external obligations or grant
+permission to convert, publish or retire data.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
