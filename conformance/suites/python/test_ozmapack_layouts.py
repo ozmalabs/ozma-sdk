@@ -32,6 +32,23 @@ class ShortReads(io.BytesIO):
 
 
 class Layouts(unittest.TestCase):
+    def test_empty_ranges_do_not_load_blocks(self):
+        from unittest.mock import patch
+
+        with MemoryPack() as pack:
+            with pack.workspace(expected=pack.head) as w:
+                w.put('stream', bytes(32768))
+                w.put('paged', bytes(CHUNK + 1), layout='paged')
+                w.put('empty', b'')
+            with patch.object(pack, '_block', side_effect=AssertionError('unexpected block fetch')):
+                for key in ('stream', 'paged', 'empty'):
+                    item = pack.resolve(key)
+                    for offset, length in [(0, 0), (item.size, 1), (item.size + 1, 4096)]:
+                        self.assertEqual(item.read(offset, length), b'')
+                    for offset, length in [(-1, 0), (item.size, -1), (item.size, 8 * 1024**2 + 1)]:
+                        with self.assertRaises(ValueError):
+                            item.read(offset, length)
+
     def test_mixed_snapshot_and_reopen(self):
         data = random.Random(39).randbytes(CHUNK * 2 + 7)
         with TemporaryDirectory() as directory:

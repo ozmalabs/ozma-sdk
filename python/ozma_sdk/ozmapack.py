@@ -115,6 +115,8 @@ class Resource:
             'invalid aperture',
         )
         length = min(length, max(0, self.size - offset))
+        if not length:
+            return b''
         data = b''.join(self._parts(self.root, self.size, self.height, offset, length))
         _require(len(data) == length, 'incomplete range')
         return data
