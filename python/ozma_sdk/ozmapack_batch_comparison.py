@@ -94,6 +94,15 @@ def _dominates(a, b):
     return a != b and all(getattr(a, k) <= getattr(b, k) for k in _AXES)
 
 
+def _traffic(c, capacity):
+    _require(0 < c.cold_calls <= c.cold_bytes <= CHUNK*c.cold_calls
+             and c.warm_calls <= c.cold_calls and c.warm_calls <= c.warm_bytes <= CHUNK*c.warm_calls
+             and c.cold_calls-c.warm_calls <= c.cold_bytes-c.warm_bytes
+             <= min(CHUNK, c.peak)*(c.cold_calls-c.warm_calls)
+             and c.peak <= min(capacity, c.cold_bytes),
+             'inconsistent measured traffic')
+
+
 def compare_batches(pack, context, *, alternatives, measurements, ceilings,
                     max_bytes, max_blocks, max_operations, max_new_bytes):
     """Minimize all six measured axes on one explicit local selection.
@@ -133,12 +142,7 @@ def compare_batches(pack, context, *, alternatives, measurements, ceilings,
             _require(type(c) is Costs, 'invalid costs')
             for axis in _AXES:
                 _count(getattr(c, axis))
-            _require(0 < c.cold_calls <= c.cold_bytes <= CHUNK*c.cold_calls
-                     and c.warm_calls <= c.cold_calls and c.warm_calls <= c.warm_bytes <= CHUNK*c.warm_calls
-                     and c.cold_calls-c.warm_calls <= c.cold_bytes-c.warm_bytes
-                     <= min(CHUNK, c.peak)*(c.cold_calls-c.warm_calls)
-                     and c.peak <= min(context.capacity, c.cold_bytes),
-                     'inconsistent measured traffic')
+            _traffic(c, context.capacity)
 
     db, volume = pack.db, pack.volume
 

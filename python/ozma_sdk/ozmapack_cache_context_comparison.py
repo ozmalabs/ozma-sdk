@@ -4,7 +4,7 @@ from dataclasses import dataclass, fields, replace
 
 from .ozmapack import _require
 from .ozmapack_batch_comparison import (Context, Costs, Measurement, _context, _count,
-                                       _dominates, _layouts, compare_batches)
+                                       _dominates, _layouts, _traffic, compare_batches)
 from .ozmapack_layout import _digest
 
 
@@ -42,6 +42,23 @@ def compare_cache_contexts(pack, *, contexts, alternatives, trials, ceilings,
     A complete frontier may contain equal costs in different contexts. Callers
     attest to cache settings, coverage of historical grants and live checks.
     """
+    return _compare(pack, contexts, alternatives, trials, ceilings, max_bytes, max_blocks,
+                    max_operations, max_new_bytes, reuse=False)
+
+
+def compare_cache_contexts_once(pack, *, contexts, alternatives, trials, ceilings,
+                                max_bytes, max_blocks, max_operations, max_new_bytes):
+    """Compare the same complete matrix, charging each ordered layout tuple once.
+
+    Only the cache digest may vary. Estimates are fresh and local to this call;
+    all measurements are checked and every cell retains its own exclusions.
+    """
+    return _compare(pack, contexts, alternatives, trials, ceilings, max_bytes, max_blocks,
+                    max_operations, max_new_bytes, reuse=True)
+
+
+def _compare(pack, contexts, alternatives, trials, ceilings, max_bytes, max_blocks,
+             max_operations, max_new_bytes, *, reuse):
     _require(type(contexts) in (list, tuple) and 1 <= len(contexts) <= 128, 'invalid contexts')
     contexts = tuple(contexts)
     first = contexts[0]
@@ -98,6 +115,8 @@ def compare_cache_contexts(pack, *, contexts, alternatives, trials, ceilings,
             _require(type(m.costs) is Costs, 'invalid costs')
             for axis in axes:
                 _count(getattr(m.costs, axis))
+            if reuse:
+                _traffic(m.costs, c.capacity)
             fixed = m.roots, m.costs.retained, m.costs.cold_calls, m.costs.cold_bytes
             _require(invariant.setdefault(pos, fixed) == fixed, 'inconsistent roots, history or cold trace')
 
@@ -119,7 +138,7 @@ def compare_cache_contexts(pack, *, contexts, alternatives, trials, ceilings,
 
     initial = snapshot()
     rows = []
-    for c in contexts:
+    for c in (contexts[:1] if reuse else contexts):
         _require(snapshot() == initial, 'catalog changed between comparisons')
         result = compare_batches(pack, c, alternatives=choices, measurements=supplied[c.cache], ceilings=limits,
                                  max_bytes=max_bytes, max_blocks=max_blocks, max_operations=max_operations,
@@ -134,7 +153,18 @@ def compare_cache_contexts(pack, *, contexts, alternatives, trials, ceilings,
             max_operations -= batch.operations
             max_new_bytes -= batch.new_bytes
             rows.append(row)
+    if reuse:
+        # The first complete batch checked roots and retained bounds. Both are
+        # invariant per position above; only share its immutable estimates.
+        templates = tuple(rows)
+        for c in contexts[1:]:
+            _require(snapshot() == initial, 'catalog changed between comparisons')
+            for template, m in zip(templates, supplied[c.cache], strict=True):
+                excluded = tuple(k for k, cap in limits.items() if getattr(m.costs, k) > cap)
+                rows.append(replace(template, measurement=m, excluded_by=excluded))
     eligible = [row for row in rows if not row.excluded_by]
     frontier = [row for row in eligible if not any(
         _dominates(other.measurement.costs, row.measurement.costs) for other in eligible)]
+    if reuse:
+        _require(snapshot() == initial, 'catalog changed during comparison')
     return finish('complete' if eligible else 'infeasible', rows, frontier)

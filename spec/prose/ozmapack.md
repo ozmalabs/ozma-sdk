@@ -574,6 +574,13 @@ For `complete`, `rows` follows context then alternative order. `frontier`
 compares all eligible rows on the same six axes; `ties` groups frontier rows
 with identical costs. No cache is activated, selected or authorized.
 
+`compare_cache_contexts_once` takes the same arguments. It charges the four
+traversal budgets once per distinct layout tuple across all cache settings.
+Only the fresh layout estimates are shared, and only within this call.
+Every configuration still requires its own measured traffic and peak. The
+512-combination limit and all scope, capacity and evidence checks still apply.
+The original `compare_cache_contexts` repeats estimation for each context.
+
 ### Check the history of a local workload preview
 
 `ozma_sdk.ozmapack_preview_identity.verify_preview` checks a trusted

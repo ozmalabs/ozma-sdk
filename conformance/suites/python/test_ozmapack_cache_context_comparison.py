@@ -81,6 +81,30 @@ class CacheContextComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inconsistent measured traffic'):
             self.compare(trials=(self.x, replace(self.y, measurements=(first, low))))
 
+    def test_once_reuses_only_estimates_and_validates_later_traffic(self):
+        a, b = self.y.measurements
+        uncached = replace(b, costs=replace(b.costs, warm_calls=b.costs.cold_calls,
+                                           warm_bytes=b.costs.cold_bytes, peak=0))
+        second = replace(self.y, measurements=(a, uncached))
+        opts = dict(trials=(second, self.x), ceilings={'warm_bytes': 4097})
+        full = self.compare(**opts)
+        limits = {k: sum(getattr(r.estimate, f) for r in full.rows[:2]) for k, f in
+                  zip(LIMITS, ('logical_bytes', 'output_blocks', 'operations', 'new_bytes'))}
+        def once(**changes):
+            return api.compare_cache_contexts_once(self.p, contexts=self.contexts,
+                alternatives=self.choices, **(opts | limits | changes))
+        self.assertEqual(self.compare(**opts, **limits).outcome, 'incomplete')
+        with patch.object(api, 'compare_batches', wraps=api.compare_batches) as calls:
+            self.assertEqual(once(), full)
+            self.assertEqual(calls.call_count, 1)
+        self.assertEqual(full.frontier, (full.rows[1],))
+        for key, value in limits.items():
+            partial = once(**{key: value-1})
+            self.assertEqual((partial.outcome, partial.rows, partial.frontier), ('incomplete', (), ()))
+        invalid = replace(b, costs=replace(b.costs, peak=1))
+        with self.assertRaisesRegex(ValueError, 'inconsistent measured traffic'):
+            once(trials=(self.x, replace(self.y, measurements=(a, invalid))))
+
     def test_exact_aggregate_and_later_exhaustion(self):
         options = dict(ceilings={'warm_calls':0})  # even excluded rows consume traversal budgets
         full = self.compare(**options)
