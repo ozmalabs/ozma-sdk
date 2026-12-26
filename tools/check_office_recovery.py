@@ -102,8 +102,12 @@ def check(pw, root, url):
     expect(p.locator(".oz-office-status")).to_contain_text("Conflict")
     expect(p.locator(".oz-paper")).to_contain_text("conflicting draft")
     assert "remote version" in state()["value"] and state()["version"] == 2
-    p.get_by_text("Discard and reload", exact=True).click()
+    p.get_by_text("Discard all changes…", exact=True).click()
+    p.get_by_role("dialog").get_by_text("Replace with server version", exact=True).click()
     expect(p.locator(".oz-paper")).to_contain_text("remote version")
+    p.locator(".oz-actions summary").click()
+    p.get_by_text("Remove device copy", exact=True).click()
+    expect(p.get_by_text("Keep offline", exact=True)).to_be_attached()
     assert p.evaluate('localStorage.getItem("ozma-office-last")') is None
     ctx.close()
 

@@ -1,13 +1,12 @@
 # Ozma SDK Rust crates
 
-MIT-licensed Rust crates shared by the Ozma runtime (`ozmalabs/ozma`) and
-OzmaOS (`ozmaos`). Both repositories depend on these crates instead of on each
-other (controller migration plan, decisions D3 and D4).
+MIT-licensed candidate crates for the Ozma runtime and OzmaOS. The proposed
+dependency direction is from each consumer to the SDK. Check the actual
+consumer manifest and lockfile before claiming adoption.
 
 **Status: candidates.** The SDK maintainer's rule is that MIT Rust codecs and
 verifiers are introduced only after provenance review and validation by two
-consumers. None of these crates has passed that review yet, and neither
-`ozma` nor `ozmaos` consumes them. Treat every API here as a candidate that
+consumers. This list does not establish review or adoption by either consumer. Treat every API here as a candidate that
 may change before it is accepted.
 
 | Crate | Contents |

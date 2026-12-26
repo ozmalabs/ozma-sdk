@@ -1,9 +1,9 @@
 # Interface intent and translation delivery plan
 
 2026-12-17 · Proposed extension to the [delivery DAG](sdk-delivery-dag.md).
-[Draft specification](../spec/prose/profiles/interface-intent.md). All nodes
-below are open. These are separate evidence gates, not changes to the original
-28-node counts. Start with fixtures against pinned candidates; require actual
+[Draft specification](../spec/prose/profiles/interface-intent.md). The [work packages](#work-packages) describe the initial gates.
+See the local SDK checkpoints below for partial implementation and remaining
+consumer tests. Keep these results separate from the original 28-node counts. Start with fixtures against pinned candidates; require actual
 consumer evidence before marking an integration qualified.
 
 ## GTK and Qt libraries: widgets to intent

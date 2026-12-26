@@ -98,7 +98,7 @@
     }
     return n;
   };
-  window.ozmaOffice = async (host, kind, api, previewText) => {
+  window.ozmaOffice = async (host, kind, api, previewText, replacement) => {
     const textOnly = !!previewText;
     if (!textOnly) host.replaceChildren();
     const wrap = E("section", undefined, "oz-office"),
@@ -140,6 +140,26 @@
     files.setAttribute("aria-label", workspace?.label || "Switch document");
     status.setAttribute("role", "status");
     tools.setAttribute("role", "group");
+    let updateName;
+    if (kind === "writer" && !textOnly) {
+      const name = E("bdi", "", "oz-writer-name");
+      name.hidden = true;
+      bar.append(name);
+      // A native select can clip its value even when scrollWidth fits.
+      // Measure the current option alone, including native arrow and padding.
+      updateName = () => {
+        name.hidden = true;
+        if (files.selectedIndex < 0 || files.disabled || !files.offsetWidth) return;
+        const probe = files.cloneNode(false);
+        probe.append(files.selectedOptions[0].cloneNode(true));
+        probe.className = "oz-writer-measure";
+        bar.append(probe);
+        name.textContent = files.title;
+        name.hidden = probe.offsetWidth <= files.getBoundingClientRect().width;
+        probe.remove();
+      };
+      new ResizeObserver(updateName).observe(files);
+    }
     if (!textOnly) bar.append(files);
     bar.append(status);
     wrap.append(bar, area);
@@ -147,6 +167,7 @@
     host.append(wrap);
     const dispatch = window.createOzmaWorkspace();
     let view,
+      decision = null,
       ready = false,
       failed = false;
     const title = api.plan.app.title;
@@ -155,46 +176,55 @@
     const action = (id, fn) => handlers.set(id, fn);
     let checkpointTimer,
       checkpointId = 0,
+      blocked = false,
+      stale = false,
+      warning = "",
       durable = false;
     function showStatus() {
       status.textContent =
         view.failed && durable && !view.conflict
           ? "Saved on this device — waiting to sync"
-          : view.status;
+          : stale && !view.dirty ? "Older device copy" : view.status;
       status.classList.toggle(
         "oz-bad",
         view.failed && (!durable || view.conflict),
       );
     }
-    async function checkpoint() {
+    async function checkpoint(phase) {
       clearTimeout(checkpointTimer);
-      if (!api.enabled || !wrap.isConnected) return;
+      if (!wrap.isConnected) return false;
+      if (!api.enabled) return true;
       const token = ++checkpointId;
       try {
         await api.checkpoint(
           dispatch({ type: "export" }).payload,
           view.dirty,
           view.conflict,
+          phase,
         );
-        if (token !== checkpointId) return;
+        // A newer edit does not invalidate the durable snapshot already reserved.
+        if (token !== checkpointId) return phase === "send" && wrap.isConnected;
         durable = true;
-        device.textContent = "";
+        device.textContent = warning;
       } catch {
-        if (token !== checkpointId) return;
+        if (token !== checkpointId) return false;
         durable = false;
         device.textContent =
           "Device copy unavailable. Check storage or other tabs.";
       }
+      recovery.hidden = !view.failed && (durable || !view.dirty);
       showStatus();
+      return durable;
     }
     const driver = window.ozmaSaveDriver(
       api,
-      () => ready && !failed && wrap.isConnected,
+      () => ready && !failed && !decision && wrap.isConnected,
       (e) => apply(e),
       checkpoint,
     );
     const { flush } = driver;
     const apply = (event) => {
+      if (decision) decision.cancel();
       view = dispatch(event);
       if (
         api.enabled &&
@@ -207,10 +237,10 @@
         checkpointTimer = setTimeout(checkpoint, view.checkpointAfter);
       }
       showStatus();
-      driver.update(view);
+      if (!replacement) driver.update(view);
       save.hidden = !view.failed || view.conflict;
-      recovery.hidden = !view.failed;
-      discard.hidden = !view.failed;
+      recovery.hidden = !view.failed && !(view.dirty && device.textContent && !durable);
+      discard.hidden = !view.failed || blocked;
       save.disabled = view.ticket !== null;
       if (textOnly) {
         if (event.type === "load") paint();
@@ -233,6 +263,7 @@
       else files.append(E("option", "No documents"));
       files.disabled = !view.selected;
       files.title = selected()?.name || "No documents";
+      updateName?.();
       if (event.type !== "rename") paint();
     };
     let savedRange;
@@ -286,6 +317,14 @@
         paper.setAttribute("role", "textbox");
         paper.setAttribute("aria-label", "Document editor");
         paper.setAttribute("aria-multiline", "true");
+        // WebKitGTK clears the selection before focusout and reports reverse
+        // Tab as key=Unidentified, code=Tab. Capture the current range (even
+        // a collapsed caret) before native focus navigation.
+        paper.addEventListener("keydown", (event) => {
+          if (event.key !== "Tab" && event.code !== "Tab") return;
+          savedRange = null;
+          rememberSelection();
+        });
         paper.addEventListener("paste", (e) => {
           e.preventDefault();
           document.execCommand(
@@ -831,7 +870,7 @@
     save.setAttribute("aria-label", "Retry save");
     save.className = "oz-office-save";
     const recovery = E("button", "Download unsaved documents");
-    const discard = E("button", "Discard and reload");
+    const discard = E("button", textOnly ? "Discard changes…" : "Discard all changes…");
     const device = E("span", "", "oz-bad");
     device.setAttribute("role", "status");
     const local = E("button");
@@ -843,6 +882,9 @@
       clearTimeout(checkpointTimer);
       checkpointId++;
       await api.remove();
+      blocked = false;
+      warning = "";
+      discard.hidden = !view.failed;
       durable = false;
       device.textContent = "";
       localLabel();
@@ -887,35 +929,143 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
-    discard.onclick = async () => {
-      if (
-        !view.failed ||
-        !confirm(
-          "Discard all unsaved changes in this application and reload the server version?",
-        )
-      )
-        return;
-      driver.cancel();
-      if (!navigator.onLine) {
-        device.textContent = "Reconnect before discarding changes.";
-        return;
+    discard.onclick = () => {
+      if (!view.failed || driver.saving || decision || !ready) return;
+      const snapshot = view;
+      const retained = api.enabled;
+      const controller = new AbortController();
+      const dialog = E("dialog", undefined, "oz-discard");
+      const heading = textOnly
+        ? "Discard unsaved changes?"
+        : "Discard all unsaved changes?";
+      dialog.setAttribute("aria-label", heading);
+      const names = E("ul");
+      for (const doc of snapshot.documents) {
+        const item = E("li", doc.name);
+        if (doc.id === view.selected) item.setAttribute("aria-current", "true");
+        names.append(item);
       }
-      if (api.enabled) {
-        try {
-          await removeLocal();
-        } catch {
-          device.textContent =
-            "Device copy changed in another tab. Reload to inspect it.";
+      const cancel = E("button", "Cancel");
+      cancel.autofocus = true;
+      const download = E("button", recovery.textContent);
+      const confirm = E("button", "Replace with server version");
+      const message = E("p");
+      message.setAttribute("role", "status");
+      const actions = E("div");
+      actions.append(cancel, download, confirm);
+      const count = snapshot.documents.length;
+      const scope = `${count} ${count === 1 ? "document" : "documents"}`;
+      dialog.append(
+        E("h2", heading),
+        E("p", textOnly ? title : `This replaces the entire ${title} collection (${scope}), including changes to the document list.`),
+        names,
+        E("p", retained
+          ? "The device copy will keep the server version. Download your unsaved changes first if you need them."
+          : "Download your unsaved changes first if you need them."),
+        message,
+        actions,
+      );
+      let committing = false;
+      const current = () =>
+        decision?.dialog === dialog && view === snapshot && wrap.isConnected &&
+        dialog.open && api.enabled === retained && !driver.saving;
+      const close = () => {
+        controller.abort();
+        decision = null;
+        dialog.close();
+        dialog.remove();
+        if (!committing && wrap.isConnected) driver.update(dispatch({ type: "snapshot" }));
+      };
+      decision = { dialog, cancel: close };
+      cancel.onclick = close;
+      dialog.oncancel = (event) => {
+        event.preventDefault();
+        if (!committing) close();
+      };
+      download.onclick = recovery.onclick;
+      confirm.onclick = async () => {
+        if (!current() || confirm.disabled) return;
+        if (!navigator.onLine) {
+          message.textContent = "Reconnect before discarding changes.";
           return;
         }
-      }
-      api.pending(null);
-      api.reload();
+        confirm.disabled = true;
+        message.textContent = "Checking the server version…";
+        try {
+          const owner = await api.replacement(controller.signal);
+          if (!current()) return;
+          // Render into a detached host. No second fetch after committing and
+          // no change to the live editor or pending-save hook on load failure.
+          const staging = E("div", undefined, "oz-suite");
+          staging.dataset.layout = wrap.closest(".oz-suite")?.dataset.layout || "native";
+          const next = await window.ozmaOffice(staging, kind, api, previewText, owner);
+          if (!next || !current() || !navigator.onLine) throw new Error("Unavailable");
+          await api.verifyReplacement(owner, controller.signal);
+          if (!current() || !navigator.onLine) throw new Error("Stale replacement");
+          committing = true;
+          cancel.disabled = true;
+          clearTimeout(checkpointTimer);
+          checkpointId++;
+          await api.acceptReplacement(owner, current);
+          driver.cancel();
+          close();
+          wrap.replaceWith(next);
+          next.querySelector("select:enabled, textarea, [contenteditable=true], button:enabled")?.focus();
+        } catch {
+          if (!current()) return;
+          if (committing && retained && !durable) await checkpoint();
+          committing = false;
+          cancel.disabled = false;
+          confirm.disabled = false;
+          message.textContent = "Could not safely replace the collection. Your edits are still here. Check the connection and other tabs.";
+          cancel.focus();
+        }
+      };
+      wrap.append(dialog);
+      dialog.showModal();
     };
     bar.append(recovery, discard, device);
     tools.addEventListener("mousedown", (e) => e.preventDefault());
     if (!textOnly) {
-      bar.append(panel, tools);
+      const toggleTools = E(
+        "button",
+        tools.getAttribute("aria-label"),
+        "oz-tools-toggle",
+      );
+      const toolCount = E("span");
+      toolCount.setAttribute("aria-hidden", "true");
+      toggleTools.append(toolCount);
+      toggleTools.type = "button";
+      toggleTools.setAttribute("aria-expanded", "false");
+      toggleTools.onclick = () => {
+        const open = toggleTools.getAttribute("aria-expanded") === "true";
+        toggleTools.setAttribute("aria-expanded", String(!open));
+        if (!open) tools.scrollTop = 0;
+      };
+      const dismissTools = (event) => {
+        if (
+          event.key === "Escape" &&
+          toggleTools.offsetWidth &&
+          toggleTools.getAttribute("aria-expanded") === "true"
+        ) {
+          event.preventDefault();
+          toggleTools.setAttribute("aria-expanded", "false");
+          toggleTools.focus();
+        }
+      };
+      toggleTools.addEventListener("keydown", dismissTools);
+      tools.addEventListener("keydown", dismissTools);
+      // Both sides of a breakpoint can hide the focused control. Transfer
+      // focus only when the browser has no destination and its peer is visible.
+      toggleTools.addEventListener("blur", (event) => {
+        if (!event.relatedTarget && !toggleTools.offsetWidth && tools.offsetWidth)
+          tools.querySelector("button:enabled")?.focus();
+      });
+      tools.addEventListener("focusout", (event) => {
+        if (!event.relatedTarget && !tools.offsetWidth && toggleTools.offsetWidth)
+          toggleTools.focus();
+      });
+      bar.append(panel, toggleTools, tools);
       // All layouts share the same admitted commands and editor instance.
       const commandArea = E("div", undefined, "oz-command-area");
       bar.after(commandArea);
@@ -951,6 +1101,8 @@
         panel.open = false;
         panel.hidden = mode !== "native";
         tools.hidden = mode === "office";
+        toggleTools.hidden = tools.hidden;
+        toolCount.textContent = tools.childElementCount;
         for (const id of ["new", "import"]) {
           if (buttons.has(id)) buttons.get(id).hidden = mode !== "native";
         }
@@ -1059,7 +1211,7 @@
           matches.onclick = clear;
           row.append(finder);
           commandArea.append(matches);
-          commandArea.append(tools);
+          commandArea.append(toggleTools, tools);
           return;
         }
         const strip = E("div", undefined, "oz-ribbon");
@@ -1087,7 +1239,7 @@
       }
       function refreshLayout() {
         commands.prepend(local);
-        bar.append(tools);
+        bar.append(toggleTools, tools);
         layout();
       }
       wrap.addEventListener("ozma-layout", refreshLayout);
@@ -1109,8 +1261,17 @@
       wrap.refreshLayout = refreshLayout;
     }
     try {
-      const loaded = await api.load();
+      const loaded = replacement ? { raw: replacement.value } : await api.load();
+      if (replacement && kind === "writer" && loaded.raw) {
+        // Validate even the documents that are not initially painted.
+        for (const file of JSON.parse(loaded.raw).files)
+          if (file.data !== null) window.ozmaValidateWriter(file.data);
+      }
       durable = !!loaded.dirty;
+      blocked = !!loaded.blocked;
+      stale = !!loaded.stale;
+      warning = loaded.warning || (stale ? "A newer server version was seen. Reopen online before editing." : "");
+      device.textContent = warning;
       localLabel();
       if (api.enabled && !api.available)
         device.textContent = "Device copy unavailable. Check other tabs.";
@@ -1129,5 +1290,7 @@
     }
     wrap.inert = failed;
     if (!failed) wrap.refreshLayout?.();
+    replacement = null;
+    if (!failed) return wrap;
   };
 })();

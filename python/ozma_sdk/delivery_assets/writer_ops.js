@@ -251,4 +251,5 @@
   }
 
   root.ozmaWriterEdit = ozmaWriterEdit;
+  root.ozmaValidateWriter = totalLength;
 })(globalThis);

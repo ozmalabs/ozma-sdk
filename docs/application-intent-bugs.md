@@ -217,6 +217,14 @@ refused, and changing just the intent changes the write trace on both hosts.
 One settled edit should produce one acknowledged write, with zero overwrites
 after a conflict.
 
+**Fixed subset — edits during autosave:** hold the first owner response,
+edit again and release it immediately. The browser save driver used to send
+the second generation on receipt, before `trigger.afterIdleMs` elapsed.
+GTK retained the timer. The driver now leaves the newer generation dirty
+until its own trigger or a declared flush. `test_autosave_does_not_flush_newer_edits_on_receipt`
+checks collection and text payloads, two idle delays, checkpoint overlap and
+departure. Expect one write before the second trigger and two after it.
+
 ## INTENT-003 — Native surface support is incomplete — open
 
 **Reproduction:** mount Writer using `document_controls` without WebKit. The
@@ -225,6 +233,43 @@ and formatting from intent alone. The desktop shell currently uses WebKit.
 Report that limitation and withhold unsupported native actions. Close with
 equivalent selection, formatting, undo and save traces on independent renderers,
 including one owner write for a committed edit and none for selection.
+
+## INTENT-002 follow-up — abrupt device restart and interrupted saves — Chromium candidate
+
+With `org.ozma.document-save/1` device retention enabled, edit two documents,
+wait for local acknowledgement and terminate the browser without unloading.
+The IndexedDB drafts survived while the separate localStorage pointer could
+disappear, leaving the offline shell unable to open them. An interrupted PUT
+could also be replayed on reconnect after an owner commit, yielding a false
+conflict. Store the pointer with its collection, retaining the legacy fallback
+for unmigrated profiles. On offline recovery or an uncertain write, recheck the
+plan and read owner state before retrying. An identical owner value needs no
+write; a different newer value keeps the local conflict and stops. Only a
+matching base can proceed to the version-checked PUT. See
+`test_office_readback.py`. Device loss, storage eviction and simultaneous
+writers on different devices remain outside this evidence.
+
+## INTENT-002 follow-up — replacing a conflicted collection — Chromium candidate
+
+In Writer, make offline edits to Alpha and Beta, advance the owner version,
+reconnect and choose discard with Beta selected. Previously the shared editor
+removed the whole device copy before fetching its replacement. A denied read
+lost both drafts and the recovery pointer. Review all document names before
+confirming. Cancel or download without writing. Check the owner and render the
+replacement before swapping any opted-in checkpoint; changes from another tab
+must abort that swap. A failed read leaves the old view and export available.
+Successful discard keeps device retention enabled; removing a device copy
+remains a separate decision. Discard never writes owner state. See
+`test_office_readback.py` and the explicit removal in `check_office_recovery.py`.
+
+**Restart regression:** a v1 draft can conflict with observed owner v2. After
+offline restart, two matching replies from v1 used to replace the drafts.
+Keep `observedVersion` with the opted-in collection, separate from the draft's
+`version` precondition. Reject regressing reads and clean replacements even
+when a peer recorded a newer observation. Keep the original drafts, conflict,
+download and cancellation available. Only fresh verified owner state can
+replace them. Legacy rows without the field can establish only their saved
+base until the next owner observation. Removing the copy clears both versions.
 
 ## INTENT-004 — Reauthentication on offline-shell restart — fixed in Chromium
 

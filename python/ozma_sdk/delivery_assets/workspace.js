@@ -240,21 +240,29 @@ globalThis.ozmaSaveDriver = function (api, mounted, apply, checkpoint) {
     clearTimeout(timer);
     while (view.dirty) {
       if (view.conflict) return false;
-      if (!inFlight) {
+      const startSave = !inFlight;
+      const elapsedTimer = timer;
+      if (startSave) {
         const { ticket, payload } = apply({ type: "save" });
-        inFlight = checkpoint()
-          .then(() => api.save(payload))
+        const send = () => checkpoint("send")
+          .then((saved) => saved === false ? { ok: false, blocked: true } : api.save(payload))
           .catch(() => ({ ok: false }))
           .then(async (result) => {
             apply({ type: "receipt", ticket, ...result });
-            await checkpoint();
+            if (!result.blocked) await checkpoint("receipt");
             return result.ok;
-          })
+          });
+        inFlight = (api.withSender ? api.withSender(send) : send())
           .finally(() => {
             inFlight = null;
           });
       }
       if (!(await inFlight)) return false;
+      // The receipt schedules later edits under their own idle/deadline
+      // budget. Only continue a timer that expired during checkpoint if no
+      // newer edit replaced it. Departure still drains pending edits.
+      if (reason === "timer" && (startSave || timer !== elapsedTimer))
+        return !view.dirty;
       clearTimeout(timer);
     }
     return true;

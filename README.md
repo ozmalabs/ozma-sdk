@@ -19,6 +19,22 @@ every camera.
 [Build something](#choose-a-starting-point) · [Explore the contracts](#trace-a-contract-change) ·
 [Check implementation status](spec/README.md)
 
+## Choose the right source
+
+The website widget exercise uses a tagged SDK. Follow that tag for the exercise.
+For a runtime change use the consumer’s recorded SDK revision. For this branch,
+record `git rev-parse HEAD` alongside `VERSION`; two revisions can share a version.
+The [portable app plan](docs/portable-app-roadmap.md) distinguishes manifest
+validation from working operations on a host. Start with the controller-free
+example below before trying a provider.
+
+| Question | Where to look |
+|---|---|
+| What survives a save or a host change? | [Writer, Sheets, Slides and Canvas](docs/suite-layouts.md) and [open limitations](docs/application-intent-bugs.md). A layout name alone does not establish native control coverage. |
+| Can a host implement the data operation? | [OzmaDS delivery plan](docs/ozmads-roadmap.md). Check the provider and operation independently. |
+| What does the graph show? | [Graph workload](docs/graph-workload-v1.md) and [experimental span observation](spec/prose/core/span.md). A validated observation has no execution effect. |
+| Can I distribute an app? | [OzmaPack](spec/prose/ozmapack.md). Check the actual host’s admission, update and recovery evidence. |
+
 ## Run one task through two interfaces
 
 With Rust and Cargo installed, run this from the repository root:

@@ -1,6 +1,16 @@
 # OzmaDS — SDK contract and conformance roadmap
 
-**Status:** planned, 2026-12-14. **Design authority:** [draft 1](../spec/prose/profiles/ozmads.md). IDs below are work packages, not claims of completion. Each package ends in a reviewable change with reproducible evidence. D and E numbers are shared milestones with OzmaOS. This roadmap owns portable interface and conformance work; the OzmaOS plan owns host integration and release evidence.
+**Status:** staged proposal from 14 December with partial SDK implementations.
+The [code graph draft](../spec/prose/profiles/ozmads-code-graph.md) now links
+the schema, operation, vector and [Python binding](../python/ozma_sdk/ozmads_code_graph.py).
+Use the [focused tests](../conformance/suites/python/test_ozmads_code_graph.py)
+for that slice. The [object](../python/ozma_sdk/ozmads_objects.py) and
+[quantity](../python/ozma_sdk/ozmads_quantity.py) modules have separate scopes.
+Before marking a gate complete, identify the actual provider, supported
+operations, revision and independent reader. A local binding alone says
+nothing about remote writes or rollback.
+
+**Design authority:** [draft 1](../spec/prose/profiles/ozmads.md). IDs below are work packages, not claims of completion. Each package ends in a reviewable change with reproducible evidence. D and E numbers are shared milestones with OzmaOS. This roadmap owns portable interface and conformance work; the OzmaOS plan owns host integration and release evidence.
 
 ## Target and release cuts
 
