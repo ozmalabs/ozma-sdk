@@ -151,6 +151,117 @@ one complete plan per digest. Extra protection on a shared leaf belongs to
 Use the actual baseline plans in production. The staging budget counts fresh
 pieces before subtracting removals. A proposed removal does not authorize deletion.
 
+### Compare two batches, then approve an exact request separately
+
+Measure on disposable copies. Here `index` and `log` have symmetric data,
+so swapping their layouts ties. Count uncached traffic separately, then
+prime a fresh cache and replay the trace. Measure peak over both passes.
+
+```python
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_dependencies import Pin, dependencies
+from ozma_sdk.ozmapack_batch_comparison import Context, Costs, Measurement, compare_batches
+from ozma_sdk.ozmapack_checked_batch import checked_batch_relayout
+
+def tag(text):
+    return sha256(text.encode()).hexdigest()
+
+def measure(pack, ctx, layouts):
+    with TemporaryDirectory() as tmp:
+        local, thin = Path(tmp) / 'trial', Path(tmp) / 'thin'
+        pack.snapshot(local)
+        store, traffic = {}, []
+        with Package.open(local, writable=True) as trial:
+            with trial.workspace(expected=ctx.head) as w:
+                for pin, layout in zip(ctx.pins, layouts, strict=True):
+                    w.relayout(pin.resource, rep=pin.representation, expected=pin.revision,
+                               layout=layout, max_bytes=40000)
+            current = tuple(Pin(trial.head, p.resource, 'native', trial.resolve(p.resource).revision)
+                            for p in ctx.pins)
+            tree = dependencies(trial, ctx.pins + current)
+            retained = sum(b.block_bytes for b in tree.blocks.values())
+            trial.thin(thin, publish=store.__setitem__)
+
+        def fetch(key):
+            traffic.append(len(store[key]))
+            return store[key]
+
+        with Package.open(thin, blocks=fetch) as reader:
+            def scan():
+                traffic.clear()
+                for p in ctx.pins:
+                    data = reader.resolve(p.resource).read(0, 32769)
+                    assert data == pack.resolve(p.resource, at=p.generation).read(0, 32769)
+                return len(traffic), sum(traffic)
+
+            cold = scan()
+            reader.enable_block_cache(max_bytes=ctx.capacity, authorize=store.__contains__,
+                                      admit=lambda key, size: True)
+            scan()  # prime
+            warm = scan()
+            costs = Costs(retained, *cold, *warm, reader.block_cache_peak_bytes())
+        return Measurement(ctx, layouts, tree.roots[len(ctx.pins):], costs)
+
+with TemporaryDirectory() as tmp, Package.create(Path(tmp) / 'source', package_id='demo') as pack:
+    with pack.workspace(expected=pack.head) as w:
+        a = w.put('index', b'a' * 32769, layout='stream')
+        b = w.put('log', b'b' * 32769, layout='stream')
+    head = pack.head
+    pins = (Pin(head, 'index', 'native', a), Pin(head, 'log', 'native', b))
+    ctx = Context('demo', head, pins, tag('index then log: full cold, prime, warm'),
+                  tag('all present leaves'), tag('one copy per digest'), tag('admit all'), 4096)
+    choices = [('grouped', 'paged'), ('paged', 'grouped')]
+    limits = dict(max_bytes=200000, max_blocks=128, max_operations=1024, max_new_bytes=200000)
+    def compare(samples):
+        return compare_batches(pack, ctx, alternatives=choices, measurements=samples,
+                               ceilings={}, **limits)
+
+    rows = [measure(pack, ctx, choices[0])]
+    partial = compare(rows)
+    assert partial.outcome == 'incomplete' and not partial.rows
+    rows.append(measure(pack, ctx, choices[1]))
+    report = compare(rows)
+    if report.outcome != 'complete':
+        raise RuntimeError(report.reason or report.outcome)
+    assert report.authority == 'none'
+    assert len(report.frontier) == 2 and rows[0].costs == rows[1].costs
+    assert rows[0].costs.peak == 4096
+    assert pack.head == head
+
+    # A separate review explicitly requests paged index and grouped log.
+    request = ((pins[0], 'paged'), (pins[1], 'grouped'))
+    def commit(approve):
+        return checked_batch_relayout(pack, 'demo', request, expected_head=head,
+                                      authorize=approve, **limits)
+
+    try:
+        commit(lambda *args: False)
+    except PermissionError:
+        assert pack.head == head
+    else:
+        raise AssertionError('denied request committed')
+
+    # Stand-in for an independent grant on this disposable package only.
+    grant = ('demo', head, ((pins[0], 'paged'), (pins[1], 'grouped')))
+    result = commit(lambda package, point, ordered: (package, point, ordered) == grant)
+    assert result.committed and result.head != head
+    for old, new in zip(pins, result.pins, strict=True):
+        prior = pack.resolve(old.resource, at=old.generation)
+        now = pack.resolve(new.resource, at=new.generation)
+        assert prior.revision == old.revision and now.revision == new.revision
+        assert prior.read(0, 32769) == now.read(0, 32769)
+```
+
+Stop on incomplete or infeasible results. A complete frontier can contain
+ties or trade-offs; its order grants no preference or permission. In production,
+use a live, side-effect-free approval callback for the exact package, head and
+ordered requests. The helper checks before preflight and again before writing.
+After interruption, reopen and check the visible generation before acting.
+
+
 ## Repository context and inference
 
 - [`repository_context`](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/profiles/repository-context.md): packaged
