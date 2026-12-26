@@ -36,6 +36,54 @@ an independently retained head. See [editing and conversion](https://github.com/
 [thin packages and cache partitions](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/ozmapack-storage.md)
 and [replica and fragment verification](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/ozmapack-protection.md).
 
+### Estimate a conversion before writing
+
+For a committed local package, estimate the target tree first. `new_bytes`
+counts new raw block payloads at this catalog head. Disk usage also depends
+on alignment, catalog growth and filesystem allocation. If the
+layout changes, explicitly convert using both the estimated head and the
+original revision. Pin the new generation before projecting its requirements.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_dependencies import Pin, dependencies_large
+from ozma_sdk.ozmapack_relayout_estimate import estimate_relayout
+from ozma_sdk.ozmapack_requirements import Request, Requirement, project_large
+from ozma_sdk.ozmapack_cache_projection import Declaration, project_cache_claims_large
+
+with TemporaryDirectory() as directory:
+    with Package.create(Path(directory) / 'demo.ozma', package_id='demo') as pack:
+        with pack.workspace(expected=pack.head) as writer:
+            rev = writer.put('notes', b'a' * 4096 + b'b', layout='stream')
+        pin = Pin(pack.head, 'notes', 'native', rev)
+        target = dict(layout='paged', max_bytes=8192)
+        estimate = estimate_relayout(pack, 'demo', pin, **target, max_blocks=16, max_operations=64)
+        if not estimate.unchanged:
+            with pack.workspace(expected=estimate.catalog_head) as writer:
+                rev = writer.relayout('notes', expected=pin.revision, **target)
+            pin = Pin(pack.head, 'notes', 'native', rev)
+
+        limits = dict(max_blocks=16, max_edges=16, max_memberships=16)
+        tree = dependencies_large(pack, 'demo', [pin], **limits)
+        assert tree.roots == (estimate.root,)
+        rule = Requirement('editor', (('disk-a',),), (('ram', 'allow'),))
+        request = Request(pin, rule)
+        report = project_large(pack, 'demo', [request], scopes=('ram',), **limits,
+            max_scope_rows=16, max_cache_indexes=16, max_survival_occurrences=16,
+            max_survival_labels=16)
+        cache = project_cache_claims_large(pack, 'demo', [Declaration(request, 'hot')],
+            scopes=('ram',), scope='ram', partitions=('hot',), max_claims=16, **limits)
+        assert report['authority'] == cache.authority == 'none'
+        assert len(cache.claims) == 2
+```
+
+These small budgets fit this example. The large helpers require explicit
+limits and reject over-budget selections. They describe the supplied requests;
+they do not establish durability, authorize reads or populate a cache.
+Include historical owners when their requirements still apply to shared blocks.
+
 ## Repository context and inference
 
 - [`repository_context`](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/profiles/repository-context.md): packaged
