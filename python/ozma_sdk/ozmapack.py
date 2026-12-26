@@ -975,6 +975,61 @@ class Workspace:
                 count += 1
             return count
 
+    def append(self, key, data, *, layout, expected, rep='native'):
+        """Extend a plain bytes binding using its SDK stream or paged tree shape.
+
+        Empty files have no layout; the first append chooses it. Only the right
+        edge is inspected. Verify untrusted packages separately before editing.
+        """
+        self._active()
+        r = self.pack.resolve(key, rep)
+        _require(r.revision == expected, 'stale revision')
+        _require(r.kind == 'bytes', 'append requires plain bytes')
+        _require(type(layout) is str and layout in ('stream', 'paged'), 'unknown OzmaPack layout')
+        _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2
+                 and r.size + len(data) < 2**63, 'invalid append')
+
+        # At each height retain completed nodes by reference. A page group
+        # has 16 children; all higher branches have the usual fanout.
+        paged = layout == 'paged'
+        unit = PAGE if paged else CHUNK
+        capacity = [unit]
+        while capacity[-1] < r.size or (paged and r.size and len(capacity) == 1):
+            capacity.append(CHUNK if paged and len(capacity) == 1 else capacity[-1] * FANOUT)
+        mismatch = 'tree does not match append layout'
+        _require(r.height == len(capacity) - 1, mismatch)
+        prefix = [[] for _ in capacity]
+        digest, size = r.root, r.size
+        tail = b''
+        for h in range(r.height, -1, -1):
+            if size == capacity[h]:
+                prefix[h].append((digest, size))
+                break
+            block = self.pack._block(digest, size, h)
+            if not h:
+                tail = block
+                break
+            child_size = capacity[h - 1]
+            _require(all(n == child_size for _, n in block[:-1]) and block[-1][1] <= child_size,
+                     mismatch)
+            prefix[h - 1] = block[:-1]
+            digest, size = block[-1]
+
+        # Close the short leaf, then carry new nodes upwards in ordered groups.
+        # Even one page needs its group; a single stream leaf is already a root.
+        first = min(unit - len(tail), len(data))
+        nodes = [self._store(tail + data[:first])]
+        nodes.extend(self._store(data[i:i + unit]) for i in range(first, len(data), unit))
+        h = 0
+        while True:
+            if h < len(prefix):
+                nodes = prefix[h] + nodes
+            if len(nodes) == 1 and h >= r.height and (h or not paged):
+                return self._revision(key, rep, r.kind, _json(r.metadata), (*nodes[0], h))
+            width = CHUNK // PAGE if paged and not h else FANOUT
+            nodes = [self._store(None, nodes[i:i + width]) for i in range(0, len(nodes), width)]
+            h += 1
+
     def patch(self, key, offset, data, *, rep='native', expected):
         self._active()
         r = self.pack.resolve(key, rep)

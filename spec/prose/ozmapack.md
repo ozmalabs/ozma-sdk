@@ -46,6 +46,18 @@ flag. Paged writes require plain data and reject codecs, framed resources
 and reflink import. The layout controls logical block boundaries only;
 physical storage costs also depend on deduplication, alignment and journaling.
 
+For a resource of kind `bytes`, `writer.append(key, data, layout='paged',
+expected=revision)` extends the current revision and returns its replacement
+revision. Supply the original layout explicitly (`stream` or `paged`) and
+1 byte through 8 MiB of `bytes` per call. The first append to an empty
+resource chooses the layout. As with `patch`, stage only one change to a
+given binding per workspace.
+
+Append shares completed subtrees, fills a short final leaf and builds new
+branches along the right edge. It checks the shape of that edge, not every
+retained block. Verify an untrusted package separately before editing it.
+An append to a short stream may still rewrite the entire short leaf.
+
 ## Wire contract
 
 SQLite 3, application_id 0x4f5a504b (OZPK), user_version 1, UTF-8. The
