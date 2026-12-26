@@ -81,9 +81,11 @@ def _leaf(data):
 class _ThinCache:
     """One read-only handle, one immutable origin and authorization scope."""
 
-    def __init__(self, origin, max_bytes, authorize, admit):
+    def __init__(self, origin, max_bytes, authorize, admit, admit_range):
         _require(type(max_bytes) is int and max_bytes >= 0, 'invalid cache quota')
         _require(callable(origin) and callable(authorize) and callable(admit), 'missing cache policy or origin')
+        _require(admit_range is None or callable(admit_range), 'invalid range admission callback')
+        self.admit_range = admit_range
         self.origin = origin
         self.authorize = authorize
         self.admit = admit
@@ -111,7 +113,7 @@ class _ThinCache:
         self.counts['evictions'] += 1
         return True
 
-    def read(self, origin, key, size, height, allow_cache):
+    def read(self, origin, key, size, height, requested):
         _require(not self.busy, 'recursive cache callback')
         self.busy = True
         try:
@@ -122,7 +124,10 @@ class _ThinCache:
             # live grant even when the verified bytes are already resident.
             if self.authorize(key) is not True:
                 raise PermissionError('shared block unavailable or denied')
-            eligible = not height and allow_cache and 0 < size <= self.limit and self.admit(key, size) is True
+            eligible = (not height and requested is not None and 0 < size <= self.limit
+                        and self.admit(key, size) is True)
+            if eligible and self.admit_range is not None:
+                eligible = self.admit_range(key, size, *requested) is True
             if eligible and key in self.entries:
                 raw = self.entries[key]
                 if type(raw) is not bytes or len(raw) != size or size > CHUNK or _leaf(raw) != key:
@@ -132,7 +137,7 @@ class _ThinCache:
                 self.counts['hits'] += 1
                 self.cached_leaf_bytes += len(raw)
                 return raw
-            if allow_cache and not eligible:
+            if requested is not None and not eligible:
                 self.discard(key)
             self.counts['misses' if eligible else 'bypasses'] += 1
             self.counts['fetches'] += 1
@@ -177,7 +182,7 @@ class Resource:
             _path(self.metadata['path'])
 
     def _parts(self, key, size, height, offset, count):
-        item = self.pack._block(key, size, height, allow_cache=True)
+        item = self.pack._block(key, size, height, requested=(offset, count))
         if not height:
             yield item[offset : offset + count]
             return
@@ -461,17 +466,19 @@ class Package:
     def open(cls, path, *, writable=False, keys=None, require_key=None, blocks=None):
         return cls(path, writable=writable, keys=keys, require_key=require_key, blocks=blocks)
 
-    def enable_block_cache(self, *, max_bytes, authorize, admit):
+    def enable_block_cache(self, *, max_bytes, authorize, admit, admit_range=None):
         """Enable volatile thin-leaf caching for this read-only handle only.
 
         authorize(key) must check live access and origin presence on every
         request. admit(key, size) opts each eligible block into reuse. Only
-        literal True grants either decision. Keep origin and scope fixed.
+        literal True grants either decision. Optional admit_range(key, size,
+        offset, length) can further restrict reuse and retention: it must return
+        True for the requested slice within this leaf. Keep origin and scope fixed.
         """
         _require(not self.writable and not self.volume and self._thin_cache is None,
                  'cache requires an uncached read-only compact package')
         self.db.execute('SELECT 1')
-        self._thin_cache = _ThinCache(self.blocks, max_bytes, authorize, admit)
+        self._thin_cache = _ThinCache(self.blocks, max_bytes, authorize, admit, admit_range)
 
     def block_cache_info(self):
         """Snapshot of counters and resident leaf IDs from least to most recently used."""
@@ -677,12 +684,12 @@ class Package:
             os.chmod(staged, 0o600)
             os.link(staged, path)
 
-    def _block(self, key, size, height, *, allow_cache=False):
+    def _block(self, key, size, height, *, requested=None):
         try:
             raw = self.block(key)
         except KeyError:
             if self._thin_cache is not None:
-                raw = self._thin_cache.read(self.blocks, key, size, height, allow_cache)
+                raw = self._thin_cache.read(self.blocks, key, size, height, requested)
                 if not height:
                     return raw
             else:

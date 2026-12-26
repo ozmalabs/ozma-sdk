@@ -182,6 +182,21 @@ origin reads and do not populate the cache. Explicit resource reads (including
 streams and resource restores) can use authorized hits. `Package.block()`
 continues to expose only local blocks.
 
+Optional `admit_range(key, size, offset, length)` further restricts caching of
+an external leaf. It runs on each eligible access (including a potential hit)
+only after live authorization and a literal `True` from mandatory `admit`.
+The offset is relative to this leaf; length is the requested intersection
+after EOF clipping and splitting at leaf boundaries. `size` is the actual
+leaf size, including short tails. For example, a caller can supply
+`admit_range=lambda key, size, offset, length: length < size` to retain only
+partial reads. Omitting the hook or passing `None` keeps existing behavior.
+Anything other than literal `True` from the hook drops any resident entry
+and bypasses to the origin. Exceptions discard the entry and fail the read.
+The callback controls whole-leaf retention and reuse only. A partial read
+can still fetch and retain a full leaf. It confers no access or subrange
+permissions. Keep range metadata private to the trusted caller. No hook is
+run for empty reads, local data, branches, verification or hydration.
+
 The nonnegative integer quota covers retained payload bytes per handle, not
 Python overhead, transient buffers, process memory or other open handles.
 Pressure evicts least recently used entries. `block_cache_info()` returns

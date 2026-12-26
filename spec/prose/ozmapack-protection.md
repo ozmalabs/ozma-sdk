@@ -313,6 +313,29 @@ attempts consume the same fetch budget as successful reads. The caller owns
 any subsequent write and verification. Do not count the returned bytes as
 evidence that the target has been repaired.
 
+### Checking a staged replacement
+
+After staging a piece, use a fresh read of the target to check its identity
+and contents against a new reconstruction from the surviving sources:
+
+```python
+from ozma_sdk.ozmapack_readback import check_staged_piece
+
+check_staged_piece(key, plan=plan, location=f'{key}:parity', stage=attempt_id,
+                   authorize=check_live_access_and_presence, fetch=fetch_piece,
+                   authorize_target=check_stage_access, readback=read_stage)
+```
+
+`check_stage_access(key, location, stage)` must return `True` for the current
+attempt. `read_stage(location, size)` must return a `PieceReadback` containing
+the key, location, staging ID and bytes observed together at the target.
+Use a unique ID for each attempt. Never fill in the identity from the expected
+values or serve the read from cache. The caller must prevent aliases between
+surviving sources and the target and enforce timeouts. The source fetch limit
+excludes the single target read. Failure raises an exception; returning `None`
+confirms a point-in-time match only. Publication, retention and independent
+placement still require separate evidence.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all
