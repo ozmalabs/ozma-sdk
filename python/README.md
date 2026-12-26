@@ -4,6 +4,38 @@ Install from a pinned SDK checkout (`python -m pip install ./python` from the
 SDK root). No runtime dependencies are required.
 The Python package has not yet been published to a package index.
 
+## OzmaPack
+
+Choose a layout per resource: `stream` uses 64 KiB leaves for sequential
+access; `paged` uses 4 KiB pages for small edits and sparse writes. Both
+can share a package and a revision history. This example creates a disposable
+package and checks the layout of a committed resource before appending:
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_layout import checked_append
+
+with TemporaryDirectory() as directory:
+    with Package.create(Path(directory) / 'example.ozma', package_id='example') as pack:
+        with pack.workspace(expected=pack.head) as writer:
+            writer.put('index', b'first page', layout='paged')
+            revision = writer.put('log', b'one\n', layout='stream')
+        pin = Pin(pack.head, 'log', 'native', revision)
+        updated = checked_append(pack, 'example', pin, b'two\n', layout='stream')
+        assert pack.resolve('log', at=updated.generation).read(0, 8) == b'one\ntwo\n'
+        assert pack.resolve('log', at=pin.generation).read(0, 8) == b'one\n'
+```
+
+The layout check inspects tree structure. Verify content separately against
+an independently retained head. See [editing and conversion](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/ozmapack.md),
+[thin packages and cache partitions](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/ozmapack-storage.md)
+and [replica and fragment verification](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/ozmapack-protection.md).
+
+## Repository context and inference
+
 - [`repository_context`](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/profiles/repository-context.md): packaged
   native `repository-context/draft-1` service declaration, v1 validation, and
   a pinned loopback HTTPS client for the `taskContext` operation.
