@@ -34,6 +34,28 @@ class BatchRelayout:
     operations: int
 
 
+@dataclass(frozen=True)
+class BlockPlacement:
+    item_index: int
+    digest: str
+    gap: int
+    start: int
+    length: int
+
+
+@dataclass(frozen=True)
+class AlignedBatchFootprint:
+    batch: BatchRelayout
+    serial: int
+    alignment: int
+    committed_end: int
+    placements: tuple  # BlockPlacement in first-write order
+    block_gaps: int
+    block_end: int  # exclusive
+    catalog_padding: int
+    catalog_start: int | None  # None when every binding is unchanged
+
+
 class _Union:
     def __init__(self, max_blocks, max_new_bytes):
         self.max_blocks = max_blocks
@@ -51,6 +73,26 @@ class _Union:
             self.new_bytes += length
         self.keys.add(key)
         self.output_bytes += length
+        if missing:
+            self._placed(key, length)
+
+    def _placed(self, key, length):
+        pass
+
+
+class _AlignedUnion(_Union):
+    def __init__(self, max_blocks, max_new_bytes, volume):
+        super().__init__(max_blocks, max_new_bytes)
+        self.alignment = volume.alignment
+        self.end = volume.end
+        self.placements = []
+
+    def _placed(self, key, length):
+        from .ozmapack_disk import _aligned
+
+        start = _aligned(self.end, self.alignment)
+        self.placements.append(BlockPlacement(self.item_index, key, start-self.end, start, length))
+        self.end = start + length
 
 
 class _BatchSink(_Estimate):
@@ -70,6 +112,37 @@ def estimate_batch_relayout(pack, expected_package, requests, *, expected_head, 
     Use an idle, exclusive handle to a trusted stable local catalog. Counts
     distinct target payloads, not physical allocation or publication costs.
     """
+    return _batch(pack, expected_package, requests, expected_head, max_bytes, max_blocks,
+                  max_operations, max_new_bytes, None)
+
+
+def estimate_aligned_batch_relayout(pack, expected_package, requests, *, expected_head, max_bytes,
+                                    max_blocks, max_operations, max_new_bytes):
+    """Estimate offsets for one ordered local aligned batch, skipping unchanged bindings.
+
+    Use the same limits and stable handle as estimate_batch_relayout. Estimates
+    end at the catalog boundary; no publication or allocation is predicted.
+    """
+    from .ozmapack_disk import _aligned
+
+    volume = pack.volume
+    _require(volume is not None and volume.provider is None and pack.blocks is None
+             and not pack.db.in_transaction, 'idle local aligned package required')
+    serial, base, alignment = volume.serial, volume.end, volume.alignment
+    union = _AlignedUnion(max_blocks, max_new_bytes, volume)
+    batch = _batch(pack, expected_package, requests, expected_head, max_bytes, max_blocks,
+                   max_operations, max_new_bytes, union)
+    latest = volume.latest()
+    _require(pack.volume is volume and (latest[0], latest[1], latest[4], latest[5])
+             == (serial, alignment, base, expected_head), 'stale volume; reopen')
+    start = _aligned(union.end, alignment) if batch.conversion_bytes else None
+    return AlignedBatchFootprint(batch, serial, alignment, base, tuple(union.placements),
+                                 union.end-base-batch.new_bytes, union.end,
+                                 0 if start is None else start-union.end, start)
+
+
+def _batch(pack, expected_package, requests, expected_head, max_bytes, max_blocks,
+           max_operations, max_new_bytes, union):
     _require(type(expected_package) is str and pack.id == expected_package, 'wrong package')
     _digest(expected_head)
     _require(type(requests) in (list, tuple) and 1 <= len(requests) <= 128, 'invalid request count')
@@ -110,10 +183,12 @@ def estimate_batch_relayout(pack, expected_package, requests, *, expected_head, 
         logical += source.size
         _require(logical <= max_bytes, 'batch logical byte limit')
 
-    union = _Union(max_blocks, max_new_bytes)
+    if union is None:
+        union = _Union(max_blocks, max_new_bytes)
     rows = []
     operations = conversion = 0
     for pin, layout in requests:
+        union.item_index = len(rows)
         prior_count, prior_bytes = union.new_blocks, union.new_bytes
         remaining = max_operations - operations
         sink = _BatchSink(pack, union, remaining)

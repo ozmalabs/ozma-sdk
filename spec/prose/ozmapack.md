@@ -457,6 +457,25 @@ This read-only estimate neither reserves space nor predicts catalog length,
 alignment padding or physical allocation. Recheck head and revisions before
 any later explicit write.
 
+### Estimate an aligned batch boundary
+
+`estimate_aligned_batch_relayout` in `ozma_sdk.ozmapack_batch_relayout` takes
+the same ordered requests and mandatory limits as `estimate_batch_relayout`.
+Use only an idle, stable, local aligned volume at the requested current head.
+The estimate assumes a single workspace containing just those conversions,
+in order, skipping unchanged bindings. It returns the payload report in
+`batch`, plus the volume serial, alignment and committed end.
+
+`placements` lists each first new digest in writer order with its zero-based
+request index, preceding gap, absolute start and payload length. Starting
+from `committed_end`, `block_gaps` includes any initial alignment gap and
+all gaps between new blocks. `block_end` is exclusive. `catalog_padding`
+brings that offset to `catalog_start`. Reordering can move the final block
+end even when the next catalog start stays the same. If every binding is
+unchanged, `catalog_start` is `None`; a changed binding with all blocks
+reused still has a catalog boundary. No writes, allocation estimate, catalog
+length, publication guarantee or space reservation are provided.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
