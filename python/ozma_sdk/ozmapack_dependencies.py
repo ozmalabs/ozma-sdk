@@ -40,9 +40,24 @@ def dependencies(pack, pins, *, max_blocks=8192, max_edges=65536, max_membership
     Return only a complete inventory. Does not verify catalog history, follow
     links, decode frames, open nested packs or enumerate catalog/bootstrap data.
     """
+    return _dependencies(pack, pins, max_blocks, max_edges, max_memberships, (8192, 65536, 65536))
+
+
+def dependencies_large(pack, expected_package, pins, *, max_blocks, max_edges, max_memberships):
+    """Complete local inventory with explicit larger budgets and a trusted package ID.
+
+    Same pin, traversal and membership semantics as dependencies. Hard caps:
+    32768 distinct blocks, 262144 child slots and 262144 pin-block pairs.
+    Reads and validates leaf payloads as well as branches. No partial results.
+    """
+    _require(type(expected_package) is str and pack.id == expected_package, 'wrong package')
+    return _dependencies(pack, pins, max_blocks, max_edges, max_memberships, (32768, 262144, 262144))
+
+
+def _dependencies(pack, pins, max_blocks, max_edges, max_memberships, caps):
     _require(type(pins) in (list, tuple) and 1 <= len(pins) <= 128, 'invalid pin count')
     pins = tuple(pins)
-    for limit, cap in ((max_blocks, 8192), (max_edges, 65536), (max_memberships, 65536)):
+    for limit, cap in zip((max_blocks, max_edges, max_memberships), caps):
         _require(type(limit) is int and 0 <= limit <= cap, 'invalid dependency limit')
     _require(not pack.db.in_transaction and pack.blocks is None
              and (pack.volume is None or pack.volume.provider is None), 'committed local package required')

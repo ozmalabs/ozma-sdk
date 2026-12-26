@@ -171,6 +171,32 @@ growth plan segmentation or bounded conversion before reaching the hard caps.
 Ordinary grouped append, `check_layout`, `checked_append` and other consumers
 keep their original limits. These options do not extend inventory budgets.
 
+### Inventory larger pinned trees
+
+For an already trusted, stable local package, enumerate stored blocks of
+committed bindings with three explicit budgets:
+
+```python
+from ozma_sdk.ozmapack_dependencies import dependencies_large
+
+inventory = dependencies_large(pack, package_id, [pin], max_blocks=12000,
+                               max_edges=80000, max_memberships=12000)
+```
+
+Supply 1–128 pins, including historical generations if needed. Nonnegative
+integer limits may be at most 32768 distinct blocks, 262144 child slots
+across distinct branches and 262144 (pin index, block) memberships. A
+repeated child keeps every ordered slot but contributes only one membership
+per pin. Duplicate requests retain separate indexes. The returned `Inventory`
+is complete for those pins or the call raises. Choose limits for the union
+of the selected trees and the number of references to shared blocks.
+
+Unlike layout inspection, inventory reads and validates each distinct leaf
+payload. It does not check canonical layout, full history or authorization.
+No provider or active transaction is accepted. Existing `dependencies`,
+plan coverage, cache projection and plan scrub keep their own limits and
+do not consume this result as a substitute for their inventory checks.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
