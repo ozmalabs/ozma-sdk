@@ -300,6 +300,29 @@ consume budget. A stale head, detected catalog change or failed estimate
 raises without a partial report. No ranking, allocation prediction, edit
 authorization or automatic layout change is implied.
 
+### Estimate the aligned block region
+
+For a sole relayout of a current-head binding on an idle, stable, local
+aligned volume, use the same explicit budgets as `estimate_relayout`:
+
+```python
+from ozma_sdk.ozmapack_relayout_estimate import estimate_aligned_relayout
+
+region = estimate_aligned_relayout(pack, package_id, pin, layout='paged',
+                                   max_bytes=8388608, max_blocks=4096, max_operations=32768)
+```
+
+`committed_end` is the published volume end, even if an interrupted edit
+left trailing bytes. `block_end` is the exclusive end after adding
+`estimate.new_bytes` and `block_gaps` (including any gap before the first
+new block). Each new digest is placed once in writer order. Reused blocks
+do not advance the cursor. `catalog_padding` then leads to `catalog_start`.
+If `estimate.unchanged` is true the writer would refuse; `catalog_start` is
+`None` and padding is zero. A changed tree with all blocks reused still
+needs a new catalog. Catalog length, final file length and physical allocation
+are unknown. No publication or reservation occurs. Reassess after any
+catalog change. Use the ordinary payload estimator for historical pins.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:

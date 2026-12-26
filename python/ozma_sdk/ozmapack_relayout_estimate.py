@@ -59,11 +59,66 @@ class _Estimate(_TreeBuilder):
             try:
                 existing = self.pack.block(key)
             except KeyError:
-                self.new_blocks += 1
-                self.new_bytes += len(raw)
+                self._new_block(len(raw))
             else:
                 _require(existing == raw, 'corrupt existing block')
         return key, size
+
+    def _new_block(self, length):
+        self.new_blocks += 1
+        self.new_bytes += length
+
+
+@dataclass(frozen=True)
+class AlignedFootprint:
+    estimate: RelayoutEstimate
+    serial: int
+    alignment: int
+    committed_end: int
+    block_gaps: int
+    block_end: int
+    catalog_padding: int
+    catalog_start: int | None  # None for unchanged binding: no publication
+
+
+class _AlignedEstimate(_Estimate):
+    def __init__(self, pack, max_blocks, max_operations):
+        super().__init__(pack, max_blocks, max_operations)
+        self.alignment = pack.volume.alignment
+        self.end = pack.volume.end
+
+    def _new_block(self, length):
+        from .ozmapack_disk import _aligned
+
+        super()._new_block(length)
+        self.end = _aligned(self.end, self.alignment) + length
+
+
+def estimate_aligned_relayout(pack, expected_package, pin, *, layout, max_bytes, max_blocks, max_operations):
+    """Predict offsets for a sole current-head relayout on a stable local aligned volume.
+
+    Starts at the committed end, like Volume.begin. No catalog length, final
+    file size, physical allocation or write authorization is predicted.
+    """
+    from .ozmapack_disk import _aligned
+
+    volume = pack.volume
+    _require(volume is not None and volume.provider is None and pack.blocks is None
+             and not pack.db.in_transaction, 'idle local aligned package required')
+    _require(type(pin) is Pin, 'invalid pin')
+    _digest(pin.generation)
+    _require(pin.generation == pack.head == volume.head, 'stale generation')
+    serial, base, alignment = volume.serial, volume.end, volume.alignment
+    sink = _AlignedEstimate(pack, max_blocks, max_operations)
+    result = _estimate(pack, expected_package, pin, layout, max_bytes, max_blocks, max_operations, sink)
+    latest = volume.latest()
+    _require(pack.volume is volume and result.catalog_head == pin.generation
+             and (latest[0], latest[1], latest[4], latest[5]) == (serial, alignment, base, pin.generation),
+             'stale volume; reopen')
+    start = None if result.unchanged else _aligned(sink.end, alignment)
+    gaps = sink.end - base - result.new_bytes
+    return AlignedFootprint(result, serial, alignment, base, gaps, sink.end,
+                            0 if start is None else start - sink.end, start)
 
 
 def estimate_relayout(pack, expected_package, pin, *, layout, max_bytes, max_blocks, max_operations):
@@ -73,6 +128,10 @@ def estimate_relayout(pack, expected_package, pin, *, layout, max_bytes, max_blo
     tree is reported even though the writer would refuse an unchanged binding.
     No physical allocation, publication or permission to edit is implied.
     """
+    return _estimate(pack, expected_package, pin, layout, max_bytes, max_blocks, max_operations, None)
+
+
+def _estimate(pack, expected_package, pin, layout, max_bytes, max_blocks, max_operations, sink):
     _require(type(expected_package) is str and expected_package == pack.id, 'wrong package')
     _require(type(pin) is Pin, 'invalid pin')
     _digest(pin.generation)
@@ -94,7 +153,8 @@ def estimate_relayout(pack, expected_package, pin, *, layout, max_bytes, max_blo
     _require(r.kind == 'bytes', 'relayout requires plain bytes')
     _require(r.size <= max_bytes, 'logical byte limit exceeded')
     _require(r.size, 'empty resource has no layout')
-    sink = _Estimate(pack, max_blocks, max_operations)
+    if sink is None:
+        sink = _Estimate(pack, max_blocks, max_operations)
     with Resource(sink, pin.revision).open() as source:
         root, size, height = sink._tree(source, layout=layout)
     _require(size == r.size, 'incomplete relayout')
