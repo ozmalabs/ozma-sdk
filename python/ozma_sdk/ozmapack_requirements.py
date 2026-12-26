@@ -103,6 +103,38 @@ def _validated_requests(pack, expected_package, requests, scopes):
 def project(pack, expected_package, requests, *, scopes):
     """Report only the supplied requests. Never use this view to authorize a change."""
     requests, inv = _selection(pack, expected_package, requests, scopes)
+    return _report(requests, inv, scopes)
+
+
+def project_large(pack, expected_package, requests, *, scopes, max_blocks, max_edges,
+                  max_memberships, max_scope_rows, max_cache_indexes,
+                  max_survival_occurrences, max_survival_labels):
+    """Expand one complete caller-authorized selection after a bounded local walk.
+
+    All budgets are required. Pilot ceilings for materialized reports are
+    independent of the larger counting-only bounds. Survival charges include
+    duplicates before canonicalization. No partial reports or authority.
+    """
+    # The cost module imports the request validator from this module.
+    from .ozmapack_requirement_cost import _preflight
+
+    for name, value, cap in (('blocks', max_blocks, 12288),
+                             ('edges', max_edges, 131072),
+                             ('memberships', max_memberships, 32768),
+                             ('scope rows', max_scope_rows, 16384),
+                             ('cache indexes', max_cache_indexes, 65536),
+                             ('survival occurrences', max_survival_occurrences, 16384),
+                             ('survival labels', max_survival_labels, 65536)):
+        if type(value) is not int or not 0 <= value <= cap:
+            raise ValueError('invalid projection limit: ' + name)
+    cost, inv = _preflight(pack, expected_package, requests, scopes=scopes, max_blocks=max_blocks,
+                           max_edges=max_edges, max_memberships=max_memberships, max_scope_rows=max_scope_rows,
+                           max_cache_indexes=max_cache_indexes, max_survival_occurrences=max_survival_occurrences,
+                           max_survival_labels=max_survival_labels)
+    return _report(cost.requests, inv, cost.scopes)
+
+
+def _report(requests, inv, scopes):
     pins = [dict(index=i, root=inv.roots[i], blocks=[], **asdict(r)) for i, r in enumerate(requests)]
     blocks = {}
     for digest, block in inv.blocks.items():

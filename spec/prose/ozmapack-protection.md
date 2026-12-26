@@ -629,6 +629,30 @@ These counts describe the supplied selection only. They confer no authority,
 do not change the standard projector's limits and cannot guarantee that an
 expanded report fits memory.
 
+### Build a bounded requirements report
+
+`ozma_sdk.ozmapack_requirements.project_large` accepts the same arguments as
+`requirement_cost` and returns the same report format as `project`. It checks
+all seven budgets before building summaries, using the same local inventory
+for both steps. It performs its own traversal even after a separate cost call.
+
+| Required limit | Maximum for `project_large` |
+| --- | ---: |
+| `max_blocks` | 12,288 |
+| `max_edges` | 131,072 |
+| `max_memberships` | 32,768 |
+| `max_scope_rows` | 16,384 |
+| `max_cache_indexes` | 65,536 |
+| `max_survival_occurrences` | 16,384 |
+| `max_survival_labels` | 65,536 |
+
+These limits allow more distinct blocks than `project` but fewer memberships.
+Repeated pins can therefore exceed this report's budget even if `project`
+accepts them. Keep shared owners together: splitting requests can conceal
+conflicting requirements. A limit violation raises without a partial report.
+The report describes requested protection; it grants no authority and does
+not establish recoverability or bound process memory in bytes.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all

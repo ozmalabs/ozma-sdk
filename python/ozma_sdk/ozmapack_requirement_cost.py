@@ -40,6 +40,17 @@ def requirement_cost(pack, expected_package, requests, *, scopes, max_blocks, ma
     Their ceilings follow from the inventory caps and 16-wide declarations.
     Excess raises ValueError; no summary, partial cost or grant is returned.
     """
+    cost, _ = _preflight(pack, expected_package, requests, scopes=scopes, max_blocks=max_blocks,
+                         max_edges=max_edges, max_memberships=max_memberships, max_scope_rows=max_scope_rows,
+                         max_cache_indexes=max_cache_indexes, max_survival_occurrences=max_survival_occurrences,
+                         max_survival_labels=max_survival_labels)
+    return cost
+
+
+def _preflight(pack, expected_package, requests, *, scopes, max_blocks, max_edges,
+               max_memberships, max_scope_rows, max_cache_indexes,
+               max_survival_occurrences, max_survival_labels):
+    """Keep the exact inventory for immediate use within the calling operation."""
     for name, value, cap in (('scope rows', max_scope_rows, 32768 * 16),
                              ('cache indexes', max_cache_indexes, 262144 * 16),
                              ('survival occurrences', max_survival_occurrences, 262144 * 16),
@@ -96,6 +107,7 @@ def requirement_cost(pack, expected_package, requests, *, scopes, max_blocks, ma
             merged.update(unique[i])
         rows += count * len(merged)
         emitted += count * sum(map(len, merged))
-    return RequirementCost(inv.package_id, requests, scopes, inv.roots, len(inv.blocks), edges,
+    cost = RequirementCost(inv.package_id, requests, scopes, inv.roots, len(inv.blocks), edges,
                            memberships, leaf_memberships, scope_rows, cache_indexes, occurrences,
                            labels, requested_by, rows, emitted, unspecified, restrictions)
+    return cost, inv
