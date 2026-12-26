@@ -84,6 +84,44 @@ selection is limited to 128 requests with up to 16 clauses of 16 labels each,
 so at most 2048 distinct named sets are checked. The count check keeps its
 own scenario cap. Invalid evidence or exceeded limits abort the whole call.
 
+### Check destination evidence for one pinned block
+
+Old copies can keep a combined assessment positive while a selected set of
+new slots lacks enough fragments. Supply one exact `Request` and a nonempty
+tuple of up to 128 distinct `(binding, incarnation, slot)` triples. Use the
+actual scoped identities from the authorized snapshot. No field is a wildcard.
+
+```python
+from ozma_sdk.ozmapack_protection import assess_destination
+
+view = assess_destination(pack, package_id, request, path=(0,), scopes=('ram',),
+                          destinations=(('X', 'v2', 'new'), ('Y', 'v2', 'new'),
+                                        ('Z', 'v2', 'new')),
+                          bindings=bindings, observations=observations, now=now, losses=1)
+for side in ('combined', 'destination'):
+    counts = view[side]['count_assessment']
+    print(side, counts['recovery'], counts['survival'], view[side]['named'])
+```
+
+`path=()` selects the root. The full snapshot must pass `assess` for the
+same generation, revision and block before filtering. Conflicting rows
+outside the selection also abort the call. `combined` covers all supplied
+observations; `destination` uses exact matches only. It recomputes current
+recovery, count survival and each named loss using only eligible destination
+evidence. A label known only from old copies remains unknown here. Cache rows
+stay separate and never supply durable recovery. The two results do not
+establish independent physical placement or complete coverage.
+
+`missing` lists triples without a matching observation. A matched stale,
+unknown or unavailable row appears under `excluded` with its reason. An old
+incarnation never fills a request for a new one. `observation_indexes` points
+into the original `observations` tuple in input order, including matched cache
+and excluded rows. The report retains the full supplied snapshot, including
+unselected evidence; restrict disclosure accordingly. Named `requested_by`
+indexes refer to the single request at index 0. Missing slots remain visible
+even if other slots suffice. No plan comparison, policy approval, cutover or
+authority to delete old copies follows from any outcome.
+
 ### Assess one complete stored resource tree
 
 `assess_resource` takes one `Request` with an exact generation, resource,
@@ -321,6 +359,32 @@ either surviving piece would break that route. Including healthy old replicas
 can hide this gap. Keep the previous route available during staging, check
 new pieces by readback and assess destination-only observations against the
 required failures before considering any separately authorized retirement.
+
+### Comparing plans before staging
+
+Use the same ordered pins and storage namespace for both sets of plans:
+
+```python
+from ozma_sdk.ozmapack_transition_plans import compare_plans
+
+change = compare_plans(pack, expected_package, scope='archive/batch-7',
+                       source_pins=pins, source_entries=old_entries,
+                       destination_pins=pins, destination_entries=new_entries)
+if change.has_conflicts:
+    raise ValueError('resolve location or encoding group conflicts before staging')
+```
+
+Both plans must cover the selected leaves exactly. `retained` locations
+keep their digest, role, group and piece length. `fresh` locations appear
+only in the destination; `source_only` locations appear only in the source.
+`conflicts` maps reused locations to incompatible old and new pieces.
+`group_conflicts` identifies encoding groups reassigned to another leaf,
+even when every location changed. Inspect both sets before staging.
+
+Location IDs cannot reveal aliases or concurrent reservations. A fresh ID
+does not prove a location is vacant, and a source-only ID is not permission
+to delete data. Check actual destination observations separately with
+`assess_destination`, including any retained pieces relied upon for recovery.
 
 ## Preparing mixed external leaves
 

@@ -266,6 +266,55 @@ def _named(counts, declarations):
     return tuple(named)
 
 
+def assess_destination(pack, expected_package, request, *, scopes, destinations, bindings,
+                       observations, now, losses, path=()):
+    """Assess a caller-selected subset of one pinned block's evidence.
+
+    destinations is a nonempty tuple of exact (binding, incarnation, slot)
+    triples. The caller owns their meaning. No placement or removal authority.
+    """
+    from .ozmapack_dependencies import Pin
+    from .ozmapack_requirements import Request, _check, _names, _summarize
+
+    _require(type(expected_package) is str and pack.id == expected_package, 'wrong package')
+    _require(not pack.db.in_transaction, 'committed local package required')
+    _require(type(request) is Request and type(request.pin) is Pin, 'invalid request')
+    _names(scopes)
+    if request.requirement is not None:
+        _check(request.requirement, scopes)
+    declarations = _summarize((0,), (request,), scopes)
+    _require(type(destinations) is tuple and 1 <= len(destinations) <= 128, 'destination count')
+    selected = set()
+    for identity in destinations:
+        _require(type(identity) is tuple and len(identity) == 3, 'invalid destination')
+        for value in identity:
+            _label(value)
+        _require(identity not in selected, 'duplicate destination')
+        selected.add(identity)
+
+    # Validate even the rows outside the selection. Filtering first could
+    # hide conflicting slots, coding parameters or a different pinned block.
+    pin = request.pin
+    combined = assess(pack, pin.resource, at=pin.generation, expected=pin.revision,
+                      rep=pin.representation, path=path, now=now, losses=losses,
+                      bindings=bindings, observations=observations)
+    matched = {(o.binding, o.incarnation, o.slot): i for i, o in enumerate(observations)}
+    missing = tuple(key for key in destinations if key not in matched)
+    indexes = tuple(i for key, i in matched.items() if key in selected)
+    # Reuse only validated rows. Recompute domains and every scenario so that
+    # a source-only label cannot become a known destination failure domain.
+    rows = tuple(tuple(pair for pair in combined[k]
+                       if (pair[0].binding, pair[0].incarnation, pair[0].slot) in selected)
+                 for k in ('durable', 'cache', 'excluded'))
+    destination = _counts(combined['block'], rows, now, losses)
+    return dict(package_id=pack.id, request=request, path=path, cache_scopes=scopes,
+                declarations=declarations, destinations=destinations, missing=missing,
+                observation_indexes=indexes, bindings=bindings, observations=observations,
+                combined=dict(count_assessment=combined, named=_named(combined, declarations)),
+                destination=dict(count_assessment=destination, named=_named(destination, declarations)),
+                coverage='one pinned block and supplied observations only', authority='none')
+
+
 def assess_resource(pack, expected_package, request, *, scopes, bindings, observations,
                     now, losses, unsupported=()):
     """Assess one committed stored tree. No catalog, bootstrap or policy verdict.
