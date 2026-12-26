@@ -1223,16 +1223,22 @@ class Workspace:
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2
                  and r.size + len(data) < 2**63, 'invalid append')
 
-        # Remove the single-child wrapper only after validating every group.
-        mismatch = 'tree does not match append layout'
-        digest, size, height = r.root, r.size, r.height
-        if layout == 'grouped' and size:
+        if layout == 'grouped' and r.size:
             from .ozmapack_layout import _inspect_tree
 
             _require(self.pack.blocks is None and (self.pack.volume is None or self.pack.volume.provider is None),
                      'grouped append requires local blocks')
             compatible, _, _, _ = _inspect_tree(self.pack, r, 8192, 65536)
-            _require(layout in compatible, mismatch)
+            _require(layout in compatible, 'tree does not match append layout')
+        return self._append_tail(r, data, layout)
+
+    def _append_tail(self, r, data, layout):
+        # Internal mutation step. Both callers validate grouped geometry and
+        # resolve the exact binding in the active workspace before reaching it.
+        key, rep = r.resource_id, r.representation_id
+        mismatch = 'tree does not match append layout'
+        digest, size, height = r.root, r.size, r.height
+        if layout == 'grouped' and size:
             digest = self.pack._block(digest, size, height)[0][0]
             height -= 1
         # At each height retain completed nodes by reference.

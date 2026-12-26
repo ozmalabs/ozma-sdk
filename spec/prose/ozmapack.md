@@ -133,13 +133,16 @@ limits apply to the input tree. A mismatched shape or exceeded traversal
 limit fails before workspace entry. No earlier layout report is accepted.
 
 The trusted pin selects both resource and representation. The workspace
-checks its generation under the write lock and `append` checks the revision
+checks its generation under the write lock and the writer checks the revision
 again. A concurrent commit can invalidate preflight even if the resource
 itself did not change. Reopen stale handles and reassess the desired pin.
 Use the handle exclusively. Calling inside another workspace is rejected;
-the helper cannot join a larger atomic batch. For `grouped`, the ordinary
-append also checks the geometry inside the transaction, so checked append
-traverses the branches twice. Geometry alone does not verify
+the helper cannot join a larger atomic batch. For `grouped`, checked append
+scans the input geometry once before locking. Under the lock it checks the
+local catalog for changes and resolves the same package, binding, revision,
+kind, root, length and height before rebuilding the right edge. Even an
+intervening database write that leaves the head unchanged can cause refusal.
+Ordinary grouped append still scans inside its workspace. Geometry alone does not verify
 retained bytes, establish writer provenance or grant permission to edit.
 
 ### Convert one resource between layouts

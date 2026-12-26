@@ -105,6 +105,9 @@ def checked_append(pack, expected_package, pin, data, *, layout, evidence=None,
     _require(pack.head == pin.generation, 'stale generation')
     _require(type(layout) is str and layout in _LAYOUTS, 'unknown OzmaPack layout')
     _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid append')
+    if layout == 'grouped':
+        db = pack.db
+        version = db.execute('PRAGMA data_version').fetchone(), db.total_changes
     checked = check_layout(pack, expected_package, pin, max_nodes=max_nodes, max_edges=max_edges)
     _require(layout in checked.compatible, 'tree does not match append layout')
     _require(checked.logical_bytes + len(data) < 2**63, 'invalid append')
@@ -113,6 +116,23 @@ def checked_append(pack, expected_package, pin, data, *, layout, evidence=None,
     # the same binding and checks its revision again before storing any blocks.
     with pack.workspace(expected=pin.generation, evidence=evidence) as writer:
         _require(pack.id == expected_package, 'wrong package')
-        revision = writer.append(pin.resource, data, rep=pin.representation,
-                                 expected=pin.revision, layout=layout)
+        if layout == 'grouped':
+            # Reject even catalog writes that did not advance the generation.
+            # The aligned volume also checks its serial at workspace entry.
+            writer._active()
+            _require(writer.pack is pack and pack.db is db and writer.base == pin.generation
+                     and version == (db.execute('PRAGMA data_version').fetchone(), db.total_changes),
+                     'catalog changed during layout check')
+            _require(db.execute('SELECT id FROM package LIMIT 2').fetchall() == [(expected_package,)],
+                     'wrong package')
+            _require(pack.blocks is None and (pack.volume is None or pack.volume.provider is None),
+                     'grouped append requires local blocks')
+            r = pack.resolve(pin.resource, pin.representation)
+            _require((r.resource_id, r.representation_id, r.revision, r.kind, r.root, r.size, r.height)
+                     == (pin.resource, pin.representation, pin.revision, 'bytes', checked.root,
+                         checked.logical_bytes, checked.height), 'changed append binding')
+            revision = writer._append_tail(r, data, layout)
+        else:
+            revision = writer.append(pin.resource, data, rep=pin.representation,
+                                     expected=pin.revision, layout=layout)
     return Pin(writer.generation, pin.resource, pin.representation, revision)
