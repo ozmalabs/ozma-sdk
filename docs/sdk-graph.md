@@ -33,6 +33,8 @@ bindings and interface intent through reviewed semantic dependencies. The
 resource lease is outside that declared chain. An empty impact result beyond
 the root means no **indexed** dependents. External consumers remain unknown
 until they supply evidence. No graph edge grants access or approves an edit.
+Use the [offline consumer report](sdk-consumer-report.md) to compare supplied
+observations with independent expectations at a fixed time.
 
 ## Four views, separate truth conditions
 
