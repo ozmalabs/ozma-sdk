@@ -412,7 +412,11 @@ result = compare_pairs(snapshot, workload, candidates=pairs, observations=trials
 Each field of `Costs` requires an inclusive nonnegative integer ceiling below
 2**63. Choose any one field to minimize. `scan_calls` counts provider calls
 during scans. `piece_bytes` counts returned piece bytes, including padding;
-`requested_piece_bytes` also charges unavailable attempts. `retained_bytes`
+`requested_piece_bytes` also charges unavailable attempts. Count only trials
+where every fetch returned the requested length or raised `Unavailable`.
+Measure `peak_bytes` throughout the trial, including transient residency
+within a range read. A cache hit can precede eviction in the same read.
+`retained_bytes`
 counts new conversion payload plus edits, excluding external protection.
 `rows` lists violations and `minima` preserves all tied pairs in caller order.
 Only complete evidence can yield `unique`, `tied` or `infeasible`. Missing

@@ -156,13 +156,19 @@ def _observation(o, w):
              o.hits + o.provider_calls == o.leaf_demands and o.scan_calls <= o.provider_calls,
              'inconsistent verified reads')
     # Positive, cold, entirely external leaf reads through the bounded piece reader.
+    # Every other cold provider call contributes at least one byte.
+    largest = min(CHUNK, o.provider_bytes - o.provider_calls + 1)
     _require(0 < o.provider_calls <= o.provider_bytes <= CHUNK * o.provider_calls and
              o.peak_bytes <= o.provider_bytes and (not o.hits or o.peak_bytes > 0) and
-             o.provider_bytes + CHUNK * o.hits >= o.verified_bytes, 'inconsistent provider traffic')
+             o.provider_bytes + min(largest, o.peak_bytes) * o.hits >= o.verified_bytes,
+             'inconsistent provider traffic')
     returned = o.piece_attempts - o.unavailable
+    # One response per call fits its own leaf; retries and XOR pieces fit the largest.
+    upper = o.provider_bytes + (returned - o.provider_calls) * largest
     _require(o.provider_calls <= returned <= o.piece_attempts <= 32 * o.provider_calls and
-             max(o.provider_bytes, returned) <= o.piece_bytes <= CHUNK * returned and
-             o.unavailable <= o.requested_piece_bytes - o.piece_bytes <= CHUNK * o.unavailable,
+             o.requested_piece_bytes <= 32 * o.provider_bytes and
+             max(o.provider_bytes, returned) <= o.piece_bytes <= upper and
+             o.unavailable <= o.requested_piece_bytes - o.piece_bytes <= largest * o.unavailable,
              'inconsistent piece traffic')
 
 

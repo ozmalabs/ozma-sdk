@@ -56,6 +56,34 @@ class JointComparison(unittest.TestCase):
             result = self.compare(observations=obs)
             self.assertEqual((result.outcome, result.rows, result.minima), ('insufficient_evidence', (), ()))
 
+    def test_cold_supply_and_per_leaf_fetch_bounds(self):
+        def check(obs, valid=False):
+            work = replace(self.work, logical_bytes=obs.verified_bytes)
+            args = dict(workload=work, candidates=[obs.pair], observations=[replace(obs, workload=work)])
+            if valid:
+                self.assertEqual(self.compare(**args).outcome, 'unique')
+            else:
+                with self.assertRaisesRegex(ValueError, 'inconsistent'):
+                    self.compare(**args)
+
+        one = replace(self.obs[0], verified_bytes=2, hits=1, scan_calls=1, provider_calls=1,
+                      provider_bytes=1, peak_bytes=1, piece_attempts=1, piece_bytes=1, requested_piece_bytes=1)
+        check(one, valid=True)
+        check(replace(one, verified_bytes=3))
+        check(replace(one, verified_bytes=7, provider_bytes=5, piece_bytes=5, requested_piece_bytes=5))
+        # A 4096-byte hit followed by a one-byte tail can leave just the tail resident.
+        transient = replace(self.obs[1], verified_bytes=8193, hits=1, leaf_demands=3, peak_bytes=4096)
+        check(transient, valid=True)
+        check(replace(transient, peak_bytes=1))
+        check(replace(one, provider_bytes=5, piece_bytes=6, requested_piece_bytes=6))
+        check(replace(one, piece_attempts=2, piece_bytes=3, requested_piece_bytes=3))
+        check(replace(one, piece_attempts=2, unavailable=1, requested_piece_bytes=3))
+        # A 4096-byte page and one-byte tail, each retrieved on attempt 32.
+        full = replace(self.obs[1], piece_attempts=64, unavailable=62, requested_piece_bytes=32*4097)
+        check(full, valid=True)
+        check(replace(full, requested_piece_bytes=32*4097+1))
+        check(replace(full, piece_bytes=4098))
+
     def test_reject_inconsistent_identity_or_counts(self):
         a = self.obs[0]
         for change in (dict(hits=True), dict(peak_bytes=8193), dict(verified_bytes=8193),
