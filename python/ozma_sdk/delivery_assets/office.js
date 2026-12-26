@@ -181,10 +181,11 @@
       warning = "",
       durable = false;
     function showStatus() {
-      status.textContent =
-        view.failed && durable && !view.conflict
-          ? "Saved on this device — waiting to sync"
-          : stale && !view.dirty ? "Older device copy" : view.status;
+      // A blocked read or outstanding sender stops writes without proving a conflict.
+      if (blocked) status.textContent = "Save unconfirmed";
+      else if (view.failed && durable && !view.conflict)
+        status.textContent = "Saved on this device — waiting to sync";
+      else status.textContent = stale && !view.dirty ? "Older device copy" : view.status;
       status.classList.toggle(
         "oz-bad",
         view.failed && (!durable || view.conflict),
@@ -225,6 +226,7 @@
     const { flush } = driver;
     const apply = (event) => {
       if (decision) decision.cancel();
+      if (event.type !== "select") feedback.textContent = "";
       view = dispatch(event);
       if (
         api.enabled &&
@@ -869,9 +871,11 @@
     save.hidden = true;
     save.setAttribute("aria-label", "Retry save");
     save.className = "oz-office-save";
-    const recovery = E("button", "Download unsaved documents");
-    const discard = E("button", textOnly ? "Discard changes…" : "Discard all changes…");
-    const device = E("span", "", "oz-bad");
+    const recovery = E("button", "Download unsaved documents", "oz-recovery");
+    const discard = E("button", textOnly ? "Discard changes…" : "Discard all changes…", "oz-recovery");
+    const feedback = E("span", "", "oz-recovery");
+    feedback.setAttribute("role", "status");
+    const device = E("span", "", "oz-bad oz-recovery");
     device.setAttribute("role", "status");
     const local = E("button");
     function localLabel() {
@@ -918,17 +922,26 @@
     if (textOnly) bar.append(local);
     else commands.prepend(local);
     recovery.hidden = discard.hidden = true;
-    recovery.onclick = () => {
-      const a = E("a");
-      a.href = URL.createObjectURL(
-        new Blob([dispatch({ type: "export" }).payload], {
+    function downloadRecovery(output) {
+      let url;
+      try {
+        const a = E("a");
+        url = URL.createObjectURL(new Blob([dispatch({ type: "export" }).payload], {
           type: textOnly ? "text/plain" : "application/json",
-        }),
-      );
-      a.download = `${kind}-recovery.${textOnly ? "txt" : "json"}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    };
+        }));
+        a.href = url;
+        a.download = `${kind}-recovery.${textOnly ? "txt" : "json"}`;
+        a.click();
+        const count = view.documents.length;
+        const scope = textOnly ? "" : ` (${count} ${count === 1 ? "document" : "documents"})`;
+        output.textContent = `Download requested. Check ${a.download}${scope} before closing or discarding changes.`;
+      } catch {
+        output.textContent = "Could not start the download. Keep this window open and try again.";
+      } finally {
+        if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    }
+    recovery.onclick = () => downloadRecovery(feedback);
     discard.onclick = () => {
       if (!view.failed || driver.saving || decision || !ready) return;
       const snapshot = view;
@@ -951,6 +964,8 @@
       const confirm = E("button", "Replace with server version");
       const message = E("p");
       message.setAttribute("role", "status");
+      const downloadStatus = E("p", "", "oz-recovery");
+      downloadStatus.setAttribute("role", "status");
       const actions = E("div");
       actions.append(cancel, download, confirm);
       const count = snapshot.documents.length;
@@ -963,6 +978,7 @@
           ? "The device copy will keep the server version. Download your unsaved changes first if you need them."
           : "Download your unsaved changes first if you need them."),
         message,
+        downloadStatus,
         actions,
       );
       let committing = false;
@@ -982,7 +998,7 @@
         event.preventDefault();
         if (!committing) close();
       };
-      download.onclick = recovery.onclick;
+      download.onclick = () => downloadRecovery(downloadStatus);
       confirm.onclick = async () => {
         if (!current() || confirm.disabled) return;
         if (!navigator.onLine) {
@@ -1024,7 +1040,7 @@
       wrap.append(dialog);
       dialog.showModal();
     };
-    bar.append(recovery, discard, device);
+    bar.append(recovery, discard, device, feedback);
     tools.addEventListener("mousedown", (e) => e.preventDefault());
     if (!textOnly) {
       const toggleTools = E(

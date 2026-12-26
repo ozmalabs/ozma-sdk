@@ -154,6 +154,7 @@
   padding: 7px 10px;
   box-shadow: 0 2px 5px #10384008;
 }
+.oz-recovery:empty { display: none; }
 .oz-discard {
   color: var(--office-ink);
   width: min(32rem, 92vw);
@@ -354,6 +355,10 @@
   }
   .oz-office-bar > button:first-of-type {
     grid-column: 2;
+  }
+  .oz-office-bar > .oz-recovery {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
   }
   .oz-tools-toggle,
   .oz-edit-tools {
