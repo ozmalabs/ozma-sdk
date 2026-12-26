@@ -657,6 +657,35 @@ and hash checked. Invalid inputs, stale volumes and budget exhaustion raise.
 is excluded. This read-only operation performs no export or permission
 check and predicts neither file size, allocation, scratch nor success.
 
+### Check an exported aligned snapshot
+
+After an independently authorized logical aligned export, open the source
+and fresh destination as separate read-only local handles. Keep both files
+and handles stable under exclusive control. Check access and logical history
+separately from physical placement:
+
+```python
+from ozma_sdk.ozmapack_snapshot_readback import check_snapshot_readback
+
+source.verify(expected=head)
+result = check_snapshot_readback(source, destination, package_id,
+    expected_head=head, alignment=4096, max_blocks=32768,
+    max_bytes=128*1024**2, max_length=64*1024**2)
+destination.verify(expected=head)
+```
+
+The helper requires a serial-zero aligned destination, recomputes the
+source estimate, compares every stored digest and extent, checks the
+destination payloads and requires the committed end to equal the descriptor's
+file length with no suffix. The inclusive `max_length` applies to that final
+length including the actual catalog. `max_blocks` and `max_bytes` are the
+snapshot estimator limits per side. The returned report contains `estimate`,
+`catalog_bytes`, `committed_end` and `file_length`. Errors raise without a
+partial report. This check does not compare logical tables, verify history,
+prove origin, check host permissions or authorize activation or removal.
+Opening a volume extracts its catalog separately. No export, write or
+cleanup is performed by the helper.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
