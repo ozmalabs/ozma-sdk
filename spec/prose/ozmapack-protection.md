@@ -279,6 +279,40 @@ Use `None` for an absent slot. Candidates must match the original leaf ID.
 Each invocation permits 1–32 fetches (default 8), including failed attempts.
 Plans describe existing data; this adapter does not write, place or repair it.
 
+A valid prepared plan can exceed the reader's budget. For example, six
+missing copies followed by an XOR group with missing D0 consume seven
+attempts before D1. The default reader fetches D1 on attempt eight and
+raises `Unavailable` before parity. With `max_fetches=9` and continued
+authorization, valid D1 and parity recover the leaf. If D0 is known absent,
+marking that slot `None` in the **read** plan saves one attempt. Preparation
+still requires a complete group. Omit known absent copies from a read plan;
+keep each group's D0, D1 and parity positions fixed.
+
+Protection assessment evaluates the supplied evidence independently of
+fetch order, the per-invocation budget and live grants. Even a `supported`
+route may be unreachable in that invocation. Budget exhaustion alone cannot
+establish data loss. A larger budget never overrides a denial.
+
+## Preparing one missing piece
+
+Supply the original complete `LeafPlan`, including the location to rebuild:
+
+```python
+from ozma_sdk.ozmapack_rebuild import prepare_missing_piece
+
+piece = prepare_missing_piece(key, plan=plan, location=f'{key}:parity',
+                              authorize=check_live_access_and_presence,
+                              fetch=fetch_piece, max_fetches=8)
+```
+
+The helper excludes the target ID from all source reads, recovers the leaf
+through the bounded reader, checks its identity and returns only the selected
+piece as immutable bytes. The caller must ensure source locations do not alias
+the target. A denied read stops the operation. Missing sources and failed
+attempts consume the same fetch budget as successful reads. The caller owns
+any subsequent write and verification. Do not count the returned bytes as
+evidence that the target has been repaired.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all

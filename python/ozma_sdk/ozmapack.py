@@ -92,6 +92,8 @@ class _ThinCache:
         self.used = 0
         self.busy = False
         self.counts = dict(hits=0, misses=0, bypasses=0, fetches=0, admissions=0, evictions=0, errors=0)
+        self.provider_bytes = 0
+        self.cached_leaf_bytes = 0
 
     def info(self):
         return dict(self.counts, max_bytes=self.limit, resident_bytes=self.used,
@@ -128,12 +130,15 @@ class _ThinCache:
                     raise ValueError('corrupt cached leaf')
                 self.entries.move_to_end(key)
                 self.counts['hits'] += 1
+                self.cached_leaf_bytes += len(raw)
                 return raw
             if allow_cache and not eligible:
                 self.discard(key)
             self.counts['misses' if eligible else 'bypasses'] += 1
             self.counts['fetches'] += 1
             raw = origin(key)
+            if type(raw) is bytes:
+                self.provider_bytes += len(raw)
             _require(type(raw) is bytes and len(raw) <= CHUNK, 'invalid shared block')
             if height:
                 return raw  # The caller validates branch structure; never retain it.
@@ -471,6 +476,22 @@ class Package:
     def block_cache_info(self):
         """Snapshot of counters and resident leaf IDs from least to most recently used."""
         return self._thin_cache.info() if self._thin_cache is not None else None
+
+    def block_cache_traffic(self):
+        """Per-handle byte totals since cache enablement, or None if disabled.
+
+        provider_bytes counts exact bytes objects returned by the external
+        provider, including bypasses, verification, hydration, external branches
+        and rejected byte strings. Wrong types and raised calls add zero.
+        cached_leaf_bytes counts whole verified leaves returned on cache hits.
+        A partial read counts the whole block; earlier blocks still count if a
+        later block fails. Local reads and denied requests add nothing. Clearing
+        entries preserves both totals; closing the handle drops them.
+        """
+        cache = self._thin_cache
+        if cache is None:
+            return None
+        return dict(provider_bytes=cache.provider_bytes, cached_leaf_bytes=cache.cached_leaf_bytes)
 
     def evict_block(self, key):
         """Drop one cached leaf, returning whether it was resident."""

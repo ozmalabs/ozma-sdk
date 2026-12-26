@@ -199,3 +199,11 @@ read of a complete 64 KiB leaf can bypass the cache without fetching it
 again. Four adjacent 16 KiB requests for that same leaf can each fetch all
 64 KiB if bypassed. Keeping the current leaf can therefore reduce traffic
 even when it displaces small pages and reduces the total number of hits.
+
+`pack.block_cache_traffic()` returns `None` when disabled. Otherwise it
+reports cumulative `provider_bytes` and `cached_leaf_bytes` for this handle.
+The former counts bytes returned by the external provider, including rejected
+byte strings and reads for verification or hydration. The latter counts full
+verified leaves reused on hits. A small range can count a whole leaf. These
+totals exclude transport overhead and any underlying replica or shard reads
+inside the provider. Clearing the cache preserves both totals.

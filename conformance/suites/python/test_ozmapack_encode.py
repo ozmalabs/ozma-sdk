@@ -72,6 +72,35 @@ class Preparation(unittest.TestCase):
         self.assertEqual(read(key), raw)
         self.assertEqual(len(pieces), 7)
 
+    def test_prepared_parity_beyond_default_fetch_budget(self):
+        raw = b'odd'
+        key = _leaf(raw)
+        copies = tuple(f'copy-{i}' for i in range(6))
+        g = group('tail')
+        plan = LeafPlan(len(raw), copies, (g,))
+        pieces = prepare_leaf(key, raw, plan=plan)
+        calls = []
+
+        def fetch(location, length):
+            calls.append(location)
+            self.assertEqual(len(pieces[location]), length)
+            if location in copies or location == g.slots[0]:
+                raise Unavailable('simulated loss')
+            return pieces[location]
+
+        def read(spec, **options):
+            calls.clear()
+            return leaf_reader(authorize=lambda k: k == key, plan=lambda k: spec, fetch=fetch, **options)(key)
+
+        with self.assertRaisesRegex(Unavailable, 'budget'):
+            read(plan)
+        self.assertEqual(tuple(calls), copies + g.slots[:2])
+        self.assertEqual(read(plan, max_fetches=9), raw)
+        self.assertEqual(tuple(calls), copies + g.slots)
+        known = XorGroup(g.identity, (None, *g.slots[1:]))
+        self.assertEqual(read(LeafPlan(len(raw), copies, (known,))), raw)
+        self.assertEqual(tuple(calls), copies + g.slots[1:])
+
     def test_maximum_plan_and_no_implicit_copies(self):
         data = bytes(CHUNK)
         locations = tuple(str(i) for i in range(32))
