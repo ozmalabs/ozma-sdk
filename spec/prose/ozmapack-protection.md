@@ -507,6 +507,32 @@ data piece is lost. Check every staged piece separately, then verify the
 destination package against the expected head to cover retained revisions
 that a current read may never touch.
 
+### Checking a complete staged leaf plan
+
+```python
+from ozma_sdk.ozmapack_batch_readback import check_staged_pieces
+
+report = check_staged_pieces(key, plan=plan, stages=attempt_ids_by_location,
+                             authorize=authorize, fetch=fetch,
+                             authorize_target=authorize_target, readback=readback,
+                             max_fetches=8, max_total_reads=288)
+```
+
+Supply a unique, non-reused attempt ID for each staged location. The checker
+visits replicas first, then both data pieces and parity in each XOR group.
+For each target it rebuilds the expected bytes without fetching that location
+and compares a fresh target read using `check_staged_piece`. The caller must
+prevent aliases and bound each callback. A lone replica has no independent
+source from which to rebuild it. Missing IDs produce `missing_stage` without I/O.
+
+Each row of `report.checks` records the location, stage, outcome, source fetches
+and target reads. `source_limit` applies per target; `total_limit` counts all
+source and target attempts, including misses. Unavailable sources or targets,
+wrong identities and mismatched bytes remain distinct. Access denial or
+interruption aborts the call. `report.all_matched` requires a match for every
+slot at its individual check time. It cannot establish simultaneous availability,
+durability, or permission to publish or retire pieces.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all
