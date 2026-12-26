@@ -7,8 +7,10 @@ The Python package has not yet been published to a package index.
 ## OzmaPack
 
 Choose a layout per resource: `stream` uses 64 KiB leaves for sequential
-access; `paged` uses 4 KiB pages for small edits and sparse writes. Both
-can share a package and a revision history. This example creates a disposable
+access, `paged` uses 4 KiB pages for small edits and sparse writes, and
+`grouped` uses 16 KiB leaves for plain bytes. Grouped append checks the
+input tree and refuses more than 8,192 distinct nodes or 65,536 child slots.
+All three can share a package and a revision history. This example creates a disposable
 package and checks the layout of a committed resource before appending:
 
 ```python

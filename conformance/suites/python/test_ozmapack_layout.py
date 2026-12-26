@@ -36,7 +36,7 @@ class LayoutCheckTests(unittest.TestCase):
             result = self.check(pin)
             self.assertEqual(result.pin, pin)
             self.assertEqual(result.logical_bytes, n)
-            self.assertEqual(result.compatible, (layout,) if n else ('stream', 'paged'))
+            self.assertEqual(result.compatible, (layout,) if n else ('stream', 'paged', 'grouped'))
             if n <= PAGE:
                 self.assertEqual(result.height, int(n > 0 and layout == 'paged'))
 

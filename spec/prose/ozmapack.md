@@ -32,6 +32,7 @@ One generation can combine a sequential resource and a frequently edited one:
 with pack.workspace(expected=pack.head) as writer:
     writer.put('video', video_stream)  # layout='stream' by default
     writer.put('index', index_bytes, layout='paged')
+    writer.put('log', b'first entry', layout='grouped')
 ```
 
 `stream` keeps the original 64 KiB leaves. `paged` groups up to sixteen
@@ -41,6 +42,16 @@ generations. A patch or clone preserves the existing tree. A replacement
 selects its layout again; the same bytes in a different tree can produce a
 different revision. Empty resources share the standard empty leaf.
 
+`grouped` is opt-in for plain `bytes` without codecs or reflink import. Each
+nonempty 64 KiB region groups up to four 16 KiB leaves, including a branch
+for a single short leaf. Pack regions with fanout 64 as for `paged`, then
+add one single-child root above the entire nonempty tree. Only the last
+child at each level may be short. For any nonzero size this puts the root
+one level above `paged` and two above `stream`. Older SDK appenders that
+check canonical height reject either old layout on this tree, even for an
+exact capacity or a short tail. Each distinct outer root costs one extra
+branch and a lookup. No new layout tag is stored on disk.
+
 These are v1 tree shapes. Readers follow child lengths without a new format
 flag. Paged writes require plain data and reject codecs, framed resources
 and reflink import. The layout controls logical block boundaries only;
@@ -48,14 +59,18 @@ physical storage costs also depend on deduplication, alignment and journaling.
 
 For a resource of kind `bytes`, `writer.append(key, data, layout='paged',
 expected=revision)` extends the current revision and returns its replacement
-revision. Supply the original layout explicitly (`stream` or `paged`) and
+revision. Supply the original layout explicitly (`stream`, `paged` or `grouped`) and
 1 byte through 8 MiB of `bytes` per call. The first append to an empty
 resource chooses the layout. As with `patch`, stage only one change to a
 given binding per workspace.
 
 Append shares completed subtrees, fills a short final leaf and builds new
-branches along the right edge. It checks the shape of that edge, not every
-retained block. Verify an untrusted package separately before editing it.
+branches along the right edge. Stream and paged append inspect only that
+edge. Grouped append first validates all distinct input branches locally,
+including completed groups. It refuses incompatible or over-budget trees
+(8192 distinct nodes, 65536 child slots), even when readable. `put` and
+`relayout` can produce larger trees; append can also grow beyond these
+input limits. Verify an untrusted package separately before editing it.
 An append to a short stream may still rewrite the entire short leaf.
 
 ### Inspect a pinned tree before editing
@@ -73,14 +88,14 @@ print(result.compatible, result.nodes, result.branches, result.edges)
 ```
 
 `compatible` contains every matching **stock shape**. An empty leaf fits
-both `('stream', 'paged')`. A short ungrouped leaf fits `('stream',)`;
+`('stream', 'paged', 'grouped')`. A short ungrouped leaf fits `('stream',)`;
 a single short page under a branch fits `('paged',)`. Other writers can
 produce exactly the same short group. There is no recorded page-size tag,
 so a match cannot identify the writer or the intended future layout.
-`()` means neither canonical shape fits, even if the v1 tree is readable.
+`()` means no canonical shape fits, even if the v1 tree is readable.
 
 The checker examines every distinct branch, including complete groups away
-from the right edge. It checks minimal root height, child lengths, full
+from the right edge. It checks each layout's root height, child lengths, full
 non-final children and short tails at each level. A repeated digest must
 have the same size and height. Limits `max_nodes=8192` (including leaf IDs)
 and `max_edges=65536` (child slots across distinct branches) may be lowered.
@@ -94,7 +109,7 @@ and content separately with `pack.verify(expected=trusted_head)`. A historical
 match applies only to that pin. Keep generation and revision preconditions
 on edits. This helper never changes append behavior or authorizes a write.
 
-If a readable mixed-width tree matches neither layout, a caller can choose
+If a readable mixed-width tree matches no layout, a caller can choose
 an explicit target and byte limit for `relayout` below. Check the new pin
 before further edits. Conversion leaves the historical tree unchanged.
 
@@ -112,7 +127,7 @@ updated = checked_append(pack, package_id, pin, b'next', layout='paged',
 
 The helper runs `check_layout` anew with the same `max_nodes` and `max_edges`
 options, then owns one workspace and returns the new `Pin` after successful
-publication. Pass `stream` or `paged` explicitly. Either can start an empty
+publication. Pass `stream`, `paged` or `grouped` explicitly. Any can start an empty
 binding. The append accepts 1 byte through 8 MiB of immutable bytes; check
 limits apply to the input tree. A mismatched shape or exceeded traversal
 limit fails before workspace entry. No earlier layout report is accepted.
@@ -122,8 +137,9 @@ checks its generation under the write lock and `append` checks the revision
 again. A concurrent commit can invalidate preflight even if the resource
 itself did not change. Reopen stale handles and reassess the desired pin.
 Use the handle exclusively. Calling inside another workspace is rejected;
-the helper cannot join a larger atomic batch. Ordinary `writer.append`
-retains its existing right-edge behavior. Geometry alone does not verify
+the helper cannot join a larger atomic batch. For `grouped`, the ordinary
+append also checks the geometry inside the transaction, so checked append
+traverses the branches twice. Geometry alone does not verify
 retained bytes, establish writer provenance or grant permission to edit.
 
 ### Convert one resource between layouts
@@ -138,7 +154,7 @@ with pack.workspace(expected=point) as writer:
                                max_bytes=16 * 1024**2)
 ```
 
-Use `layout='paged'` for the reverse direction. `rep` defaults to `native`;
+Use `layout='paged'` or `layout='grouped'` for those targets. `rep` defaults to `native`;
 use the same representation for resolution and conversion. Only nonempty
 `bytes` bindings are eligible. The writer preserves logical bytes and metadata,
 rebuilds the target tree and returns its revision. The old generation stays
@@ -155,6 +171,10 @@ call and does not bound physical storage or transaction overhead. Stage only
 one change per binding. Let errors leave the workspace to roll back the batch.
 
 ### Logical sparse edits
+
+`grouped` supports fixed-length `patch` and append. `truncate`, `punch`
+and `sparse_write` reject `grouped`; explicitly convert to `paged` first
+if those operations are needed.
 
 For paged `bytes` resources, these writer methods take `expected=revision`
 and require `layout='paged'`. Each returns the new revision. Empty resources

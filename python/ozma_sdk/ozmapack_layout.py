@@ -3,7 +3,7 @@
 
 from dataclasses import dataclass
 
-from .ozmapack import CHUNK, FANOUT, PAGE, _id, _require
+from .ozmapack import CHUNK, FANOUT, GROUP_LEAF, PAGE, _LAYOUTS, _id, _require
 from .ozmapack_dependencies import Pin
 
 
@@ -26,9 +26,9 @@ def _digest(value):
 
 
 def check_layout(pack, expected_package, pin, *, max_nodes=8192, max_edges=65536):
-    """Check both SDK tree geometries without reading leaf bytes or following providers.
+    """Check SDK tree geometries without reading leaf bytes or following providers.
 
-    Requires a trusted, stable local catalog. An empty result tuple means neither
+    Requires a trusted, stable local catalog. An empty result tuple means no
     shape fits. Invalid structure, stale bindings and exhausted limits raise.
     """
     _require(type(expected_package) is str and expected_package == pack.id, 'wrong package')
@@ -47,12 +47,17 @@ def check_layout(pack, expected_package, pin, *, max_nodes=8192, max_edges=65536
     _require(r.kind == 'bytes', 'layout check requires plain bytes')
     _require(r.size < 2**63, 'invalid logical size')
 
-    # Stream starts with a leaf. Nonempty paged trees always add a page group,
-    # even for a single short page. Both share the canonical empty leaf shape.
+    result = _inspect_tree(pack, r, max_nodes, max_edges)
+    return LayoutCheck(pack.id, pin, r.root, r.size, r.height, *result)
+
+
+def _inspect_tree(pack, r, max_nodes, max_edges):
+    # Equal capacities at the two highest grouped levels force a unary root.
     stream = [CHUNK]
     while stream[-1] < r.size:
         stream.append(stream[-1] * FANOUT)
-    shapes = {'stream': stream, 'paged': [PAGE, *stream] if r.size else [PAGE]}
+    shapes = {'stream': stream, 'paged': [PAGE, *stream] if r.size else [PAGE],
+              'grouped': [GROUP_LEAF, *stream, stream[-1]] if r.size else [GROUP_LEAF]}
     candidates = {k: v for k, v in shapes.items() if len(v) == r.height + 1}
     seen = {}
     edges = branches = 0
@@ -82,7 +87,7 @@ def check_layout(pack, expected_package, pin, *, max_nodes=8192, max_edges=65536
             visit(child, n, height - 1)
 
     visit(r.root, r.size, r.height)
-    return LayoutCheck(pack.id, pin, r.root, r.size, r.height, tuple(candidates), len(seen), branches, edges)
+    return tuple(candidates), len(seen), branches, edges
 
 
 def checked_append(pack, expected_package, pin, data, *, layout, evidence=None,
@@ -98,7 +103,7 @@ def checked_append(pack, expected_package, pin, data, *, layout, evidence=None,
     _require(type(pin) is Pin, 'invalid pin')
     _digest(pin.generation)
     _require(pack.head == pin.generation, 'stale generation')
-    _require(type(layout) is str and layout in ('stream', 'paged'), 'unknown OzmaPack layout')
+    _require(type(layout) is str and layout in _LAYOUTS, 'unknown OzmaPack layout')
     _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid append')
     checked = check_layout(pack, expected_package, pin, max_nodes=max_nodes, max_edges=max_edges)
     _require(layout in checked.compatible, 'tree does not match append layout')

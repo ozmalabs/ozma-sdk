@@ -18,6 +18,8 @@ from .ozmafs import PinnedFile, namespace
 MAGIC = 0x4F5A504B
 CHUNK = 65536
 PAGE = 4096
+GROUP_LEAF = 16384
+_LAYOUTS = ('stream', 'paged', 'grouped')
 FANOUT = 64
 DDL = """
 CREATE TABLE package(id TEXT PRIMARY KEY) WITHOUT ROWID;
@@ -974,13 +976,21 @@ class Workspace:
             self.pack.db.execute('INSERT INTO blocks VALUES(?,?)', (key, stored))
         return key, n
 
-    def _page_group(self, data):
+    def _page_group(self, data, unit=PAGE):
         # Keep a uniform extra level even for the last, short region. Branch
         # lengths let existing readers and copy-on-write edits find each page.
-        pages = [self._store(data[i : i + PAGE]) for i in range(0, len(data), PAGE)]
+        pages = [self._store(data[i : i + unit]) for i in range(0, len(data), unit)]
         return self._store(None, pages)
 
-    def _tree(self, source, physical=None, *, paged=False):
+    def _finish_tree(self, pair, height, layout):
+        # Keep nonempty grouped trees one level above paged, including tiny
+        # tails and exact capacities. Older appenders check height first.
+        if layout == 'grouped' and pair[1]:
+            pair = self._store(None, [pair])
+            height += 1
+        return *pair, height
+
+    def _tree(self, source, physical=None, *, layout='stream'):
         levels = [[]]
 
         def add(level, pair):
@@ -1004,8 +1014,8 @@ class Workspace:
                 if not extra:
                     break
                 data += extra
-            if paged:
-                add(1, self._page_group(data))
+            if layout != 'stream':
+                add(1, self._page_group(data, GROUP_LEAF if layout == 'grouped' else PAGE))
             else:
                 add(0, self._store(data, physical=physical))
             if physical is not None:
@@ -1016,7 +1026,7 @@ class Workspace:
             if not level:
                 continue
             if h == len(levels) - 1 and len(level) == 1:
-                return *level[0], h
+                return self._finish_tree(level[0], h, layout)
             add(h + 1, self._store(None, level))
 
     def _active(self):
@@ -1053,14 +1063,17 @@ class Workspace:
         self, key, source, *, rep='native', kind='bytes', metadata=None, codec=None, keys=None, reflink=False,
         layout='stream',
     ):
-        """Write a stream tree (default) or independent 4 KiB copy-on-write pages.
+        """Write stream (default), paged (4 KiB) or grouped (16 KiB plain bytes).
 
         Layout is per write. Patching preserves the tree; replacing chooses anew.
         Tree shape contributes to revision identity. No host allocation is implied.
         """
         self._active()
-        _require(type(layout) is str and layout in ('stream', 'paged'), 'unknown OzmaPack layout')
-        if layout == 'paged':
+        _require(type(layout) is str and layout in _LAYOUTS, 'unknown OzmaPack layout')
+        if layout == 'grouped':
+            _require(kind == 'bytes' and not reflink and codec is None,
+                     'grouped layout requires plain bytes without reflink')
+        elif layout == 'paged':
             _require(not reflink and codec is None and kind != 'org.ozma.frame/1',
                      'paged layout requires plain data without reflink')
         if reflink:
@@ -1090,7 +1103,7 @@ class Workspace:
                 }
                 return self.put(key, output, rep=rep, kind='org.ozma.frame/1', metadata=meta)
         text = _json({} if metadata is None else metadata)
-        return self._revision(key, rep, kind, text, self._tree(source, paged=layout == 'paged'))
+        return self._revision(key, rep, kind, text, self._tree(source, layout=layout))
 
     def ocelot(self, key, source, *, seed=True, rep='native', metadata=None):
         from .ocelot_data import Seed, Graph
@@ -1185,44 +1198,53 @@ class Workspace:
         r = self.pack.resolve(key, rep)
         _require(r.revision == expected, 'stale revision')
         _require(r.kind == 'bytes', 'relayout requires plain bytes')
-        _require(type(layout) is str and layout in ('stream', 'paged'), 'unknown OzmaPack layout')
+        _require(type(layout) is str and layout in _LAYOUTS, 'unknown OzmaPack layout')
         # Shared zero subtrees can encode huge logical files. Check before opening the reader.
         _require(type(max_bytes) is int and 0 <= max_bytes < 2**63, 'invalid logical byte limit')
         _require(r.size <= max_bytes, 'logical byte limit exceeded')
         _require(r.size, 'empty resource has no layout')
         _require((key, rep) not in self.pending and len(self.pending) < 4096, 'duplicate binding or full batch')
         with r.open() as source:
-            tree = self._tree(source, paged=layout == 'paged')
+            tree = self._tree(source, layout=layout)
         _require(tree[1] == r.size, 'incomplete relayout')
         return self._revision(key, rep, r.kind, _json(r.metadata), tree)
 
     def append(self, key, data, *, layout, expected, rep='native'):
-        """Extend a plain bytes binding using its SDK stream or paged tree shape.
+        """Extend a plain bytes binding using its explicit SDK tree shape.
 
-        Empty files have no layout; the first append chooses it. Only the right
-        edge is inspected. Verify untrusted packages separately before editing.
+        Empty files have no layout; the first append chooses it. Stream and
+        paged inspect the right edge. Grouped checks all branch geometry.
         """
         self._active()
         r = self.pack.resolve(key, rep)
         _require(r.revision == expected, 'stale revision')
         _require(r.kind == 'bytes', 'append requires plain bytes')
-        _require(type(layout) is str and layout in ('stream', 'paged'), 'unknown OzmaPack layout')
+        _require(type(layout) is str and layout in _LAYOUTS, 'unknown OzmaPack layout')
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2
                  and r.size + len(data) < 2**63, 'invalid append')
 
-        # At each height retain completed nodes by reference. A page group
-        # has 16 children; all higher branches have the usual fanout.
-        paged = layout == 'paged'
-        unit = PAGE if paged else CHUNK
+        # Remove the single-child wrapper only after validating every group.
+        mismatch = 'tree does not match append layout'
+        digest, size, height = r.root, r.size, r.height
+        if layout == 'grouped' and size:
+            from .ozmapack_layout import _inspect_tree
+
+            _require(self.pack.blocks is None and (self.pack.volume is None or self.pack.volume.provider is None),
+                     'grouped append requires local blocks')
+            compatible, _, _, _ = _inspect_tree(self.pack, r, 8192, 65536)
+            _require(layout in compatible, mismatch)
+            digest = self.pack._block(digest, size, height)[0][0]
+            height -= 1
+        # At each height retain completed nodes by reference.
+        paged = layout != 'stream'
+        unit = {'stream': CHUNK, 'paged': PAGE, 'grouped': GROUP_LEAF}[layout]
         capacity = [unit]
         while capacity[-1] < r.size or (paged and r.size and len(capacity) == 1):
             capacity.append(CHUNK if paged and len(capacity) == 1 else capacity[-1] * FANOUT)
-        mismatch = 'tree does not match append layout'
-        _require(r.height == len(capacity) - 1, mismatch)
+        _require(height == len(capacity) - 1, mismatch)
         prefix = [[] for _ in capacity]
-        digest, size = r.root, r.size
         tail = b''
-        for h in range(r.height, -1, -1):
+        for h in range(height, -1, -1):
             if size == capacity[h]:
                 prefix[h].append((digest, size))
                 break
@@ -1245,9 +1267,10 @@ class Workspace:
         while True:
             if h < len(prefix):
                 nodes = prefix[h] + nodes
-            if len(nodes) == 1 and h >= r.height and (h or not paged):
-                return self._revision(key, rep, r.kind, _json(r.metadata), (*nodes[0], h))
-            width = CHUNK // PAGE if paged and not h else FANOUT
+            if len(nodes) == 1 and h >= height and (h or not paged):
+                tree = self._finish_tree(nodes[0], h, layout)
+                return self._revision(key, rep, r.kind, _json(r.metadata), tree)
+            width = CHUNK // unit if paged and not h else FANOUT
             nodes = [self._store(None, nodes[i:i + width]) for i in range(0, len(nodes), width)]
             h += 1
 
