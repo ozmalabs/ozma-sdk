@@ -267,6 +267,33 @@ B+C; losing Y leaves A. Losing X and Y together leaves no demonstrated route.
 Replacing A with a cache leaves current recovery via B+C but loses the
 one-domain guarantee. No fixed disk type, replica count or stripe is assumed.
 
+## Checking locations across leaves
+
+Before preparing pieces, pass every `(leaf_digest, LeafPlan)` declaration
+in the intended storage namespace to `validate_plan_set`. Use a list or tuple
+so that repeated declarations remain visible. Converting to a dictionary
+first could silently replace an earlier plan for the same digest.
+
+```python
+from ozma_sdk.ozmapack_plan_set import validate_plan_set
+
+checked = validate_plan_set(entries, scope='archive/batch-7')
+for digest, plan in checked.plans.items():
+    print(checked.references[digest], plan.length)
+```
+
+Repeated references require identical ordered plans. The result retains
+their input indexes and lists each digest once. Different digests must not
+reuse any location ID, even across replica and fragment roles, or share a
+coding group ID. The defaults allow up to 8192 entries, 65536 locations
+and 4 GiB of declared piece lengths including padding. Lower these bounds
+with `max_entries`, `max_locations` and `max_piece_bytes` respectively.
+
+The scope labels this call only. The check cannot detect aliases, concurrent
+writers or omitted plans. It neither reserves locations nor establishes that
+distinct IDs have independent failure domains. Verify actual leaf bytes
+during preparation and obtain separate evidence for storage and retention.
+
 ## Preparing mixed external leaves
 
 `prepare_leaf` accepts one complete leaf and an explicit plan. A caller
