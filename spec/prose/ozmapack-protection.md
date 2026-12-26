@@ -294,6 +294,34 @@ writers or omitted plans. It neither reserves locations nor establishes that
 distinct IDs have independent failure domains. Verify actual leaf bytes
 during preparation and obtain separate evidence for storage and retention.
 
+### Checking plans against selected resources
+
+For a trusted local package, compare the submitted plans with the leaves
+reachable from an explicit set of authorized pins:
+
+```python
+from ozma_sdk.ozmapack_plan_coverage import plan_coverage
+
+coverage = plan_coverage(pack, expected_package, pins, entries, scope='archive/batch-7')
+if not coverage.exact:
+    print(coverage.missing, coverage.extra, coverage.mismatched)
+```
+
+An empty declaration list reports every selected leaf missing. Malformed
+plans raise an error. `mismatched` maps digests to required and declared
+lengths. `leaves[digest].references` indexes the supplied pins, whereas
+`plan_entries[digest]` indexes the supplied declarations. A shared leaf
+needs only one matching plan. An exact match covers only selected leaves;
+it establishes neither availability nor permission to remove any copy.
+Check `branches` and catalog recovery separately.
+
+When changing redundancy, check the destination independently. For example,
+two valid pieces of a three-piece XOR group can restore the leaf, but losing
+either surviving piece would break that route. Including healthy old replicas
+can hide this gap. Keep the previous route available during staging, check
+new pieces by readback and assess destination-only observations against the
+required failures before considering any separately authorized retirement.
+
 ## Preparing mixed external leaves
 
 `prepare_leaf` accepts one complete leaf and an explicit plan. A caller
