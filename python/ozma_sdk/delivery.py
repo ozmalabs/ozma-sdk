@@ -5,6 +5,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import mimetypes
 import os
 from pathlib import Path
@@ -502,15 +503,45 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body, mime="application/json", public=False, **headers):
-        if not isinstance(body, bytes):
-            body = encode(body)
+    def _record(self, status, deadline=None):
+        def budget():
+            if deadline is not None:
+                remaining = math.ceil((deadline - time.monotonic()) * 1000)
+                if remaining <= 0:
+                    raise sqlite3.OperationalError("audit writer timeout")
+                self.db.execute(f"PRAGMA busy_timeout={remaining}")
+
+        budget()
         event = self.db.execute(
             "INSERT INTO events(stamp,name,app,operation,outcome,pin) VALUES(?,?,?,?,?,?)",
             (int(time.time()), self.user, self.app, self.op, status, self.pin),
         ).lastrowid
         if event % 1024 == 0:
+            budget()
             self.db.execute("DELETE FROM events WHERE id<=?", (event - 10000,))
+
+    def _audit(self, status):
+        # Never queue a transaction that may already own SQLite's writer lock.
+        if self.db.in_transaction:
+            return self._record(status)
+        # Only one local audit writer should back off in SQLite. Charge time
+        # spent waiting for that writer against the same busy timeout.
+        timeout = self.db.execute("PRAGMA busy_timeout").fetchone()[0]
+        if not timeout:
+            return self._record(status)
+        deadline = time.monotonic() + timeout / 1000
+        if not self.server.audit_lock.acquire(timeout=timeout / 1000):
+            raise sqlite3.OperationalError("audit writer timeout")
+        try:
+            self._record(status, deadline)
+        finally:
+            self.server.audit_lock.release()
+            self.db.execute(f"PRAGMA busy_timeout={timeout}")
+
+    def reply(self, status, body, mime="application/json", public=False, **headers):
+        if not isinstance(body, bytes):
+            body = encode(body)
+        self._audit(status)
         self.send_response(status)
         self.send_header("Content-Type", mime)
         if status != 204:
@@ -1614,6 +1645,7 @@ class Host(ThreadingHTTPServer):
             )
         self.scheme = "https://" if tls else "http://"
         self.workers = threading.BoundedSemaphore(2)
+        self.audit_lock = threading.Lock()
         self.root = root.resolve()
         if ozagia is not None:
             if not isinstance(ozagia, dict):
