@@ -54,6 +54,14 @@ def account_history(pack, expected_package, *, baseline_pins, current_pins, entr
     added_only excludes new pieces on shared leaves: independently cost the
     actual baseline plan to measure a change. No retirement or placement implied.
     """
+    return _account_history(pack, expected_package, baseline_pins=baseline_pins, current_pins=current_pins,
+                            entries=entries, scope=scope, max_blocks=max_blocks, max_edges=max_edges,
+                            max_memberships=max_memberships, max_entries=max_entries,
+                            max_locations=max_locations, max_piece_bytes=max_piece_bytes)[0]
+
+
+def _account_history(pack, expected_package, *, baseline_pins, current_pins, entries, scope,
+                     max_blocks, max_edges, max_memberships, max_entries, max_locations, max_piece_bytes):
     if type(expected_package) is not str or pack.id != expected_package:
         raise ValueError('wrong package')
     if (type(baseline_pins) not in (list, tuple) or type(current_pins) not in (list, tuple)
@@ -81,7 +89,7 @@ def account_history(pack, expected_package, *, baseline_pins, current_pins, entr
         row['leaves'] += 1
         row['leaf_bytes'] += block.logical_bytes
         row['references'] += len(block.references)
-    pieces, _ = _pieces(coverage, entries)
+    pieces, groups = _pieces(coverage, entries)
     for piece in pieces.values():
         row = owners[piece.digest]
         row[piece.role] += 1
@@ -97,4 +105,5 @@ def account_history(pack, expected_package, *, baseline_pins, current_pins, entr
     union = totals(baseline + shared + added)
     if (union.locations, union.piece_bytes) != (checked.locations, checked.piece_bytes):
         raise ValueError('inconsistent piece accounting')
-    return HistoryAccounting(coverage, checked, split, totals(baseline), totals(shared), totals(added), union)
+    result = HistoryAccounting(coverage, checked, split, totals(baseline), totals(shared), totals(added), union)
+    return result, pieces, groups

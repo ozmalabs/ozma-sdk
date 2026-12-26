@@ -681,6 +681,26 @@ the same pins separately to identify changed locations. Counts exclude file
 headers, allocation and branch protection. They grant no authority to move,
 replace or retire any piece.
 
+### Budget changes to existing protection plans
+
+`ozma_sdk.ozmapack_history_plan_delta.history_plan_delta` takes the pin groups,
+scope and limits of `account_history`. Replace `entries` with two ordered
+declaration lists: `baseline_entries` covering the baseline pins alone and
+`union_entries` covering both groups. Supply `max_staged_bytes` from zero
+through 4 GiB. Both declarations must use the same location namespace.
+Plan limits apply separately to each list; the inventory is traversed once.
+
+`total.staged_bytes` charges every fresh piece in full, including padding.
+`shared.staged_bytes` includes new protection on digests referenced by both
+groups. `total.net_bytes` subtracts pieces omitted from the proposed plan.
+For example, moving a two-byte parity piece to a fresh location requires
+two staging bytes even though the net change is zero. Conflicting location
+or coding group identities and incomplete coverage raise.
+
+`source_only` records proposed omissions. It gives no permission to delete
+pieces or count their space as available. Check protection requirements and
+actual readback separately before making any decision.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all

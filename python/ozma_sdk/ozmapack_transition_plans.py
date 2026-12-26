@@ -42,10 +42,13 @@ def _snapshot(values, limit, item_type):
 
 
 def _pieces(coverage, entries):
+    # Coverage validated all repeats as identical, including their order.
+    return _plan_pieces((key, entries[indexes[0]][1]) for key, indexes in coverage.plan_entries.items())
+
+
+def _plan_pieces(plans):
     pieces, groups = {}, {}
-    for digest, indexes in coverage.plan_entries.items():
-        # Coverage validated all repeats as identical, including their order.
-        plan = entries[indexes[0]][1]
+    for digest, plan in plans:
         for location in plan.copies:
             pieces[location] = Piece(digest, 'replica', None, plan.length)
         for group in plan.groups:
@@ -77,6 +80,11 @@ def compare_plans(pack, expected_package, *, scope, source_pins, source_entries,
 
     before, old_groups = _pieces(source, old)
     after, new_groups = _pieces(destination, new)
+    return Transition(source, destination, *_changes(before, old_groups, after, new_groups))
+
+
+def _changes(before, old_groups, after, new_groups):
+    """Compare validated piece maps across the entire supplied namespace."""
     retained, fresh, conflicts = {}, {}, {}
     for location, piece in after.items():
         if location not in before:
@@ -88,6 +96,4 @@ def compare_plans(pack, expected_package, *, scope, source_pins, source_entries,
     source_only = {loc: piece for loc, piece in before.items() if loc not in after}
     group_conflicts = {g: (old_groups[g], key) for g, key in new_groups.items()
                        if g in old_groups and old_groups[g] != key}
-    return Transition(source, destination, MappingProxyType(retained), MappingProxyType(fresh),
-                      MappingProxyType(source_only), MappingProxyType(conflicts),
-                      MappingProxyType(group_conflicts))
+    return tuple(MappingProxyType(m) for m in (retained, fresh, source_only, conflicts, group_conflicts))
