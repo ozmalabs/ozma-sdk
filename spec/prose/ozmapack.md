@@ -58,6 +58,46 @@ branches along the right edge. It checks the shape of that edge, not every
 retained block. Verify an untrusted package separately before editing it.
 An append to a short stream may still rewrite the entire short leaf.
 
+### Inspect a pinned tree before editing
+
+For an optional read-only shape check, supply an independently trusted
+package ID and an exact committed `Pin` for a plain `bytes` representation:
+
+```python
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_layout import check_layout
+
+pin = Pin(point, 'asset', 'raw', revision)
+result = check_layout(pack, package_id, pin)
+print(result.compatible, result.nodes, result.branches, result.edges)
+```
+
+`compatible` contains every matching **stock shape**. An empty leaf fits
+both `('stream', 'paged')`. A short ungrouped leaf fits `('stream',)`;
+a single short page under a branch fits `('paged',)`. Other writers can
+produce exactly the same short group. There is no recorded page-size tag,
+so a match cannot identify the writer or the intended future layout.
+`()` means neither canonical shape fits, even if the v1 tree is readable.
+
+The checker examines every distinct branch, including complete groups away
+from the right edge. It checks minimal root height, child lengths, full
+non-final children and short tails at each level. A repeated digest must
+have the same size and height. Limits `max_nodes=8192` (including leaf IDs)
+and `max_edges=65536` (child slots across distinct branches) may be lowered.
+Exhausted limits and invalid branch records raise errors; no partial result
+is returned. Use a stable local catalog outside an active workspace. External
+block resolvers and provider-backed volumes are refused.
+
+The check reads and validates branch records, **not leaf payloads**. A
+missing or corrupt leaf can still match the geometry. Verify package history
+and content separately with `pack.verify(expected=trusted_head)`. A historical
+match applies only to that pin. Keep generation and revision preconditions
+on edits. This helper never changes append behavior or authorizes a write.
+
+If a readable mixed-width tree matches neither layout, a caller can choose
+an explicit target and byte limit for `relayout` below. Check the new pin
+before further edits. Conversion leaves the historical tree unchanged.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:

@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: MIT
+"""Optional branch-only inspection of one committed plain OzmaPack binding."""
+
+from dataclasses import dataclass
+
+from .ozmapack import CHUNK, FANOUT, PAGE, _id, _require
+from .ozmapack_dependencies import Pin
+
+
+@dataclass(frozen=True)
+class LayoutCheck:
+    package_id: str
+    pin: Pin
+    root: str
+    logical_bytes: int
+    height: int
+    compatible: tuple  # stock tree shapes, never writer provenance
+    nodes: int  # distinct digests, including referenced leaves
+    branches: int
+    edges: int  # child slots, once per distinct branch
+
+
+def _digest(value):
+    _require(type(value) is str and len(value) == 64 and all(c in '0123456789abcdef' for c in value),
+             'invalid digest')
+
+
+def check_layout(pack, expected_package, pin, *, max_nodes=8192, max_edges=65536):
+    """Check both SDK tree geometries without reading leaf bytes or following providers.
+
+    Requires a trusted, stable local catalog. An empty result tuple means neither
+    shape fits. Invalid structure, stale bindings and exhausted limits raise.
+    """
+    _require(type(expected_package) is str and expected_package == pack.id, 'wrong package')
+    _require(type(pin) is Pin, 'invalid pin')
+    _digest(pin.generation)
+    _digest(pin.revision)
+    for label in (pin.resource, pin.representation):
+        _require(type(label) is str and len(label) <= 4096, 'invalid binding')
+        _id(label)
+    for limit, cap in ((max_nodes, 8192), (max_edges, 65536)):
+        _require(type(limit) is int and 0 <= limit <= cap, 'invalid layout limit')
+    _require(not pack.db.in_transaction and pack.blocks is None
+             and (pack.volume is None or pack.volume.provider is None), 'committed local package required')
+    r = pack.resolve(pin.resource, pin.representation, at=pin.generation)
+    _require(r.revision == pin.revision, 'revision mismatch')
+    _require(r.kind == 'bytes', 'layout check requires plain bytes')
+    _require(r.size < 2**63, 'invalid logical size')
+
+    # Stream starts with a leaf. Nonempty paged trees always add a page group,
+    # even for a single short page. Both share the canonical empty leaf shape.
+    stream = [CHUNK]
+    while stream[-1] < r.size:
+        stream.append(stream[-1] * FANOUT)
+    shapes = {'stream': stream, 'paged': [PAGE, *stream] if r.size else [PAGE]}
+    candidates = {k: v for k, v in shapes.items() if len(v) == r.height + 1}
+    seen = {}
+    edges = branches = 0
+
+    def visit(key, size, height):
+        nonlocal edges, branches
+        _digest(key)
+        if key in seen:
+            _require(seen[key] == (size, height), 'inconsistent block shape')
+            return
+        _require(len(seen) < max_nodes, 'layout node limit')
+        seen[key] = (size, height)
+        if not height:
+            _require(size <= CHUNK, 'oversized leaf reference')
+            return
+        children = pack._block(key, size, height)
+        branches += 1
+        edges += len(children)
+        _require(edges <= max_edges, 'layout edge limit')
+        for name, capacity in tuple(candidates.items()):
+            width = capacity[height - 1]
+            if (size > capacity[height] or children[-1][1] > width
+                    or any(n != width for _, n in children[:-1])):
+                del candidates[name]
+        # Continue structural validation even if no stock shape remains.
+        for child, n in children:
+            visit(child, n, height - 1)
+
+    visit(r.root, r.size, r.height)
+    return LayoutCheck(pack.id, pin, r.root, r.size, r.height, tuple(candidates), len(seen), branches, edges)
