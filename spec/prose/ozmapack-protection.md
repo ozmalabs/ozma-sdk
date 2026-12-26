@@ -590,6 +590,20 @@ attempted. `limit_hit` identifies an exhausted read or byte budget. Denial
 or interruption aborts the call. No result certifies omitted references,
 branch or catalog recovery, durability, or permission to repair data.
 
+### Project cache claims for larger selections
+
+`ozma_sdk.ozmapack_cache_projection.project_cache_claims_large` accepts the
+same declarations, scopes and partitions as `project_cache_claims`. Supply
+`max_blocks`, `max_edges` and `max_memberships` for `dependencies_large`,
+plus `max_claims` from 0 through 65,536. After local inventory traversal,
+the projection counts every leaf and referring declaration pair before
+expanding claims. Duplicate references and bypass decisions count. Exceeding
+any budget raises without returning a partial projection.
+
+Include all relevant owners in one call. Splitting by partition can hide
+disagreements that require bypassing the cache for a shared leaf. Projection
+does not populate a cache, grant access or prove that every owner was supplied.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all

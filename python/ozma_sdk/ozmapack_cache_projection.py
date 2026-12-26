@@ -6,7 +6,8 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .ozmapack import _id
-from .ozmapack_requirements import Request, _names, _selection, _summarize
+from .ozmapack_dependencies import dependencies_large
+from .ozmapack_requirements import Request, _names, _selection, _summarize, _validated_requests
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,25 @@ def project_cache_claims(pack, expected_package, declarations, *, scopes, scope,
     for the intended handle. This helper cannot detect omitted declarations.
     Unknowns, disagreements and restrictions emit None for the entire leaf.
     """
+    return _project(pack, expected_package, declarations, scopes, scope, partitions, None)
+
+
+def project_cache_claims_large(pack, expected_package, declarations, *, scopes, scope, partitions,
+                               max_blocks, max_edges, max_memberships, max_claims):
+    """Opt in to dependencies_large for one complete, caller-authorized selection.
+
+    Supply every relevant owner together, as for project_cache_claims. Each
+    leaf/declaration pair consumes one claim, even for repeats and bypasses.
+    max_claims is an integer in [0, 65536]. No sampling or partial results.
+    Traversal and validation precede the claim count. No cache is enabled.
+    """
+    if type(max_claims) is not int or not 0 <= max_claims <= 65536:
+        raise ValueError('invalid claim limit')
+    limits = (max_blocks, max_edges, max_memberships, max_claims)
+    return _project(pack, expected_package, declarations, scopes, scope, partitions, limits)
+
+
+def _project(pack, expected_package, declarations, scopes, scope, partitions, limits):
     _names((scope,))
     if type(partitions) not in (tuple, list) or not 1 <= len(partitions) <= 64:
         raise ValueError('invalid partition names')
@@ -70,9 +90,16 @@ def project_cache_claims(pack, expected_package, declarations, *, scopes, scope,
             raise ValueError('invalid partition declaration')
         if item.partition is not None:
             _id(item.partition)
-    # The landed selection validates the package, requirements and pins, then
-    # invokes dependencies with its local-only and bounded traversal checks.
-    requests, inv = _selection(pack, expected_package, [d.request for d in declarations], scopes)
+    requests = tuple(d.request for d in declarations)
+    if limits is None:
+        requests, inv = _selection(pack, expected_package, requests, scopes)
+    else:
+        requests = _validated_requests(pack, expected_package, requests, scopes)
+        blocks, edges, memberships, claims_limit = limits
+        inv = dependencies_large(pack, expected_package, [r.pin for r in requests],
+                                 max_blocks=blocks, max_edges=edges, max_memberships=memberships)
+        if sum(len(b.references) for b in inv.blocks.values() if not b.height) > claims_limit:
+            raise ValueError('cache claim limit')
     supported = scope in scopes
     claims, leaves = [], {}
     for key, block in inv.blocks.items():

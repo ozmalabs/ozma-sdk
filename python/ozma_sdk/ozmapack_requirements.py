@@ -78,6 +78,11 @@ def _summarize(indexes, requests, scopes):
 
 
 def _selection(pack, expected_package, requests, scopes):
+    requests = _validated_requests(pack, expected_package, requests, scopes)
+    return requests, dependencies(pack, [r.pin for r in requests])
+
+
+def _validated_requests(pack, expected_package, requests, scopes):
     if type(expected_package) is not str or pack.id != expected_package:
         raise ValueError('wrong package')
     _names(scopes)
@@ -93,7 +98,7 @@ def _selection(pack, expected_package, requests, scopes):
             if request.requirement.source in sources:
                 raise ValueError('ambiguous declaration ID')
             sources.add(request.requirement.source)
-    return requests, dependencies(pack, [r.pin for r in requests])
+    return requests
 
 def project(pack, expected_package, requests, *, scopes):
     """Report only the supplied requests. Never use this view to authorize a change."""
