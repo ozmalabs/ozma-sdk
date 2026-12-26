@@ -221,6 +221,29 @@ B+C; losing Y leaves A. Losing X and Y together leaves no demonstrated route.
 Replacing A with a cache leaves current recovery via B+C but loses the
 one-domain guarantee. No fixed disk type, replica count or stripe is assumed.
 
+## Preparing mixed external leaves
+
+`prepare_leaf` accepts one complete leaf and an explicit plan. A caller
+can select a different plan for each digest supplied by `Package.thin`.
+For example, prepare a full copy and a two-data-piece XOR group for one leaf:
+
+```python
+from ozma_sdk.ozmapack_encode import prepare_leaf
+from ozma_sdk.ozmapack_reader import LeafPlan, XorGroup
+
+group = XorGroup(f'{key}:group', (f'{key}:left', f'{key}:right', f'{key}:parity'))
+plan = LeafPlan(len(data), copies=(f'{key}:full',), groups=(group,))
+pieces = prepare_leaf(key, data, plan=plan)
+```
+
+The result is a read-only mapping of location IDs to immutable bytes.
+Preparation checks the original digest and length (0 through 65536 bytes),
+requires at least one alternative, and accepts up to 32 distinct slots.
+Every group must have all three slots. Callers own location uniqueness
+across leaves, storage, verification and retention of the plan. Equal
+pieces can share memory. Preparing bytes creates no durable copies or
+placement evidence. Keep the source until recovery is independently verified.
+
 ## Reading mixed external leaves
 
 `ozma_sdk.ozmapack_reader` is an optional read adapter for a thin package.

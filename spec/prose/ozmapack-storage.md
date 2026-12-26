@@ -193,3 +193,9 @@ all entries without counting individual evictions. Closing drops cache state.
 There are no dirty entries, writeback, persistence, offline access grants or
 retention guarantees. Clear releases references; it cannot erase copies held
 elsewhere or control swap. Never count residency as a durable copy.
+
+Measure provider bytes alongside hits when choosing admission. A sequential
+read of a complete 64 KiB leaf can bypass the cache without fetching it
+again. Four adjacent 16 KiB requests for that same leaf can each fetch all
+64 KiB if bypassed. Keeping the current leaf can therefore reduce traffic
+even when it displaces small pages and reduces the total number of hits.
