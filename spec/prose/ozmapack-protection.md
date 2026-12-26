@@ -8,6 +8,37 @@ leases or wire records. It does not verify provider statements or run a codec.
 
 ## Scope and inputs
 
+### Which requirements apply to a shared block?
+
+`ozma_sdk.ozmapack_requirements.project` maps selected declarations to the
+blocks they depend on. For example, to inspect two revisions sharing data:
+
+```python
+from ozma_sdk.ozmapack_requirements import Request, Requirement, project
+
+requests = [
+    Request(active_pin, Requirement('active/v1', (('site:A',),), (('ram', 'allow'),))),
+    Request(retained_pin, Requirement('retained/v2', (('rack:1', 'rack:2'),), (('ram', 'deny'),))),
+]
+view = project(pack, pack.id, requests, scopes=('ram', 'peer'))
+```
+
+Each pin is an explicit [snapshot binding](ozmapack-storage.md#shared-block-dependencies).
+Use a unique declaration ID per request or `None` for missing guidance.
+Each survival clause describes simultaneous losses. Preserve all clauses;
+these are requested conditions, independent of the observed recovery report.
+Optional `jurisdictions` list the permitted locations for every durable copy.
+An empty intersection of supplied restrictions signals incompatibility.
+Cache rows list request indexes for `allow`, `deny` and `unspecified` per
+scope. Follow indexes back to `view['pins']` for declaration provenance.
+
+Even a selection covering every block can omit another binding to a shared
+leaf. `all_selected_allow` describes the selection only. The report grants
+no authority to cache, delete, move or reduce protection. Never use it as an
+authorization callback. Retirement does not supersede retained declarations.
+
+### Assessing observations
+
 ```python
 from ozma_sdk.ozmapack_protection import identify, assess
 
