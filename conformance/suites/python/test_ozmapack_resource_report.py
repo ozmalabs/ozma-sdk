@@ -77,6 +77,32 @@ class ResourceReport(unittest.TestCase):
                 self.assertEqual(report['count_gaps'], (target.digest,))
                 self.assertEqual(report['named'][0]['gaps'], (target.digest,))
 
+    def test_shared_branch_loss_matches_failed_ranges(self):
+        # The two copies of the repeated branch share X. Other blocks retain Y.
+        branch = self.targets[1]
+        rows = tuple(replace(o, binding='Z', evidence='Z' + branch.digest)
+                     if o.block == branch and o.binding == 'Y' else o for o in self.rows)
+        bindings = (*self.bindings[:2], replace(self.bindings[2], domains=('X', 'Z')))
+        report = self.report(bindings=bindings, observations=rows)
+        self.assertEqual(report['recovery'], 'supported')
+        self.assertEqual(report['count_gaps'], (branch.digest,))
+        self.assertEqual(report['named'][0]['gaps'], (branch.digest,))
+        item = self.p.resolve('item', 'raw', at=self.pin.generation)
+        fetch = self.p.block
+
+        def surviving_blocks(key):
+            if key == branch.digest:
+                raise KeyError(key)
+            return fetch(key)
+
+        with patch.object(self.p, 'block', side_effect=surviving_blocks):
+            for leaf in (t for t in self.targets if not t.height):
+                self.assertEqual(len(self.p.block(leaf.digest)), leaf.logical_size)
+            for start in (0, CHUNK):
+                with self.assertRaisesRegex(ValueError, 'missing shared block'):
+                    item.read(start, 1)
+            self.assertEqual(item.read(2 * CHUNK, 1), b'y')
+
     def test_stale_cache_only_and_partial_routes(self):
         digest = self.targets[1].digest
         rows = list(self.rows)
