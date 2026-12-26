@@ -44,6 +44,35 @@ class Ranges(unittest.TestCase):
                     now=10, losses=1, scopes=('ram',))
         return assess_resource(self.pack, self.pack.id, self.request, **dict(opts, **kwargs))
 
+    def test_relayout_round_trip_does_not_transfer_range_evidence(self):
+        old = self.report((self.shared,))
+        pin = self.pin
+        pins = [pin]
+        for layout in ('stream', 'paged'):
+            with self.pack.workspace(expected=self.pack.head) as w:
+                rev = w.relayout('item', rep='raw', expected=pin.revision,
+                                 layout=layout, max_bytes=len(self.data))
+            pin = replace(pin, generation=self.pack.head, revision=rev)
+            pins.append(pin)
+        self.assertEqual(pin.revision, self.pin.revision)
+        self.assertNotEqual(pin.generation, self.pin.generation)
+        span = (CHUNK - 1, 2)
+        for pin in pins:
+            inv = dependencies(self.pack, (pin,))
+            if pin != self.pin:
+                with self.assertRaisesRegex(ValueError, 'mismatched resource scope'):
+                    assess_ranges(inv, old, (span,), now=10)
+            report = assess_resource(self.pack, self.pack.id, Request(pin, None), scopes=('ram',),
+                                     bindings=(), observations=(), now=10, losses=0)
+            row = assess_ranges(inv, report, (span,), now=10)['ranges'][0]
+            item = self.pack.resolve('item', 'raw', at=pin.generation)
+            with patch.object(self.pack, 'block', wraps=self.pack.block) as reads:
+                self.assertEqual(item.read(*span), self.data[CHUNK - 1:CHUNK + 1])
+            self.assertEqual(set(row['dependencies']), {call.args[0] for call in reads.call_args_list})
+            self.assertEqual(row['recovery_gaps'], row['dependencies'])
+        historical = assess_ranges(self.inv, old, (span,), now=10)['ranges'][0]
+        self.assertEqual(historical['recovery_gaps'], (self.shared,))
+
     def test_shared_branch_with_live_prefix_and_tail(self):
         report = self.report((self.shared,))
         result = assess_ranges(self.inv, report, self.ranges, now=10)
