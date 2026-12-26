@@ -7,7 +7,7 @@ from typing import Mapping
 
 from .ozmapack import CHUNK
 from .ozmapack_batch_readback import BatchReadback, PieceCheck
-from .ozmapack_plan_coverage import PlanCoverage, plan_coverage
+from .ozmapack_plan_coverage import PlanCoverage, plan_coverage, plan_coverage_large
 from .ozmapack_reader import Unavailable, _label
 from .ozmapack_source_readback import check_staged_from_source
 
@@ -59,6 +59,25 @@ def scrub_plans(pack, expected_package, pins, entries, *, scope, stages, authori
     location IDs to distinct expected attempt IDs. original(key, size) must
     supply independent leaf bytes. Use fresh, uncached callbacks throughout.
     """
+    return _scrub(pack, expected_package, pins, entries, scope, stages, authorize, original,
+                  authorize_target, readback, max_reads, max_bytes, max_blocks, None)
+
+
+def scrub_plans_large(pack, expected_package, pins, entries, *, scope, stages, authorize,
+                      original, authorize_target, readback, max_reads, max_bytes,
+                      max_blocks, max_edges, max_memberships):
+    """Use one exact large coverage selection with explicit inventory and external budgets.
+
+    Same independent source, live grants, attempt identity and read-only
+    evidence semantics as scrub_plans. Local inventory reads are separate.
+    """
+    return _scrub(pack, expected_package, pins, entries, scope, stages, authorize, original,
+                  authorize_target, readback, max_reads, max_bytes, max_blocks,
+                  (max_edges, max_memberships))
+
+
+def _scrub(pack, expected_package, pins, entries, scope, stages, authorize, original,
+           authorize_target, readback, max_reads, max_bytes, max_blocks, large_limits):
     if (type(max_reads) is not int or not 0 <= max_reads <= 73728
             or type(max_bytes) is not int or not 0 <= max_bytes <= 73728 * CHUNK):
         raise ValueError('invalid scrub limits')
@@ -69,7 +88,13 @@ def scrub_plans(pack, expected_package, pins, entries, *, scope, stages, authori
     if type(entries) not in (list, tuple) or len(entries) > 8192:
         raise ValueError('invalid plan entries')
     entries = tuple(entries)
-    coverage = plan_coverage(pack, expected_package, pins, entries, scope=scope, max_blocks=max_blocks)
+    if large_limits is None:
+        coverage = plan_coverage(pack, expected_package, pins, entries, scope=scope, max_blocks=max_blocks)
+    else:
+        max_edges, max_memberships = large_limits
+        coverage = plan_coverage_large(pack, expected_package, pins, entries, scope=scope,
+                                       max_blocks=max_blocks, max_edges=max_edges,
+                                       max_memberships=max_memberships)
     if not coverage.exact:
         raise ValueError('exact plan coverage required')
     if type(stages) is not dict or len(stages) > 65536:

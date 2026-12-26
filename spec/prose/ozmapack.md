@@ -222,6 +222,27 @@ missing, extra or length-mismatched declarations. It says nothing about
 branch protection, authorization or actual availability. Ordinary coverage,
 plan scrub and cache projection retain their existing inventory limits.
 
+### Scrub a larger exact plan selection
+
+`ozma_sdk.ozmapack_plan_scrub.scrub_plans_large` takes the same source,
+target, stage and grant callbacks as `scrub_plans`. Supply all five budgets:
+`max_blocks`, `max_edges`, `max_memberships` for `plan_coverage_large`,
+and `max_reads`, `max_bytes` for external attempts. Existing plan and stage
+caps apply. Submit the whole selection together. Authorize local inventory
+separately: it reads local payloads even with zero external budget. Coverage
+must be exact before any source or target callbacks run.
+
+External budgets may range from zero through 73728 reads and 73728 × 65536
+bytes respectively. Attempted reads including misses consume their requested
+sizes. Supply independent originals and freshly observe each target's leaf
+digest, location, stage ID and bytes together. Live grants are checked around
+reads. Denial raises. Stale identities, missing stages, unavailable data,
+mismatches or exhausted budgets cannot yield `all_matched`. Inspect
+`limit_hit`, `unchecked` and `unconfirmed`; `partial` alone cannot establish
+success. This is read-only evidence at observation time for supplied leaf
+plans only. It grants no repair authority. `scrub_plans` keeps its original
+inventory limits.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
