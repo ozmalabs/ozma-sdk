@@ -625,6 +625,31 @@ therefore return `incomplete` without rows even if the summed costs fit.
 `infeasible` retains exclusion reasons. Invalid evidence raises. No result
 authorizes execution or establishes that the declared pieces are available.
 
+### Estimate an aligned snapshot prefix
+
+For an independently authorized, trusted local aligned source on an idle,
+stable handle, specify the intended destination alignment explicitly:
+
+```python
+from ozma_sdk.ozmapack_snapshot_estimate import estimate_aligned_snapshot
+
+prefix = estimate_aligned_snapshot(pack, package_id, expected_head=head,
+    alignment=4096, max_blocks=32768, max_bytes=128*1024**2,
+    max_catalog_start=64*1024**2)
+```
+
+This models a fresh logical `snapshot` at that alignment, including all
+stored blocks in digest order. Pass the source alignment to model the
+default aligned snapshot. It does not model reflinks or `standalone`.
+The three inclusive limits cover at most 32,768 blocks, 128 MiB of raw
+payload, and a catalog start at most 2**63-1. Each admitted block is read
+and hash checked. Invalid inputs, stale volumes and budget exhaustion raise.
+`placements` records each digest, absolute start, length and preceding gap.
+`reserved + block_gaps + payload_bytes == block_end` (exclusive), then
+`catalog_padding` brings the cursor to `catalog_start`. The catalog itself
+is excluded. This read-only operation performs no export or permission
+check and predicts neither file size, allocation, scratch nor success.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
