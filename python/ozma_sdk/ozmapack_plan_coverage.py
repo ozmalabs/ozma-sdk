@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from .ozmapack_dependencies import Dependency, dependencies
+from .ozmapack_dependencies import Dependency, dependencies, dependencies_large
 from .ozmapack_plan_set import validate_plan_set
 from .ozmapack_reader import _label
 
@@ -38,6 +38,20 @@ def plan_coverage(pack, expected_package, pins, entries, *, scope, max_blocks=81
     IDs are never looked up. Catalog, bootstrap and branch data require
     separate handling. No provider, policy, reservation or availability check.
     """
+    return _coverage(pack, expected_package, pins, entries, scope, max_blocks, max_edges, max_memberships, False)
+
+
+def plan_coverage_large(pack, expected_package, pins, entries, *, scope, max_blocks,
+                        max_edges, max_memberships) -> PlanCoverage:
+    """Compare one complete selection using explicit dependencies_large traversal budgets.
+
+    Plan limits and collision checks are identical to plan_coverage. A budget
+    failure raises; no partial coverage is returned. No authority is implied.
+    """
+    return _coverage(pack, expected_package, pins, entries, scope, max_blocks, max_edges, max_memberships, True)
+
+
+def _coverage(pack, expected_package, pins, entries, scope, max_blocks, max_edges, max_memberships, large):
     if type(expected_package) is not str or pack.id != expected_package:
         raise ValueError('wrong package')
     if type(entries) not in (list, tuple):
@@ -49,8 +63,11 @@ def plan_coverage(pack, expected_package, pins, entries, *, scope, max_blocks=81
         # validate_plan_set deliberately requires a nonempty preparation batch.
         _label(scope)
         plans, indexes = {}, MappingProxyType({})
-    inventory = dependencies(pack, pins, max_blocks=max_blocks, max_edges=max_edges,
-                             max_memberships=max_memberships)
+    limits = dict(max_blocks=max_blocks, max_edges=max_edges, max_memberships=max_memberships)
+    if large:
+        inventory = dependencies_large(pack, expected_package, pins, **limits)
+    else:
+        inventory = dependencies(pack, pins, **limits)
     leaves, branches = {}, {}
     for key, block in inventory.blocks.items():
         if block.height:

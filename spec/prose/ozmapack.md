@@ -197,6 +197,31 @@ No provider or active transaction is accepted. Existing `dependencies`,
 plan coverage, cache projection and plan scrub keep their own limits and
 do not consume this result as a substitute for their inventory checks.
 
+### Compare a larger selection with leaf plans
+
+For an authorized selection in a trusted stable local package, submit every
+pin and every ordered `(digest, LeafPlan)` declaration in the same call:
+
+```python
+from ozma_sdk.ozmapack_plan_coverage import plan_coverage_large
+
+coverage = plan_coverage_large(pack, package_id, pins, entries, scope='archive',
+                               max_blocks=12000, max_edges=80000, max_memberships=48000)
+```
+
+All three `dependencies_large` budgets are mandatory. One inventory covers
+the entire selection. The original plan limits still apply: 8192 declarations
+including duplicates, 32 piece slots per plan, 65536 locations and 4294967296
+declared piece bytes. Repeated digests require identical plans. Different
+digests cannot reuse a location or coding group ID. Splitting the selection
+can hide these conflicts. Invalid plans or exhausted limits raise.
+
+The returned `PlanCoverage` preserves pin references and declaration indexes.
+An empty declaration list reports every leaf missing. `exact` requires no
+missing, extra or length-mismatched declarations. It says nothing about
+branch protection, authorization or actual availability. Ordinary coverage,
+plan scrub and cache projection retain their existing inventory limits.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
