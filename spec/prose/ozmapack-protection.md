@@ -604,6 +604,31 @@ Include all relevant owners in one call. Splitting by partition can hide
 disagreements that require bypassing the cache for a shared leaf. Projection
 does not populate a cache, grant access or prove that every owner was supplied.
 
+### Estimate requirement expansion before building summaries
+
+Call `ozma_sdk.ozmapack_requirement_cost.requirement_cost` on the complete
+authorized local selection to count rows and references without constructing
+the per-block summaries. For example, with caller-selected limits:
+
+```python
+cost = requirement_cost(
+    pack, package_id, requests, scopes=('ram', 'disk'),
+    max_blocks=8192, max_edges=65536, max_memberships=65536,
+    max_scope_rows=16384, max_cache_indexes=131072,
+    max_survival_occurrences=262144, max_survival_labels=4194304)
+```
+
+The first three limits apply to `dependencies_large`. Each distinct block
+contributes a row per scope, and each referring request contributes an index
+per scope for that block. Survival budgets count all clauses and labels per
+membership before combining equivalent scenarios. `survival_rows` counts
+distinct scenarios per block; `requested_by_indexes` counts their referring
+owners. Exceeding a limit raises without returning a partial result.
+
+These counts describe the supplied selection only. They confer no authority,
+do not change the standard projector's limits and cannot guarantee that an
+expanded report fits memory.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all
