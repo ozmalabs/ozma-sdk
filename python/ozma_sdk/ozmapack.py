@@ -136,6 +136,7 @@ class _ThinCache:
         self.counts = dict(hits=0, misses=0, bypasses=0, fetches=0, admissions=0, evictions=0, errors=0)
         self.provider_bytes = 0
         self.cached_leaf_bytes = 0
+        self.peak_bytes = 0
 
     def info(self):
         result = dict(self.counts, max_bytes=self.limit, resident_bytes=self.used,
@@ -216,6 +217,8 @@ class _ThinCache:
                     parts.used[name] += size
                 self.entries[key] = raw
                 self.used += size
+                if self.used > self.peak_bytes:
+                    self.peak_bytes = self.used
                 self.counts['admissions'] += 1
             return raw
         except Exception:
@@ -549,6 +552,15 @@ class Package:
     def block_cache_info(self):
         """Snapshot of counters and resident leaf IDs from least to most recently used."""
         return self._thin_cache.info() if self._thin_cache is not None else None
+
+    def block_cache_peak_bytes(self):
+        """Maximum simultaneous resident leaf bytes since enablement, or None if disabled.
+
+        Includes admissions within a range even when a later leaf fails.
+        Clearing or evicting entries preserves the peak; closing drops it.
+        """
+        cache = self._thin_cache
+        return cache.peak_bytes if cache is not None else None
 
     def block_cache_traffic(self):
         """Per-handle byte totals since cache enablement, or None if disabled.

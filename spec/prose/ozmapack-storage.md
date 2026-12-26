@@ -215,6 +215,14 @@ again. Four adjacent 16 KiB requests for that same leaf can each fetch all
 64 KiB if bypassed. Keeping the current leaf can therefore reduce traffic
 even when it displaces small pages and reduces the total number of hits.
 
+`pack.block_cache_peak_bytes()` returns the largest simultaneous resident
+leaf payload since cache enablement across all partitions. It returns `None`
+when disabled and starts at zero on each newly enabled handle. It includes
+admissions evicted within a single range read, even if a later leaf fails.
+Clearing the cache preserves this peak. Closing the handle discards it.
+Use a fresh handle for each independent workload trial. This count excludes
+temporary buffers and other process memory.
+
 `pack.block_cache_traffic()` returns `None` when disabled. Otherwise it
 reports cumulative `provider_bytes` and `cached_leaf_bytes` for this handle.
 The former counts bytes returned by the external provider, including rejected
