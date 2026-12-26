@@ -11,12 +11,12 @@ import pytest
 from ozma_sdk.delivery import DDL, Host
 from ozma_sdk.delivery_intent import records
 
-pw = pytest.importorskip("playwright.sync_api")
 ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.mark.skipif(not os.getenv("OZMA_CHROMIUM"), reason="set OZMA_CHROMIUM")
 def test_offline_collection_recovery(tmp_path):
+    pw = pytest.importorskip("playwright.sync_api")
     source = next(
         app for app in json.loads((ROOT / "examples/delivery/office.json").read_text())
         if app["id"] == "writer"

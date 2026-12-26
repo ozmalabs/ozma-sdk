@@ -8,13 +8,13 @@ import pytest
 
 from ozma_sdk.delivery_intent import DEFAULT_SAVE, records
 
-playwright = pytest.importorskip("playwright.sync_api")
-expect = playwright.expect
 ROOT = Path(__file__).resolve().parents[3]
 ASSETS = ROOT / "python/ozma_sdk/delivery_assets"
 
 
 def check_editing_tools(page, width, screenshots=None):
+    from playwright.sync_api import expect
+
     paper = page.locator(".oz-paper")
     tools = page.locator(".oz-edit-tools")
     toggle = page.get_by_role("button", name="Editing tools", exact=True)
@@ -107,6 +107,8 @@ def check_editing_tools(page, width, screenshots=None):
 
 @pytest.mark.skipif(not os.getenv("OZMA_CHROMIUM"), reason="set OZMA_CHROMIUM")
 def test_office_toolbar():
+    playwright = pytest.importorskip("playwright.sync_api")
+    expect = playwright.expect
     sources = json.loads((ROOT / "examples/delivery/office.json").read_text())
     source = next(a for a in sources if a["kind"] == "writer")
     app = {**source, **records(source)}
@@ -161,6 +163,8 @@ def test_office_toolbar():
 
 def check_keyboard_selection(page):
     """Replace a saved range, collapse it, then switch away from its paper."""
+    from playwright.sync_api import expect
+
     paper = page.locator(".oz-paper")
     tools = page.locator(".oz-edit-tools")
     clear = tools.get_by_role("button", name="Clear formatting", exact=True)
