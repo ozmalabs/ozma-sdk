@@ -58,6 +58,27 @@ branches along the right edge. It checks the shape of that edge, not every
 retained block. Verify an untrusted package separately before editing it.
 An append to a short stream may still rewrite the entire short leaf.
 
+### Logical sparse edits
+
+For paged `bytes` resources, these writer methods take `expected=revision`
+and require `layout='paged'`. Each returns the new revision. Empty resources
+can adopt this layout on growth. An edit that leaves the revision unchanged
+(for example, punching an already zero range) raises `ValueError`.
+
+* `truncate(key, size, ...)` discards a suffix or extends with zeros. The
+  size must change. Regrowing a discarded suffix never recovers its bytes.
+* `punch(key, offset, length, ...)` zeroes the intersection with the file.
+  The intersection must be nonempty. File length stays fixed.
+* `sparse_write(key, offset, data, ...)` writes 1 byte through 8 MiB and
+  fills gaps beyond EOF with zeros. `patch` still requires an in-file range.
+
+Repeated zero subtrees share storage. Explicit zeros and holes are
+indistinguishable on read. Earlier revisions keep their blocks; these
+operations do not promise physical reclamation or secure erasure. Checking
+the layout traverses distinct branches, which can be expensive for dense
+files. Bound logical sizes before exporting or restoring: a small catalog
+can represent terabytes of data that a consumer may process in full.
+
 ## Wire contract
 
 SQLite 3, application_id 0x4f5a504b (OZPK), user_version 1, UTF-8. The

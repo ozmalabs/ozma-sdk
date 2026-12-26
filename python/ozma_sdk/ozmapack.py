@@ -1030,6 +1030,109 @@ class Workspace:
             nodes = [self._store(None, nodes[i:i + width]) for i in range(0, len(nodes), width)]
             h += 1
 
+    def truncate(self, key, size, *, layout, expected, rep='native'):
+        """Resize paged bytes, zero-filling growth and discarding any removed suffix."""
+        _require(type(size) is int and 0 <= size < 2**63, 'invalid truncate')
+        return self._paged_edit(key, rep, layout, expected, size, 0, 0, None)
+
+    def punch(self, key, offset, length, *, layout, expected, rep='native'):
+        """Zero the in-file part of a range without changing length or promising reclamation."""
+        _require(type(length) is int and 0 < length < 2**63, 'invalid punch')
+        return self._paged_edit(key, rep, layout, expected, None, offset, length, None)
+
+    def sparse_write(self, key, offset, data, *, layout, expected, rep='native'):
+        """Write up to 8 MiB to paged bytes, extending through a logical zero gap if needed."""
+        _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
+        return self._paged_edit(key, rep, layout, expected, None, offset, len(data), data)
+
+    def _paged_edit(self, key, rep, layout, expected, size, offset, length, data):
+        self._active()
+        r = self.pack.resolve(key, rep)
+        _require(r.revision == expected, 'stale revision')
+        _require(type(layout) is str and layout == 'paged' and r.kind == 'bytes',
+                 'sparse edits require paged bytes')
+        _require(type(offset) is int and 0 <= offset < 2**63, 'invalid offset')
+        end = offset + length
+        if data is not None:
+            _require(end < 2**63, 'invalid sparse write end')
+            size = max(r.size, end)
+        elif size is None:
+            size = r.size
+            end = min(end, size)
+        _require(size != r.size or offset < end, 'unchanged binding')
+
+        # Empty resources are layout-neutral. Nonempty ones always have a page group.
+        capacity = [PAGE, CHUNK]
+        while capacity[-1] < max(size, r.size):
+            capacity.append(capacity[-1] * FANOUT)
+
+        def height(n):
+            return next(h for h, limit in enumerate(capacity) if n <= limit and (h or not n))
+
+        # v1 has no layout tag. Check even untouched branches, once per distinct
+        # subtree, without expanding repeated zero references. Verify integrity separately.
+        mismatch = 'tree does not match paged layout'
+        _require(r.height == height(r.size), mismatch)
+        checked = set()
+
+        def validate(digest, n, h):
+            if not h or (digest, n, h) in checked:
+                return
+            children = self.pack._block(digest, n, h)
+            width = capacity[h - 1]
+            _require(all(k == width for _, k in children[:-1]) and children[-1][1] <= width, mismatch)
+            for child, count in children:
+                validate(child, count, h - 1)
+            checked.add((digest, n, h))
+
+        validate(r.root, r.size, r.height)
+        zeros = {}
+
+        def build(h, n, pos, old):
+            # old is a (hash, size, height) or absent. A growing tree may carry
+            # the shorter old root down the left edge before reaching its level.
+            touched = offset < pos + n and pos < end
+            zero = not n or (old is None and not touched) or (
+                data is None and offset <= pos and pos + n <= end
+            )
+            if zero:
+                if (h, n) in zeros:
+                    return zeros[h, n]
+                old = None
+            elif not touched and old and old[1:] == (n, h):
+                return old[:2]
+
+            if not h:
+                buf = bytearray(n)
+                if old:
+                    prefix = self.pack._block(*old)[:n]
+                    buf[:len(prefix)] = prefix
+                if touched and not zero:
+                    a, b = max(offset, pos), min(end, pos + n)
+                    buf[a - pos:b - pos] = bytes(b - a) if data is None else data[a - offset:b - offset]
+                pair = self._store(bytes(buf))
+            else:
+                previous = []
+                if old:
+                    previous = ([old] if old[2] < h else
+                                [(k, count, h - 1) for k, count in self.pack._block(*old)])
+                width = capacity[h - 1]
+                children = [build(h - 1, min(width, n - start), pos + start,
+                                  previous[i] if i < len(previous) else None)
+                            for i, start in enumerate(range(0, n, width))]
+                pair = self._store(None, children)
+            if zero:
+                zeros[h, n] = pair
+            return pair
+
+        target = height(size)
+        old = (r.root, r.size, r.height) if r.size and size else None
+        while old and old[2] > target:
+            first, count = self.pack._block(*old)[0]
+            old = first, count, old[2] - 1
+        root = build(target, size, 0, old)
+        return self._revision(key, rep, r.kind, _json(r.metadata), (*root, target))
+
     def patch(self, key, offset, data, *, rep='native', expected):
         self._active()
         r = self.pack.resolve(key, rep)
