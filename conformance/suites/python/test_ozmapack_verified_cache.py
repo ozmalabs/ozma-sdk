@@ -59,6 +59,34 @@ class Joint(unittest.TestCase):
         self.assertEqual(result.frontier, result.rows[2:])
         self.assertEqual(result.ties, (result.frontier,))
 
+    def test_checked_execution_needs_fresh_approval_and_matches_preview_prefix(self):
+        from shutil import copyfile
+        from ozma_sdk.ozmapack_checked_batch import checked_batch_relayout
+
+        option = self.kw['selections'][1].options[0]
+        m = option.manifest
+        c = m.context
+        requests = tuple(zip(c.pins, m.layouts))
+        result = self.compare()
+        row = result.rows[2]
+        self.assertEqual(row.batch.measurement, option.measurement)
+        self.assertEqual(result.authority, 'none')
+        dst = copyfile(self.src.path, self.src.path.parent/'execute')
+        with fixture.Package.open(dst, writable=True) as p:
+            def execute(approve):
+                return checked_batch_relayout(p, c.package_id, requests, expected_head=c.head,
+                    authorize=approve, max_bytes=64, max_blocks=64, max_operations=64, max_new_bytes=4096)
+            answers = iter((True, False))
+            with self.assertRaises(PermissionError):
+                execute(lambda *_: next(answers))
+            self.assertEqual(p.head, c.head)
+            checked = execute(lambda *args: args == (c.package_id, c.head, requests))
+            self.assertEqual(checked.estimate, row.batch.estimate)
+            self.assertEqual(checked.pins, m.pins[2:4])
+            self.assertNotEqual(checked.head, row.tip)
+            with self.assertRaisesRegex(ValueError, 'stale generation'):
+                execute(lambda *_: True)
+
     def test_incomplete_or_invalid(self):
         for k in self.kw:
             if k.startswith('max_') and k not in ('max_staging','max_final'):
