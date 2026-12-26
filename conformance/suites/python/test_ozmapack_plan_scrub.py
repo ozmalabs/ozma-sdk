@@ -179,6 +179,22 @@ class Scrub(unittest.TestCase):
             self.scrub()
         self.assertEqual(self.calls, [('source', a, PAGE)])
 
+    def test_identical_replica_location_and_final_grant(self):
+        # Preserve the expected bytes and stage, changing only the observed location.
+        actual = self.store['new2']
+        self.store['new2'] = replace(actual, location='new1')
+        report = self.scrub()
+        self.assertFalse(report.partial)
+        self.assertFalse(report.all_matched)
+        self.assertEqual(report.unconfirmed, ('new2',))
+        self.assertEqual(report.leaves[self.keys[2]].checks[1].outcome, 'wrong_identity')
+
+        self.store['new2'] = actual
+        with self.assertRaises(PermissionError):
+            self.scrub(authorize_target=lambda *_: len(self.calls) < 9)
+        self.assertEqual(len(self.calls), 9)
+        self.assertEqual(self.calls[-1], ('target', 'new2', 3))
+
     def test_revocation_and_interruption_abort(self):
         for count in (0, 1, 2, 3, 4):
             grants = iter([True]*count + [False])
