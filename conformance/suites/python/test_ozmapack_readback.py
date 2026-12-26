@@ -155,6 +155,35 @@ class Readback(unittest.TestCase):
                                authorize_target=lambda *_: True, readback=readback)
             self.assertEqual(seen, [('lost', n)])
 
+    def test_package_verification_can_skip_damaged_parity(self):
+        raw = b'odd-tail!'
+        key = _leaf(raw)
+        plan = LeafPlan(len(raw), groups=(group('tail'),))
+        pieces = dict(prepare_leaf(key, raw, plan=plan))
+        pieces['tail/p'] = bytes(len(pieces['tail/p']))
+        calls = []
+
+        def fetch(loc, size):
+            calls.append(loc)
+            return pieces[loc]
+
+        with TemporaryDirectory() as directory:
+            thin = Path(directory) / 'thin'
+            with Package.create(Path(directory) / 'source') as p:
+                with p.workspace(expected=p.head) as w:
+                    w.put('tail', raw)
+                point = p.head
+                p.thin(thin, publish=lambda digest, data: self.assertEqual((digest, data), (key, raw)))
+            reader = leaf_reader(authorize=lambda k: k == key, plan=lambda _: plan, fetch=fetch)
+            with Package.open(thin, blocks=reader) as p:
+                p.verify(expected=point)
+                self.assertEqual(calls, ['tail/0', 'tail/1'])
+            with self.assertRaisesRegex(ValueError, 'staged piece mismatch'):
+                check_staged_piece(key, plan=plan, location='tail/p', stage='attempt-1',
+                                   authorize=lambda k: k == key, fetch=fetch,
+                                   authorize_target=lambda *_: True,
+                                   readback=lambda loc, size: PieceReadback(key, loc, 'attempt-1', pieces[loc]))
+
     def test_mixed_thin_caller_staging(self):
         pages = (b'R'*PAGE, bytes(range(256))*16, b'odd-tail!')
         raw = b''.join(pages)

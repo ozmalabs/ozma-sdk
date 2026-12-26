@@ -501,6 +501,12 @@ excludes the single target read. Failure raises an exception; returning `None`
 confirms a point-in-time match only. Publication, retention and independent
 placement still require separate evidence.
 
+Package verification can reconstruct a leaf using both data pieces without
+reading its parity piece. Damaged parity can therefore go unnoticed until a
+data piece is lost. Check every staged piece separately, then verify the
+destination package against the expected head to cover retained revisions
+that a current read may never touch.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all
