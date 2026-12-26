@@ -1,5 +1,39 @@
 # Application intent SDK bugs
 
+## INTENT-007 — Restore a collection's reading position on return — open
+
+**Outcome:** after inspecting a detail, a user returns to the same place in
+the retained collection. This applies to paginated search results and other
+collections on browser and standalone hosts. Without input, nothing moves.
+
+**Contract gap:** Application IR /1 can store local state, and InterfaceIntent
+can identify scoped entities and bind input to a generation. The draft-1
+[predicate vocabulary](../conformance/golden/interface-predicate-v1.json)
+provides no way to require and verify restoration of the visible position
+independently of selection. No portable resolver and host implementation
+for that obligation has been demonstrated.
+
+**Reproduction:** start with row A partly visible at the top and select a
+different row B. Open B, then go Back. Repeat with B still selected but A
+at a different offset. A check of the selected entity and navigation history
+can pass in both traces even if the host always returns to the top. This is
+a contract coverage gap identified by inspection; it does not establish a
+failure of the existing generation verifier.
+
+**Expected behavior:** on valid Back, restore the visible item and relative
+position with the retained rows and continuation. Restoration itself causes
+zero fetches, invocations or writes. Reject retired actions without navigation
+or effects. After interruption, loss of access or replacement of the result
+set, never apply a stale position. Report unsupported mandatory restoration
+before activation until the host can demonstrate it.
+
+**Closure evidence:** exercise the same admitted package headlessly, in a
+browser and on a standalone host. Vary only the declared obligation. Observe
+visible position separately from focus and selection. Cover a header,
+duplicate labels, reorder, a missing row, pagination, repeated queries and
+reopening the same viewer scope. Check unsupported hosts and demonstrate a
+second application without renderer changes.
+
 ## AUTH-ROLE-001 — Role handoff loses independent-review history — open
 
 **Outcome:** a worker may temporarily assume an eligible role. Its checker
