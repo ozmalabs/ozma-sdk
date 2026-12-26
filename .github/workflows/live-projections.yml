@@ -3,6 +3,7 @@ name: Live projections
 on:
   push:
     paths:
+      - 'tools/check_office_browser.py'
       - 'rust/crates/ozma-projections/**'
       - 'rust/crates/ozma-authority/**'
       - 'rust/crates/ozma-delta/**'
@@ -132,6 +133,7 @@ on:
       - '.github/workflows/live-projections.yml'
   pull_request:
     paths:
+      - 'tools/check_office_browser.py'
       - 'rust/crates/ozma-projections/**'
       - 'rust/crates/ozma-authority/**'
       - 'rust/crates/ozma-delta/**'
