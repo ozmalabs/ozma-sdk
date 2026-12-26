@@ -44,7 +44,8 @@ def dependencies(pack, pins, *, max_blocks=8192, max_edges=65536, max_membership
     pins = tuple(pins)
     for limit, cap in ((max_blocks, 8192), (max_edges, 65536), (max_memberships, 65536)):
         _require(type(limit) is int and 0 <= limit <= cap, 'invalid dependency limit')
-    _require(not pack.db.in_transaction and pack.blocks is None, 'committed local package required')
+    _require(not pack.db.in_transaction and pack.blocks is None
+             and (pack.volume is None or pack.volume.provider is None), 'committed local package required')
 
     def digest(value):
         _require(type(value) is str and len(value) == 64

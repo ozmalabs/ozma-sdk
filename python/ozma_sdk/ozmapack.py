@@ -9,6 +9,7 @@ import sqlite3
 import struct
 import tempfile
 import uuid
+from collections import OrderedDict
 from contextlib import closing, contextmanager
 from pathlib import Path, PurePosixPath
 
@@ -77,6 +78,81 @@ def _leaf(data):
     return hashlib.sha256(b'\0' + data).hexdigest()
 
 
+class _ThinCache:
+    """One read-only handle, one immutable origin and authorization scope."""
+
+    def __init__(self, origin, max_bytes, authorize, admit):
+        _require(type(max_bytes) is int and max_bytes >= 0, 'invalid cache quota')
+        _require(callable(origin) and callable(authorize) and callable(admit), 'missing cache policy or origin')
+        self.origin = origin
+        self.authorize = authorize
+        self.admit = admit
+        self.limit = max_bytes
+        self.entries = OrderedDict()
+        self.used = 0
+        self.busy = False
+        self.counts = dict(hits=0, misses=0, bypasses=0, fetches=0, admissions=0, evictions=0, errors=0)
+
+    def info(self):
+        return dict(self.counts, max_bytes=self.limit, resident_bytes=self.used,
+                    resident=tuple(self.entries))
+
+    def clear(self):
+        self.entries.clear()
+        self.used = 0
+
+    def discard(self, key):
+        raw = self.entries.pop(key, None)
+        if raw is None:
+            return False
+        self.used -= len(raw)
+        self.counts['evictions'] += 1
+        return True
+
+    def read(self, origin, key, size, height, allow_cache):
+        _require(not self.busy, 'recursive cache callback')
+        self.busy = True
+        try:
+            if origin is not self.origin:
+                self.clear()
+                raise ValueError('changed block origin')
+            # Admission controls retention, never authority. Require a fresh
+            # live grant even when the verified bytes are already resident.
+            if self.authorize(key) is not True:
+                raise PermissionError('shared block unavailable or denied')
+            eligible = not height and allow_cache and 0 < size <= self.limit and self.admit(key, size) is True
+            if eligible and key in self.entries:
+                raw = self.entries[key]
+                if type(raw) is not bytes or len(raw) != size or size > CHUNK or _leaf(raw) != key:
+                    self.clear()
+                    raise ValueError('corrupt cached leaf')
+                self.entries.move_to_end(key)
+                self.counts['hits'] += 1
+                return raw
+            if allow_cache and not eligible:
+                self.discard(key)
+            self.counts['misses' if eligible else 'bypasses'] += 1
+            self.counts['fetches'] += 1
+            raw = origin(key)
+            _require(type(raw) is bytes and len(raw) <= CHUNK, 'invalid shared block')
+            if height:
+                return raw  # The caller validates branch structure; never retain it.
+            _require(len(raw) == size and _leaf(raw) == key, 'corrupt leaf')
+            if eligible:
+                while self.used + size > self.limit:
+                    self.discard(next(iter(self.entries)))
+                self.entries[key] = raw
+                self.used += size
+                self.counts['admissions'] += 1
+            return raw
+        except Exception:
+            self.counts['errors'] += 1
+            self.discard(key)
+            raise
+        finally:
+            self.busy = False
+
+
 class Resource:
     def __init__(self, pack, revision):
         self.pack = pack
@@ -96,7 +172,7 @@ class Resource:
             _path(self.metadata['path'])
 
     def _parts(self, key, size, height, offset, count):
-        item = self.pack._block(key, size, height)
+        item = self.pack._block(key, size, height, allow_cache=True)
         if not height:
             yield item[offset : offset + count]
             return
@@ -275,6 +351,8 @@ class Resource:
 
 
 class Package:
+    _thin_cache = None
+
     def __init__(self, path, *, writable=False, keys=None, require_key=None, blocks=None):
         self.blocks = blocks
         self.keys = keys
@@ -378,7 +456,34 @@ class Package:
     def open(cls, path, *, writable=False, keys=None, require_key=None, blocks=None):
         return cls(path, writable=writable, keys=keys, require_key=require_key, blocks=blocks)
 
+    def enable_block_cache(self, *, max_bytes, authorize, admit):
+        """Enable volatile thin-leaf caching for this read-only handle only.
+
+        authorize(key) must check live access and origin presence on every
+        request. admit(key, size) opts each eligible block into reuse. Only
+        literal True grants either decision. Keep origin and scope fixed.
+        """
+        _require(not self.writable and not self.volume and self._thin_cache is None,
+                 'cache requires an uncached read-only compact package')
+        self.db.execute('SELECT 1')
+        self._thin_cache = _ThinCache(self.blocks, max_bytes, authorize, admit)
+
+    def block_cache_info(self):
+        """Snapshot of counters and resident leaf IDs from least to most recently used."""
+        return self._thin_cache.info() if self._thin_cache is not None else None
+
+    def evict_block(self, key):
+        """Drop one cached leaf, returning whether it was resident."""
+        return self._thin_cache is not None and self._thin_cache.discard(key)
+
+    def clear_block_cache(self):
+        """Release all cached leaves without resetting lifetime counters."""
+        if self._thin_cache is not None:
+            self._thin_cache.clear()
+
     def close(self):
+        self.clear_block_cache()
+        self._thin_cache = None
         self.db.close()
         if self.volume:
             self.volume.close()
@@ -551,13 +656,18 @@ class Package:
             os.chmod(staged, 0o600)
             os.link(staged, path)
 
-    def _block(self, key, size, height):
+    def _block(self, key, size, height, *, allow_cache=False):
         try:
             raw = self.block(key)
         except KeyError:
-            _require(self.blocks is not None, 'missing shared block')
-            raw = self.blocks(key)
-            _require(type(raw) is bytes and len(raw) <= CHUNK, 'invalid shared block')
+            if self._thin_cache is not None:
+                raw = self._thin_cache.read(self.blocks, key, size, height, allow_cache)
+                if not height:
+                    return raw
+            else:
+                _require(self.blocks is not None, 'missing shared block')
+                raw = self.blocks(key)
+                _require(type(raw) is bytes and len(raw) <= CHUNK, 'invalid shared block')
         if not height:
             _require(len(raw) == size and _leaf(raw) == key, 'corrupt leaf')
             return raw

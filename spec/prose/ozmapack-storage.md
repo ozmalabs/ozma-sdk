@@ -137,3 +137,59 @@ Requests are limited to 128 pins, 8192 distinct blocks, 65536 child slots
 and 65536 request-to-block memberships. Callers can lower the latter three
 limits with `max_blocks`, `max_edges` and `max_memberships`. Exceeding a
 limit raises an error without returning a partial inventory.
+
+## Optional volatile cache for thin reads
+
+Use one read-only compact `Package` per trusted origin and authorization scope.
+After opening with `blocks=fetch`, before handing out any resource views:
+
+```python
+with Package.open(path, blocks=fetch) as pack:
+    pack.enable_block_cache(max_bytes=256 * 1024,
+                            authorize=check_live_access_and_presence,
+                            admit=lambda key, size: key in cacheable_ids)
+    data = pack.resolve(name).read(offset, length)
+    stats = pack.block_cache_info()
+    pack.evict_block(block_id)  # True if removed
+    pack.clear_block_cache()   # lifetime counters survive
+```
+
+`authorize(key)` must freshly check that this caller may read this immutable
+block **and** that it remains available at the origin. It runs before every
+external access, including hits, bypasses and verification. Only literal `True`
+passes. Denial or exceptions fail the read and discard that entry. `fetch` must
+still enforce its own access rules. Never use a constant grant, a cached grant,
+or possession of a digest as evidence. If access and presence cannot be checked
+independently of fetching, leave caching disabled. A hit cannot detect a change
+in remote bytes while the origin reports continued availability. This is a
+point-in-time grant, not atomic coordination with a remote service.
+
+Authorize package, generation, binding and operation separately before exposing
+views; these callbacks see only a block ID within one handle's scope. Do not
+share a handle across principals or policies. Keep the provider fixed. Close
+on revocation or context change and discard outstanding views and caller buffers.
+Use synchronous, non-reentrant callbacks on the owning SQLite thread. Do not
+mutate the handle inside callbacks. A cache is not a sandbox against code with
+access to the Python process. Keep residency and counters private to the host.
+
+`admit(key, size)` runs on each eligible resource leaf access, including hits.
+Only literal `True` allows reuse and retention. Bypass drops any prior entry
+and fetches fresh bytes. Zero quota disables retention; oversized or empty
+leaves bypass. Only immutable external leaf bytes passing the existing size
+and content checks enter RAM. Hits recheck length and content. Branches and
+local data are never admitted. `verify()` and `standalone()` require fresh
+origin reads and do not populate the cache. Explicit resource reads (including
+streams and resource restores) can use authorized hits. `Package.block()`
+continues to expose only local blocks.
+
+The nonnegative integer quota covers retained payload bytes per handle, not
+Python overhead, transient buffers, process memory or other open handles.
+Pressure evicts least recently used entries. `block_cache_info()` returns
+`None` when disabled, otherwise a snapshot: `resident` IDs in LRU order,
+`resident_bytes`, `max_bytes`, `hits`, eligible `misses`, `bypasses`, attempted
+origin `fetches`, `admissions`, individual `evictions` (including explicit
+removal and policy invalidation), and cache-path `errors`. A bulk clear drops
+all entries without counting individual evictions. Closing drops cache state.
+There are no dirty entries, writeback, persistence, offline access grants or
+retention guarantees. Clear releases references; it cannot erase copies held
+elsewhere or control swap. Never count residency as a durable copy.

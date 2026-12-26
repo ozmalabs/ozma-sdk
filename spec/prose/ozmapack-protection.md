@@ -1,0 +1,109 @@
+# OzmaPack block protection evidence (experimental Python assessment)
+
+`ozma_sdk.ozmapack_protection` answers a narrow question: given authorized
+observations at one instant, is there evidence for reconstructing one v1
+block now and after any combination of up to `losses` named domain failures?
+This is a read-only assessment. It creates no copies, fragments, policies,
+leases or wire records. It does not verify provider statements or run a codec.
+
+## Scope and inputs
+
+```python
+from ozma_sdk.ozmapack_protection import identify, assess
+
+scope = dict(at=point, expected=revision, rep='native', path=())
+block = identify(pack, 'data', **scope)
+report = assess(pack, 'data', **scope, now=20, losses=1,
+                bindings=(), observations=())
+assert report['block'] == block
+assert report['recovery'] == report['survival'] == 'unproven'
+```
+
+Use an independently trusted package generation and revision. `path=()`
+selects the root; `(0, 2)` selects the third child of its first child.
+The SDK resolves the binding and checks each traversed block with the v1
+reader, including the selected leaf or branch. A branch digest covers its
+serialized child list; its logical size is the subtree size. Protect the
+actual encoded block bytes. Repeated references identify the same block in
+that revision. A readable block supplies **no placement evidence**. Missing
+local blocks, provider-backed volumes and external block resolvers are
+unsupported. Use an already authorized local package. This is neither full
+package verification nor a report on the catalog, keys, or other blocks.
+
+Use the [dependency inventory](ozmapack-storage.md#shared-block-dependencies)
+to find shared blocks among selected bindings. A matching digest alone does
+not transfer an observation to another revision or generation. Assess each
+scope separately, including shared branches and metadata dependencies.
+
+Supply tuples of `Binding` and `Observation` records. Both need unique
+evidence IDs, a source, and integer observation and expiry times in the same
+caller-defined clock as `now`. Validity is `[observed, expires)`. The caller
+must authenticate evidence, enforce access scope, resolve revocations and
+provide a consistent snapshot of current incarnations and dependencies.
+Do not supply an intent, dispatch receipt, reservation or configured replica
+count as an observation. Never derive a proof from a path or a cache policy.
+
+* `Binding.identity` is a provider-scoped opaque storage identity, with a
+  separate `incarnation`. Supply the **complete** overlapping domain tuple
+  for each binding. Use consistent scoped IDs for all shared dependencies,
+  e.g. `('site:west', 'power:bus-1', 'node:7')`. Include backing and recovery
+  dependencies; an outage of any one label removes that binding. If a
+  dependency is unknown, supply `None` for the tuple. Omitted common risks
+  or aliases can produce false independence. No topology is inferred.
+* `Observation` binds the exact `Block`, binding identity, incarnation and
+  scoped storage slot. Give each slot one current observation. `verified`
+  means the caller has evidence of present usable, integrity-checked bytes
+  with the claimed role. `unknown` and `unavailable` never qualify. Use
+  `role='durable'` only with separate retention evidence. `role='cache'`
+  records present cache evidence separately, even for a complete block;
+  this implies no reservation or durable recovery. A stale cache is excluded.
+* Explicit `fragment=None` means a complete copy. Otherwise `Fragment`
+  identifies a unique immutable encoding instance (`group`), versioned
+  scheme (`codec`), threshold `k`, total `n`, zero-based index and verified
+  fragment digest. Only attest an **any k distinct indices** scheme with
+  evidence linking each fragment to the exact original block, parameters
+  and recoverable decoding context. Use different group IDs across encoding
+  runs. Fragment digests alone cannot establish that relationship. Repeated
+  copies of an index provide alternative locations for that index only.
+  Indices from different groups never combine. Unsupported coding semantics
+  must be withheld or marked unknown by the evidence adapter.
+
+## Reading the report
+
+`requested_losses` is an input. `recovery` checks the empty failure set;
+`survival` checks that set and all losses through the requested count. Each
+case may use a different full replica or independently sufficient group.
+`supported` is conditional on the supplied evidence. `unproven` signifies
+insufficient evidence, including unknown coverage; it never proves data loss.
+`first_gap` is `()` for no demonstrated current route, a smallest failing
+domain tuple for a survival gap, or `None` on success. `checked` counts cases
+examined through the first gap. `domains` lists modeled durable labels.
+`durable` and `cache` retain observation/binding pairs; `excluded` contains
+observations with reasons. Protect reports like the scoped evidence. Reassess
+after invalidation, topology changes or expiry. There is no authority to act.
+
+For example, in the synthetic tests A holds a full copy on power X. B and C
+hold indices 0 and 1 of one 2-of-3 group, both on power Y. Losing X leaves
+B+C; losing Y leaves A. Losing X and Y together leaves no demonstrated route.
+Replacing A with a cache leaves current recovery via B+C but loses the
+one-domain guarantee. No fixed disk type, replica count or stripe is assumed.
+
+## Refusal and bounds
+
+The SDK rejects inconsistent block scope, ambiguous slots or bindings,
+reused evidence IDs, conflicting group parameters or index digests, and
+invalid input. Unknown domains, unavailable observations, old incarnations
+and expired evidence cannot satisfy durable claims. Contradictory input can
+invalidate the assessment even if a conflicting row is stale. Limits: v1
+depth 16, 128 bindings and 128 observations, 16 domains per binding, 64
+distinct eligible domains, 256 fragments per group, 8 requested losses,
+4096 scenarios including the healthy case. Each case visits at most 128
+eligible rows. Excess work raises `ValueError` before enumeration; there is
+no sampled success. Missing local bindings may raise `KeyError`. Treat any
+exception as no assessment. Limits apply to the evaluator; retain ordinary
+SDK safeguards for opening and verifying untrusted catalogs.
+
+See [Storage IR](profiles/storage-ir.md) for scoped claims and cache
+dependencies, [object storage](profiles/object-storage.md) for preservation,
+access and incomplete coverage, and [infrastructure](profiles/infrastructure.md)
+for incarnations and the distinction between intent and observation.
