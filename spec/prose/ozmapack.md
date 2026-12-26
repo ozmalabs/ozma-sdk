@@ -58,6 +58,34 @@ branches along the right edge. It checks the shape of that edge, not every
 retained block. Verify an untrusted package separately before editing it.
 An append to a short stream may still rewrite the entire short leaf.
 
+### Convert one resource between layouts
+
+Choose a target layout and a logical byte budget before opening the workspace:
+
+```python
+point = pack.head
+old = pack.resolve('index', at=point)
+with pack.workspace(expected=point) as writer:
+    revision = writer.relayout('index', layout='stream', expected=old.revision,
+                               max_bytes=16 * 1024**2)
+```
+
+Use `layout='paged'` for the reverse direction. `rep` defaults to `native`;
+use the same representation for resolution and conversion. Only nonempty
+`bytes` bindings are eligible. The writer preserves logical bytes and metadata,
+rebuilds the target tree and returns its revision. The old generation stays
+readable. Converting back can recover the original revision hash. Refresh any
+revision-bound reviews or derived indexes. The target is explicit; v1 has no
+source layout tag. An already identical tree raises `ValueError` after the
+scan. Stale revisions and empty files are rejected before reading the body.
+
+`max_bytes` is required, an integer from 0 through 2^63−1 inclusive. The
+writer checks the full logical size before reading any blocks, including
+shared zero ranges. It streams the entire permitted file in bounded chunks;
+even a small sparse catalog can require substantial work. The limit is per
+call and does not bound physical storage or transaction overhead. Stage only
+one change per binding. Let errors leave the workspace to roll back the batch.
+
 ### Logical sparse edits
 
 For paged `bytes` resources, these writer methods take `expected=revision`

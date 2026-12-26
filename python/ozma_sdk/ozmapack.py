@@ -975,6 +975,23 @@ class Workspace:
                 count += 1
             return count
 
+    def relayout(self, key, *, layout, expected, max_bytes, rep='native'):
+        """Rebuild a bytes binding in the requested v1 layout, up to max_bytes logical bytes."""
+        self._active()
+        r = self.pack.resolve(key, rep)
+        _require(r.revision == expected, 'stale revision')
+        _require(r.kind == 'bytes', 'relayout requires plain bytes')
+        _require(type(layout) is str and layout in ('stream', 'paged'), 'unknown OzmaPack layout')
+        # Shared zero subtrees can encode huge logical files. Check before opening the reader.
+        _require(type(max_bytes) is int and 0 <= max_bytes < 2**63, 'invalid logical byte limit')
+        _require(r.size <= max_bytes, 'logical byte limit exceeded')
+        _require(r.size, 'empty resource has no layout')
+        _require((key, rep) not in self.pending and len(self.pending) < 4096, 'duplicate binding or full batch')
+        with r.open() as source:
+            tree = self._tree(source, paged=layout == 'paged')
+        _require(tree[1] == r.size, 'incomplete relayout')
+        return self._revision(key, rep, r.kind, _json(r.metadata), tree)
+
     def append(self, key, data, *, layout, expected, rep='native'):
         """Extend a plain bytes binding using its SDK stream or paged tree shape.
 
