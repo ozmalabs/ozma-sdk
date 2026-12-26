@@ -551,6 +551,29 @@ Invalid evidence raises. Missing costs or exhausted evaluation budgets yield
 row qualifies. No candidate generation, weighting, authorization or write
 is performed.
 
+### Compare explicit cache contexts
+
+`ozma_sdk.ozmapack_cache_context_comparison.compare_cache_contexts(pack, *,
+contexts, alternatives, trials, ceilings, max_bytes, max_blocks, max_operations,
+max_new_bytes)` compares the same ordered batch alternatives under distinct
+cache configurations. Declare 1–128 `Context` values and 1–128 layout tuples,
+at most 512 combinations. Only the cache digest may vary between contexts.
+The caller attests to fixed capacity, all historical references and grants,
+the common trace and the measurement protocol above.
+
+Supply one `Trial(context, measurements)` per context, with a tuple of
+`Measurement` values in alternative order. Conversion roots, retained bytes
+and uncached traffic must agree for each alternative across contexts. Use
+the lifetime `block_cache_peak_bytes()` over fill and warm reads. Each call
+to `compare_batches` consumes the remaining aggregate budgets, including
+work for excluded alternatives. Invalid input raises. Missing trials or
+measurements, unavailable costs and exhausted budgets yield `incomplete`
+without rows. `infeasible` retains all exclusions.
+
+For `complete`, `rows` follows context then alternative order. `frontier`
+compares all eligible rows on the same six axes; `ties` groups frontier rows
+with identical costs. No cache is activated, selected or authorized.
+
 ### Check the history of a local workload preview
 
 `ozma_sdk.ozmapack_preview_identity.verify_preview` checks a trusted
