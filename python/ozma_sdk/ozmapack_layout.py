@@ -31,6 +31,15 @@ def check_layout(pack, expected_package, pin, *, max_nodes=8192, max_edges=65536
     Requires a trusted, stable local catalog. An empty result tuple means no
     shape fits. Invalid structure, stale bindings and exhausted limits raise.
     """
+    return _check_layout(pack, expected_package, pin, max_nodes, max_edges, 8192, 65536)
+
+
+def check_layout_large(pack, expected_package, pin, *, max_nodes, max_edges):
+    """Inspect a committed local tree with explicit limits up to 32768 nodes and 262144 slots."""
+    return _check_layout(pack, expected_package, pin, max_nodes, max_edges, 32768, 262144)
+
+
+def _check_layout(pack, expected_package, pin, max_nodes, max_edges, node_cap, edge_cap):
     _require(type(expected_package) is str and expected_package == pack.id, 'wrong package')
     _require(type(pin) is Pin, 'invalid pin')
     _digest(pin.generation)
@@ -38,7 +47,7 @@ def check_layout(pack, expected_package, pin, *, max_nodes=8192, max_edges=65536
     for label in (pin.resource, pin.representation):
         _require(type(label) is str and len(label) <= 4096, 'invalid binding')
         _id(label)
-    for limit, cap in ((max_nodes, 8192), (max_edges, 65536)):
+    for limit, cap in ((max_nodes, node_cap), (max_edges, edge_cap)):
         _require(type(limit) is int and 0 <= limit <= cap, 'invalid layout limit')
     _require(not pack.db.in_transaction and pack.blocks is None
              and (pack.volume is None or pack.volume.provider is None), 'committed local package required')
@@ -97,6 +106,15 @@ def checked_append(pack, expected_package, pin, data, *, layout, evidence=None,
     Requires a trusted local package and exclusive use of this handle. This is
     a geometry check, not verification of retained payloads or authorization.
     """
+    return _checked_append(pack, expected_package, pin, data, layout, evidence, max_nodes, max_edges, False)
+
+
+def checked_append_grouped_large(pack, expected_package, pin, data, *, max_nodes, max_edges, evidence=None):
+    """Append grouped bytes after a fresh large-budget check. Both input limits are mandatory."""
+    return _checked_append(pack, expected_package, pin, data, 'grouped', evidence, max_nodes, max_edges, True)
+
+
+def _checked_append(pack, expected_package, pin, data, layout, evidence, max_nodes, max_edges, large):
     _require(pack.writable and not pack.db.in_transaction and getattr(pack, '_batch', None) is None,
              'idle writable package required')
     _require(type(expected_package) is str and pack.id == expected_package, 'wrong package')
@@ -108,7 +126,8 @@ def checked_append(pack, expected_package, pin, data, *, layout, evidence=None,
     if layout == 'grouped':
         db = pack.db
         version = db.execute('PRAGMA data_version').fetchone(), db.total_changes
-    checked = check_layout(pack, expected_package, pin, max_nodes=max_nodes, max_edges=max_edges)
+    inspect = check_layout_large if large else check_layout
+    checked = inspect(pack, expected_package, pin, max_nodes=max_nodes, max_edges=max_edges)
     _require(layout in checked.compatible, 'tree does not match append layout')
     _require(checked.logical_bytes + len(data) < 2**63, 'invalid append')
 

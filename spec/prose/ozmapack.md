@@ -145,6 +145,32 @@ intervening database write that leaves the head unchanged can cause refusal.
 Ordinary grouped append still scans inside its workspace. Geometry alone does not verify
 retained bytes, establish writer provenance or grant permission to edit.
 
+### Opt in to larger traversal budgets
+
+For trusted local catalogs, `check_layout_large` inspects the same shapes
+with larger explicit budgets. `checked_append_grouped_large` selects only
+`grouped` (including first growth of an empty binding). It repeats the full
+preflight on each call and has the same locking, pin, evidence and payload
+rules as `checked_append`. No inspection report can be supplied to an edit.
+
+```python
+from ozma_sdk.ozmapack_layout import checked_append_grouped_large
+
+updated = checked_append_grouped_large(pack, package_id, pin, b'next',
+                                       max_nodes=12000, max_edges=80000)
+```
+
+Both functions require two integer limits: `0 <= max_nodes <= 32768`
+and `0 <= max_edges <= 262144`. Count distinct digests including referenced
+leaves, and child slots across distinct branches. The walker retains one
+shape per visited digest and branch lists along the active path (v1 height
+at most 16). More sharing can reduce node counts while consuming many slots.
+Choose limits for the available memory and work budget. The limits apply to
+the input; a successful edit may exceed the next call's budget. For continued
+growth plan segmentation or bounded conversion before reaching the hard caps.
+Ordinary grouped append, `check_layout`, `checked_append` and other consumers
+keep their original limits. These options do not extend inventory budgets.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
