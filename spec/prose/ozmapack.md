@@ -517,6 +517,40 @@ selection against its intended plans and require `all_matched` to confirm
 the pieces at inspection time. A rollback leaves external staging separate;
 it gives no permission to discard those pieces.
 
+### Compare caller-measured layout batches
+
+`ozma_sdk.ozmapack_batch_comparison.compare_batches(pack, context, *,
+alternatives, measurements, ceilings, max_bytes, max_blocks, max_operations,
+max_new_bytes)` compares an explicit list of 1–128 distinct layout tuples.
+Each tuple follows the same ordered 1–128 distinct current `Pin` bindings
+in `Context(package_id, head, pins, trace, permissions, protection, cache,
+capacity)`. The four context digests are caller-defined lowercase 64-hex
+identities. Bind the workload, read protocol, grants, protection rules and
+cache configuration consistently across all alternatives.
+
+Supply `Measurement(context, layouts, roots, costs)` for each tuple. Roots
+are in pin order after conversion and before trace edits. Fresh batch estimates
+check the roots against one trusted stable local catalog. All four evaluation
+limits apply cumulatively across alternatives under the batch hard caps.
+`Costs(retained, cold_calls, cold_bytes, warm_calls, warm_bytes, peak)` records
+raw retained block bytes including history, uncached and warm provider calls
+and bytes for the same positive leaf trace, and peak cache payload bytes.
+Use whole-leaf demand reads without prefetch, retries or extra traffic.
+Start each alternative with a fresh cache, prime it with the same trace,
+then replay the trace for warm traffic. Record `block_cache_peak_bytes()`
+over both passes, including any entries evicted before a range completes.
+Each avoided provider call saves at most one leaf that fit within that peak.
+Use `None` for unavailable costs. Counts are caller attestations; the SDK
+cannot authenticate them or establish that the declared protocol was followed.
+
+Pass an explicit dictionary of inclusive cost ceilings, or `{}` for none.
+All six axes are minimized. Every eligible row with no strictly dominating
+eligible competitor is returned in caller order, including equal-cost ties.
+Invalid evidence raises. Missing costs or exhausted evaluation budgets yield
+`incomplete` without rows. `infeasible` retains all exclusion axes when no
+row qualifies. No candidate generation, weighting, authorization or write
+is performed.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
