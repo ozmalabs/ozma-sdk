@@ -425,6 +425,38 @@ or incomplete trials and exhausted measurement budgets yield
 no catalog reads, validates no live grants and cannot authenticate caller
 measurements. It never activates a cache or authorizes a conversion.
 
+### Estimate an ordered batch of relayouts
+
+On an idle, stable, trusted local package, submit 1–128 ordered `(Pin, layout)`
+pairs. Every pin must be at the same explicit current head. Each resource and
+representation pair may appear once. Use nonempty plain bytes only.
+
+```python
+from ozma_sdk.ozmapack_batch_relayout import estimate_batch_relayout
+
+batch = estimate_batch_relayout(pack, package_id,
+    [(index_pin, 'paged'), (log_pin, 'grouped')], expected_head=trusted_head,
+    max_bytes=8388608, max_blocks=4096, max_operations=32768, max_new_bytes=8388608)
+```
+
+Each item preserves its standalone `estimate`. Its distinct target blocks
+are partitioned into `stored` (already present, including history), `earlier`
+(absent from the catalog but introduced by a preceding target), and `added`
+(first charged here), with counts and raw payload bytes for each category.
+The batch `new_bytes` sums `added_bytes`. Reordering changes attribution but
+not the union. `unchanged` targets consume estimation budgets; skip them
+when writing. A changed tree can have zero additional payload. If all targets
+are unchanged, no workspace is needed.
+
+All four nonnegative integer limits are required: 128 MiB total logical
+input, 32768 distinct output digests across the union, 262144 summed
+estimator operations and 128 MiB new payload maximum. Source reads, emissions
+and distinct lookups are charged per target, even when targets share blocks.
+Invalid input, catalog drift or exhaustion raises without partial results.
+This read-only estimate neither reserves space nor predicts catalog length,
+alignment padding or physical allocation. Recheck head and revisions before
+any later explicit write.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:

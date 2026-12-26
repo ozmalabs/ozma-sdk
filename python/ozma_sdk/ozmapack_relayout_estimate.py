@@ -59,10 +59,15 @@ class _Estimate(_TreeBuilder):
             try:
                 existing = self.pack.block(key)
             except KeyError:
-                self._new_block(len(raw))
+                self._distinct(key, len(raw), True)
             else:
                 _require(existing == raw, 'corrupt existing block')
+                self._distinct(key, len(raw), False)
         return key, size
+
+    def _distinct(self, key, length, missing):
+        if missing:
+            self._new_block(length)
 
     def _new_block(self, length):
         self.new_blocks += 1
