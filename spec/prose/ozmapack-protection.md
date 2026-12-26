@@ -533,6 +533,32 @@ interruption aborts the call. `report.all_matched` requires a match for every
 slot at its individual check time. It cannot establish simultaneous availability,
 durability, or permission to publish or retire pieces.
 
+### Checking staged pieces against an independent original
+
+When the caller already has an authorized original leaf and its independently
+trusted digest, it can check even a single replica without another source slot:
+
+```python
+from ozma_sdk.ozmapack_source_readback import check_staged_from_source
+
+report = check_staged_from_source(
+    key, original, plan=plan, stages=attempt_ids_by_location,
+    authorize=authorize, authorize_target=authorize_target,
+    readback=readback, max_total_reads=32)
+```
+
+The helper verifies the digest and prepares all expected pieces once before
+target I/O. Supply a distinct stage ID per location. `readback` must return a
+fresh `PieceReadback` with the observed identity and bytes together. Both
+grants are checked before accepting each read and again after it returns,
+including an authorized `Unavailable` response. Denial aborts the operation.
+The budget counts target attempts, including misses. The shared batch report
+records zero source fetches because the caller supplied the original bytes.
+
+The caller must establish the original's independence and freshness. A match
+does not show that a surviving sibling can reconstruct the target. Use
+`check_staged_pieces` separately to test that property.
+
 ## Recovery boundary
 
 Reopening a package and comparing its head string cannot establish that all
