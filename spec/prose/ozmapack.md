@@ -575,6 +575,33 @@ policy provenance separately. Structural agreement cannot authenticate
 performance measurements, reveal omitted external obligations or grant
 permission to convert, publish or retire data.
 
+### Compare protected previews
+
+`ozma_sdk.ozmapack_verified_comparison.compare_verified` compares 1–32
+explicit layout alternatives using the compact history restrictions above.
+Supply a `TrustedSelection(scope, baseline, options)` with the common baseline
+plans and a `TrustedOption(manifest, measurement, entries)` per alternative.
+Each option includes the complete union of protection plans for its retained
+history. Pass the observed baseline and scope separately, plus live read-only
+`Preview(pack, measurement, policy)` values in selection order. The caller
+must establish the selection, policy and measurement provenance independently.
+
+The helper validates the baseline against the source, checks each preview,
+recounts retained bytes and computes fresh plan deltas. `ceilings` applies
+to the six measured costs. `max_staging` and `max_final` are inclusive ceilings
+on gross staged and final external payload bytes. The eight-axis frontier
+includes ties. Evaluate every alternative: a layout dominated on the first
+six axes can be the only one within the protection budgets.
+
+Set the four estimation limits, position and dependency limits above, plus
+`max_entries`, `max_locations` and `max_piece_bytes` for cumulative work.
+Estimation reserves half for the initial comparison and half for rechecking.
+Inventory and plan budgets are split equally across one baseline pass and
+two passes per option, subject to each helper's limits. Uneven work can
+therefore return `incomplete` without rows even if the summed costs fit.
+`infeasible` retains exclusion reasons. Invalid evidence raises. No result
+authorizes execution or establishes that the declared pieces are available.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
