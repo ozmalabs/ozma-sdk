@@ -3,9 +3,13 @@
 """Project the SDK's reviewed HTTP operations from a pinned controller export."""
 
 import argparse
+from concurrent.futures import Future
 import hashlib
 import json
 from pathlib import Path
+from threading import Thread
+import time
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 
@@ -13,6 +17,7 @@ RUNTIME_COMMIT = "3969e988afc4b21a97ff15249486edd9006317f7"
 SOURCE_PATH = "docs/openapi-controller.json"
 SOURCE_SHA256 = "e8e821b086b20e3d2cc0a703c1fffd19272a40a36a733d85487ff0f2e9c7322d"
 SOURCE_URL = f"https://raw.githubusercontent.com/ozmalabs/ozma/{RUNTIME_COMMIT}/{SOURCE_PATH}"
+DOWNLOAD_TIMEOUT = 30
 SNAPSHOT = Path(__file__).resolve().parents[1] / "spec/openapi/controller-v1.json"
 
 # Publication policy only. Route and model definitions come from FastAPI.
@@ -94,6 +99,36 @@ def project(source):
     }
 
 
+def download():
+    # urllib's socket timeout does not bound DNS or a slowly streaming body.
+    # Keep the CLI's entire download, including backoff, within one deadline.
+    deadline = time.monotonic() + DOWNLOAD_TIMEOUT
+
+    def fetch(result, timeout):
+        try:
+            with urlopen(SOURCE_URL, timeout=timeout) as response:
+                raw = response.read()
+        except Exception as exc:
+            result.set_exception(exc)
+        else:
+            result.set_result(raw)
+
+    for delay in (1, 2, None):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("controller export download timed out")
+        result = Future()
+        Thread(target=fetch, args=(result, remaining), daemon=True).start()
+        try:
+            return result.result(timeout=max(0, deadline - time.monotonic()))
+        except HTTPError as exc:
+            exc.close()
+            if (exc.code not in (502, 503, 504) or delay is None
+                    or time.monotonic() + delay >= deadline):
+                raise
+            time.sleep(delay)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, help="local copy of the pinned export")
@@ -101,8 +136,7 @@ def main():
     args = parser.parse_args()
 
     if args.source is None:
-        with urlopen(SOURCE_URL, timeout=30) as response:
-            raw = response.read()
+        raw = download()
     else:
         raw = args.source.read_bytes()
 
