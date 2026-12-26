@@ -323,6 +323,49 @@ needs a new catalog. Catalog length, final file length and physical allocation
 are unknown. No publication or reservation occurs. Reassess after any
 catalog change. Use the ordinary payload estimator for historical pins.
 
+### Evaluate caller-measured layout alternatives
+
+`ozma_sdk.ozmapack_layout_advice.advise_layout` is optional and read-only.
+On a trusted, stable, idle local package, supply the current committed `Pin`,
+its independently trusted catalog head and an explicit set of candidates
+including the current canonical tree. For each candidate supply one
+`TraceMeasurement(package_id, catalog_head, pin, layout, target_root, trace,
+volume, scan_calls, edit_bytes)`. Bind `target_root` to the compared tree
+**before** the measured edits. For aligned files `volume` is the source
+`(alignment, serial, committed_end)` tuple; use `None` for compact files.
+`trace` is a lowercase 64-hex digest of a caller-defined workload and
+measurement protocol. Use the same trace for every candidate. Count calls
+for the declared scan and incremental raw retained block bytes from edits
+alone, excluding conversion. Use `None` for missing observations.
+
+```python
+from ozma_sdk.ozmapack_layout_advice import advise_layout
+
+result = advise_layout(pack, package_id, pin, expected_head=trusted_head,
+    layouts=targets, measurements=observations, trace=trace_digest,
+    objective='retained_bytes', max_scan_calls=scan_limit,
+    max_conversion_bytes=input_limit, max_new_bytes=payload_limit,
+    max_gap_bytes=gap_limit, max_bytes=input_budget,
+    max_blocks=block_budget, max_operations=operation_budget)
+```
+
+Choose one minimum: `scan_calls`, `edit_bytes`, or `retained_bytes` (new
+conversion payload plus edit bytes). All ceilings are inclusive. Keeping
+the same tree costs zero conversion input; a changed tree consumes the full
+logical size even with complete reuse. Set `max_gap_bytes=None` explicitly
+to omit gap checking. Otherwise the source must be aligned; fresh aligned
+estimates count block gaps plus catalog padding, excluding catalog length
+and future edits. Budget for both the comparison and these extra estimates
+under the original aggregate caps. The helper never uses supplied estimates.
+
+`keep` and `alternative` identify a unique minimum. `tied` reports all equal
+minima without selecting one. `infeasible` means every candidate violated a
+ceiling. `insufficient_evidence` covers missing observations, unavailable
+gap evidence and exhausted evaluation budgets. Invalid or stale inputs raise.
+No outcome grants authority or changes data. The SDK checks identity and
+recomputes conversion costs; it cannot authenticate measurements, verify
+that a trace was run as declared or predict future demand.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
