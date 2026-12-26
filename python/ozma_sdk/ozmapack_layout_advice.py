@@ -50,11 +50,13 @@ def _count(n):
 
 def advise_layout(pack, expected_package, pin, *, expected_head, layouts, trace, measurements,
                   objective, max_scan_calls, max_conversion_bytes, max_new_bytes, max_gap_bytes,
-                  max_bytes, max_blocks, max_operations):
+                  max_bytes, max_blocks, max_operations, minimum_savings=None):
     """Minimize an explicit metric subject to inclusive ceilings. Never edit.
 
     Supply the current layout among the candidates. Both measurements are
-    required per target. Only max_gap_bytes may be None (no gap constraint).
+    required per target. max_gap_bytes=None omits the gap constraint.
+    minimum_savings=None omits the floor. An explicit floor is inclusive,
+    in objective units, and applies only to a feasible current layout.
     Traversal budgets cover comparison plus any fresh aligned estimates.
     """
     _digest(trace)
@@ -70,6 +72,8 @@ def advise_layout(pack, expected_package, pin, *, expected_head, layouts, trace,
         _count(n)
     if max_gap_bytes is not None:
         _count(max_gap_bytes)
+    if minimum_savings is not None:
+        _count(minimum_savings)
     _require(type(layouts) in (list, tuple) and 1 <= len(layouts) <= len(_LAYOUTS), 'invalid layouts')
     layouts = tuple(layouts)
     _require(all(type(x) is str and x in _LAYOUTS for x in layouts) and len(set(layouts)) == len(layouts),
@@ -161,5 +165,15 @@ def advise_layout(pack, expected_package, pin, *, expected_head, layouts, trace,
     if len(winners) != 1:
         return finish('tied', tied=winners, comparison=report, rows=rows)
     current = next(o.estimate.layout for o in report.options if o.estimate.unchanged)
+    if minimum_savings is not None and winners[0] != current:
+        incumbent = next(row for row in rows if row.measurement.layout == current)
+        if incumbent.excluded_by:
+            return finish('alternative', selected=winners[0], reason='current layout infeasible',
+                          comparison=report, rows=rows)
+        if incumbent.value - best < minimum_savings:
+            return finish('keep', selected=current, reason='below minimum savings',
+                          comparison=report, rows=rows)
+        return finish('alternative', selected=winners[0], reason='minimum savings met',
+                      comparison=report, rows=rows)
     return finish('keep' if winners[0] == current else 'alternative', selected=winners[0],
                   comparison=report, rows=rows)

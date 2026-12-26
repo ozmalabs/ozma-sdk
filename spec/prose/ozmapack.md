@@ -366,6 +366,24 @@ No outcome grants authority or changes data. The SDK checks identity and
 recomputes conversion costs; it cannot authenticate measurements, verify
 that a trace was run as declared or predict future demand.
 
+### Require a minimum improvement before a discretionary switch
+
+Optionally pass `minimum_savings` to `advise_layout`. Omit it or pass `None`
+for the original behavior. An explicit value must be an integer from zero
+through `2**63 - 1`, excluding booleans. Use scan calls for `scan_calls`,
+edit payload bytes for `edit_bytes`, or conversion plus edit payload bytes
+for `retained_bytes`. Choose the floor for the declared trace and objective.
+
+Feasibility and tied minima are resolved first. For a feasible current layout
+and a unique better alternative, compare the current objective value minus
+the alternative's value with the floor. Equality passes (`minimum savings met`).
+A smaller gain returns `keep` with reason `below minimum savings`. If the
+current layout violates a ceiling and a unique feasible winner exists, the
+floor cannot retain the excluded layout: the result is `alternative` with
+reason `current layout infeasible`. Scores and exclusions remain available.
+Missing evidence, infeasibility and ties never select a fallback. The floor
+does not predict future savings, authorize edits or perform a conversion.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
