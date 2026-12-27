@@ -17,6 +17,7 @@ class OzmaPackGuide(unittest.TestCase):
         growth = []
         joint = []
         recovery = []
+        switches = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
@@ -35,6 +36,15 @@ class OzmaPackGuide(unittest.TestCase):
                         'result', 'edited', 'tighter', 'fits', 'short', 'paged_length')))
                 if 'account_recovery' in namespace:
                     recovery.append((namespace['first'], namespace['later']))
+                if 'compare_switches' in namespace:
+                    switches.append((namespace['both'], namespace['limited']))
+
+        self.assertEqual(len(switches), 1)
+        both, limited = switches[0]
+        self.assertEqual([r.axes for r in both.frontier], [
+            (5, 20480, 5, 20480, 16384, 1), (4, 16384, 4, 16384, 32768, 2)])
+        self.assertEqual(limited.frontier, both.frontier[:1])
+        self.assertEqual(limited.rows[1].excluded_by, ('projection_bytes',))
 
         self.assertEqual(len(ranges), 1)
         exact, failures, failed, incomplete = ranges[0]

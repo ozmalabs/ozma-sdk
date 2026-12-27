@@ -674,6 +674,61 @@ opening files, establish trusted plans and measurements independently, and
 confirm live grants for every cell, including excluded rows, before and after
 evaluation. The comparison cannot activate a cache or approve a conversion.
 
+### Compare a fixed cache with a policy change
+
+This synthetic example models two 4 KiB leaves, each served by one complete
+replica. A policy retains only its named leaf. Each phase reads one leaf
+three times and the other once. Keeping A across both phases saves a refill
+on the last read. Switching to B saves two reads of B but loses that hit.
+Each new handle also requires two local projections.
+
+```python
+from hashlib import sha256
+from ozma_sdk.ozmapack_schedule_comparison import Pass
+from ozma_sdk.ozmapack_switch_comparison import Costs, Receipt, Request, Run, compare_switches
+
+def tag(label):
+    return sha256(label.encode()).hexdigest()
+
+a, b = tag('retain A'), tag('retain B')
+identity = tag('AAAB then BBBA'), tag('two pinned 4 KiB replicas'), tag('epoch 1')
+policies = ((a, a), (a, b))
+
+def interval(start, stop, policy, calls):
+    label = f'{start}:{stop}:{policy}'
+    trial = tag('trial:' + label)
+    reads = 4 * (stop - start)
+    cold = Pass(-1, reads, reads * 4096, 0, True, trial, 0)
+    fill = Pass(0, calls, calls * 4096, 0, True, trial, reads - calls)
+    return Run(start, stop, policy, tag('handle:' + label), cold, fill,
+               calls, calls * 4096, 8192, 8192)
+
+fixed = Receipt(*identity, (interval(0, 2, a, 5),))
+changed = Receipt(*identity, (interval(0, 1, a, 2), interval(1, 2, b, 2)))
+fixtures = (fixed, changed)
+
+def compare(projection_limit):
+    limits = Costs(5, 20480, 5, 20480, projection_limit, 2)
+    request = Request(*identity, ((4, 16384),) * 2, policies, 8192, limits)
+    def confirm(stage, candidate, evidence):
+        return (stage in ('start', 'release') and candidate == request
+                and evidence == fixtures)
+    return compare_switches(request, fixtures, confirm=confirm)
+
+both = compare(32768)
+assert both.frontier == both.rows
+assert [r.costs.provider_calls for r in both.rows] == [5, 4]
+limited = compare(32767)
+assert limited.frontier == (limited.rows[0],)
+assert limited.rows[1].excluded_by == ('projection_bytes',)
+assert both.authority == limited.authority == 'none'
+```
+
+The fixture checks equality with scripted records. In a live comparison,
+independently verify the trace, all historical owners, grants, exact admission
+decisions, handle lifetimes and measurements at both checks. Equal counters
+cannot prove that a handle stayed open or a policy was applied.
+
 ### Observe outstanding copies after an interruption
 
 Check `all_matched` to confirm every declared target at its read time.
