@@ -336,6 +336,21 @@ while `requested_bytes` includes missing, stale and corrupt responses.
 Denial, catalog drift and transport errors propagate. No result contains
 payload bytes, ranks alternatives or authorizes retries.
 
+### Include changes of expected write attempt in staging estimates
+
+`ozma_sdk.ozmapack_attempt_staging.estimate_attempt_staging` takes the
+`history_plan_delta` inputs plus `baseline_attempts`, `union_attempts` and
+`max_staged_locations`. Supply a list or tuple of `(location, attempt)`
+tuples for every target on each side, including baseline targets being
+dropped. Each attempt ID must identify one location across the transition.
+
+`staged_locations` and `staged_bytes` include the plan delta's fresh pieces
+and each retained piece whose expected attempt changed. `rotated` lists
+those retained locations. Empty pieces consume a location even at zero
+bytes. Both staging limits are inclusive. Dropping a declaration gives no
+credit. These are declared costs on a trusted stable catalog. Even a zero
+estimate requires fresh observations to establish target health.
+
 ### Account for outstanding protection after interruption
 
 Call `ozma_sdk.ozmapack_recovery_accounting.account_recovery` with a stable
