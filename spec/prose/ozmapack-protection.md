@@ -84,6 +84,71 @@ selection is limited to 128 requests with up to 16 clauses of 16 labels each,
 so at most 2048 distinct named sets are checked. The count check keeps its
 own scenario cap. Invalid evidence or exceeded limits abort the whole call.
 
+### Check owner eligibility before comparing measured selections
+
+The opt-in Python helper `compare_eligible` compares supplied measurements
+for one stable, read-only compact package. Use it only when every selected
+resource root is itself a leaf (height zero). The dependency walk allows
+**zero child edges**. A stream of exactly 65,536 bytes fits; a longer stream
+has a branch. Even a one-byte nonempty paged or grouped resource has a
+wrapper and is rejected. Check the actual root shape before building a trial.
+
+Supply a `Gate` with the full selection-switch manifest, package ID and
+head, ordered owner requests and count depths, cache scopes, assessment
+time and one `Placement` per candidate in manifest order. Include inactive
+historical owners and candidates you expect to fail. Use a unique
+`Requirement.source` for each declaration. Owners may repeat a pin. Give
+each owner its own observations, even for identical pins. Named clauses
+belong to their original `requested_by` indexes; count depths apply
+individually. A domain missing from eligible durable evidence leaves the
+corresponding named loss unproven. Cache observations and successful reads
+cannot establish durable survival.
+
+Each placement supplies one `LeafPlan` per distinct selected digest, one
+`Binding` per location with explicit dependencies, and the staged locations
+including rotations. Each `Submission` pairs measured `Evidence` with an
+observation tuple per owner. Follow plan order: complete copies, then each
+XOR group's slots. Use the location as binding identity and slot, and the
+expected attempt as incarnation. Reports valid at the assessment time for
+one physical slot must agree on role and any asserted state. An unknown
+state supplies no positive evidence. An empty replica still occupies a slot.
+
+```python
+from ozma_sdk.ozmapack_domain_eligibility import compare_eligible
+
+result = compare_eligible(pack, gate, submissions,
+                          confirm=confirm_batch,
+                          confirm_schedule=confirm_measured_run)
+```
+
+`confirm_batch(stage, gate, submissions)` must independently verify the
+entire immutable batch at `start` and `release`. Check the trusted roster,
+owner pins and obligations, placement and attempt identities, complete
+dependency inventory including shared failure domains, observation sources
+and validity, staged changes, logical demand, policies, grant epoch and
+measured evidence. `confirm_measured_run(stage, request, receipts)` must
+bind each selection to the actual guarded trials, handle lifetimes, ordered
+reads, admission decisions and counters, including refill and projection
+costs. Both callbacks must return literal `True`. Use bounded, non-reentrant
+callbacks and stable inputs. IDs and matching counters alone cannot prove
+provenance or failure independence.
+
+The helper accepts 2–8 submitted alternatives, 1–16 owner requests, at
+most 16 distinct leaves and 128 locations per placement, 32 locations per
+leaf, count depths 0–3 and up to 16 schedules of 16 phases. Underlying
+scenario and validation limits still apply. Supply every receipt even for
+an ineligible candidate. Missing required rows yield `incomplete` without
+a ranking. Malformed, conflicting or out-of-bounds inputs can raise;
+failed attestation raises `PermissionError`.
+
+Inspect `gaps` for owner-specific exclusions. `unproven` means no candidate
+met all survival requirements. `infeasible` means at least one met them
+but none fit the budgets. `complete` returns a feasible frontier, including
+the case of one eligible candidate. Never duplicate a candidate to fill
+the roster. With `same_policy=True`, dominance and ties are evaluated
+within each exact policy sequence. The result has `authority='none'`.
+It grants no permission to retain, place, repair or switch data.
+
 ### Check destination evidence for one pinned block
 
 Old copies can keep a combined assessment positive while a selected set of
