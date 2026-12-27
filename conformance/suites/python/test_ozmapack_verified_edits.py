@@ -29,6 +29,28 @@ class VerifiedEdits(unittest.TestCase):
     def run_matrix(self, **kw):
         return api.compare_verified_cache_edits(self.source, **(self.opts | kw))
 
+    def test_unchanged_conversion_and_no_committed_edits(self):
+        # A repeated conversion group is mandatory even when there is no new generation.
+        c = self.opts['contexts'][0]
+        pts = c.pins * 2
+        ids = ('7'*64,) * len(pts)
+        roots = tuple(self.source.resolve(p.resource, p.representation).root for p in pts)
+        manifest = PreviewManifest(c, ('stream', 'stream'), c.head, pts, roots, ids)
+        sample = Measurement(c, manifest.layouts, roots[2:], Costs(3, 1, 3, 1, 3, 0))
+        base = self.opts['baseline']
+        option = TrustedOption(manifest, sample, base)
+        path = copyfile(self.source.path, self.source.path.parent/'unchanged')
+        preview = Preview(self.enterContext(Package.open(path)), sample, tuple(zip(pts, ids)))
+        result = self.run_matrix(contexts=(c,), selections=(TrustedSelection('s', base, (option,)),),
+                                 previews=((preview,),), request_sizes=(), max_edit_bytes=0,
+                                 edit_budget=api.EditBudget(0, 0, 2, 1, 3, 0, 2),
+                                 confirm=lambda ctx,t,v,s: (ctx,t,v,s) == (c,option,preview,()))
+        self.assertEqual(result.outcome, 'complete')
+        edits = result.frontier[0].edits
+        self.assertEqual((edits.base_head, edits.head, edits.steps), (c.head, c.head, ()))
+        self.assertEqual((edits.added_bytes, edits.retained_bytes), (0, 3))
+
+
     def test_shared_measurements_and_complete_ties(self):
         with patch.object(api, 'measure_edit_costs', wraps=api.measure_edit_costs) as calls:
             result = self.run_matrix()

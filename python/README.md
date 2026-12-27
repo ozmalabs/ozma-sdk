@@ -418,7 +418,9 @@ from ozma_sdk.ozmapack_batch_comparison import Context, Costs, Measurement
 from ozma_sdk.ozmapack_dependencies import Pin, dependencies
 from ozma_sdk.ozmapack_preview_identity import PreviewManifest
 from ozma_sdk.ozmapack_reader import LeafPlan
-from ozma_sdk.ozmapack_verified_cache import compare_verified_cache
+from ozma_sdk.ozmapack_verified_cache import (
+    EditBudget, compare_verified_cache, compare_verified_cache_edits,
+)
 from ozma_sdk.ozmapack_verified_comparison import Preview, TrustedOption, TrustedSelection
 
 def tag(text):
@@ -495,23 +497,43 @@ with TemporaryDirectory() as tmp, ExitStack() as stack:
         layout, = option.manifest.layouts
         return grants.get((ctx.cache, layout)) == (ctx, option, view)
 
-    result = compare_verified_cache(source, contexts=contexts,
+    matrix = dict(contexts=contexts,
         selections=tuple(TrustedSelection('demo', baseline, tuple(row)) for row in options),
-        previews=tuple(map(tuple, views)), baseline=baseline, scope='demo', confirm=confirm,
+        previews=tuple(map(tuple, views)), baseline=baseline, scope='demo',
         ceilings={'warm_calls': 0}, max_staging=4102, max_final=12297,
         max_bytes=100000, max_blocks=512, max_operations=1024, max_new_bytes=100000,
         max_positions=64, max_inventory_blocks=256, max_edges=512, max_memberships=256,
         max_entries=64, max_locations=64, max_piece_bytes=200000)
+    result = compare_verified_cache(source, confirm=confirm, **matrix)
     assert result.outcome == 'complete' and result.authority == 'none'
     feasible, = result.frontier
     assert feasible.batch.measurement == options[1][1].measurement  # admit, paged
     assert source.head == old.generation
     assert (feasible.staging, feasible.final) == (4102, 12297)
+
+    # One committed three-byte patch after conversion, for both layouts.
+    def with_edits(limit):
+        return compare_verified_cache_edits(source, **matrix, request_sizes=(3,),
+            confirm=lambda c, t, v, sizes: sizes == (3,) and confirm(c, t, v),
+            edit_budget=EditBudget(steps=2, requested_bytes=6, changes=6, blocks=32,
+                                   payload_bytes=40000, edges=32, memberships=64),
+            max_edit_bytes=limit)
+
+    edited = with_edits(234)  # three leaf bytes plus 231 serialized branch bytes
+    assert edited.outcome == 'complete' and edited.authority == 'none'
+    assert edited.frontier[0].edits.requested_bytes == 3
+    tighter = with_edits(233)
+    assert tighter.outcome == 'infeasible'
 ```
 
 Only paged admission fits. The repeated page and edited tail occupy 4,099
 cache bytes. Staging also covers the old three-byte tail; the final plan
 keeps the original 8,195-byte stream leaf. The source remains unchanged.
+
+The ninth axis counts new retained leaf and branch bytes after conversion.
+`max_edit_bytes` filters each row. `EditBudget` bounds the work of measuring
+all layouts, including history, and is split equally among them. Confirm the
+requested byte count for each committed edit generation independently.
 
 This fixture controls its inputs. In production, authorize access before
 opening files, establish trusted plans and measurements independently, and

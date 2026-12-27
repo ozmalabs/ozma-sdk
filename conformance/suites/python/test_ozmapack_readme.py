@@ -20,7 +20,7 @@ class OzmaPackGuide(unittest.TestCase):
                 namespace = {}
                 exec(compile(code, f'{path}:example-{i}', 'exec'), namespace)
                 if 'compare_verified_cache' in namespace:
-                    joint.append(namespace['result'])
+                    joint.append((namespace['result'], namespace['edited'], namespace['tighter']))
                 if 'account_recovery' in namespace:
                     recovery.append((namespace['first'], namespace['later']))
 
@@ -35,7 +35,7 @@ class OzmaPackGuide(unittest.TestCase):
         self.assertEqual((first.authority, later.authority), ('none', 'none'))
 
         self.assertEqual(len(joint), 1)
-        report = joint[0]
+        report, edited, tighter = joint[0]
         self.assertEqual((report.outcome, report.authority), ('complete', 'none'))
         self.assertEqual([r.excluded_by for r in report.rows], [
             ('warm_calls', 'staging', 'final'), ('warm_calls',),
@@ -47,3 +47,13 @@ class OzmaPackGuide(unittest.TestCase):
         self.assertEqual(row.batch.measurement.layouts, ('paged',))
         self.assertEqual((row.batch.measurement.costs.warm_calls, row.batch.measurement.costs.peak),
                          (0, 4099))
+        self.assertEqual((edited.outcome, edited.authority), ('complete', 'none'))
+        self.assertEqual([r.axes for r in edited.rows],
+                         [r.axes + (n,) for r, n in zip(report.rows, (8195, 234, 8195, 234), strict=True)])
+        self.assertEqual(edited.frontier, (edited.rows[3],))
+        step, = edited.rows[3].edits.steps
+        self.assertEqual((step.requested_bytes, step.added_leaf_bytes, step.added_branch_bytes),
+                         (3, 3, 231))
+        self.assertEqual((tighter.outcome, tighter.authority, tighter.frontier),
+                         ('infeasible', 'none', ()))
+        self.assertEqual(tighter.rows[3].excluded_by, ('edit',))
