@@ -1146,10 +1146,6 @@ one change per binding. Let errors leave the workspace to roll back the batch.
 
 ### Logical sparse edits
 
-`grouped` supports fixed-length `patch` and append. `truncate`, `punch`
-and `sparse_write` reject `grouped`; explicitly convert to `paged` first
-if those operations are needed.
-
 For paged `bytes` resources, these writer methods take `expected=revision`
 and require `layout='paged'`. Each returns the new revision. Empty resources
 can adopt this layout on growth. An edit that leaves the revision unchanged
@@ -1161,6 +1157,16 @@ can adopt this layout on growth. An edit that leaves the revision unchanged
   The intersection must be nonempty. File length stays fixed.
 * `sparse_write(key, offset, data, ...)` writes 1 byte through 8 MiB and
   fills gaps beyond EOF with zeros. `patch` still requires an in-file range.
+
+For grouped `bytes` resources, use `grouped_truncate`, `grouped_punch` or
+`grouped_sparse_write` with the corresponding arguments above. Supply
+`expected=revision`, `max_nodes` (0–32,768) and `max_edges` (0–262,144)
+instead of a layout argument. The limits bound the distinct source nodes
+and child slots inspected before each edit. They do not bound output size
+or replace integrity verification. Use a trusted local package. Growth from
+empty adopts grouped layout; nonempty sources must already be grouped.
+Nonempty results preserve the 16 KiB leaves and outer single-child branch.
+The original three methods continue to require `layout='paged'`.
 
 Repeated zero subtrees share storage. Explicit zeros and holes are
 indistinguishable on read. Earlier revisions keep their blocks; these

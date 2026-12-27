@@ -1311,6 +1311,44 @@ class Workspace(_TreeBuilder):
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
         return self._paged_edit(key, rep, layout, expected, None, offset, len(data), data)
 
+    def grouped_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native'):
+        """Resize grouped bytes, zero-filling growth. Limits cover source geometry."""
+        _require(type(size) is int and 0 <= size < 2**63, 'invalid truncate')
+        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, size, 0, 0, None)
+
+    def grouped_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native'):
+        """Zero the in-file part of a grouped range. No physical reclamation implied."""
+        _require(type(length) is int and 0 < length < 2**63, 'invalid punch')
+        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, None, offset, length, None)
+
+    def grouped_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native'):
+        """Write up to 8 MiB to grouped bytes with a logical zero gap if needed.
+
+        Use trusted local trees. max_nodes (0..32768) and max_edges (0..262144)
+        bound the complete source shape check, not verification or output size.
+        Empty v1 bindings are layout-neutral. No nonempty binding is converted.
+        """
+        _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
+        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, None, offset, len(data), data)
+
+    def _grouped_edit(self, key, rep, expected, max_nodes, max_edges, size, offset, length, data):
+        from .ozmapack_layout import _inspect_tree
+
+        self._active()
+        r = self.pack.resolve(key, rep)
+        _require(type(expected) is str and expected == r.revision, 'stale revision')
+        _require(r.kind == 'bytes' and r.size < 2**63, 'grouped edit requires plain bytes')
+        _require(type(offset) is int and 0 <= offset < 2**63, 'invalid offset')
+        for value, cap in ((max_nodes, 32768), (max_edges, 262144)):
+            _require(type(value) is int and 0 <= value <= cap, 'invalid layout limit')
+        _require(self.pack.blocks is None and (self.pack.volume is None or self.pack.volume.provider is None),
+                 'local package required')
+        if data is not None:
+            _require(offset + length < 2**63, 'invalid sparse write end')
+        shapes, _, _, _ = _inspect_tree(self.pack, r, max_nodes, max_edges)
+        _require('grouped' in shapes, 'tree does not match grouped layout')
+        return self._sparse_tree(key, rep, r, 'grouped', size, offset, length, data)
+
     def _paged_edit(self, key, rep, layout, expected, size, offset, length, data):
         self._active()
         r = self.pack.resolve(key, rep)
@@ -1318,6 +1356,9 @@ class Workspace(_TreeBuilder):
         _require(type(layout) is str and layout == 'paged' and r.kind == 'bytes',
                  'sparse edits require paged bytes')
         _require(type(offset) is int and 0 <= offset < 2**63, 'invalid offset')
+        return self._sparse_tree(key, rep, r, layout, size, offset, length, data)
+
+    def _sparse_tree(self, key, rep, r, layout, size, offset, length, data):
         end = offset + length
         if data is not None:
             _require(end < 2**63, 'invalid sparse write end')
@@ -1328,7 +1369,7 @@ class Workspace(_TreeBuilder):
         _require(size != r.size or offset < end, 'unchanged binding')
 
         # Empty resources are layout-neutral. Nonempty ones always have a page group.
-        capacity = [PAGE, CHUNK]
+        capacity = [GROUP_LEAF if layout == 'grouped' else PAGE, CHUNK]
         while capacity[-1] < max(size, r.size):
             capacity.append(capacity[-1] * FANOUT)
 
@@ -1338,7 +1379,6 @@ class Workspace(_TreeBuilder):
         # v1 has no layout tag. Check even untouched branches, once per distinct
         # subtree, without expanding repeated zero references. Verify integrity separately.
         mismatch = 'tree does not match paged layout'
-        _require(r.height == height(r.size), mismatch)
         checked = set()
 
         def validate(digest, n, h):
@@ -1351,7 +1391,14 @@ class Workspace(_TreeBuilder):
                 validate(child, count, h - 1)
             checked.add((digest, n, h))
 
-        validate(r.root, r.size, r.height)
+        old = (r.root, r.size, r.height)
+        if layout == 'paged':
+            _require(r.height == height(r.size), mismatch)
+            validate(*old)
+        elif r.size:
+            # _inspect_tree checked the entire tree, including the unary wrapper.
+            (child, count), = self.pack._block(*old)
+            old = (child, count, r.height - 1)
         zeros = {}
 
         def build(h, n, pos, old):
@@ -1392,12 +1439,12 @@ class Workspace(_TreeBuilder):
             return pair
 
         target = height(size)
-        old = (r.root, r.size, r.height) if r.size and size else None
+        old = old if r.size and size else None
         while old and old[2] > target:
             first, count = self.pack._block(*old)[0]
             old = first, count, old[2] - 1
         root = build(target, size, 0, old)
-        return self._revision(key, rep, r.kind, _json(r.metadata), (*root, target))
+        return self._revision(key, rep, r.kind, _json(r.metadata), self._finish_tree(root, target, layout))
 
     def patch(self, key, offset, data, *, rep='native', expected):
         self._active()
