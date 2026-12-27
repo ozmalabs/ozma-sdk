@@ -194,6 +194,84 @@ A refusal can follow earlier stores. Let it escape the workspace to roll
 back the batch. An aligned file may retain an unpublished suffix until the
 next workspace starts.
 
+### Compare recorded output histories
+
+Use `compare_output_histories` to ask which layouts could finish the same
+ordered edits under the four output limits above. Supply complete successful
+reference runs, one publication per edit, with retained blocks and no
+intervening writes. Record every emitted block in writer order. `new=True`
+charges a new record; `False` charges a comparison, including repeated hits.
+Use raw leaf or serialized branch lengths. All four inclusive limits reset
+at each edit. Count is checked before bytes for the same record.
+
+Here a one-byte edit reuses a leaf and a branch in both layouts. With a
+16 KiB comparison budget, grouped fits the leaf but refuses the 312-byte
+branch. Paged fits both hits. The example uses synthetic identifiers and
+a fixed test roster in place of independent production evidence.
+
+```python
+from hashlib import sha256
+from ozma_sdk.ozmapack_output_comparison import (
+    Edit, Emission, Limits, Receipt, Request, compare_output_histories)
+
+def tag(label):
+    return sha256(label.encode()).hexdigest()
+
+def recording(layout, hits, stores):
+    outputs = tuple(Emission(tag(f'{layout}-{i}'), i >= len(hits), size)
+                    for i, size in enumerate(hits + stores))
+    edit = Edit(tag('1:patch'), tag(layout + ':before'), tag(layout + ':after'), outputs)
+    return Receipt(tag('demo'), layout, tag(layout + ':trace'), (edit,))
+
+request = Request(tag('demo'), (tag('1:patch'),), ('grouped', 'paged'),
+                  Limits(max_comparisons=2, max_comparison_bytes=16384,
+                         max_new_blocks=2, max_new_bytes=325))
+receipts = (recording('grouped', (16384, 312), (237, 88)),
+            recording('paged', (4096, 1196), (237,)))
+
+def confirm(stage, q, rows):
+    expected = Request(tag('demo'), (tag('1:patch'),), ('grouped', 'paged'),
+                       Limits(2, 16384, 2, 325))
+    return (stage in ('start', 'release') and q == expected and
+            rows == (recording('grouped', (16384, 312), (237, 88)),
+                     recording('paged', (4096, 1196), (237,))))
+
+report = compare_output_histories(request, receipts, confirm=confirm)
+assert (report.outcome, report.authority) == ('complete', 'none')
+grouped, paged = report.rows
+assert (grouped.completed, grouped.first_refusal, grouped.emission,
+        grouped.limit) == (0, 1, 2, 'max_comparison_bytes')
+assert paged.completed == 1 and paged.first_refusal is None
+```
+
+Use tuples in request order: 2–3 distinct layouts, 1–128 edits, at most
+4,096 emissions per edit and 65,536 across all receipts. Supply limits as
+integers from 0 through `2**63 - 1` and raw record sizes from 0 through 65,536.
+Only the empty leaf has size zero. A shared key must have the same size across
+layouts, though its presence can differ. Use 64-character lowercase
+hex digests. Bind the common baseline, writer semantics, permissions and
+observation context in `scope`. Give each edit a distinct identity binding
+its position, inputs and result. Keep each layout's own generation chain,
+block keys and distinct recording provenance. Bind the storage mode and
+physical source separately: generation IDs can match across compact and
+aligned packages. At `start` and `release`,
+`confirm` must independently check the exact request, full evidence, source
+eligibility and current grants. Return literal `True` only on success.
+Digests and totals alone cannot establish completeness or emission order.
+
+`complete` means at least one layout fits; `infeasible` means none fits.
+Both return rows in request order. `completed` counts the eligible prefix;
+refusal edit and emission numbers start at one. No later edit extends that
+prefix. Use `()` for an observed empty output trace and `None` for a missing
+receipt, edit, trace or emission. Only trailing receipts or edits can be
+omitted by shortening a tuple. Use positional placeholders for interior gaps.
+Request, roster, scope and trace bounds are checked first. Missing evidence
+then yields `incomplete` with no rows, skipping confirmation, generation and
+emission checks. A silently dropped emission requires independent detection
+by `confirm`. Invalid input or failed confirmation can raise; discard the result
+on error. The helper performs no writes or selection. It models only output
+limits; it cannot guarantee publication, file length or physical allocation.
+
 ### Cap an aligned workspace's file length
 
 Use `pack.workspace(expected=head, max_file_bytes=limit)` on an existing
