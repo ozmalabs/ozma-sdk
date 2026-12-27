@@ -30,6 +30,13 @@ specified by this release contract.
 
 ## OZBOOT01 projection
 
+For a bounded export, call `ozma_sdk.ozmapack_boot.export(pack, path, keys,
+at=point, max_logical_bytes=limit)`. The inclusive nonnegative integer limit
+counts each selected name's full logical size at that generation, including
+zero-filled gaps and shared content. Over-budget selections fail before
+staging or payload reads. Omitting the limit or passing `None` leaves the
+payload unrestricted. Budget header, directory and alignment space separately.
+
 The independent `ozmapack-boot` Rust crate uses `no_std`, no heap, and a host
 `Device` providing stable offset reads. The SDK exporter writes selected
 native resources at 4096-byte alignment. An 88-byte little-endian header

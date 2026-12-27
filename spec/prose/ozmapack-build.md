@@ -23,9 +23,15 @@ untrusted builds in an isolated external builder. A binary pack contains
 digest), and an OzmaOS release index committing to these bytes. The digest
 does not attest a compiler, reproducibility or publisher identity.
 
-`executable` validates the release and compiles a Linux launcher with an
-appended OZBOOT01 projection for matching `x86_64-linux` or `aarch64-linux`
-ELF programs. Distribute one launcher per architecture. The launcher checks
+Before calling `executable`, budget the logical sizes of all `bin:` resources,
+`build:source` and `release.json` at the chosen generation. Release validation
+streams binaries for every target. The appended [OZBOOT01](ozmaos-pack.md#ozboot01-projection)
+image contains all matching host binaries plus `build:source` and `release.json`.
+Choosing one program at launch does not reduce export work.
+
+`executable` compiles a Linux launcher for host-matching ELF programs
+(for example, `x86_64-linux` or `aarch64-linux`). Distribute one launcher
+per architecture. The launcher checks
 the entire projection digest while copying the selected program into a Linux
 memfd and uses fexecve. No Python, source pack or installed Ozma SDK is needed.
 The launcher needs compatible libc, libcrypto, /proc and executable memfds;

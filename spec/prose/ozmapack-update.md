@@ -99,6 +99,14 @@ identities across reboot; retries require explicit host authorization.
 1. Freeze a closed [OzmaPack](ozmapack.md) generation. Produce immutable
    target projections and verify their resource bindings against that source.
    For a bootable release, include every boot dependency in the release set.
+   Before export, list the exact [OZBOOT01](ozmaos-pack.md#ozboot01-projection)
+   keys (including `uki` for Core) and check each native resource's logical
+   size at that generation. Pass their approved cumulative ceiling as
+   `max_logical_bytes` to the boot exporter. Allow for the header, directory and 4096-byte
+   alignment. Sparse resources are written at full logical length.
+   Separately, set [OZMARO01's `max_logical_bytes`](ozmapack-ro.md#bounding-logical-export-work)
+   for the core image. It covers history, including retired revisions;
+   `direct` controls placement and does not restrict the exported set.
 2. Sign a release descriptor binding product, channel, target, hardware and
    reader requirements, package ID, generation, release sequence, security
    epoch and the complete artifact list. Each artifact binds role, format,
