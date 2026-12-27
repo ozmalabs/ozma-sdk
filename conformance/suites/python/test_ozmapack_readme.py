@@ -43,13 +43,17 @@ class OzmaPackGuide(unittest.TestCase):
                 if 'inspect_pair' in namespace:
                     inspections.append(namespace['shapes'])
                 if 'estimate_sparse_rebuild' in namespace:
-                    admissions.append((namespace['short'], namespace['plans']))
+                    admissions.append(tuple(namespace[k] for k in ('short_slots', 'short_bytes', 'plans', 'tail')))
 
         self.assertEqual(len(admissions), 1)
-        refused, plans = admissions[0]
-        self.assertIsNone(refused)
-        self.assertEqual([(p.layout, p.source.edges, p.revalidation_edges, p.rebuild_edges)
-                          for p in plans], [('stream', 2, 2, 2), ('grouped', 8, 8, 7), ('paged', 19, 19, 18)])
+        short_slots, short_bytes, plans, tail = admissions[0]
+        self.assertIsNone(short_slots)
+        self.assertIsNone(short_bytes)
+        self.assertEqual([(p.layout, p.source.edges, p.revalidation_edges, p.rebuild_edges, p.writer_leaf_bytes)
+                          for p in plans], [('stream', 2, 2, 2, 65536), ('grouped', 8, 8, 7, 16384),
+                                            ('paged', 19, 19, 18, 4096)])
+        self.assertEqual((tail.pin.representation, tail.preflight_slots, tail.writer_edges, tail.writer_leaf_bytes),
+                         ('log', 2, 2, 3))
 
         self.assertEqual(len(inspections), 1)
         self.assertEqual([(s.nodes, s.edges) for s in inspections[0]], [(2, 2), (2, 2)])

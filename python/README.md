@@ -104,54 +104,72 @@ Let a failed edit escape the workspace to roll back the batch.
 
 ### Admit a mixed sparse batch before opening a workspace
 
-Here three representations of one resource use different layouts. Give each
-attempt a total child-slot allowance. Charge each binding for the estimate's
-source walk, the writer's fresh check and the rebuild, even for shared blocks.
+Punch one byte in three representations and append to a fourth. Budget
+decoded child slots and existing leaf bytes separately. Charge each binding
+for its estimate and writer traversal, even when bindings share blocks.
 Keep exclusive control of the local package from pin selection through commit.
 
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from ozma_sdk import Package
+from ozma_sdk.ozmapack_append_estimate import estimate_append
 from ozma_sdk.ozmapack_dependencies import Pin
 from ozma_sdk.ozmapack_sparse_estimate import estimate_sparse_rebuild
 
-def punch_batch(pack, head, pins, remaining):
+def edit_batch(pack, head, pins, log, *, slots, leaf_bytes):
     plans = []
     for pin in pins:
         plan = estimate_sparse_rebuild(pack, 'mixed', pin,
             layout=pin.representation, operation='punch', offset=0, length=1,
-            max_nodes=32, max_edges=min(32, remaining))
-        remaining -= plan.source.edges + plan.revalidation_edges + plan.rebuild_edges
-        if remaining < 0:
+            max_nodes=32, max_edges=min(32, slots))
+        slots -= plan.source.edges + plan.revalidation_edges + plan.rebuild_edges
+        leaf_bytes -= plan.writer_leaf_bytes
+        if slots < 0 or leaf_bytes < 0:
             return None
         plans.append(plan)
+    tail = estimate_append(pack, 'mixed', log, layout='paged', length=1, max_edges=min(32, slots))
+    if tail.preflight_slots + tail.writer_edges > slots or tail.writer_leaf_bytes > leaf_bytes:
+        return None
+
     with pack.workspace(expected=head) as w:
         for plan in plans:
             pin = plan.source.pin
             punch = getattr(w, plan.layout + '_punch')
             punch(pin.resource, 0, 1, rep=pin.representation, expected=pin.revision,
                   max_nodes=plan.revalidation_nodes, max_edges=plan.revalidation_edges,
-                  max_rebuild_edges=plan.rebuild_edges)
-    return plans
+                  max_rebuild_edges=plan.rebuild_edges, max_leaf_bytes=plan.writer_leaf_bytes)
+        w.bounded_append(log.resource, b'!', rep=log.representation, layout=tail.layout,
+                         expected=log.revision, max_edges=tail.writer_edges,
+                         max_leaf_bytes=tail.writer_leaf_bytes)
+    return plans, tail
 
 with TemporaryDirectory() as tmp:
     with Package.create(Path(tmp) / 'mixed', package_id='mixed') as pack:
         with pack.workspace(expected=pack.head) as w:
             revisions = {k: w.put('data', b'x' * 65537, rep=k, layout=k)
                          for k in ('stream', 'grouped', 'paged')}
+            log_rev = w.put('data', b'x' * 4099, rep='log', layout='paged')
         head = pack.head
         pins = [Pin(head, 'data', k, rev) for k, rev in revisions.items()]
-        short = punch_batch(pack, head, pins, 84)
-        assert short is None and pack.head == head
-        plans = punch_batch(pack, head, pins, 85)
-        assert plans is not None and pack.head != head
+        log = Pin(head, 'data', 'log', log_rev)
+        short_slots = edit_batch(pack, head, pins, log, slots=88, leaf_bytes=86019)
+        short_bytes = edit_batch(pack, head, pins, log, slots=89, leaf_bytes=86018)
+        assert short_slots is None and short_bytes is None and pack.head == head
+        plans, tail = edit_batch(pack, head, pins, log, slots=89, leaf_bytes=86019)
+        assert pack.head != head
+        assert pack.resolve('data', 'log').read(4096, 4) == b'xxx!'
+        assert pack.resolve('data', 'log', at=head).read(4096, 4) == b'xxx'
         for k in revisions:
             assert pack.resolve('data', k).read(0, 2) == b'\0x'
             assert pack.resolve('data', k, at=head).read(0, 2) == b'xx'
 ```
 
-This batch needs 29 slots to estimate, 29 to revalidate and 27 to rebuild.
+The punches cost 29 slots to estimate, 29 to revalidate and 27 to rebuild.
+They read one old leaf each (65,536 + 16,384 + 4,096 bytes). The append
+adds two slots to estimate, two to write and three old tail bytes. The exact
+attempt therefore needs 89 slots and 86,019 source bytes. Output deduplication
+comparisons and general I/O are outside these limits.
 A strict source check can also raise `ValueError` if its own limit runs out.
 Each retry spends a fresh allowance, including inspection work. Estimates
 grant no authority: check the expected head and each revision as above. If
