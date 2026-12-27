@@ -21,6 +21,7 @@ impl Device for Disk {
 }
 
 struct Store {
+    alternate: Option<ReadPin<'static>>,
     allow: bool,
     approvals: usize,
     calls: usize,
@@ -34,7 +35,12 @@ impl ExternalBlocks for Store {
             "short" => 33,
             _ => panic!("unexpected binding"),
         };
-        assert_eq!(req.pin.representation, "native");
+        if let Some(pin) = self.alternate {
+            assert_eq!(req.pin, pin);
+            assert_eq!(req.index, 0);
+        } else {
+            assert_eq!(req.pin.representation, "native");
+        }
         assert_eq!(req.size, size);
         assert_eq!(req.digest[..], Sha256::digest(&[b'a'; 4096][..size])[..]);
         self.approvals += 1;
@@ -65,10 +71,18 @@ with tempfile.TemporaryDirectory() as tmp, Package.create(Path(tmp)/'p') as p:
     with p.workspace(expected=p.head) as w:
         w.put('sample', b'a'*8192 + b'end')
         w.put('short', b'a'*(4096+33))
+        w.put('sample', b'a'*4096, rep='alt', layout='grouped')
+    old, revision = p.head, p.resolve('sample', 'alt').revision
+    with p.workspace(expected=p.head) as w:
+        w.retire('sample', rep='alt')
+    retired = p.head
+    with p.workspace(expected=p.head) as w:
+        w.put('sample', b'a'*4096, rep='alt', layout='grouped')
+    assert p.resolve('sample', 'alt').revision == revision
     path = Path(tmp)/'image'
     info = ro.export(p, path, expected=p.head, block_size=4096, publish=lambda k,b: None)
     ids = info['pin'] + p.head + p.resolve('sample').revision + p.resolve('short').revision
-    sys.stdout.buffer.write(bytes.fromhex(ids) + path.read_bytes())
+    sys.stdout.buffer.write(bytes.fromhex(ids + old + retired + revision) + path.read_bytes())
 "#,
         ])
         .output()
@@ -91,7 +105,7 @@ with tempfile.TemporaryDirectory() as tmp, Package.create(Path(tmp)/'p') as p:
         revision: b[96..128].try_into().unwrap(),
         ..pin
     };
-    let disk = Disk(b[128..].to_vec());
+    let disk = Disk(b[224..].to_vec());
     let (mut page, mut scratch, mut out) = ([0; 4096], [0; 4096], [0; 4096]);
     let image = Image::open(&disk, pin.image, &mut page).unwrap();
     let r = image.resolve("sample", "native", None, &mut page).unwrap();
@@ -104,6 +118,7 @@ with tempfile.TemporaryDirectory() as tmp, Package.create(Path(tmp)/'p') as p:
         bytes: 5 * 4096,
     };
     let mut store = Store {
+        alternate: None,
         allow: true,
         approvals: 0,
         calls: 0,
@@ -189,4 +204,33 @@ with tempfile.TemporaryDirectory() as tmp, Package.create(Path(tmp)/'p') as p:
     assert_eq!(&out[33..], &[77; 4096 - 33]);
     assert_eq!((budget.calls, budget.bytes), (0, 0));
     assert_eq!((store.approvals, store.calls), (7, 6));
+
+    // The same revision and digest require fresh approval after restoration.
+    budget = ExternalBudget {
+        calls: 2,
+        bytes: 8192,
+    };
+    store.approvals = 0;
+    store.calls = 0;
+    store.reply = Ok(4096);
+    let old = b[128..160].try_into().unwrap();
+    let retired = b[160..192].try_into().unwrap();
+    for generation in [old, retired, pin.generation] {
+        let alt = ReadPin {
+            generation,
+            representation: "alt",
+            revision: b[192..224].try_into().unwrap(),
+            ..pin
+        };
+        store.alternate = Some(alt);
+        if generation == retired {
+            assert_eq!(read!(alt, 0), Err(Error::Missing));
+            assert_eq!((store.approvals, store.calls), (1, 1));
+        } else {
+            assert_eq!(read!(alt, 0), Ok(4096));
+            assert_eq!(out, [b'a'; 4096]);
+        }
+    }
+    assert_eq!((store.approvals, store.calls), (2, 2));
+    assert_eq!((budget.calls, budget.bytes), (0, 0));
 }
