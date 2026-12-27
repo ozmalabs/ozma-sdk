@@ -18,6 +18,7 @@ class OzmaPackGuide(unittest.TestCase):
         joint = []
         recovery = []
         switches = []
+        inspections = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
@@ -38,6 +39,11 @@ class OzmaPackGuide(unittest.TestCase):
                     recovery.append((namespace['first'], namespace['later']))
                 if 'compare_switches' in namespace:
                     switches.append((namespace['both'], namespace['limited']))
+                if 'inspect_pair' in namespace:
+                    inspections.append(namespace['shapes'])
+
+        self.assertEqual(len(inspections), 1)
+        self.assertEqual([(s.nodes, s.edges) for s in inspections[0]], [(2, 2), (2, 2)])
 
         self.assertEqual(len(switches), 1)
         both, limited = switches[0]

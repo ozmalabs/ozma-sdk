@@ -43,6 +43,62 @@ an independently retained head. See [editing and conversion](https://github.com/
 [thin packages and cache partitions](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/ozmapack-storage.md)
 and [replica and fragment verification](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/ozmapack-protection.md).
 
+### Budget two edits sharing a source tree
+
+These two bindings share a root. Each inspection visits one branch with
+two references to the same leaf. Count the branch and leaf once per walk,
+and charge both child slots. Reserve a second walk for each writer check.
+Keep the local package stable and exclusively controlled throughout.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_layout import check_layout_strict
+
+def inspect_pair(pack, pins, nodes, edges):
+    checks = []
+    for pin in pins:
+        shape = check_layout_strict(pack, 'pair', pin,
+            max_nodes=nodes // 2, max_edges=edges // 2)
+        nodes -= 2 * shape.nodes
+        edges -= 2 * shape.edges
+        checks.append(shape)
+    return checks
+
+with TemporaryDirectory() as tmp:
+    with Package.create(Path(tmp) / 'pair', package_id='pair') as pack:
+        with pack.workspace(expected=pack.head) as w:
+            first = w.put('a', b'x' * 8192, layout='paged')
+            second = w.put('b', b'x' * 8192, layout='paged')
+        head = pack.head
+        pins = (Pin(head, 'a', 'native', first), Pin(head, 'b', 'native', second))
+        try:
+            inspect_pair(pack, pins, 8, 7)
+        except ValueError as failure:
+            assert 'layout edge limit' in str(failure)
+        else:
+            raise AssertionError('short allowance accepted')
+        assert pack.head == head
+
+        # Start a separate attempt with a fresh allowance.
+        shapes = inspect_pair(pack, pins, 8, 8)
+        assert shapes[0].root == shapes[1].root
+        with pack.workspace(expected=head) as w:
+            for pin, shape in zip(pins, shapes, strict=True):
+                w.paged_punch(pin.resource, 0, 1, expected=pin.revision,
+                              max_nodes=shape.nodes, max_edges=shape.edges)
+        for pin in pins:
+            assert pack.resolve(pin.resource).read(0, 2) == b'\0x'
+            assert pack.resolve(pin.resource, at=head).read(0, 2) == b'xx'
+```
+
+Strict preflight checks the remaining slot allowance before decoding each
+branch. The budget here covers the two shape checks per binding. Raw reads,
+byte scanning and any branch decoding during rebuilding are separate costs.
+Let a failed edit escape the workspace to roll back the batch.
+
 ### Estimate a conversion before writing
 
 For a committed local package, estimate the target tree first. `new_bytes`
