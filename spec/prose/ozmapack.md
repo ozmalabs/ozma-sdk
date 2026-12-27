@@ -453,6 +453,15 @@ Only the recovery pass uses the external read and byte budgets. Keep grants
 valid throughout. Incomplete observation or detected catalog drift raises
 without returning a partial diagnostic.
 
+For an aligned package, the diagnostic checks the open handle's initial
+serial against the handle and latest header at each checkpoint, including
+between passes and before return. A same-head serial advance invalidates
+the observation. This check follows the open file. A pathname can be
+replaced while that file remains open, and a repack can reuse a serial.
+If a specific publication is required, independently verify the trusted
+file identity and expected serial before the call. Keep the pathname
+binding stable if it matters. The diagnostic grants no namespace authority.
+
 `predicted_unconfirmed` and `predicted_matched` divide the fresh and rotated
 targets by observed outcome. `unexpected_unconfirmed` lists failures among
 unchanged retained targets. Inspect locations even when the outstanding byte

@@ -33,6 +33,52 @@ class Divergence(unittest.TestCase):
     def check(self,**changes):
         return diag.diagnose_staging_divergence(self.p,self.p.id,**(self.opts | changes))
 
+    def test_same_handle_same_head_serial_advance(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from ozma_sdk.ozmapack import Package
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'aligned'
+            compact = Path(tmp)/'compact'
+            self.p.snapshot(compact)
+            with Package.open(compact) as source:
+                source.snapshot(path,alignment=4096)
+            with Package.open(path,writable=True) as p:
+                def observe(**kw):
+                    return diag.diagnose_staging_divergence(p,p.id,**(self.opts | kw))
+
+                def advance():
+                    v = p.volume
+                    v.begin()
+                    try:
+                        v.publish(p.head)
+                    finally:
+                        v.unlock()
+
+                estimate = diag.estimate_attempt_staging_maximum
+                def between(*args,**kw):
+                    result = estimate(*args,**kw)
+                    advance()
+                    return result
+
+                def late(loc,n):
+                    if loc == 'z':
+                        advance()
+                    return self.read(loc,n)
+
+                with self.subTest(phase='between'), patch.object(diag,'estimate_attempt_staging_maximum',between):
+                    with self.assertRaisesRegex(ValueError,'stale volume'):
+                        observe()
+                    self.assertFalse(self.calls)
+                self.calls.clear()
+                with self.subTest(phase='last target'):
+                    with self.assertRaisesRegex(ValueError,'stale volume'):
+                        observe(readback=late)
+                    self.assertEqual(self.calls[-1],'z')
+                self.assertEqual((p.head,p.volume.serial,p.volume.latest()[0]),(self.opts['expected_head'],2,2))
+                self.assertEqual(observe(),self.check())
+
     def test_three_sets_and_retained_empty(self):
         self.stored['b'] = self.wanted['b']
         del self.stored['r']

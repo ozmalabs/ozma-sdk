@@ -45,6 +45,7 @@ def diagnose_staging_divergence(pack, expected_package, *, expected_head, scope,
     entries = _snapshot_rows(union_entries, 32768)
     attempts = _snapshot_rows(union_attempts, 65536)
     db, volume = pack.db, pack.volume
+    initial_serial = volume.serial if volume is not None else None
 
     def snapshot():
         _require(pack.db is db and pack.volume is volume and not db.in_transaction and
@@ -53,7 +54,7 @@ def diagnose_staging_divergence(pack, expected_package, *, expected_head, scope,
         _require(type(expected_head) is str and pack.head == expected_head and
                  type(expected_package) is str and pack.id == expected_package, 'wrong catalog')
         if volume is not None:
-            _require(volume.latest()[0] == volume.serial, 'stale volume')
+            _require(volume.latest()[0] == volume.serial == initial_serial, 'stale volume')
         return db.execute('PRAGMA data_version').fetchone(), db.total_changes
 
     initial = snapshot()
