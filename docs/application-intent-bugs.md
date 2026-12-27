@@ -18,8 +18,7 @@ Widget import reports `structure-only` for collections. In the separate
 [read-only models](interface-intent-plan.md#explicit-read-only-models), table
 rows lack keys. PyQt5 read-only trees and GTK4 trees rendered with
 `gtk_tree_ids=True` retain validated model-local node IDs as metadata.
-Those IDs alone establish neither collection scope
-nor a return position.
+Those IDs alone establish neither collection scope nor a return position.
 
 **Reproduction:** clip 16 of row A's 64 pixels, select B, open B and return.
 Repeat at 48 pixels. For the first case, reorder A and double its height:
@@ -28,6 +27,25 @@ beyond the scroll limit. At scale one, Chromium rounded 7.75 to 8 and clamped
 the latter. Qt table and tree defaults scrolled by item; pixel scrolling had
 integer bounds and steps. These geometry probes used fixture identities and
 did not demonstrate SDK admission.
+
+**Native tree evidence:** at scale one, clip 6 of 24 pixels from the second
+of two equally labelled siblings and select a third row. With the owner
+retaining the result set, remount, swap the siblings and double the target's
+height. Both Qt 5.15.13 (pixel mode) and GTK 4.14.5 (IDs enabled) restored
+the same node at 12/48. With an explicit lifetime reset, both refused the
+old action without scrolling. Collapsing the GTK parent left the ID in the
+model but prevented visible placement.
+
+In separate runs, grow the parent after placing the 6/24 target. With a
+40-pixel first child, GTK adjusted scroll from 70 to 76 as the parent grew
+from 24 to 30 pixels, preserving 6/24. With a 16-pixel first child, Qt stayed
+at 30 as the parent grew from 8 to 27 pixels, exposing a different node.
+Resizing the target itself on a later GTK event changed an immediate 6/24
+to 6/31 after layout.
+
+The owner must bind the model to the authorized collection, distinguish a
+retained result set from a new viewer or query, and retire obsolete input.
+The host must verify the visible ID and clipping after layout settles.
 
 **Expected behavior:** on valid Back, restore the visible item and relative
 position with the retained rows and continuation. Restoration itself causes
