@@ -1168,6 +1168,14 @@ empty adopts grouped layout; nonempty sources must already be grouped.
 Nonempty results preserve the 16 KiB leaves and outer single-child branch.
 The original three methods continue to require `layout='paged'`.
 
+Stream resources support `stream_truncate`, `stream_punch` and
+`stream_sparse_write` with the same arguments and source inspection limits
+as their grouped counterparts. A stream of up to 65,536 bytes occupies a
+single leaf. Extending past that boundary adds a branch; shrinking back
+removes it from the new revision. Empty bindings can grow into any of the
+three layouts. Nonempty all-zero resources retain their layout, so the
+writer rejects edits using another layout's methods.
+
 Repeated zero subtrees share storage. Explicit zeros and holes are
 indistinguishable on read. Earlier revisions keep their blocks; these
 operations do not promise physical reclamation or secure erasure. Checking

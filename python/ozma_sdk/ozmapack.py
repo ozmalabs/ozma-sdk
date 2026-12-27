@@ -1331,13 +1331,36 @@ class Workspace(_TreeBuilder):
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
         return self._grouped_edit(key, rep, expected, max_nodes, max_edges, None, offset, len(data), data)
 
+    def stream_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native'):
+        """Resize stream bytes, zero-filling growth. Limits cover source geometry."""
+        _require(type(size) is int and 0 <= size < 2**63, 'invalid truncate')
+        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, size, 0, 0, None)
+
+    def stream_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native'):
+        """Zero an in-file stream range without promising physical reclamation."""
+        _require(type(length) is int and 0 < length < 2**63, 'invalid punch')
+        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, None, offset, length, None)
+
+    def stream_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native'):
+        """Write 1 byte through 8 MiB to stream bytes with a logical zero gap.
+
+        Requires a trusted local stream tree or an empty binding. max_nodes
+        (0..32768) and max_edges (0..262144) bound source shape inspection.
+        Verify integrity separately. No layout conversion or allocation promise.
+        """
+        _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
+        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, None, offset, len(data), data)
+
     def _grouped_edit(self, key, rep, expected, max_nodes, max_edges, size, offset, length, data):
+        return self._bounded_edit('grouped', key, rep, expected, max_nodes, max_edges, size, offset, length, data)
+
+    def _bounded_edit(self, layout, key, rep, expected, max_nodes, max_edges, size, offset, length, data):
         from .ozmapack_layout import _inspect_tree
 
         self._active()
         r = self.pack.resolve(key, rep)
         _require(type(expected) is str and expected == r.revision, 'stale revision')
-        _require(r.kind == 'bytes' and r.size < 2**63, 'grouped edit requires plain bytes')
+        _require(r.kind == 'bytes' and r.size < 2**63, f'{layout} edit requires plain bytes')
         _require(type(offset) is int and 0 <= offset < 2**63, 'invalid offset')
         for value, cap in ((max_nodes, 32768), (max_edges, 262144)):
             _require(type(value) is int and 0 <= value <= cap, 'invalid layout limit')
@@ -1346,8 +1369,8 @@ class Workspace(_TreeBuilder):
         if data is not None:
             _require(offset + length < 2**63, 'invalid sparse write end')
         shapes, _, _, _ = _inspect_tree(self.pack, r, max_nodes, max_edges)
-        _require('grouped' in shapes, 'tree does not match grouped layout')
-        return self._sparse_tree(key, rep, r, 'grouped', size, offset, length, data)
+        _require(layout in shapes, f'tree does not match {layout} layout')
+        return self._sparse_tree(key, rep, r, layout, size, offset, length, data)
 
     def _paged_edit(self, key, rep, layout, expected, size, offset, length, data):
         self._active()
@@ -1368,13 +1391,13 @@ class Workspace(_TreeBuilder):
             end = min(end, size)
         _require(size != r.size or offset < end, 'unchanged binding')
 
-        # Empty resources are layout-neutral. Nonempty ones always have a page group.
-        capacity = [GROUP_LEAF if layout == 'grouped' else PAGE, CHUNK]
+        # Stream starts at a bare 64 KiB leaf. Only paged/grouped require a region.
+        capacity = [CHUNK] if layout == 'stream' else [GROUP_LEAF if layout == 'grouped' else PAGE, CHUNK]
         while capacity[-1] < max(size, r.size):
             capacity.append(capacity[-1] * FANOUT)
 
         def height(n):
-            return next(h for h, limit in enumerate(capacity) if n <= limit and (h or not n))
+            return next(h for h, limit in enumerate(capacity) if n <= limit and (h or not n or layout == 'stream'))
 
         # v1 has no layout tag. Check even untouched branches, once per distinct
         # subtree, without expanding repeated zero references. Verify integrity separately.
@@ -1395,7 +1418,7 @@ class Workspace(_TreeBuilder):
         if layout == 'paged':
             _require(r.height == height(r.size), mismatch)
             validate(*old)
-        elif r.size:
+        elif layout == 'grouped' and r.size:
             # _inspect_tree checked the entire tree, including the unary wrapper.
             (child, count), = self.pack._block(*old)
             old = (child, count, r.height - 1)

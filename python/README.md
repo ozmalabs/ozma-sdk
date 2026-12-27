@@ -11,8 +11,10 @@ access, `paged` uses 4 KiB pages for small edits and sparse writes, and
 `grouped` uses 16 KiB leaves for plain bytes. Grouped append checks the
 input tree and refuses more than 8,192 distinct nodes or 65,536 child slots.
 For grouped sparse edits, call `grouped_sparse_write`, `grouped_truncate`
-or `grouped_punch` with the expected revision and explicit `max_nodes` and
-`max_edges` limits for the source tree. These edits preserve the layout.
+or `grouped_punch`. For stream resources use `stream_sparse_write`,
+`stream_truncate` or `stream_punch`. Supply the expected revision and
+explicit `max_nodes` and `max_edges` limits for the source tree. These
+edits preserve the layout of nonempty resources.
 All three can share a package and a revision history. This example creates a disposable
 package and checks the layout of a committed resource before appending:
 
