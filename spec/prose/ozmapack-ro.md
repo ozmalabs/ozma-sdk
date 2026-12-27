@@ -114,3 +114,12 @@ by caller buffers. Older images without A can be re-exported. Incremental
 construction accepts an authenticated ancestor image and reuses matching
 encoded extents and identical index pages. It still walks source history,
 rebuilds index keys and emits a complete new file. No in-place mutations.
+
+### Reconciling an interrupted export
+
+External `publish` writes can survive an export error, even when the destination
+already exists. An error after linking can also leave a complete image. Before
+retrying, inspect the destination and external store. If the image verifies
+against an independently trusted expected pin with all required blocks, keep it
+without retrying. Otherwise preserve any existing file and reconcile published
+blocks before exporting to an unused path.
