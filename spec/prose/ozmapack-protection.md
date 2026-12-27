@@ -792,6 +792,44 @@ no sampled success. Missing local bindings may raise `KeyError`. Treat any
 exception as no assessment. Limits apply to the evaluator; retain ordinary
 SDK safeguards for opening and verifying untrusted catalogs.
 
+### Assess recovery across replicated tiers
+
+`ozma_sdk.ozmapack_recovery_tiers.assess_tiers(selection, now=now, confirm=confirm)`
+models complete replicas of an approved manifest, a catalog and each required
+payload component. It performs no reads or repair. Supply the entire history
+in `Selection.payload`, including components needed only by earlier revisions.
+Each `Owner.payload` lists the subset needed for its pin. Include any external
+branches as well as leaves. A current pin can remain readable after a loss
+that makes the complete history unavailable.
+
+Use unique component, copy and owner labels within their respective sets.
+Declare every shared dependency on each affected copy. A loss removes a
+copy if any of its domains fails. A surviving supported copy suffices for
+that component. Otherwise incomplete evidence takes precedence over denial,
+then unavailability. A denial concerns one route; represent a global denial
+on every route. The first unsupported tier determines the result, starting
+with the manifest, then the catalog, then the required payload. For payload
+gaps the same incomplete, denied, unavailable ordering applies. Retain the
+original evidence alongside `Case.gaps` to distinguish causes.
+
+`confirm(stage, selection, now)` must return literal `True` at both `start`
+and `release` after independently checking the immutable selection, current
+approval, observation interval, epoch, copy states, complete dependencies
+and exact historical bindings. The external approval itself must remain
+available. Identity labels cannot establish physical independence. Use
+bounded, non-reentrant callbacks. Missing evidence can yield an incomplete
+report; malformed or oversized inputs raise. Failed confirmation raises
+`PermissionError`. Never use a partial result.
+
+The evaluator accepts 1–16 owners, 1–32 payload components, 1–8 copies per
+component and 1–8 domains per copy, with at most 16 distinct domains. Each
+owner declares a depth of 0–3 and up to 16 named simultaneous losses of
+1–8 domains each. The union of requested scenarios including no loss must
+fit 512 cases. `depth_owners` and `named_owners` identify applicable owner
+indexes in each case. A complete report means the evaluation finished;
+inspect `history` and `pins` for support. This model excludes coded pieces,
+quorums and recovery costs. Its authority is `none`.
+
 See [Storage IR](profiles/storage-ir.md) for scoped claims and cache
 dependencies, [object storage](profiles/object-storage.md) for preservation,
 access and incomplete coverage, and [infrastructure](profiles/infrastructure.md)
