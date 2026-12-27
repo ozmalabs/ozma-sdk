@@ -398,6 +398,13 @@ entry point rechecks grants for attempted source and target reads before
 returning even partial results. Keep grants stable throughout the scrub;
 the rechecks do not form an atomic snapshot.
 
+### Compare observed cutover windows
+
+Use [retrospective cutover analysis](ozmapack-cutover.md) to distinguish
+per-pin and synchronized coverage across an observed series of old and new
+attempts. The caller must supply the full evidence grid, including explicit
+unknowns. A successful read alone cannot establish sustained eligibility.
+
 ### Include changes of expected write attempt in staging estimates
 
 `ozma_sdk.ozmapack_attempt_staging.estimate_attempt_staging` takes the
