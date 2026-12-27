@@ -52,6 +52,7 @@ def _copy(src, out, n):
 
 class Volume:
     def __init__(self, path, writable, *, initialize=None):
+        self._max_file_bytes = None
         self.tmp = tempfile.TemporaryDirectory()
         self.catalog = Path(self.tmp.name) / 'catalog.db'
         from .ozmafs import PinnedFile
@@ -107,13 +108,20 @@ class Volume:
         _check(slots)
         return max(slots)
 
-    def begin(self):
+    def _check_end(self, end):
+        if self._max_file_bytes is not None and end > self._max_file_bytes:
+            raise ValueError('file byte limit')
+
+    def begin(self, max_file_bytes=None):
         import fcntl
 
         fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             if self.latest()[0] != self.serial:
                 raise ValueError('stale volume; reopen')
+            self._max_file_bytes = max_file_bytes
+            if max_file_bytes is not None:
+                self._check_end(os.fstat(self.file.fileno()).st_size)
             self.file.truncate(self.end)
             self.cursor = self.end
         except BaseException:
@@ -123,10 +131,13 @@ class Volume:
     def unlock(self):
         import fcntl
 
+        self._max_file_bytes = None
         fcntl.flock(self.file, fcntl.LOCK_UN)
 
     def write(self, raw):
         start = _aligned(self.cursor, self.alignment)
+        if raw:
+            self._check_end(start + len(raw))
         _check(os.pwrite(self.file.fileno(), raw, start) == len(raw))
         self.cursor = start + len(raw)
         return SPAN.pack(start, len(raw))
@@ -134,6 +145,8 @@ class Volume:
     def import_range(self, source):
         import stat
 
+        if self._max_file_bytes is not None:
+            raise ValueError('physical import disabled by file limit')
         fd = source.fileno()
         info = os.fstat(fd)
         _check(
@@ -199,6 +212,7 @@ class Volume:
         self.file.seek(start)
         with self.catalog.open('rb') as src:
             n = os.fstat(src.fileno()).st_size
+            self._check_end(start + n)
             digest = _copy(src, self.file, n)
         fd = self.file.fileno()
         os.fsync(fd)

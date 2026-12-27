@@ -825,10 +825,20 @@ class Package:
             os.link(staged, path)
 
     @contextmanager
-    def workspace(self, *, expected, evidence=None):
+    def workspace(self, *, expected, evidence=None, max_file_bytes=None):
+        """Optionally bound the aligned package's absolute file length in bytes.
+
+        Includes existing suffixes, alignment gaps and the published catalog.
+        Excludes allocated space and temporary files. Physical imports are disabled
+        under a limit. Let errors escape to roll back; unpublished bytes can remain
+        within the limit. Reopen after publication failure.
+        """
         _require(self.writable and not self.db.in_transaction, 'writable package required')
+        if max_file_bytes is not None:
+            _require(type(max_file_bytes) is int and 0 <= max_file_bytes < 2**63, 'invalid file byte limit')
+            _require(self.volume is not None, 'file limit requires aligned package')
         if self.volume:
-            self.volume.begin()
+            self.volume.begin(max_file_bytes)
         try:
             self.db.execute('BEGIN IMMEDIATE')
             _require(expected == self.head, 'stale generation')

@@ -194,6 +194,29 @@ A refusal can follow earlier stores. Let it escape the workspace to roll
 back the batch. An aligned file may retain an unpublished suffix until the
 next workspace starts.
 
+### Cap an aligned workspace's file length
+
+Use `pack.workspace(expected=head, max_file_bytes=limit)` on an existing
+writable aligned package. The inclusive limit is an absolute file length in
+bytes, shared by every edit and the final publication. It must be an integer
+from 0 through `2**63 - 1`. Omit it or use `None` for ordinary behavior.
+Compact SQLite packages and physical imports (`reflink=True`) do not support
+this limit and raise `ValueError` when it is supplied.
+
+Under the writer lock, a file already over the limit is refused before any
+unpublished suffix is truncated. Otherwise the usual suffix cleanup runs.
+Each extending block write must fit, including its alignment gap. At workspace
+exit the entire aligned catalog must also fit, even if every block was reused.
+The writer raises `ValueError('file byte limit')` before the write or catalog
+copy that would cross the limit. Let it escape the workspace. Earlier writes
+can leave an unpublished suffix within the limit; the previous generation
+remains readable. A catalog refusal invalidates the writable handle after the
+temporary database has committed. Reopen and check the head before retrying.
+
+Keep exclusive control of the package file. The limit applies to its logical
+length (`st_size`), including the existing headers. It excludes temporary
+files, physical allocation and other writers outside the SDK's locking protocol.
+
 ### Append with a fresh layout check
 
 For a single edit on an idle writable local handle, use the independently
