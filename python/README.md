@@ -403,6 +403,92 @@ repacking; matching content does not imply matching file offsets. Readback
 does not authorize activation or removal of either file.
 
 
+### Compare staging with fresh observations after export
+
+This fixture controls both paths and has separate permission to export and
+read. If export raises, the destination may already be visible. Preserve the
+error and stop. Do not retry or overwrite. Independently authorize and verify
+any visible file before observing it. Even a verified copy could predate the
+attempt; matching content cannot establish who published it.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_attempt_staging import estimate_attempt_staging_maximum
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_readback import PieceReadback
+from ozma_sdk.ozmapack_reader import LeafPlan, Unavailable
+from ozma_sdk.ozmapack_snapshot_readback import check_snapshot_readback
+from ozma_sdk.ozmapack_staging_divergence import diagnose_staging_divergence
+
+with TemporaryDirectory() as tmp:
+    src, dst = Path(tmp) / 'source', Path(tmp) / 'copy'
+    pins, originals = [], {}
+    with Package.create(src, package_id='demo', alignment=4096) as writer:
+        for data in (b'old', b'new'):
+            with writer.workspace(expected=writer.head) as w:
+                rev = w.put('note', data)
+            pins.append(Pin(writer.head, 'note', 'native', rev))
+            originals[writer.resolve('note').root] = data  # independent fixture bytes
+        head = writer.head
+    with Package.open(src) as source:
+        source.verify(expected=head)
+        source.snapshot(dst, alignment=4096)  # any export error propagates
+
+    with Package.open(src) as source, Package.open(dst) as copy:
+        source.verify(expected=head)
+        copy.verify(expected=head)
+        check_snapshot_readback(source, copy, 'demo', expected_head=head,
+            alignment=4096, max_blocks=2, max_bytes=6, max_length=2**20)
+        old, new = originals
+        for pin, key in zip(pins, (old, new), strict=True):
+            note = copy.resolve(pin.resource, pin.representation, at=pin.generation)
+            assert (note.revision, note.root) == (pin.revision, key)
+            assert note.read(0, note.size) == originals[key]
+        prior = (old, LeafPlan(3, ('east', 'west')))
+        latest = (new, LeafPlan(3, ('north',)))
+        # Repeated declarations exercise the large API with just two leaves.
+        attempts = [('east', 'e2'), ('west', 'w1'), ('north', 'n1')]
+        inputs = dict(scope='demo', baseline_pins=pins[:1], current_pins=pins[1:],
+            baseline_entries=[prior], union_entries=[prior] * 8192 + [latest],
+            baseline_attempts=[('east', 'e1'), ('west', 'w1')], union_attempts=attempts,
+            max_blocks=2, max_edges=0, max_memberships=2,
+            max_baseline_entries=1, max_baseline_locations=2, max_baseline_piece_bytes=6,
+            max_union_entries=8193, max_union_locations=3, max_union_piece_bytes=9,
+            max_staged_locations=2, max_staged_bytes=6)
+        estimate = estimate_attempt_staging_maximum(copy, 'demo', **inputs)
+        assert (estimate.rotated, tuple(estimate.delta.fresh)) == (('east',), ('north',))
+        assert (estimate.staged_locations, estimate.staged_bytes) == (2, 6)
+
+        def readback(location, size):
+            if location == 'east':
+                raise Unavailable()  # authorized absence of the rotated copy
+            if location == 'west':
+                return PieceReadback(old, 'west', 'w0', b'old')  # unrelated stale ID
+            return PieceReadback(new, 'north', 'n1', b'new')
+
+        grants = {(old, 'east', 'e2'), (old, 'west', 'w1'), (new, 'north', 'n1')}
+        view = diagnose_staging_divergence(copy, 'demo', **inputs, expected_head=head,
+            authorize=originals.__contains__, original=lambda k, n: originals[k],
+            authorize_target=lambda k, l, s: (k, l, s) in grants, readback=readback,
+            max_reads=5, max_bytes=15)
+        pending, = view.predicted_unconfirmed
+        matched, = view.predicted_matched
+        other, = view.unexpected_unconfirmed
+        assert (pending.location, pending.outcome) == ('east', 'target_unavailable')
+        assert (matched.location, matched.outcome) == ('north', 'matched')
+        assert (other.location, other.outcome) == ('west', 'wrong_identity')
+        assert pending.piece.length + other.piece.length == estimate.staged_bytes
+        assert estimate.authority == view.authority == 'none'
+```
+
+The estimate and the two observed gaps both total six bytes, but only `east`
+is common to both sets. `north` already matches, and `west` was unchanged in
+the declarations. The diagnostic recomputes the estimate from the same inputs
+and checks fresh responses. Keep files and grants stable. Neither result
+authorizes replacement, repair, retirement or activation.
+
 ### Compare cache settings with retained protection plans
 
 Can a warm read avoid the provider while keeping every revision protected?
