@@ -680,6 +680,32 @@ Incomplete comparisons withhold all rows. Complete comparisons preserve
 every exclusion and report the eight-axis `frontier` and equal-cost `ties`.
 No history or grant is reused across calls.
 
+### Limit retained payload from edits independently of conversion
+
+`ozma_sdk.ozmapack_verified_cache.compare_verified_cache_edits` accepts the
+same matrix as `compare_verified_cache`. Add `request_sizes`, `edit_budget`
+and `max_edit_bytes`. Pass one common tuple of requested byte counts, one
+per committed generation after conversion. Sum the requests across resources
+in each generation. Exclude the conversion itself and uncommitted attempts.
+Use `()` for a history ending at conversion. The catalog cannot establish the
+requested sizes. `confirm(context, option, preview, request_sizes)` must
+attest the workload, sizes and live grants for every cell before and after
+evaluation, including excluded alternatives.
+
+Supply an additional `EditBudget(steps, requested_bytes, changes, blocks,
+payload_bytes, edges, memberships)`. Each aggregate limit is divided equally
+across layouts, rounded down and capped at the corresponding `measure_edit_costs`
+limit. Allow for the full retained inventory, including pre-edit history.
+Uneven workloads can exhaust one layout's share. Missing evidence or
+insufficient work budgets yield `incomplete` without partial rows.
+
+Each layout is measured once on its verified preview. The ninth comparison
+axis is `row.edits.added_bytes`: distinct new leaf and branch payload after
+conversion. It excludes physical storage overhead. `max_edit_bytes` is an
+inclusive ceiling on this axis. A layout that retains more overall can add
+less payload during edits, so compare every row before pruning. Added block
+counts are diagnostic. Results grant no execution authority.
+
 ### Estimate an aligned snapshot prefix
 
 For an independently authorized, trusted local aligned source on an idle,

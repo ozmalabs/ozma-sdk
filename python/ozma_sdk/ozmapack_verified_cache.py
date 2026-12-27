@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from .ozmapack import _require
 from .ozmapack_batch_comparison import Measurement, _AXES, _context, _count, _layouts
 from .ozmapack_cache_context_comparison import Trial, compare_cache_contexts_once
+from .ozmapack_edit_costs import EditCosts, measure_edit_costs
 from .ozmapack_preview_identity import PreviewManifest, _snapshot
 from .ozmapack_verified_comparison import (Preview, TrustedOption, TrustedSelection,
                                            VerifiedComparison, VerifiedRow, compare_verified)
@@ -20,6 +21,56 @@ class VerifiedCacheComparison(VerifiedComparison):
         return tuple(tuple(group) for group in groups.values() if len(group) > 1)
 
 
+@dataclass(frozen=True)
+class VerifiedEditRow(VerifiedRow):
+    edits: EditCosts
+
+    @property
+    def axes(self):
+        return super().axes + (self.edits.added_bytes,)
+
+
+@dataclass(frozen=True)
+class EditBudget:
+    steps: int
+    requested_bytes: int
+    changes: int
+    blocks: int
+    payload_bytes: int
+    edges: int
+    memberships: int
+
+
+def compare_verified_cache_edits(source, *, request_sizes, max_edit_bytes, edit_budget, confirm, **matrix):
+    """Compare all verified cache cells with one additional retained edit payload axis.
+
+    Supply the same matrix and limits as compare_verified_cache. For every
+    cell confirm(context, option, preview, request_sizes) must attest the
+    exact workload, ordered sizes and current grants before and after work.
+    One size per committed generation following the conversion group.
+    EditBudget is additional cumulative work, reserved equally per layout.
+    max_edit_bytes is an inclusive row ceiling, independent of that budget.
+    """
+    _count(max_edit_bytes)
+    _require(callable(confirm) and type(edit_budget) is EditBudget, 'invalid edit comparison')
+    caps = dict(steps=1024, requested_bytes=128<<20, changes=128, blocks=32768,
+                payload_bytes=128<<20, edges=262144, memberships=262144)
+    for key, cap in caps.items():
+        value = getattr(edit_budget, key)
+        _require(type(value) is int and 0 <= value <= 32*cap, 'invalid aggregate edit limit')
+    _require(request_sizes is None or type(request_sizes) is tuple and len(request_sizes) <= 126,
+             'invalid request sizes')
+    if request_sizes is None or any(size is None for size in request_sizes):
+        return VerifiedCacheComparison('incomplete', (), (), 'missing request sizes')
+    for size in request_sizes:
+        _count(size)
+
+    def attest(c, t, v):
+        return confirm(c, t, v, request_sizes)
+
+    return _compare(source, edit=(request_sizes, max_edit_bytes, edit_budget, caps), confirm=attest, **matrix)
+
+
 def compare_verified_cache(source, *, contexts, selections, previews, baseline, scope, confirm, ceilings,
                            max_staging, max_final, max_bytes, max_blocks, max_operations, max_new_bytes,
                            max_positions, max_inventory_blocks, max_edges, max_memberships,
@@ -33,6 +84,18 @@ def compare_verified_cache(source, *, contexts, selections, previews, baseline, 
     confirm the exact binding and current read grants before and after work.
     No persistent reuse, delegation of authority or writes.
     """
+    return _compare(source, contexts=contexts, selections=selections, previews=previews, baseline=baseline,
+                    scope=scope, confirm=confirm, ceilings=ceilings, max_staging=max_staging, max_final=max_final,
+                    max_bytes=max_bytes, max_blocks=max_blocks, max_operations=max_operations,
+                    max_new_bytes=max_new_bytes, max_positions=max_positions, max_inventory_blocks=max_inventory_blocks,
+                    max_edges=max_edges, max_memberships=max_memberships, max_entries=max_entries,
+                    max_locations=max_locations, max_piece_bytes=max_piece_bytes, edit=None)
+
+
+def _compare(source, *, contexts, selections, previews, baseline, scope, confirm, ceilings,
+             max_staging, max_final, max_bytes, max_blocks, max_operations, max_new_bytes,
+             max_positions, max_inventory_blocks, max_edges, max_memberships,
+             max_entries, max_locations, max_piece_bytes, edit):
     def incomplete(reason):
         return VerifiedCacheComparison('incomplete', (), (), reason)
 
@@ -128,6 +191,33 @@ def compare_verified_cache(source, *, contexts, selections, previews, baseline, 
     _require(snapshot() == initial, 'catalog changed during verification')
     if protected.outcome == 'incomplete':
         return incomplete(protected.reason)
+    costs = []
+    if edit is not None:
+        sizes, ceiling, budget, caps = edit
+        limits = {'max_'+k: min(cap, getattr(budget, k)//width) for k,cap in caps.items()}
+        lengths = {len(t.manifest.pins)//n-2 for t in first.options}
+        _require(len(lengths) == 1, 'different edit sequence lengths')
+        steps = lengths.pop()
+        if len(sizes) < steps:
+            return incomplete('missing edit sizes')
+        _require(len(sizes) == steps, 'edit sequence mismatch')
+        for t,v in zip(first.options, previews[0], strict=True):
+            m = t.manifest
+            # verify_preview already checked the exact chain and conversion group,
+            # including the duplicate source group for unchanged conversions.
+            heads = tuple(pin.generation for pin in m.pins[2*n::n])
+            try:
+                measured = measure_edit_costs(v.pack, m.context.package_id, tuple(zip(heads, sizes, strict=True)),
+                    base_head=m.pins[n].generation, expected_head=m.tip, **limits)
+            except ValueError as exc:
+                if str(exc) in ('edit step limit', 'requested byte limit', 'history change limit',
+                                'stored block limit', 'retained payload limit', 'dependency block limit',
+                                'dependency edge limit', 'dependency membership limit'):
+                    return incomplete(str(exc))
+                raise
+            _require(measured.retained_bytes == t.measurement.costs.retained, 'edit retention mismatch')
+            costs.append(measured)
+        _require(snapshot() == initial, 'catalog changed during edit measurement')
     rows = []
     for pos,batch in enumerate(cache.rows):
         ref = protected.rows[pos % width]
@@ -135,7 +225,13 @@ def compare_verified_cache(source, *, contexts, selections, previews, baseline, 
                  and batch.estimate == ref.batch.estimate, 'inconsistent batch estimate')
         over = batch.excluded_by + tuple(k for k,x,cap in (('staging',ref.staging,max_staging),
                                          ('final',ref.final,max_final)) if x > cap)
-        rows.append(VerifiedRow(batch,ref.tip,ref.staging,ref.final,over))
+        if edit is None:
+            rows.append(VerifiedRow(batch,ref.tip,ref.staging,ref.final,over))
+        else:
+            measured = costs[pos % width]
+            if measured.added_bytes > ceiling:
+                over += ('edit',)
+            rows.append(VerifiedEditRow(batch,ref.tip,ref.staging,ref.final,over,measured))
     eligible = [(r,r.axes) for r in rows if not r.excluded_by]
     frontier = tuple(r for r,x in eligible if not any(y != x and all(a <= b for a,b in zip(y,x))
                                                      for _,y in eligible))
