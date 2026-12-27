@@ -724,6 +724,26 @@ inclusive ceiling on this axis. A layout that retains more overall can add
 less payload during edits, so compare every row before pruning. Added block
 counts are diagnostic. Results grant no execution authority.
 
+### Measure file length across aligned publications
+
+Use `ozma_sdk.ozmapack_file_growth.measure_file_growth` on a stable, verified,
+read-only local aligned package. Supply the package and expected package ID,
+`expected_head`, `previous`, `max_blocks` (up to 32,768) and `max_catalog_bytes`
+(up to 128 MiB across all catalogs). Begin with `previous=()` at serial zero.
+After each publication, reopen, verify and pass the ordered tuple of every
+earlier report's `point` from this file. The current point completes a run of
+at most 1,024 publications. Start a new run after a repack. The two rotating
+header slots cannot reconstruct missing checkpoints. Use trusted checkpoints
+and ordinary aligned writes only, without imported or cloned extents.
+
+`file_length` sums `reserved`, `retained_bytes`, `block_gaps`, `catalog_padding`,
+`superseded_catalogs`, `point.length` and `suffix`. The suffix counts bytes
+past the published end that a subsequent writer may truncate. `added_bytes`
+is the portion of retained payload added by the latest publication, including
+all payload at serial zero. A restoration can add a catalog without adding
+payload. These observations do not measure device allocation, forecast future
+catalog lengths or authorize cleanup.
+
 ### Estimate an aligned snapshot prefix
 
 For an independently authorized, trusted local aligned source on an idle,
