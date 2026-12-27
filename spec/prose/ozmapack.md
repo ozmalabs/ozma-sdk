@@ -1400,6 +1400,20 @@ prove origin, check host permissions or authorize activation or removal.
 Opening a volume extracts its catalog separately. No export, write or
 cleanup is performed by the helper.
 
+Repacking preserves logical pins. A protection assessment can therefore
+still support a historical block on the new handle when given the old
+bindings and observations together. That result describes the supplied
+copies. It does not establish a copy at the destination. For a destination
+claim, verify the destination and supply current bindings and observations
+for its storage. If a location now names a different storage instance,
+use its new incarnation; observations for the previous incarnation cannot
+support it. Check any unchanged external copies on their own evidence.
+
+Recompute cache claims separately with the complete ordered owner selection,
+including historical references that still share a leaf. A retention denial
+can prevent reuse even when recovery is supported. Neither assessment grants
+read access; check live authorization on hits as well as misses.
+
 ### Measure retained payload from an edit trace
 
 `ozma_sdk.ozmapack_edit_costs.measure_edit_costs` reads a trusted, verified,

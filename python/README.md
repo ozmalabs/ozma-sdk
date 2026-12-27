@@ -296,6 +296,80 @@ handle. The earlier write leaves an unpublished suffix. A new workspace
 checks the existing file length **before** trimming that suffix, so a cap
 below the current length also fails. Measure again if the file or edit changes.
 
+### Snapshot first, then convert the copy
+
+Keep exclusive control of both files. The snapshot and the conversion each
+have their own absolute `max_file_bytes` ceiling. A file-limit refusal leaves
+the published snapshot available for a fresh attempt. For other errors,
+reopen and verify the head before deciding whether to retry.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_checked_batch import checked_batch_relayout
+from ozma_sdk.ozmapack_dependencies import Pin
+
+def convert_snapshot(path, pin, limit, approvals):
+    requests = ((pin, 'paged'),)
+    def authorize(package, head, selection):
+        approvals.append(limit)
+        return (package, head, selection) == ('demo', pin.generation, requests)
+
+    with Package.open(path, writable=True) as pack:
+        return checked_batch_relayout(pack, 'demo', requests, expected_head=pin.generation,
+            authorize=authorize, max_file_bytes=limit, max_bytes=8192,
+            max_blocks=16, max_operations=128, max_new_bytes=8192)
+
+with TemporaryDirectory() as directory:
+    source, copy = Path(directory)/'original', Path(directory)/'copy'
+    data = b'x' * 5000
+    with Package.create(source, package_id='demo', alignment=4096) as pack:
+        with pack.workspace(expected=pack.head) as w:
+            rev = w.put('x', data, layout='stream')
+        pin = Pin(pack.head, 'x', 'native', rev)
+    original = source.read_bytes()  # Small disposable fixture.
+    snapshot_cap, retry_cap = 384 * 1024, 1024 * 1024
+    with Package.open(source) as pack:
+        pack.snapshot(copy, alignment=65536, max_file_bytes=snapshot_cap)
+    snapshot_size = copy.stat().st_size
+    approvals = []
+    try:
+        convert_snapshot(copy, pin, snapshot_size, approvals)  # No room to grow.
+    except ValueError as error:
+        if str(error) != 'file byte limit':
+            raise
+    else:
+        raise AssertionError('expected conversion refusal')
+    with Package.open(copy) as pack:
+        pack.verify(expected=pin.generation)
+        assert pack.resolve('x').revision == pin.revision
+
+    result = convert_snapshot(copy, pin, retry_cap, approvals)
+    assert approvals == [snapshot_size, snapshot_size, retry_cap, retry_cap]
+    assert result.committed and result.head != pin.generation
+    with Package.open(copy) as pack:
+        pack.verify(expected=result.head)
+        assert pack.resolve('x').revision == result.pins[0].revision
+        assert pack.resolve('x').read(0, len(data)) == data
+        assert pack.resolve('x', at=pin.generation).revision == pin.revision
+    assert source.read_bytes() == original
+    final_size = copy.stat().st_size
+    simultaneous = source.stat().st_size + final_size
+    assert snapshot_size <= snapshot_cap and snapshot_size < final_size <= retry_cap
+```
+
+The helper checks approval before estimation and again before editing. This
+fixture approves one exact selection. In an application, consult current
+policy on every call, including retries.
+
+`final_size` counts the converted copy alone. `simultaneous` includes the
+retained original. In a mixed-layout trial, converting a separate working
+copy before snapshotting produced a smaller final file but required more
+space for files held together. Measure both orders for your data and
+alignment. Logical file lengths exclude scratch files and do not measure
+physical allocation.
+
 ### Estimate a conversion before writing
 
 For a committed local package, estimate the target tree first. `new_bytes`

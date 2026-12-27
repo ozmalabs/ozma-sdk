@@ -13,7 +13,7 @@ class OzmaPackGuide(unittest.TestCase):
         guide = path.read_text(encoding='utf-8').split('## OzmaPack\n', 1)[1]
         section = re.split(r'^## ', guide, maxsplit=1, flags=re.M)[0]
         examples = re.findall(r'^```python\n(.*?)^```$', section, re.M | re.S)
-        self.assertGreaterEqual(len(examples), 17)
+        self.assertGreaterEqual(len(examples), 18)
         ranges = []
         growth = []
         joint = []
@@ -24,6 +24,7 @@ class OzmaPackGuide(unittest.TestCase):
         admissions = []
         comparisons = []
         file_limits = []
+        repacks = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
@@ -54,6 +55,21 @@ class OzmaPackGuide(unittest.TestCase):
                     comparisons.append((namespace['refusals'], namespace['plans']))
                 if 'replace_value' in namespace:
                     file_limits.append(namespace)
+                if 'convert_snapshot' in namespace:
+                    repacks.append(namespace)
+
+        self.assertEqual(len(repacks), 1)
+        repack = repacks[0]
+        size, cap = repack['snapshot_size'], repack['retry_cap']
+        self.assertLessEqual(size, repack['snapshot_cap'])
+        self.assertEqual(repack['approvals'], [size, size, cap, cap])
+        self.assertLess(repack['snapshot_cap'], repack['final_size'])
+        self.assertLessEqual(repack['final_size'], cap)
+        self.assertEqual(repack['simultaneous'], len(repack['original']) + repack['final_size'])
+        result = repack['result']
+        self.assertTrue(result.committed)
+        self.assertEqual(result.pins[0].generation, result.head)
+        self.assertNotEqual(result.pins[0].revision, repack['pin'].revision)
 
         self.assertEqual(len(file_limits), 1)
         capped = file_limits[0]
