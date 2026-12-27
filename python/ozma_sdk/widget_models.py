@@ -154,6 +154,8 @@ def render_model(model, toolkit, dispatch=None):
 
     Menu dispatch receives ``(model_revision, item_id)``; only item IDs are
     dispatched, never callback names supplied by model data.
+    Read-only Qt tree items carry the model-local node ID in column zero's
+    Qt.UserRole. This mutable metadata does not authorize an operation.
     """
     m = validate_model(model)
     if toolkit not in ("gtk", "qt"):
@@ -239,12 +241,15 @@ def render_model(model, toolkit, dispatch=None):
                 w.setItem(y, x, QtWidgets.QTableWidgetItem(value))
         return w
     if m["type"] == "tree":
+        from PyQt5.QtCore import Qt
+
         w = QtWidgets.QTreeWidget()
         w.setHeaderHidden(True)
 
         def add(parent, ns):
             for n in ns:
                 it = QtWidgets.QTreeWidgetItem([n["label"]])
+                it.setData(0, Qt.UserRole, n["id"])
                 (parent.addChild(it) if parent else w.addTopLevelItem(it))
                 add(it, n["children"])
 

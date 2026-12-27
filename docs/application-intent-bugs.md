@@ -16,7 +16,9 @@ feasibility and actual placement.
 
 Widget import reports `structure-only` for collections. In the separate
 [read-only models](interface-intent-plan.md#explicit-read-only-models), table
-rows lack keys and Qt tree rendering does not expose node IDs for restoration.
+rows lack keys. The PyQt5 read-only tree retains validated model-local node
+IDs in item metadata. Those IDs alone establish neither collection scope
+nor a return position.
 
 **Reproduction:** clip 16 of row A's 64 pixels, select B, open B and return.
 Repeat at 48 pixels. For the first case, reorder A and double its height:
