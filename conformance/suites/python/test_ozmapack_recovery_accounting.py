@@ -108,6 +108,33 @@ class Recovery(unittest.TestCase):
             self.check(authorize=lambda k:k != self.old or 'n' not in self.calls)
         self.assertEqual(self.calls[-1],'n')
 
+    def test_aligned_publication_on_last_read_requires_reopen(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from ozma_sdk.ozmapack import Package
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'aligned'
+            compact = Path(tmp)/'compact'
+            self.p.snapshot(compact)
+            with Package.open(compact) as src:
+                src.snapshot(path, alignment=4096)
+            def publish(loc, n):
+                if loc == 'n':
+                    with Package.open(path, writable=True) as writer:
+                        with writer.workspace(expected=writer.head) as w:
+                            w.put('alias', b'next')
+                return self.read(loc, n)
+            with Package.open(path) as p:
+                with self.assertRaisesRegex(ValueError, 'stale volume'):
+                    account_recovery(p, p.id, **(self.opts | dict(readback=publish)))
+                self.assertEqual(self.calls, ['r','a','b','p','n'])
+            with Package.open(path) as p:
+                alias = Pin(p.head, 'alias', 'native', p.resolve('alias').revision)
+                opts = self.opts | dict(expected_head=p.head, pins=self.opts['pins']+[alias], max_memberships=4)
+                fresh = account_recovery(p, p.id, **opts)
+                self.assertEqual((len(fresh.targets), fresh.confirmed_bytes, fresh.outstanding_bytes), (5,13,0))
+
     def test_callback_errors_and_changed_head(self):
         def fail(*args):
             raise OSError('transport')
