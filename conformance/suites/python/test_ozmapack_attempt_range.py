@@ -132,6 +132,25 @@ class RangeBudget(unittest.TestCase):
             read_attempt_range(local,'test',self.pin,0,1,**self.opts)
         self.assertFalse(self.calls)
 
+    def test_historical_and_relaid_shared_tail_charge_independently(self):
+        from ozma_sdk.ozmapack_checked_batch import checked_batch_relayout
+
+        with Package.open(self.src,writable=True) as writer:
+            change = checked_batch_relayout(writer,'test',((self.pin,'paged'),),
+                expected_head=self.pin.generation, authorize=lambda pkg,h,r:
+                    (pkg,h,r) == ('test',self.pin.generation,((self.pin,'paged'),)),
+                max_bytes=3*CHUNK,max_blocks=128,max_operations=512,max_new_bytes=3*CHUNK)
+            path = self.src.parent/'both'
+            writer.thin(path,publish=lambda *_:None)
+        with Package.open(path) as p:
+            for point in (self.pin, change.pins[0]):
+                self.calls.clear()
+                r = read_attempt_range(p,'test',point,2*CHUNK,5,
+                    **(self.opts | dict(max_total_fetches=3,max_total_bytes=9)))
+                self.assertEqual((r.data,r.leaf_visits,r.attempts,r.requested_bytes),(b'abcde',1,3,9))
+                self.assertEqual(self.calls,[('left',3),('right',3),('parity',3)])
+            self.assertEqual(self.selected,[self.b,self.b])
+
     def test_existing_warm_handle_is_untouched(self):
         ordinary = attempt_leaf_reader(**{k:v for k,v in self.opts.items() if not k.startswith('max_total')})
         with Package.open(self.thin,blocks=ordinary) as p:
