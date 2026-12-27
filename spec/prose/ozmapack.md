@@ -745,6 +745,31 @@ inclusive ceiling on this axis. A layout that retains more overall can add
 less payload during edits, so compare every row before pruning. Added block
 counts are diagnostic. Results grant no execution authority.
 
+### Apply a measured aligned file-length ceiling
+
+For `compare_verified_cache_edits`, optionally supply `file_ceiling` using
+`FileCeiling` and `AlignedEvidence` from `ozma_sdk.ozmapack_file_ceiling`.
+Set `alignment` and an inclusive `max_length` in bytes. Supply `evidence` as
+a tuple in layout order, shared across cache contexts. Each entry holds a
+separately authorized, stable, read-only aligned `pack` and a tuple of trusted
+catalog `points` from serial zero **through the current publication**. After
+a repack start a new sequence. The comparison checks the logical history,
+block identities and payloads against each corresponding compact preview.
+
+With this option, `confirm(context, option, preview, request_sizes, evidence)`
+must also confirm the aligned evidence and its live read grants for each cell
+before and after evaluation. Budget the whole layout set with `max_points`,
+`max_catalog_bytes`, `max_blocks`, `max_payload_bytes` and `max_rows` (logical
+catalog rows). Their respective caps are 32,768 points, 4 GiB, 1,048,576 blocks,
+4 GiB and 16,384 rows. Individual file-growth limits still apply. Missing
+evidence or insufficient budgets withhold the comparison.
+
+`row.growth.file_length` includes any unpublished suffix. Rows exceeding the
+ceiling receive the `file_length` exclusion before the nine-axis frontier is
+computed. This keeps equal-cost ties and allows an otherwise dominated layout
+to qualify when its competitor is too large. The measurement describes the
+given file only; it cannot predict allocation or the length of another export.
+
 ### Measure file length across aligned publications
 
 Use `ozma_sdk.ozmapack_file_growth.measure_file_growth` on a stable, verified,

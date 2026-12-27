@@ -6,6 +6,8 @@ from .ozmapack import _require
 from .ozmapack_batch_comparison import Measurement, _AXES, _context, _count, _layouts
 from .ozmapack_cache_context_comparison import Trial, compare_cache_contexts_once
 from .ozmapack_edit_costs import EditCosts, measure_edit_costs
+from .ozmapack_file_growth import FileGrowth
+from . import ozmapack_file_ceiling as _files
 from .ozmapack_preview_identity import PreviewManifest, _snapshot
 from .ozmapack_verified_comparison import (Preview, TrustedOption, TrustedSelection,
                                            VerifiedComparison, VerifiedRow, compare_verified)
@@ -31,6 +33,11 @@ class VerifiedEditRow(VerifiedRow):
 
 
 @dataclass(frozen=True)
+class VerifiedFileRow(VerifiedEditRow):
+    growth: FileGrowth
+
+
+@dataclass(frozen=True)
 class EditBudget:
     steps: int
     requested_bytes: int
@@ -41,7 +48,8 @@ class EditBudget:
     memberships: int
 
 
-def compare_verified_cache_edits(source, *, request_sizes, max_edit_bytes, edit_budget, confirm, **matrix):
+def compare_verified_cache_edits(source, *, request_sizes, max_edit_bytes, edit_budget, confirm,
+                                 file_ceiling=None, **matrix):
     """Compare all verified cache cells with one additional retained edit payload axis.
 
     Supply the same matrix and limits as compare_verified_cache. For every
@@ -50,6 +58,9 @@ def compare_verified_cache_edits(source, *, request_sizes, max_edit_bytes, edit_
     One size per committed generation following the conversion group.
     EditBudget is additional cumulative work, reserved equally per layout.
     max_edit_bytes is an inclusive row ceiling, independent of that budget.
+    With a FileCeiling, confirm takes a fifth argument: the corresponding
+    AlignedEvidence. Attest the exact live file, checkpoint provenance and
+    read grants as well. File length filters rows without adding an axis.
     """
     _count(max_edit_bytes)
     _require(callable(confirm) and type(edit_budget) is EditBudget, 'invalid edit comparison')
@@ -65,10 +76,14 @@ def compare_verified_cache_edits(source, *, request_sizes, max_edit_bytes, edit_
     for size in request_sizes:
         _count(size)
 
-    def attest(c, t, v):
-        return confirm(c, t, v, request_sizes)
+    def attest(c, t, v, *evidence):
+        return confirm(c, t, v, request_sizes, *evidence)
 
-    return _compare(source, edit=(request_sizes, max_edit_bytes, edit_budget, caps), confirm=attest, **matrix)
+    try:
+        return _compare(source, edit=(request_sizes, max_edit_bytes, edit_budget, caps),
+                        files=file_ceiling, confirm=attest, **matrix)
+    except _files._Incomplete as exc:
+        return VerifiedCacheComparison('incomplete', (), (), str(exc))
 
 
 def compare_verified_cache(source, *, contexts, selections, previews, baseline, scope, confirm, ceilings,
@@ -95,7 +110,7 @@ def compare_verified_cache(source, *, contexts, selections, previews, baseline, 
 def _compare(source, *, contexts, selections, previews, baseline, scope, confirm, ceilings,
              max_staging, max_final, max_bytes, max_blocks, max_operations, max_new_bytes,
              max_positions, max_inventory_blocks, max_edges, max_memberships,
-             max_entries, max_locations, max_piece_bytes, edit):
+             max_entries, max_locations, max_piece_bytes, edit, files=None):
     def incomplete(reason):
         return VerifiedCacheComparison('incomplete', (), (), reason)
 
@@ -161,15 +176,20 @@ def _compare(source, *, contexts, selections, previews, baseline, scope, confirm
                      'different preview, manifest, declarations, policy or measurement')
         trials.append(Trial(c,tuple(v.measurement for v in views)))
 
+    if files is not None:
+        _files._limits(files, width)
+
     def snapshot():
         c = contexts[0]
         return (_snapshot(source,c.package_id,c.head), tuple(_snapshot(v.pack,c.package_id,t.manifest.tip)
-                for t,v in zip(first.options,previews[0])))
+                for t,v in zip(first.options,previews[0])),
+                _files._state(files,first.options) if files is not None else None)
 
     def check_grants():
         for c,selection,views in zip(contexts,selections,previews):
-            for t,v in zip(selection.options,views):
-                if confirm(c,t,v) is not True:
+            for i,(t,v) in enumerate(zip(selection.options,views)):
+                ok = confirm(c,t,v) if files is None else confirm(c,t,v,files.evidence[i])
+                if ok is not True:
                     raise PermissionError('unconfirmed preview or grants')
 
     initial = snapshot()
@@ -218,6 +238,9 @@ def _compare(source, *, contexts, selections, previews, baseline, scope, confirm
             _require(measured.retained_bytes == t.measurement.costs.retained, 'edit retention mismatch')
             costs.append(measured)
         _require(snapshot() == initial, 'catalog changed during edit measurement')
+    if files is not None:
+        growth = _files._measure(files,first.options,previews[0],costs)
+        _require(snapshot() == initial, 'catalog changed during file measurement')
     rows = []
     for pos,batch in enumerate(cache.rows):
         ref = protected.rows[pos % width]
@@ -231,7 +254,13 @@ def _compare(source, *, contexts, selections, previews, baseline, scope, confirm
             measured = costs[pos % width]
             if measured.added_bytes > ceiling:
                 over += ('edit',)
-            rows.append(VerifiedEditRow(batch,ref.tip,ref.staging,ref.final,over,measured))
+            if files is None:
+                rows.append(VerifiedEditRow(batch,ref.tip,ref.staging,ref.final,over,measured))
+            else:
+                observation = growth[pos % width]
+                if observation.file_length > files.max_length:
+                    over += ('file_length',)
+                rows.append(VerifiedFileRow(batch,ref.tip,ref.staging,ref.final,over,measured,observation))
     eligible = [(r,r.axes) for r in rows if not r.excluded_by]
     frontier = tuple(r for r,x in eligible if not any(y != x and all(a <= b for a,b in zip(y,x))
                                                      for _,y in eligible))

@@ -597,6 +597,70 @@ Use fresh, uncached reads and live grants. Propagate denial and transport
 errors. An incomplete report withholds totals; never treat it as zero.
 Neither observation authorizes a retry, replacement or deletion.
 
+### Bound an uncached range across repeated pages
+
+Read the last byte of one page and the first byte of its identical neighbour.
+The thin catalog has one distinct leaf, but the reader visits it twice.
+Each visit tries the missing copy before fetching the full fallback page.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_attempt_range import read_attempt_range
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_readback import PieceReadback
+from ozma_sdk.ozmapack_reader import LeafPlan, Unavailable
+
+with TemporaryDirectory() as tmp:
+    thin = Path(tmp) / 'thin'
+    store = {}
+    with Package.create(Path(tmp) / 'source', package_id='demo') as source:
+        page = b'A' + bytes(4094) + b'Z'
+        with source.workspace(expected=source.head) as w:
+            rev = w.put('pair', page * 2, layout='paged')
+        pin = Pin(source.head, 'pair', 'native', rev)
+        source.thin(thin, publish=store.__setitem__)
+
+    key, = store
+    plan = LeafPlan(4096, ('east', 'west'))
+    attempts = (('east', 'e1'), ('west', 'w1'))
+    calls = []
+    def readback(location, size):
+        calls.append((location, size))
+        if location == 'east':
+            raise Unavailable()  # authorized absence
+        return PieceReadback(key, 'west', 'w1', store[key])
+
+    with Package.open(thin) as pack:  # no installed provider or cache
+        def read(fetches, budget):
+            calls.clear()
+            return read_attempt_range(pack, 'demo', pin, 4095, 2,
+                authorize=store.__contains__, select=lambda k: (plan, attempts),
+                authorize_target=lambda k, loc, stage: k == key and (loc, stage) in attempts,
+                readback=readback, max_fetches=2, max_bytes=8192,
+                max_total_fetches=fetches, max_total_bytes=budget)
+
+        exact = read(4, 16384)
+        assert exact.data == b'ZA' and exact.leaf_visits == 2
+        assert (exact.attempts, exact.requested_bytes) == (4, 16384)
+        assert calls == [('east', 4096), ('west', 4096)] * 2
+        failures = []
+        for limits in ((3, 16384), (4, 16383)):
+            partial = None
+            try:
+                partial = read(*limits)
+            except ValueError as error:
+                assert partial is None and len(calls) == 3
+                failures.append(str(error))
+            else:
+                raise AssertionError('expected range budget exhaustion')
+```
+
+The cumulative limits reset per range call. A failed call can perform reads
+but returns no partial result. Authorize the catalog and selection separately,
+keep grants live, and bound any work inside the callbacks.
+
 ### Track file length across publications and repacks
 
 For ordinary aligned writes, keep one trusted checkpoint per publication,

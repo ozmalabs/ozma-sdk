@@ -12,7 +12,8 @@ class OzmaPackGuide(unittest.TestCase):
         guide = path.read_text(encoding='utf-8').split('## OzmaPack\n', 1)[1]
         section = re.split(r'^## ', guide, maxsplit=1, flags=re.M)[0]
         examples = re.findall(r'^```python\n(.*?)^```$', section, re.M | re.S)
-        self.assertGreaterEqual(len(examples), 9)
+        self.assertGreaterEqual(len(examples), 10)
+        ranges = []
         growth = []
         joint = []
         recovery = []
@@ -20,12 +21,20 @@ class OzmaPackGuide(unittest.TestCase):
             with self.subTest(example=i):
                 namespace = {}
                 exec(compile(code, f'{path}:example-{i}', 'exec'), namespace)
+                if 'read_attempt_range' in namespace:
+                    ranges.append((namespace['exact'], namespace['failures']))
                 if 'measure_file_growth' in namespace:
                     growth.append((namespace['published'], namespace['fresh'], namespace['later']))
                 if 'compare_verified_cache' in namespace:
                     joint.append((namespace['result'], namespace['edited'], namespace['tighter']))
                 if 'account_recovery' in namespace:
                     recovery.append((namespace['first'], namespace['later']))
+
+        self.assertEqual(len(ranges), 1)
+        exact, failures = ranges[0]
+        self.assertEqual(failures, ['range attempt limit', 'range byte limit'])
+        self.assertEqual((exact.data, exact.leaf_visits, exact.attempts, exact.requested_bytes),
+                         (b'ZA', 2, 4, 16384))
 
         self.assertEqual(len(growth), 1)
         published, fresh, following = growth[0]
