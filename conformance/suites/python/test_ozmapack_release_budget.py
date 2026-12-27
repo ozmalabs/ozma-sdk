@@ -96,6 +96,39 @@ class ReleaseBudget(unittest.TestCase):
         self.assertEqual(images[0], images[1])
         print('validation', self.full, 'selected', self.boot, 'image', len(images[0][1]), 'pin', images[0][0])
 
+    def test_native_source_selection(self):
+        p = self.p
+        expected = ({A: 'demo'}, self.index)
+        limit = self.full
+        for rep in ('archive', 'z-alt'):
+            data = rep.encode()
+            with p.workspace(expected=p.head) as w:
+                w.put('build:source', data, rep=rep)
+            limit += len(data)
+            self.refuse(limit - 1, 'release logical')
+            self.assertEqual(build.verified_binaries(p, None, HOST, max_logical_bytes=limit), expected)
+        point = p.head
+        resources = list(p.resources(at=point))
+        with patch.object(p, 'resources', return_value=resources[::-1]):
+            self.assertEqual(build.verified_binaries(p, point, HOST), expected)
+        keys = [A, 'build:source', 'release.json']
+        pin = build.export(p, self.out, keys, at=point, max_logical_bytes=self.boot)
+        self.out.unlink()
+        alternate = {**self.raw, 'build:source': b'z-alt'}
+        index = release('application', 'demo', '1', 'multi',
+                        {k: BytesIO(v) for k, v in alternate.items()})
+        with p.workspace(expected=p.head) as w:
+            w.put('release.json', index)
+        with self.assertRaisesRegex(ValueError, 'release mismatch'):
+            build.verified_binaries(p, None, HOST)
+        with p.workspace(expected=p.head) as w:
+            w.retire('build:source')
+        with self.assertRaisesRegex(ValueError, 'no compatible binaries'):
+            build.verified_binaries(p, None, HOST)
+        self.assertEqual(build.verified_binaries(p, point, HOST), expected)
+        self.assertEqual(build.export(p, self.out, keys, at=point), pin)
+        self.assertEqual(build.verified_binaries(p, self.point, HOST), expected)
+
     def test_sparse_foreign(self):
         p = self.p
         with p.workspace(expected=p.head) as w:

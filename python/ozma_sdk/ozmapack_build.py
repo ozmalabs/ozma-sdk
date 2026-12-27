@@ -216,7 +216,7 @@ def verified_binaries(pack, point, target, *, max_logical_bytes=None):
                         "incompatible ELF",
                     )
                     binaries[key] = name
-            elif key != "build:source":
+            elif key != "build:source" or r.representation_id != "native":
                 continue
             resources[key] = stack.enter_context(r.open())
         _require(binaries and "build:source" in resources, "no compatible binaries")

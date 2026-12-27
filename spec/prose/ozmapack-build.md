@@ -26,7 +26,10 @@ does not attest a compiler, reproducibility or publisher identity.
 At a stable generation, `verified_binaries` and `executable` accept
 `max_logical_bytes` to limit the sum of all live `bin:` and `build:source`
 bindings plus native `release.json`. Shared content counts once per binding.
-Release validation streams binaries for every target.
+Release validation streams binaries for every target. It requires the native
+`build:source` representation and checks it against the release index because
+that is the representation exported at boot. Alternate source representations
+still count toward `max_logical_bytes` but cannot replace the native source.
 
 `executable` also accepts `max_boot_logical_bytes` for the appended
 [OZBOOT01](ozmaos-pack.md#ozboot01-projection) payload: all matching host
