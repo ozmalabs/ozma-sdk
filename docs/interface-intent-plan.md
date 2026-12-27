@@ -106,7 +106,8 @@ can decide which navigation IDs remain valid.
 
 ### Explicit read-only models
 
-`widget_models.render_model(model, 'gtk' or 'qt', dispatch=None)` renders
+`widget_models.render_model(model, toolkit, dispatch=None, *, gtk_tree_ids=False)`
+renders with `toolkit='gtk'` or `toolkit='qt'`. It supports
 bounded, versioned `table` (columns/rows), `tree` (nested nodes), `menu`
 (enabled items) and `document` (paragraphs of literal text runs with bold and
 italic flags) models. Supply a nonnegative integer `revision`. Menu callbacks
@@ -114,6 +115,13 @@ receive `(revision, item_id)` for the owner to authorize. These models require
 explicitly provided data; toolkit observation does not scrape document text,
 table cells or tree members. Arbitrary rich formatting and native C/C++
 data-model translation remain open.
+
+GTK4 read-only trees retain one backing column by default, so `(label,) = row`
+continues to work. Only pass `gtk_tree_ids=True` when all consumers of that
+tree accept `(label, node_id)` rows. Column 0 is still the only displayed
+column. The option requires a boolean; enabling it for other models or Qt
+raises `ValueError`. PyQt5 trees retain IDs in column zero's `Qt.UserRole`.
+IDs are mutable model-local metadata, not authorization or table row keys.
 
 ### Editing and multi-document recovery
 

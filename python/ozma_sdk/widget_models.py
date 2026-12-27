@@ -149,17 +149,23 @@ def validate_model(model):
     raise ValueError("unsupported model type")
 
 
-def render_model(model, toolkit, dispatch=None):
+def render_model(model, toolkit, dispatch=None, *, gtk_tree_ids=False):
     """Render validated data using GTK4 (``gtk``) or PyQt5 (``qt``).
 
     Menu dispatch receives ``(model_revision, item_id)``; only item IDs are
     dispatched, never callback names supplied by model data.
     Read-only Qt tree items carry the model-local node ID in column zero's
-    Qt.UserRole. This mutable metadata does not authorize an operation.
+    Qt.UserRole. GTK trees keep one label column by default. Pass
+    gtk_tree_ids=True only for GTK trees to add the node ID as an undisplayed
+    second TreeStore column. Mutable metadata does not authorize an operation.
     """
     m = validate_model(model)
     if toolkit not in ("gtk", "qt"):
         raise ValueError("toolkit must be gtk or qt")
+    if type(gtk_tree_ids) is not bool or (
+        gtk_tree_ids and (toolkit != "gtk" or m["type"] != "tree")
+    ):
+        raise ValueError("gtk_tree_ids requires a boolean and is enabled only for GTK trees")
     if m["type"] == "menu" and dispatch is not None and not callable(dispatch):
         raise ValueError("dispatch must be callable")
     if toolkit == "gtk":
@@ -180,11 +186,12 @@ def render_model(model, toolkit, dispatch=None):
         if m["type"] == "tree":
 
             def build(items):
-                store = Gtk.TreeStore(str)
+                store = Gtk.TreeStore(str, str) if gtk_tree_ids else Gtk.TreeStore(str)
 
                 def add(nodes, parent=None):
                     for n in nodes:
-                        it = store.append(parent, [n["label"]])
+                        values = [n["label"], n["id"]] if gtk_tree_ids else [n["label"]]
+                        it = store.append(parent, values)
                         add(n["children"], it)
 
                 add(items)
