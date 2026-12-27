@@ -190,6 +190,29 @@ class SmallDivergence(Divergence):
                 if field not in ('max_reads', 'max_bytes'):
                     self.assertFalse(self.calls)
 
+    def test_rotated_historical_replicas_still_unconfirmed(self):
+        from ozma_sdk.ozmapack_reader import LeafPlan
+
+        older, current = self.opts['baseline_pins']
+        historical = (_leaf(b'abc'), LeafPlan(3, ('r', 'fresh')))
+        zero = self.opts['union_entries'][1]
+        before = [('r', 'id-r'), ('fresh', 'id-fresh')]
+        self.stored = {'r': 'stale', 'z': 'id-z'}  # correct bytes at r; second replica absent
+        for rotated in (False, True):
+            with self.subTest(rotated=rotated):
+                self.wanted = dict([('r', 'new-r'), ('fresh', 'new-fresh')] if rotated else before)
+                self.wanted['z'] = 'id-z'
+                result = self.check(baseline_pins=[older], current_pins=[current],
+                                    baseline_entries=[historical], union_entries=[historical, zero],
+                                    baseline_attempts=before, union_attempts=list(self.wanted.items()))
+                predicted, unexpected = result.predicted_unconfirmed, result.unexpected_unconfirmed
+                self.assertEqual((len(predicted), len(unexpected)), (2, 0) if rotated else (0, 2))
+                self.assertEqual({(t.piece.digest, t.location, t.outcome) for t in predicted + unexpected},
+                                 {(historical[0], 'r', 'wrong_identity'),
+                                  (historical[0], 'fresh', 'target_unavailable')})
+                self.assertEqual([t.location for t in result.predicted_matched], ['z'])
+                self.assertEqual(result.authority, 'none')
+
     def test_single_declaration_zero_staging(self):
         pin = self.opts['baseline_pins'][1:]
         entries = self.opts['baseline_entries'][1:]
