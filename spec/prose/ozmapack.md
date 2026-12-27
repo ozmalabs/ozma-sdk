@@ -259,6 +259,10 @@ Stale identities and authorized misses (`Unavailable`) consume budget and
 allow another replica or same-group XOR reconstruction. Denial and transport
 errors abort the read. A range can require several leaf invocations. Cache
 hits bypass this provider, so use an uncached handle for fresh attempt checks.
+A digest cached through a historical pin can serve a current binding even
+after the expected attempt changes. Reflect access revocation in the live
+cache grant too: changing only the provider grant cannot deny a warm hit.
+Explicit eviction affects only the handle on which it is requested.
 Successful reads do not verify unused targets; scrub those separately.
 
 ### Account for outstanding protection after interruption

@@ -151,6 +151,31 @@ class Attempts(unittest.TestCase):
         with self.assertRaises(TypeError):
             self.reader(readback=lambda *_:self.raw)(self.key)
 
+    def test_shared_cache_hit_does_not_validate_new_attempt(self):
+        with TemporaryDirectory() as tmp:
+            src,thin = Path(tmp)/'source',Path(tmp)/'thin'
+            with Package.create(src,package_id='test') as p:
+                with p.workspace(expected=p.head) as w:
+                    w.put('x',self.raw)
+                old = p.head
+                with p.workspace(expected=p.head) as w:
+                    w.put('alias',self.raw)
+                p.thin(thin,publish=lambda *_:None)
+            self.plan = LeafPlan(5, ('r',))
+            self.stages = {'r':'try-r'}
+            grants = []
+            with Package.open(thin,blocks=self.reader()) as p:
+                p.enable_block_cache(max_bytes=5,authorize=lambda k:grants.append(k) is None,
+                                     admit=lambda k,n:True)
+                self.assertEqual(p.resolve('x',at=old).read(0,1),b'a')
+                self.stages['r'] = 'new'
+                self.assertEqual(p.resolve('alias').read(1,1),b'b')
+                self.assertEqual((grants,self.calls),([self.key]*2,[('r',5)]))
+                self.assertTrue(p.evict_block(self.key))
+                with self.assertRaises(Unavailable):
+                    p.resolve('alias').read(1,1)
+                self.assertEqual(len(self.calls),2)
+
     def test_fresh_thin_range(self):
         with TemporaryDirectory() as tmp:
             src,thin = Path(tmp)/'source',Path(tmp)/'thin'
