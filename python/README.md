@@ -85,18 +85,21 @@ with TemporaryDirectory() as tmp:
         # Start a separate attempt with a fresh allowance.
         shapes = inspect_pair(pack, pins, 8, 8)
         assert shapes[0].root == shapes[1].root
+        # Each punch rereads the two-slot root once during rebuilding.
         with pack.workspace(expected=head) as w:
             for pin, shape in zip(pins, shapes, strict=True):
                 w.paged_punch(pin.resource, 0, 1, expected=pin.revision,
-                              max_nodes=shape.nodes, max_edges=shape.edges)
+                              max_nodes=shape.nodes, max_edges=shape.edges,
+                              max_rebuild_edges=2)
         for pin in pins:
             assert pack.resolve(pin.resource).read(0, 2) == b'\0x'
             assert pack.resolve(pin.resource, at=head).read(0, 2) == b'xx'
 ```
 
 Strict preflight checks the remaining slot allowance before decoding each
-branch. The budget here covers the two shape checks per binding. Raw reads,
-byte scanning and any branch decoding during rebuilding are separate costs.
+branch. The successful attempt allows eight slots for inspection and four
+more for rebuilding. Repeated branch reads count each time during rebuilding.
+Raw reads, byte scanning and newly stored blocks require separate budgets.
 Let a failed edit escape the workspace to roll back the batch.
 
 ### Estimate a conversion before writing

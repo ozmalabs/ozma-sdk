@@ -24,16 +24,22 @@ class MixedSparseTransaction(unittest.TestCase):
                         shape = check_layout(p, p.id, Pin(head, k, 'native', rev[k]))
                         caps[k] = dict(max_nodes=shape.nodes, max_edges=shape.edges)
 
+                # Shrinking crosses a two-slot root, then decodes the first
+                # 64 KiB region's sixteen pages. The discarded tail is skipped.
+                caps['paged']['max_rebuild_edges'] = 2 + 16
+
                 def edit(w, last):
                     w.stream_sparse_write('stream', 65539, b'y', expected=rev['stream'], **caps['stream'])
                     w.grouped_punch('grouped', 16383, 2, expected=rev['grouped'], **caps['grouped'])
                     w.paged_truncate('paged', 4096, expected=rev['paged'], **last)
 
-                for field in ('max_nodes', 'max_edges'):
+                for field, reason in [('max_nodes', 'layout node limit'),
+                                      ('max_edges', 'layout edge limit'),
+                                      ('max_rebuild_edges', 'rebuild edge limit')]:
                     short = caps['paged'].copy()
                     short[field] -= 1
                     with Package.open(path, writable=True) as p:
-                        with self.assertRaisesRegex(ValueError, 'layout (node|edge) limit'):
+                        with self.assertRaisesRegex(ValueError, reason):
                             with p.workspace(expected=head) as w:
                                 edit(w, short)
                     with Package.open(path) as p:
