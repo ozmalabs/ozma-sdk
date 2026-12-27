@@ -880,15 +880,26 @@ class Package:
             os.chmod(encoded, 0o600)
             os.link(encoded, path)
 
-    def snapshot(self, path, *, alignment=None, reflink=False):
+    def snapshot(self, path, *, alignment=None, reflink=False, max_file_bytes=None):
+        """Optionally cap the staged and published aligned snapshot's file length.
+
+        Includes header slots, alignment gaps, blocks and the catalog. Excludes
+        separate SQLite scratch files and filesystem allocation. A limit requires
+        a non-reflink aligned destination; an aligned source inherits its alignment.
+        """
         _require(not self.db.in_transaction, 'active transaction')
+        if max_file_bytes is not None:
+            _require(type(max_file_bytes) is int and 0 <= max_file_bytes < 2**63, 'invalid file byte limit')
+            _require(not reflink, 'file limit does not support reflink')
+            _require(alignment is not None or self.volume, 'file limit requires aligned snapshot')
         if reflink:
             _require(self.volume and alignment is None, 'physical snapshots require unchanged volume layout')
             return self.volume.reflink(path)
         if alignment is not None or self.volume:
             from .ozmapack_disk import export
 
-            return export(self, path, self.volume.alignment if alignment is None else alignment)
+            return export(self, path, self.volume.alignment if alignment is None else alignment,
+                          max_file_bytes=max_file_bytes)
         path = Path(path)
         with path.open('xb'):
             pass

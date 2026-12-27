@@ -224,6 +224,20 @@ estimated `max_new_bytes`. A conversion that reuses existing blocks can still
 require space for a new catalog. An entirely unchanged batch validates the
 limit and storage type but opens no workspace and makes no file-length check.
 
+### Cap an aligned snapshot
+
+Use `pack.snapshot(destination, alignment=4096, max_file_bytes=limit)` to
+bound the new aligned file from header reservation through catalog publication.
+An aligned source can omit `alignment` to keep its current alignment. A compact
+source needs an explicit alignment. The same integer range applies as for a
+workspace. Compact output and `reflink=True` reject a supplied limit.
+
+The cap applies to the staged volume and the published file. It excludes the
+source file, separate SQLite scratch files and physical allocation. A repack
+keeps committed history but omits superseded catalogs and unpublished suffixes,
+so source length alone cannot tell you whether the snapshot will fit. A limit
+refusal leaves the destination absent or preserves its previous contents.
+
 ### Append with a fresh layout check
 
 For a single edit on an idle writable local handle, use the independently

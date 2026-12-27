@@ -51,8 +51,8 @@ def _copy(src, out, n):
 
 
 class Volume:
-    def __init__(self, path, writable, *, initialize=None):
-        self._max_file_bytes = None
+    def __init__(self, path, writable, *, initialize=None, max_file_bytes=None):
+        self._max_file_bytes = max_file_bytes
         self.tmp = tempfile.TemporaryDirectory()
         self.catalog = Path(self.tmp.name) / 'catalog.db'
         from .ozmafs import PinnedFile
@@ -70,6 +70,7 @@ class Volume:
                 self.alignment = initialize
                 self.serial = -1
                 self.end = 2 * SLOT
+                self._check_end(self.end)
                 self.file.truncate(self.end)
             else:
                 self.serial, self.alignment, self.start, n, self.end, self.head, digest = self.latest()
@@ -235,13 +236,13 @@ class Volume:
         self.tmp.cleanup()
 
 
-def export(pack, path, alignment):
+def export(pack, path, alignment, *, max_file_bytes=None):
     """Repack all committed generations, retaining the logical head and deduplication."""
     path = Path(path)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         staged = Path(tmp) / 'volume'
         staged.touch(mode=0o600)
-        with closing(Volume(staged, True, initialize=alignment)) as volume:
+        with closing(Volume(staged, True, initialize=alignment, max_file_bytes=max_file_bytes)) as volume:
             volume.cursor = volume.end
             pack.db.execute('BEGIN')
             try:
