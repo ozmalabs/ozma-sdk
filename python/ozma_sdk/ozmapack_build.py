@@ -156,7 +156,36 @@ int main(int argc,char **argv) {
 """
 
 
-def verified_binaries(pack, point, target):
+def _preflight(pack, point, target, max_logical_bytes, max_boot_logical_bytes=None):
+    for name, limit in (("max_logical_bytes", max_logical_bytes),
+                        ("max_boot_logical_bytes", max_boot_logical_bytes)):
+        if limit is not None and (type(limit) is not int or limit < 0):
+            raise ValueError(f"{name} must be a nonnegative integer")
+    point = pack.head if point is None else point
+    for r in pack.resources(at=point):
+        key = r.resource_id
+        binary = key.startswith("bin:")
+        if not (binary or key == "build:source" or
+                (key == "release.json" and r.representation_id == "native")):
+            continue
+        if max_logical_bytes is not None:
+            max_logical_bytes -= r.size
+            _require(max_logical_bytes >= 0, "release logical byte budget exceeded")
+        if (max_boot_logical_bytes is not None and r.representation_id == "native"
+                and (not binary or r.metadata.get("target") == target)):
+            max_boot_logical_bytes -= r.size
+            _require(max_boot_logical_bytes >= 0, "boot logical byte budget exceeded")
+    return point
+
+
+def verified_binaries(pack, point, target, *, max_logical_bytes=None):
+    """Optionally cap live bin: and build:source bindings plus native release.json.
+
+    Count logical lengths once per binding across all targets at a stable point.
+    This does not bound physical I/O, metadata, or repeated reads.
+    """
+    if max_logical_bytes is not None:
+        point = _preflight(pack, point, target, max_logical_bytes)
     binaries = {}
     resources = {}
     with ExitStack() as stack:
@@ -210,7 +239,17 @@ def verified_binaries(pack, point, target):
     return binaries, index
 
 
-def executable(pack, point, path):
+def executable(pack, point, path, *, max_logical_bytes=None, max_boot_logical_bytes=None):
+    """Optionally preflight validation and selected boot payloads before verify.
+
+    max_logical_bytes follows verified_binaries. max_boot_logical_bytes counts
+    only host binaries, native build:source and release.json, excluding padding.
+    Both limits are inclusive and default to None. Keep the package stable;
+    neither limit bounds whole-package verification or launcher size.
+    """
+    if max_logical_bytes is not None or max_boot_logical_bytes is not None:
+        point = _preflight(pack, point, platform.machine() + "-linux",
+                           max_logical_bytes, max_boot_logical_bytes)
     pack.verify()
     _require(platform.system() == "Linux", "requires Linux")
     target = platform.machine() + "-linux"
@@ -221,7 +260,7 @@ def executable(pack, point, path):
         image = root / "boot"
         stub = root / "launcher"
         keys = sorted([*binaries, "release.json", "build:source"])
-        export(pack, image, keys, at=point)
+        export(pack, image, keys, at=point, max_logical_bytes=max_boot_logical_bytes)
         items = []
         with image.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").digest()

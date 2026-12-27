@@ -23,11 +23,19 @@ untrusted builds in an isolated external builder. A binary pack contains
 digest), and an OzmaOS release index committing to these bytes. The digest
 does not attest a compiler, reproducibility or publisher identity.
 
-Before calling `executable`, budget the logical sizes of all `bin:` resources,
-`build:source` and `release.json` at the chosen generation. Release validation
-streams binaries for every target. The appended [OZBOOT01](ozmaos-pack.md#ozboot01-projection)
-image contains all matching host binaries plus `build:source` and `release.json`.
-Choosing one program at launch does not reduce export work.
+At a stable generation, `verified_binaries` and `executable` accept
+`max_logical_bytes` to limit the sum of all live `bin:` and `build:source`
+bindings plus native `release.json`. Shared content counts once per binding.
+Release validation streams binaries for every target.
+
+`executable` also accepts `max_boot_logical_bytes` for the appended
+[OZBOOT01](ozmaos-pack.md#ozboot01-projection) payload: all matching host
+binaries plus native `build:source` and `release.json`. Set both limits to
+bound both selections. Choosing one program at launch does not reduce export
+work. Each limit is an inclusive nonnegative integer or `None` (unlimited,
+the default). The checks precede package verification and binary reads.
+Budget metadata, whole-package verification, repeated reads, alignment and
+launcher space separately.
 
 `executable` compiles a Linux launcher for host-matching ELF programs
 (for example, `x86_64-linux` or `aarch64-linux`). Distribute one launcher
