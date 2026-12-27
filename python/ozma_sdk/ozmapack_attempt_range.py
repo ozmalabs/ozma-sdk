@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from .ozmapack import CHUNK, Resource, _require
-from .ozmapack_attempt_reader import attempt_leaf_reader
+from .ozmapack_attempt_reader import _AttemptBudget, attempt_leaf_reader
 from .ozmapack_dependencies import Pin
 from .ozmapack_layout import _digest
 from .ozmapack_reader import Unavailable
@@ -66,8 +66,10 @@ def read_attempt_range(pack, expected_package, pin, offset, length, *, authorize
 
     def charged(location, size):
         nonlocal attempts, requested
-        _require(attempts < max_total_fetches, 'range attempt limit')
-        _require(requested + size <= max_total_bytes, 'range byte limit')
+        if attempts >= max_total_fetches:
+            raise _AttemptBudget('range attempt limit')
+        if requested + size > max_total_bytes:
+            raise _AttemptBudget('range byte limit')
         attempts += 1
         requested += size
         return readback(location, size)

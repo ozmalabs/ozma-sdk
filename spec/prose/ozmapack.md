@@ -282,6 +282,31 @@ before the next provider request. The reader rechecks grants before returning
 partial result. Bound callback-internal work and retries separately. A new
 range call starts a new budget.
 
+### Measure an ordered trace of uncached ranges
+
+`ozma_sdk.ozmapack_range_trace.measure_range_trace` takes a bare thin package,
+expected package ID and 1–128 `(Pin, offset, length)` demands. Supply the
+catalog tip as `expected_head`. Historical pins are allowed. Each range must
+be positive, fully in bounds and at most 8 MiB; the trace may request up to
+128 MiB of logical content. All demands are validated before provider reads.
+The four callbacks from `read_attempt_range` take the demand's pin as an
+additional first argument. Keep grants stable through the final recheck.
+
+Set `max_fetches` and `max_bytes` per leaf, `max_range_fetches` and
+`max_range_bytes` per range, and `max_trace_fetches` and `max_trace_bytes`
+for all provider attempts together. Both range and trace budgets allow up
+to 65,536 calls and 128 MiB each. The trace stops at the first refusal:
+
+* `complete`: every range verified.
+* `failed`: an observed range exhausted its own limits or available pieces.
+* `incomplete`: the trace allowance prevented a further provider request.
+
+`samples` includes the stopped demand and its actual costs. `unobserved`
+counts later demands. `unavailable` counts only explicit provider absence,
+while `requested_bytes` includes missing, stale and corrupt responses.
+Denial, catalog drift and transport errors propagate. No result contains
+payload bytes, ranks alternatives or authorizes retries.
+
 ### Account for outstanding protection after interruption
 
 Call `ozma_sdk.ozmapack_recovery_accounting.account_recovery` with a stable

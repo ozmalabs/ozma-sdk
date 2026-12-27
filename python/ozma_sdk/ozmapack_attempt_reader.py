@@ -6,6 +6,9 @@ from .ozmapack_layout import _digest
 from .ozmapack_readback import PieceReadback
 from .ozmapack_reader import Unavailable, _label, _validate, leaf_reader
 
+class _AttemptBudget(ValueError):
+    """An SDK leaf or range ceiling stopped the next piece request."""
+
 
 def attempt_leaf_reader(*, authorize, select, authorize_target, readback, max_fetches, max_bytes):
     """Return a leaf callback with fresh, exact per-location attempt checks.
@@ -76,7 +79,7 @@ def attempt_leaf_reader(*, authorize, select, authorize_target, readback, max_fe
         def fetch(loc, size):
             nonlocal remaining
             if size > remaining:
-                raise ValueError('attempt byte budget exhausted')
+                raise _AttemptBudget('attempt byte budget exhausted')
             remaining -= size
             check(loc)
             try:
