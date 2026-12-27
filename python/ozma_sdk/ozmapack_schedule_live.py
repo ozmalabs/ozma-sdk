@@ -111,9 +111,9 @@ def _ranges(pack, plan, *, selected=None):
     return tuple(result)
 
 
-def _validate_trial(plan):
+def _validate_trial(plan, *, demand_limit=128):
     _require(type(plan) is RangeTrial and type(plan.demands) is tuple
-             and 1 <= len(plan.demands) <= 128, 'invalid range trial')
+             and 1 <= len(plan.demands) <= demand_limit, 'invalid range trial')
     _id(plan.package)
     for key in (plan.head, plan.catalog, plan.trial):
         _digest(key)
@@ -136,7 +136,12 @@ def measure_schedule_passes(path, plan, *, confirm, authorize, fetch, admit):
     fingerprint and both confirmations. Unknown, absent, None or conflicting
     claims bypass retention. Each partition evicts independently on one handle.
     """
-    quotas = _validate_trial(plan)
+    return _measure_schedule_passes(path, plan, confirm=confirm, authorize=authorize, fetch=fetch,
+                                    admit=admit, demand_limit=128)
+
+
+def _measure_schedule_passes(path, plan, *, confirm, authorize, fetch, admit, demand_limit):
+    quotas = _validate_trial(plan, demand_limit=demand_limit)
     _require(all(callable(f) for f in (confirm, authorize, fetch, admit)), 'missing range callback')
     path = Path(path).resolve(strict=True)
 

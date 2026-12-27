@@ -53,13 +53,18 @@ def dependencies_large(pack, expected_package, pins, *, max_blocks, max_edges, m
     return _large_inventory(pack, expected_package, pins, max_blocks, max_edges, max_memberships)
 
 
-def _large_inventory(pack, expected_package, pins, max_blocks, max_edges, max_memberships, read_block=None):
+def _owner_limit(value):
+    _require(type(value) is int and 1 <= value <= 1152, 'invalid owner limit')
+    return value
+
+
+def _large_inventory(pack, expected_package, pins, max_blocks, max_edges, max_memberships, read_block=None, *, owner_limit=128):
     _require(type(expected_package) is str and pack.id == expected_package, 'wrong package')
-    return _dependencies(pack, pins, max_blocks, max_edges, max_memberships, (32768, 262144, 262144), read_block)
+    return _dependencies(pack, pins, max_blocks, max_edges, max_memberships, (32768, 262144, 262144), read_block, owner_limit=owner_limit)
 
 
-def _dependencies(pack, pins, max_blocks, max_edges, max_memberships, caps, read_block=None):
-    _require(type(pins) in (list, tuple) and 1 <= len(pins) <= 128, 'invalid pin count')
+def _dependencies(pack, pins, max_blocks, max_edges, max_memberships, caps, read_block=None, *, owner_limit=128):
+    _require(type(pins) in (list, tuple) and 1 <= len(pins) <= _owner_limit(owner_limit), 'invalid pin count')
     pins = tuple(pins)
     for limit, cap in zip((max_blocks, max_edges, max_memberships), caps):
         _require(type(limit) is int and 0 <= limit <= cap, 'invalid dependency limit')

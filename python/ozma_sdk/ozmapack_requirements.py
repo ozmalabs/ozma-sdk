@@ -82,11 +82,11 @@ def _selection(pack, expected_package, requests, scopes):
     return requests, dependencies(pack, [r.pin for r in requests])
 
 
-def _validated_requests(pack, expected_package, requests, scopes):
+def _validated_requests(pack, expected_package, requests, scopes, *, owner_limit=128):
     if type(expected_package) is not str or pack.id != expected_package:
         raise ValueError('wrong package')
     _names(scopes)
-    if type(requests) not in (list, tuple) or not 1 <= len(requests) <= 128:
+    if type(requests) not in (list, tuple) or not 1 <= len(requests) <= owner_limit:
         raise ValueError('invalid request count')
     requests = tuple(requests)
     sources = set()

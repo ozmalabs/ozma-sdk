@@ -4,8 +4,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .ozmapack import CHUNK, Package, _id, _require
+from .ozmapack_dependencies import _owner_limit
 from .ozmapack_cache_projection import _project, project_cache_claims_large
 from .ozmapack_schedule_live import _ranges, _snapshot, _validate_trial, measure_schedule_passes
+from .ozmapack_schedule_live import _measure_schedule_passes
 
 @dataclass(frozen=True)
 class ProjectionCost:
@@ -36,7 +38,8 @@ class BudgetedPasses:
 
 
 class _ProjectionBudget:
-    def __init__(self, limit):
+    def __init__(self, limit, *, owner_limit=128):
+        self.owner_limit = owner_limit
         _require(type(limit) is int and 0 <= limit <= 2 * 32768 * CHUNK, 'invalid projection byte limit')
         self.remaining = limit
         self.costs = []
@@ -66,7 +69,8 @@ class _ProjectionBudget:
                 db.rollback()
 
         limits = (max_blocks, max_edges, max_memberships, max_claims)
-        view = _project(pack, package, declarations, scopes, scope, partitions, limits, read)
+        view = _project(pack, package, declarations, scopes, scope, partitions, limits, read,
+                        owner_limit=self.owner_limit)
         self.costs.append(ProjectionCost(*counts))
         return view
 
@@ -95,9 +99,10 @@ def validate_cache_history(pack, path, plan, declarations, *, scopes, scope, con
 
 
 def _validate_history(pack, path, plan, declarations, scopes, scope, confirm_owners,
-                      max_blocks, max_edges, max_memberships, max_claims, project):
-    quotas = _validate_trial(plan)
-    _require(quotas is not None and type(declarations) is tuple and 1 <= len(declarations) <= 128
+                      max_blocks, max_edges, max_memberships, max_claims, project, *,
+                      owner_limit=128, demand_limit=128):
+    quotas = _validate_trial(plan, demand_limit=demand_limit)
+    _require(quotas is not None and type(declarations) is tuple and 1 <= len(declarations) <= owner_limit
              and type(scopes) is tuple and callable(confirm_owners), 'expected partitioned selection')
     path = Path(path).resolve(strict=True)
 
@@ -164,11 +169,34 @@ def measure_budgeted_guarded_passes(pack, path, plan, declarations, *, scopes, s
     return BudgetedPasses(passes, start, release)
 
 
+def measure_budgeted_guarded_passes_many(pack, path, plan, declarations, *, scopes, scope, epoch,
+                                         confirm_epoch, confirm_owners, authorize, fetch, admit,
+                                         max_owners, max_demands, max_blocks, max_edges,
+                                         max_memberships, max_claims, max_projection_bytes):
+    """Budgeted guarded passes with separate explicit owner and demand ceilings (1..1152).
+
+    Same complete-selection, grant, release and stable input contracts as
+    measure_budgeted_guarded_passes. All traversal and byte bounds still apply.
+    """
+    _owner_limit(max_owners)
+    _require(type(max_demands) is int and 1 <= max_demands <= 1152, 'invalid demand limit')
+    _require(type(declarations) is tuple and 1 <= len(declarations) <= max_owners,
+             'expected partitioned selection')
+    budget = _ProjectionBudget(max_projection_bytes, owner_limit=max_owners)
+    passes = _guarded(pack, path, plan, declarations, scopes, scope, epoch, confirm_epoch,
+                      confirm_owners, authorize, fetch, admit, max_blocks, max_edges,
+                      max_memberships, max_claims, budget.project,
+                      owner_limit=max_owners, demand_limit=max_demands)
+    start, release = budget.costs
+    return BudgetedPasses(passes, start, release)
+
+
 def _guarded(pack, path, plan, declarations, scopes, scope, epoch, confirm_epoch, confirm_owners,
-             authorize, fetch, admit, max_blocks, max_edges, max_memberships, max_claims, project):
+             authorize, fetch, admit, max_blocks, max_edges, max_memberships, max_claims, project,
+             *, owner_limit=128, demand_limit=128):
     _id(epoch)
     _require(callable(confirm_epoch) and callable(confirm_owners), 'missing history confirmation')
-    _require(_validate_trial(plan) is not None, 'expected partitioned trial')
+    _require(_validate_trial(plan, demand_limit=demand_limit) is not None, 'expected partitioned trial')
     initial = _state(pack, plan)
     started = False
 
@@ -182,11 +210,15 @@ def _guarded(pack, path, plan, declarations, scopes, scope, epoch, confirm_epoch
             approve('start')
         _require(_state(pack, plan) == initial, 'source changed across trial')
         _validate_history(pack, file, trial, declarations, scopes, scope, confirm_owners,
-                          max_blocks, max_edges, max_memberships, max_claims, project)
+                          max_blocks, max_edges, max_memberships, max_claims, project,
+                          owner_limit=owner_limit, demand_limit=demand_limit)
         if started:
             approve('release')
         started = True
         _require(_state(pack, plan) == initial, 'source changed across trial')
         return True
 
-    return measure_schedule_passes(path, plan, confirm=confirm, authorize=authorize, fetch=fetch, admit=admit)
+    if demand_limit == 128:
+        return measure_schedule_passes(path, plan, confirm=confirm, authorize=authorize, fetch=fetch, admit=admit)
+    return _measure_schedule_passes(path, plan, confirm=confirm, authorize=authorize, fetch=fetch,
+                                    admit=admit, demand_limit=demand_limit)

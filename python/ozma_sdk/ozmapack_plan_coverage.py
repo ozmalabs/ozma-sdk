@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from .ozmapack_dependencies import Dependency, dependencies, dependencies_large
+from .ozmapack_dependencies import _large_inventory, _owner_limit, Dependency, dependencies, dependencies_large
 from .ozmapack_plan_set import _validate_plan_set, validate_plan_set
 from .ozmapack_reader import _label
 
@@ -71,6 +71,22 @@ def exact_plan_coverage_large(pack, expected_package, pins, entries, *, scope, m
     return result
 
 
+def exact_plan_coverage_many(pack, expected_package, pins, entries, *, scope, max_owners,
+                             max_entries, max_locations, max_piece_bytes,
+                             max_blocks, max_edges, max_memberships):
+    """Like exact_plan_coverage_large with an explicit 1..1152 pin ceiling."""
+    _owner_limit(max_owners)
+    if type(expected_package) is not str or pack.id != expected_package:
+        raise ValueError('wrong package')
+    checked = _validate_plan_set(entries, scope, max_entries, max_locations, max_piece_bytes, large=True)
+    result = _inventory_coverage(pack, expected_package, pins, scope, checked.plans,
+                                 checked.references, max_blocks, max_edges, max_memberships, True,
+                                 owner_limit=max_owners)
+    if not result.exact:
+        raise ValueError('exact plan coverage required')
+    return result
+
+
 def _coverage(pack, expected_package, pins, entries, scope, max_blocks, max_edges, max_memberships, large):
     if type(expected_package) is not str or pack.id != expected_package:
         raise ValueError('wrong package')
@@ -88,10 +104,12 @@ def _coverage(pack, expected_package, pins, entries, scope, max_blocks, max_edge
 
 
 def _inventory_coverage(pack, expected_package, pins, scope, plans, indexes,
-                        max_blocks, max_edges, max_memberships, large):
+                        max_blocks, max_edges, max_memberships, large, *, owner_limit=128):
     """Internal join of already validated declarations with one local inventory."""
     limits = dict(max_blocks=max_blocks, max_edges=max_edges, max_memberships=max_memberships)
-    if large:
+    if owner_limit != 128:
+        inventory = _large_inventory(pack, expected_package, pins, owner_limit=owner_limit, **limits)
+    elif large:
         inventory = dependencies_large(pack, expected_package, pins, **limits)
     else:
         inventory = dependencies(pack, pins, **limits)

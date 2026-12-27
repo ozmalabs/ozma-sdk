@@ -432,6 +432,17 @@ The allowance excludes SQLite metadata, physical I/O, thin catalog checks
 and provider traffic. Exhaustion during the second check can follow provider
 reads. It withholds all results and skips release approval.
 
+For a larger history, `project_cache_claims_many`, `exact_plan_coverage_many`
+and `measure_budgeted_guarded_passes_many` accept an explicit `max_owners`
+from 1 through 1,152. The last also requires a separate `max_demands` in
+the same range. For example, nine generations of 128 tiles can require
+1,152 owner declarations even for one requested range. Include every
+independently approved owner in one selection: an unread historical owner
+can still prohibit retaining a shared leaf. Splitting the selection can
+lose that restriction. Existing entry points retain their 128 limits.
+The larger counts grant no extra claims, memberships, leaf accesses,
+projection bytes or provider traffic.
+
 `authorize(pin, key)` must confirm live access and origin availability even
 on hits. `fetch(key)` supplies complete leaf bytes. `admit(pin, key, size)`
 controls reuse. Only literal `True` grants access or admission. The helper
