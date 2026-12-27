@@ -369,7 +369,16 @@ limits: `max_entries` (32,768 including repeats), `max_locations` (65,536),
 `max_piece_bytes` (4 GiB), `max_blocks` (32,768 including branches),
 `max_edges` and `max_memberships` (262,144 each). Missing, extra, conflicting
 or wrong-length declarations raise. This checks declarations only. Existing
-coverage, staging, accounting and scrub APIs retain their 8,192-entry limits.
+coverage, staging, accounting and `scrub_plans_large` retain their 8,192-entry limits.
+
+For 8,193–32,768 raw declarations, use
+`ozma_sdk.ozmapack_plan_scrub.scrub_exact_plans_large` with the six limits
+above plus `max_reads` and `max_bytes`. Supply the same independent original
+reader, live grants, expected stages and fresh target readback as `scrub_plans`.
+The 73,728-read maximum includes both originals and targets. For example,
+8,193 distinct leaves and 65,536 targets need 73,729 reads for full success.
+Even with exact coverage, that selection cannot be confirmed in one call.
+Check `all_matched` before treating every target as confirmed at read time.
 
 ### Include changes of expected write attempt in staging estimates
 

@@ -7,7 +7,7 @@ from typing import Mapping
 
 from .ozmapack import CHUNK
 from .ozmapack_batch_readback import BatchReadback, PieceCheck
-from .ozmapack_plan_coverage import PlanCoverage, plan_coverage, plan_coverage_large
+from .ozmapack_plan_coverage import PlanCoverage, exact_plan_coverage_large, plan_coverage, plan_coverage_large
 from .ozmapack_reader import Unavailable, _label
 from .ozmapack_source_readback import check_staged_from_source
 
@@ -76,8 +76,23 @@ def scrub_plans_large(pack, expected_package, pins, entries, *, scope, stages, a
                   (max_edges, max_memberships))
 
 
+def scrub_exact_plans_large(pack, expected_package, pins, entries, *, scope, stages, authorize,
+                            original, authorize_target, readback, max_reads, max_bytes,
+                            max_blocks, max_edges, max_memberships, max_entries, max_locations,
+                            max_piece_bytes) -> PlanScrub:
+    """Scrub 8193–32768 input declarations with explicit budgets and exact coverage.
+
+    Use scrub_plans' independent originals, live grants and fresh readbacks.
+    The 73728-read ceiling includes originals. Even a valid declaration set
+    may exceed it. Check all_matched; unchecked targets are not confirmed.
+    """
+    return _scrub(pack, expected_package, pins, entries, scope, stages, authorize, original,
+                  authorize_target, readback, max_reads, max_bytes, max_blocks,
+                  (max_edges, max_memberships), (max_entries, max_locations, max_piece_bytes))
+
+
 def _scrub(pack, expected_package, pins, entries, scope, stages, authorize, original,
-           authorize_target, readback, max_reads, max_bytes, max_blocks, large_limits):
+           authorize_target, readback, max_reads, max_bytes, max_blocks, large_limits, plan_limits=None):
     if (type(max_reads) is not int or not 0 <= max_reads <= 73728
             or type(max_bytes) is not int or not 0 <= max_bytes <= 73728 * CHUNK):
         raise ValueError('invalid scrub limits')
@@ -85,10 +100,17 @@ def _scrub(pack, expected_package, pins, entries, scope, stages, authorize, orig
         raise TypeError('expected scrub callbacks')
     if original is readback:
         raise ValueError('separate source and target readers required')
-    if type(entries) not in (list, tuple) or len(entries) > 8192:
+    lower, upper = (0, 8192) if plan_limits is None else (8193, 32768)
+    if type(entries) not in (list, tuple) or not lower <= len(entries) <= upper:
         raise ValueError('invalid plan entries')
     entries = tuple(entries)
-    if large_limits is None:
+    if plan_limits is not None:
+        max_entries, max_locations, max_piece_bytes = plan_limits
+        max_edges, max_memberships = large_limits
+        coverage = exact_plan_coverage_large(pack, expected_package, pins, entries, scope=scope,
+            max_entries=max_entries, max_locations=max_locations, max_piece_bytes=max_piece_bytes,
+            max_blocks=max_blocks, max_edges=max_edges, max_memberships=max_memberships)
+    elif large_limits is None:
         coverage = plan_coverage(pack, expected_package, pins, entries, scope=scope, max_blocks=max_blocks)
     else:
         max_edges, max_memberships = large_limits
