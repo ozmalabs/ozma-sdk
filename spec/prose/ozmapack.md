@@ -1183,6 +1183,12 @@ removes it from the new revision. Empty bindings can grow into any of the
 three layouts. Nonempty all-zero resources retain their layout, so the
 writer rejects edits using another layout's methods.
 
+To publish edits to several bindings together, use one workspace and let
+any edit failure escape its context. Catching a refusal inside the context
+and exiting normally can commit earlier edits. After an aborted batch the
+prior bindings remain visible. An aligned file can retain unpublished bytes
+until the next workspace starts. Rollback does not undo external effects.
+
 Repeated zero subtrees share storage. Explicit zeros and holes are
 indistinguishable on read. Earlier revisions keep their blocks; these
 operations do not promise physical reclamation or secure erasure. Checking
