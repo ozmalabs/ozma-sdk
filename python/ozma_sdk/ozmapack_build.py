@@ -176,7 +176,8 @@ def verified_binaries(pack, point, target):
                 if arch == target:
                     header = r.read(0, 20)
                     _require(
-                        header[:6] == b"\x7fELF\x02\x01"
+                        len(header) == 20
+                        and header[:6] == b"\x7fELF\x02\x01"
                         and int.from_bytes(header[18:20], "little")
                         == {
                             "x86_64-linux": 62,

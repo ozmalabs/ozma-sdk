@@ -1,3 +1,4 @@
+from io import BytesIO
 import os
 import platform
 import subprocess
@@ -5,7 +6,23 @@ import shutil
 import pytest
 from ozma_sdk.ozmapack import Package
 from ozma_sdk.ozmapack_git import git, snapshot, publish, checkout
-from ozma_sdk.ozmapack_build import build, executable
+from ozma_sdk.ozmapack_build import build, executable, verified_binaries
+from ozma_sdk.ozmaos_pack import release
+
+def test_truncated_machine_field(tmp_path):
+    target = "x86_64-linux"
+    key = "bin:demo:" + target
+    # EOF after the low byte of the two-byte e_machine field.
+    data = b"\x7fELF\x02\x01" + bytes(12) + b"\x3e"
+    index = release("application", "demo", "1", target,
+                    {"build:source": BytesIO(b"{}"), key: BytesIO(data)})
+    with Package.create(tmp_path / "binary") as pack:
+        with pack.workspace(expected=pack.head) as w:
+            w.put("build:source", b"{}", kind="org.ozma.build/1")
+            w.put(key, data, kind="org.ozma.executable/1", metadata={"name": "demo", "target": target})
+            w.put("release.json", index)
+        with pytest.raises(ValueError, match="incompatible ELF"):
+            verified_binaries(pack, pack.head, target)
 
 
 @pytest.fixture
