@@ -102,6 +102,62 @@ more for rebuilding. Repeated branch reads count each time during rebuilding.
 Raw reads, byte scanning and newly stored blocks require separate budgets.
 Let a failed edit escape the workspace to roll back the batch.
 
+### Admit a mixed sparse batch before opening a workspace
+
+Here three representations of one resource use different layouts. Give each
+attempt a total child-slot allowance. Charge each binding for the estimate's
+source walk, the writer's fresh check and the rebuild, even for shared blocks.
+Keep exclusive control of the local package from pin selection through commit.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_sparse_estimate import estimate_sparse_rebuild
+
+def punch_batch(pack, head, pins, remaining):
+    plans = []
+    for pin in pins:
+        plan = estimate_sparse_rebuild(pack, 'mixed', pin,
+            layout=pin.representation, operation='punch', offset=0, length=1,
+            max_nodes=32, max_edges=min(32, remaining))
+        remaining -= plan.source.edges + plan.revalidation_edges + plan.rebuild_edges
+        if remaining < 0:
+            return None
+        plans.append(plan)
+    with pack.workspace(expected=head) as w:
+        for plan in plans:
+            pin = plan.source.pin
+            punch = getattr(w, plan.layout + '_punch')
+            punch(pin.resource, 0, 1, rep=pin.representation, expected=pin.revision,
+                  max_nodes=plan.revalidation_nodes, max_edges=plan.revalidation_edges,
+                  max_rebuild_edges=plan.rebuild_edges)
+    return plans
+
+with TemporaryDirectory() as tmp:
+    with Package.create(Path(tmp) / 'mixed', package_id='mixed') as pack:
+        with pack.workspace(expected=pack.head) as w:
+            revisions = {k: w.put('data', b'x' * 65537, rep=k, layout=k)
+                         for k in ('stream', 'grouped', 'paged')}
+        head = pack.head
+        pins = [Pin(head, 'data', k, rev) for k, rev in revisions.items()]
+        short = punch_batch(pack, head, pins, 84)
+        assert short is None and pack.head == head
+        plans = punch_batch(pack, head, pins, 85)
+        assert plans is not None and pack.head != head
+        for k in revisions:
+            assert pack.resolve('data', k).read(0, 2) == b'\0x'
+            assert pack.resolve('data', k, at=head).read(0, 2) == b'xx'
+```
+
+This batch needs 29 slots to estimate, 29 to revalidate and 27 to rebuild.
+A strict source check can also raise `ValueError` if its own limit runs out.
+Each retry spends a fresh allowance, including inspection work. Estimates
+grant no authority: check the expected head and each revision as above. If
+the source changes, review fresh pins and estimate again. Let writer errors
+escape the workspace to roll back the batch.
+
 ### Estimate a conversion before writing
 
 For a committed local package, estimate the target tree first. `new_bytes`

@@ -19,6 +19,7 @@ class OzmaPackGuide(unittest.TestCase):
         recovery = []
         switches = []
         inspections = []
+        admissions = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
@@ -41,6 +42,14 @@ class OzmaPackGuide(unittest.TestCase):
                     switches.append((namespace['both'], namespace['limited']))
                 if 'inspect_pair' in namespace:
                     inspections.append(namespace['shapes'])
+                if 'estimate_sparse_rebuild' in namespace:
+                    admissions.append((namespace['short'], namespace['plans']))
+
+        self.assertEqual(len(admissions), 1)
+        refused, plans = admissions[0]
+        self.assertIsNone(refused)
+        self.assertEqual([(p.layout, p.source.edges, p.revalidation_edges, p.rebuild_edges)
+                          for p in plans], [('stream', 2, 2, 2), ('grouped', 8, 8, 7), ('paged', 19, 19, 18)])
 
         self.assertEqual(len(inspections), 1)
         self.assertEqual([(s.nodes, s.edges) for s in inspections[0]], [(2, 2), (2, 2)])
