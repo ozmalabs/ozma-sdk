@@ -326,8 +326,17 @@ Use 1–128 `(Pin, offset, length)` demands, fully in bounds and at most 8 MiB
 each. Empty reads require no leaf access. The uncached control, fresh fill
 and 0–8 warm passes together may cover 128 MiB of logical reads and 65,536
 node visits. `max_accesses` and `max_leaf_bytes` include hits and repeated
-whole leaves, up to 65,536 accesses and 128 MiB. `cache_bytes` sets a single
-quota of up to 32 MiB.
+whole leaves, up to 65,536 accesses and 128 MiB. `cache_bytes` sets a total
+quota of up to 32 MiB, shared by default.
+
+For fixed quotas supply both `RangeTrial.partitions`, a tuple of 1–64
+distinct `(name, bytes)` pairs, and `claims`, a tuple of up to 65,536
+`(leaf_digest, name_or_None)` references. Preserve repeated claims. Bind
+the full policy and reference list into the trial fingerprint and both
+confirmations. A digest with absent, unknown, conflicting or `None` claims
+bypasses reuse. The caller must attest completeness: the reader cannot
+detect a conflicting reference omitted from the input. Quotas must fit
+the total. Each partition evicts independently without borrowing capacity.
 
 `authorize(pin, key)` must confirm live access and origin availability even
 on hits. `fetch(key)` supplies complete leaf bytes. `admit(pin, key, size)`

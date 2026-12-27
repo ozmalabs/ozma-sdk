@@ -21,6 +21,29 @@ class RangeTrial:
     cache_bytes: int
     max_accesses: int
     max_leaf_bytes: int
+    partitions: tuple | None = None  # ordered (name, byte quota) pairs
+    claims: tuple | None = None  # all (leaf digest, name or None) references
+
+def _quotas(plan):
+    if plan.partitions is None and plan.claims is None:
+        return None
+    _require(type(plan.partitions) is tuple and 1 <= len(plan.partitions) <= 64
+             and type(plan.claims) is tuple and len(plan.claims) <= 65536, 'invalid range partitions')
+    quotas = {}
+    for pair in plan.partitions:
+        _require(type(pair) is tuple and len(pair) == 2, 'invalid range partition')
+        name, size = pair
+        _id(name)
+        _require(name not in quotas and type(size) is int and 0 <= size <= plan.cache_bytes,
+                 'invalid range quota')
+        quotas[name] = size
+    _require(sum(quotas.values()) <= plan.cache_bytes, 'range partition budget exceeded')
+    for pair in plan.claims:
+        _require(type(pair) is tuple and len(pair) == 2, 'invalid range claim')
+        _digest(pair[0])
+        if pair[1] is not None:
+            _id(pair[1])
+    return quotas
 
 
 def _snapshot(path, plan):
@@ -95,6 +118,11 @@ def measure_schedule_passes(path, plan, *, confirm, authorize, fetch, admit):
     authorize(pin, key) checks live access and origin presence; fetch(key) returns
     a whole leaf. admit(pin, key, size) permits retention only. Callbacks must be
     bounded and non-reentrant. Access and leaf-byte limits count hits too.
+
+    Omit partitions and claims together for one quota. Otherwise bind the
+    exact quotas and complete per-reference claims into the trusted trial
+    fingerprint and both confirmations. Unknown, absent, None or conflicting
+    claims bypass retention. Each partition evicts independently on one handle.
     """
     _require(type(plan) is RangeTrial and type(plan.demands) is tuple
              and 1 <= len(plan.demands) <= 128, 'invalid range trial')
@@ -105,6 +133,7 @@ def measure_schedule_passes(path, plan, *, confirm, authorize, fetch, admit):
                    (plan.max_accesses, 65536), (plan.max_leaf_bytes, 128 << 20)):
         _require(type(n) is int and 0 <= n <= cap, 'invalid range limit')
     _require(all(callable(f) for f in (confirm, authorize, fetch, admit)), 'missing range callback')
+    quotas = _quotas(plan)
     path = Path(path).resolve(strict=True)
 
     def attest():
@@ -158,6 +187,7 @@ def measure_schedule_passes(path, plan, *, confirm, authorize, fetch, admit):
         ranges = _ranges(cold, plan)
         _require(state() == before, 'catalog changed during preflight')
         cached.enable_block_cache(max_bytes=plan.cache_bytes, authorize=access,
+                                  partitions=quotas, claims=plan.claims,
                                   admit=lambda key, size: admit(pin, key, size))
         results = []
         expected_calls = sum(map(len, ranges))

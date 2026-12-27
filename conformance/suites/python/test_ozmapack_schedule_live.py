@@ -60,6 +60,62 @@ class LiveRanges(unittest.TestCase):
         args = dict(confirm=confirm, authorize=authorize, fetch=fetch, admit=lambda *_: True)
         return measure_schedule_passes(self.path, plan, **(args | kwargs))
 
+    def partitioned(self):
+        keys = {v: k for k, v in self.payload.items()}
+        x, tail, y = keys[b'x'*4096], keys[b'!'], keys[b'xy']
+        a, b = (self.old, 0, 1), (self.new, 65536, 1)
+        return replace(self.plan, demands=(b, a, (self.old, 8192, 1), b, a), cache_bytes=4098,
+                       partitions=(('left', 4096), ('right', 2)),
+                       claims=((x, 'left'), (tail, 'left'), (y, 'right'), (x, 'left')))
+
+    def test_partition_eviction_and_grants(self):
+        plan = self.partitioned()
+        with patch.object(Package, 'open', wraps=Package.open) as opened:
+            rows = self.measure(plan)
+            self.assertEqual(opened.call_count, 2)  # cold and one shared cached reader
+        self.assertEqual([(p.calls, p.bytes, p.hits) for p in rows],
+                         [(5, 8197, 0), (4, 8195, 1), (2, 4097, 3), (2, 4097, 3)])
+        self.assertEqual(len(self.grants), 23)
+        self.assertEqual(self.checks, [plan, plan])
+        self.assertNotEqual(rows, self.measure(replace(plan, partitions=None, claims=None)))
+        # Spare capacity in another partition must never make a 4096-byte leaf eligible.
+        small = replace(plan, partitions=(('left', 4095), ('right', 3)))
+        self.assertEqual(self.measure(small)[-1].bytes, 8192)
+
+    def test_partition_bypass_is_sticky(self):
+        plan = self.partitioned()
+        x, owner = plan.claims[0]
+        plan = replace(plan, demands=((self.old, 0, 1),)*2)
+        for name in (None, 'missing', 'right'):
+            for claims in (((x, name), (x, owner)), ((x, owner), (x, name), (x, owner)), ()):
+                with self.subTest(claims=claims):
+                    passes = self.measure(replace(plan, claims=claims), admit=lambda *_: self.fail('bypass'))
+                    self.assertTrue(all((p.calls, p.hits) == (2, 0) for p in passes))
+        self.assertTrue(all(p.hits == 0 for p in self.measure(replace(plan, partitions=(('left', 0),)))))
+
+    def test_partition_preflight_and_confirmation(self):
+        plan = self.partitioned()
+        for bad in (dict(partitions=None), dict(claims=None), dict(partitions=()),
+                    dict(partitions=(('a', 1), ('a', 1))), dict(partitions=(('a', True),)),
+                    dict(partitions=(('a', -1),)), dict(cache_bytes=4097),
+                    dict(partitions=tuple((str(i), 1) for i in range(65))),
+                    dict(claims=(plan.claims[0],)*65537), dict(claims=list(plan.claims)),
+                    dict(claims=(list(plan.claims[0]),)), dict(claims=(('bad', None),)),
+                    dict(claims=(('f'*64, False),)), dict(partitions=[('left', 4096)])):
+            with self.subTest(fields=list(bad)), self.assertRaises(ValueError):
+                self.measure(replace(plan, **bad))
+        self.assertFalse(self.checks or self.fetches)
+        for changed in (replace(plan, claims=plan.claims[:-1]), replace(plan, partitions=plan.partitions[::-1])):
+            with self.assertRaises(PermissionError):
+                self.measure(changed, confirm=lambda path, trial: trial == plan)
+        self.assertFalse(self.fetches)
+        flags = iter((True, False))
+        with self.assertRaises(PermissionError):
+            self.measure(plan, confirm=lambda path, trial: trial == plan and next(flags))
+        grants = iter(range(1, 24))
+        with self.assertRaises(PermissionError):
+            self.measure(plan, authorize=lambda *_: next(grants) != 11)  # warm hit
+
     def test_order_history_and_comparison(self):
         passes = self.measure()
         self.assertEqual([(x.index, x.calls, x.bytes, x.hits) for x in passes],
