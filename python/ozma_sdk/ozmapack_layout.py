@@ -75,10 +75,10 @@ def _check_layout(pack, expected_package, pin, max_nodes, max_edges, node_cap, e
 # Canonical v1 child framing. No captures, integer parsing or child objects.
 _SLOT = re.compile(rb'\["[0-9a-f]{64}",[1-9][0-9]{0,18}\]')
 
-def _guard_branch(raw, remaining):
+def _guard_branch(raw, remaining, limit_error='layout edge limit'):
     # 12 fixed bytes plus 71..89 per slot including separators. Length
     # ranges overlap; count framing on the very bytes passed to json.loads.
-    _require(len(raw) <= 12 + 89 * remaining, 'layout edge limit')
+    _require(len(raw) <= 12 + 89 * remaining, limit_error)
     _require(raw.startswith(b'["branch",[') and raw.endswith(b']]'), 'invalid branch framing')
     pos = len(b'["branch",[')
     for _ in range(min(remaining, FANOUT)):
@@ -89,7 +89,7 @@ def _guard_branch(raw, remaining):
             return
         _require(raw[pos:pos+1] == b',', 'invalid branch framing')
         pos += 1
-    raise ValueError('layout edge limit' if remaining < FANOUT else 'invalid branch framing')
+    raise ValueError(limit_error if remaining < FANOUT else 'invalid branch framing')
 
 def _inspect_tree(pack, r, max_nodes, max_edges, *, strict=False):
     # Equal capacities at the two highest grouped levels force a unary root.

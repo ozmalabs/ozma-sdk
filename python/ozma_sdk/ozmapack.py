@@ -1317,70 +1317,94 @@ class Workspace(_TreeBuilder):
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
         return self._paged_edit(key, rep, layout, expected, None, offset, len(data), data)
 
-    def paged_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native'):
+    def paged_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Resize paged bytes, zero-filling growth. Limits cover source geometry."""
         _require(type(size) is int and 0 <= size < 2**63, 'invalid truncate')
-        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, size, 0, 0, None)
+        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, size, 0, 0, None,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def paged_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native'):
+    def paged_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Zero an in-file paged range without promising physical reclamation."""
         _require(type(length) is int and 0 < length < 2**63, 'invalid punch')
-        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, None, offset, length, None)
+        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, None, offset, length, None,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def paged_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native'):
+    def paged_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Write 1 byte through 8 MiB to paged bytes with a logical zero gap.
 
         Requires a trusted local paged tree or an empty binding. max_nodes
         (0..32768) and max_edges (0..262144) bound source shape inspection.
         Verify integrity separately. No layout conversion or allocation promise.
+
+        max_rebuild_edges enables strict inspection and separately limits decoded
+        child slots on every rebuild read, including repeats. Propagate refusals
+        out of the workspace to roll back the batch. None keeps ordinary behavior.
         """
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
-        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, None, offset, len(data), data)
+        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, None, offset, len(data), data,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def grouped_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native'):
+    def grouped_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Resize grouped bytes, zero-filling growth. Limits cover source geometry."""
         _require(type(size) is int and 0 <= size < 2**63, 'invalid truncate')
-        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, size, 0, 0, None)
+        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, size, 0, 0, None,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def grouped_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native'):
+    def grouped_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Zero the in-file part of a grouped range. No physical reclamation implied."""
         _require(type(length) is int and 0 < length < 2**63, 'invalid punch')
-        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, None, offset, length, None)
+        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, None, offset, length, None,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def grouped_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native'):
+    def grouped_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Write up to 8 MiB to grouped bytes with a logical zero gap if needed.
 
         Use trusted local trees. max_nodes (0..32768) and max_edges (0..262144)
         bound the complete source shape check, not verification or output size.
         Empty v1 bindings are layout-neutral. No nonempty binding is converted.
+
+        max_rebuild_edges enables strict inspection and separately limits decoded
+        child slots on every rebuild read, including repeats. Propagate refusals
+        out of the workspace to roll back the batch. None keeps ordinary behavior.
         """
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
-        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, None, offset, len(data), data)
+        return self._grouped_edit(key, rep, expected, max_nodes, max_edges, None, offset, len(data), data,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def stream_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native'):
+    def stream_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Resize stream bytes, zero-filling growth. Limits cover source geometry."""
         _require(type(size) is int and 0 <= size < 2**63, 'invalid truncate')
-        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, size, 0, 0, None)
+        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, size, 0, 0, None,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def stream_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native'):
+    def stream_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Zero an in-file stream range without promising physical reclamation."""
         _require(type(length) is int and 0 < length < 2**63, 'invalid punch')
-        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, None, offset, length, None)
+        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, None, offset, length, None,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def stream_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native'):
+    def stream_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native', max_rebuild_edges=None):
         """Write 1 byte through 8 MiB to stream bytes with a logical zero gap.
 
         Requires a trusted local stream tree or an empty binding. max_nodes
         (0..32768) and max_edges (0..262144) bound source shape inspection.
         Verify integrity separately. No layout conversion or allocation promise.
+
+        max_rebuild_edges enables strict inspection and separately limits decoded
+        child slots on every rebuild read, including repeats. Propagate refusals
+        out of the workspace to roll back the batch. None keeps ordinary behavior.
         """
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
-        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, None, offset, len(data), data)
+        return self._bounded_edit('stream', key, rep, expected, max_nodes, max_edges, None, offset, len(data), data,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def _grouped_edit(self, key, rep, expected, max_nodes, max_edges, size, offset, length, data):
-        return self._bounded_edit('grouped', key, rep, expected, max_nodes, max_edges, size, offset, length, data)
+    def _grouped_edit(self, key, rep, expected, max_nodes, max_edges, size, offset, length, data,
+                      *, max_rebuild_edges=None):
+        return self._bounded_edit('grouped', key, rep, expected, max_nodes, max_edges, size, offset, length, data,
+                                  max_rebuild_edges=max_rebuild_edges)
 
-    def _bounded_edit(self, layout, key, rep, expected, max_nodes, max_edges, size, offset, length, data):
+    def _bounded_edit(self, layout, key, rep, expected, max_nodes, max_edges, size, offset, length, data,
+                      *, max_rebuild_edges=None):
         from .ozmapack_layout import _inspect_tree
 
         self._active()
@@ -1394,9 +1418,14 @@ class Workspace(_TreeBuilder):
                  'local package required')
         if data is not None:
             _require(offset + length < 2**63, 'invalid sparse write end')
-        shapes, _, _, _ = _inspect_tree(self.pack, r, max_nodes, max_edges)
+        if max_rebuild_edges is None:
+            shapes, _, _, _ = _inspect_tree(self.pack, r, max_nodes, max_edges)
+        else:
+            _require(type(max_rebuild_edges) is int and max_rebuild_edges >= 0, 'invalid rebuild limit')
+            shapes, _, _, _ = _inspect_tree(self.pack, r, max_nodes, max_edges, strict=True)
         _require(layout in shapes, f'tree does not match {layout} layout')
-        return self._sparse_tree(key, rep, r, layout, size, offset, length, data, inspected=True)
+        return self._sparse_tree(key, rep, r, layout, size, offset, length, data, inspected=True,
+                                 max_rebuild_edges=max_rebuild_edges)
 
     def _paged_edit(self, key, rep, layout, expected, size, offset, length, data):
         self._active()
@@ -1407,7 +1436,8 @@ class Workspace(_TreeBuilder):
         _require(type(offset) is int and 0 <= offset < 2**63, 'invalid offset')
         return self._sparse_tree(key, rep, r, layout, size, offset, length, data)
 
-    def _sparse_tree(self, key, rep, r, layout, size, offset, length, data, *, inspected=False):
+    def _sparse_tree(self, key, rep, r, layout, size, offset, length, data, *, inspected=False,
+                     max_rebuild_edges=None):
         end = offset + length
         if data is not None:
             _require(end < 2**63, 'invalid sparse write end')
@@ -1444,6 +1474,20 @@ class Workspace(_TreeBuilder):
                 validate(child, count, h - 1)
             checked.add((digest, n, h))
 
+        read_branch = self.pack._block
+        if max_rebuild_edges is not None:
+            from .ozmapack_layout import _guard_branch
+
+            remaining = max_rebuild_edges
+
+            def read_branch(digest, n, h):
+                nonlocal remaining
+                _require(remaining > 0, 'rebuild edge limit')
+                children = self.pack._block(digest, n, h, branch_guard=lambda raw:
+                                            _guard_branch(raw, remaining, 'rebuild edge limit'))
+                remaining -= len(children)
+                return children
+
         old = (r.root, r.size, r.height)
         # Only the legacy paged entry points still need their own shape walk.
         if layout == 'paged' and not inspected:
@@ -1451,7 +1495,7 @@ class Workspace(_TreeBuilder):
             validate(*old)
         elif layout == 'grouped' and r.size:
             # _inspect_tree checked the entire tree, including the unary wrapper.
-            (child, count), = self.pack._block(*old)
+            (child, count), = read_branch(*old)
             old = (child, count, r.height - 1)
         zeros = {}
 
@@ -1482,7 +1526,7 @@ class Workspace(_TreeBuilder):
                 previous = []
                 if old:
                     previous = ([old] if old[2] < h else
-                                [(k, count, h - 1) for k, count in self.pack._block(*old)])
+                                [(k, count, h - 1) for k, count in read_branch(*old)])
                 width = capacity[h - 1]
                 children = [build(h - 1, min(width, n - start), pos + start,
                                   previous[i] if i < len(previous) else None)
@@ -1495,7 +1539,7 @@ class Workspace(_TreeBuilder):
         target = height(size)
         old = old if r.size and size else None
         while old and old[2] > target:
-            first, count = self.pack._block(*old)[0]
+            first, count = read_branch(*old)[0]
             old = first, count, old[2] - 1
         root = build(target, size, 0, old)
         return self._revision(key, rep, r.kind, _json(r.metadata), self._finish_tree(root, target, layout))

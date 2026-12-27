@@ -1247,9 +1247,21 @@ writer rejects edits using another layout's methods.
 
 Budget each source inspection separately. Two edits of different bindings
 that share one root each walk that root. Sum their node and edge counts;
-include any separate preflight walks as well. The edit's inspector decodes each
+include any separate preflight walks as well. By default the inspector decodes each
 branch before testing its edge count, so a refused walk can decode the
 branch that exceeds the limit, even with `max_edges=0`.
+
+All nine layout-specific sparse operations accept `max_rebuild_edges`.
+Passing a nonnegative integer makes `max_edges` strict during inspection
+and separately limits decoded child slots during rebuilding. Each branch
+read consumes its full slot count, even if another reference already used
+the same branch. A rebuild can therefore require more slots than inspection.
+Zero allows only edits requiring no branch decoding during the rebuild.
+Omitting the keyword or passing `None` preserves the original behavior.
+
+These limits exclude raw I/O, leaf contents and output construction. A late
+refusal can follow block stores. Catching it inside the workspace can leave
+unreferenced blocks if the workspace commits other edits.
 
 To publish edits to several bindings together, use one workspace and let
 any edit failure escape its context. Catching a refusal inside the context
