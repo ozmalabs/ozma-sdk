@@ -734,6 +734,37 @@ prove origin, check host permissions or authorize activation or removal.
 Opening a volume extracts its catalog separately. No export, write or
 cleanup is performed by the helper.
 
+### Measure retained payload from an edit trace
+
+`ozma_sdk.ozmapack_edit_costs.measure_edit_costs` reads a trusted, verified,
+stable local catalog after a caller-run trace. Supply an explicit base head,
+current head and one `(resulting_head, requested_bytes)` tuple per workspace
+or skipped request. Include every generation after the base, in order.
+Repeat the preceding head for a no-op. Requested bytes are caller observations;
+the catalog alone cannot recover original write lengths or skipped requests.
+
+```python
+cost = measure_edit_costs(pack, package_id, trace, base_head=base,
+    expected_head=head, max_steps=64, max_requested_bytes=1048576,
+    max_changes=128, max_blocks=4096, max_payload_bytes=16777216,
+    max_edges=65536, max_memberships=65536)
+```
+
+The numerator for retained payload amplification is `cost.added_bytes`,
+the distinct new leaf and serialized branch bytes first referenced after
+the base. Divide by `cost.requested_bytes` only when positive. The per-step
+breakdown counts a digest once across bindings, slots and history. A commit
+can add no payload. `history_only_bytes` excludes all blocks still reachable
+from live bindings. Metadata counts cover changes, generations and distinct
+new revision IDs. These metrics exclude physical writes, alignment, journals,
+SQLite page growth and staging. No edit, decision or publication is performed.
+
+All budgets are mandatory. Hard caps: 1,024 trace steps, 128 MiB requested,
+128 changes including pre-trace history, 32,768 distinct blocks, 128 MiB
+retained payload, 262,144 child slots and 262,144 pin/block memberships.
+Requires complete append-only SDK history without unreferenced block rows.
+Invalid or incomplete traces, stale snapshots, and exhausted limits raise.
+
 ### Convert one resource between layouts
 
 Choose a target layout and a logical byte budget before opening the workspace:
