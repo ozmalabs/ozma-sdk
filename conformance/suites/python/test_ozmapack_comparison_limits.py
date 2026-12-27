@@ -58,6 +58,50 @@ class ComparisonLimits(unittest.TestCase):
                     self.assertEqual(current.size, len(after))
                     self.assertEqual(current.read(0, current.size), before if refusal else after)
 
+    def test_grouped_crossing_write_needs_all_four_limits(self):
+        from hashlib import shake_256
+
+        block = shake_256(b'base').digest(CHUNK)
+        before, offset, data = block * 3, CHUNK - 37, block * 2 + b'end'
+        after = before[:offset] + data + before[offset + len(data):]
+        limits = dict(max_comparisons=3, max_comparison_bytes=49152, max_new_blocks=11, max_new_bytes=99565)
+        for layout in ('stream', 'grouped', 'paged'):
+            with self.subTest(layout=layout), MemoryPack() as p:
+                with p.workspace(expected=p.head) as w:
+                    rev = w.put('x', block, layout=layout)
+                with p.workspace(expected=p.head) as w:
+                    rev = w.bounded_append('x', block * 2, layout=layout, expected=rev,
+                                           max_edges=256, max_leaf_bytes=CHUNK)
+                # Preserve the two preceding patches and their retained blocks.
+                for pos, buf in ((CHUNK+809, b'!'), (2*CHUNK+809, b'!'), (CHUNK, block * 2)):
+                    with p.workspace(expected=p.head) as w:
+                        rev = getattr(w, layout+'_sparse_write')('x', pos, buf, expected=rev, **self.sparse)
+                head = p.head
+                blocks = set(p.db.execute('SELECT hash FROM blocks'))
+
+                def write(caps):
+                    with p.workspace(expected=head) as w:
+                        getattr(w, layout+'_sparse_write')('x', offset, data, expected=rev, **caps, **self.sparse)
+
+                if layout == 'grouped':
+                    failures = [(limits | {k: limits[k]-1}, reason) for k, reason in (
+                        ('max_comparisons', 'comparison count'), ('max_comparison_bytes', 'comparison byte'),
+                        ('max_new_blocks', 'new block count'), ('max_new_bytes', 'new block byte'))]
+                else:
+                    failures = [(limits, 'new block byte' if layout == 'stream' else 'new block count')]
+                for caps, reason in failures:
+                    with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason+' limit'):
+                        write(caps)
+                    self.assertEqual(p.head, head)
+                    self.assertEqual(p.resolve('x').revision, rev)
+                    self.assertEqual(set(p.db.execute('SELECT hash FROM blocks')), blocks)
+                    self.assertEqual(p.resolve('x').read(0, len(before)), before)
+                if layout == 'grouped':
+                    write(limits)
+                    self.assertNotEqual(p.head, head)
+                    self.assertEqual(p.resolve('x').read(0, len(after)), after)
+                    self.assertEqual(p.resolve('x', at=head).read(0, len(before)), before)
+
     def test_grouped_wrapper_after_short_tail(self):
         # Both writers emit the same leaf, region and final unary wrapper.
         with MemoryPack() as p:
