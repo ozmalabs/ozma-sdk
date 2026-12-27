@@ -35,7 +35,7 @@ class MixedRuntime(unittest.TestCase):
                             s = estimate_sparse_rebuild(p, p.id, pin, layout=k, operation=op,
                                                        max_nodes=64, max_edges=64, **params)
                             limits[op] = dict(max_nodes=s.revalidation_nodes, max_edges=s.revalidation_edges,
-                                              max_rebuild_edges=s.rebuild_edges)
+                                              max_rebuild_edges=s.rebuild_edges, max_leaf_bytes=s.writer_leaf_bytes)
 
                 def batch(order, short=None):
                     with Package.open(path, writable=True) as p, p.workspace(expected=head) as w:
@@ -50,6 +50,7 @@ class MixedRuntime(unittest.TestCase):
 
                 for order, field, reason in [(edits, 'max_leaf_bytes', 'append leaf byte limit'),
                                              (edits, 'max_edges', 'append edge limit'),
+                                             (edits[1:]+edits[:1], 'max_leaf_bytes', 'sparse leaf byte limit'),
                                              (edits[1:]+edits[:1], 'max_rebuild_edges', 'rebuild edge limit')]:
                     with self.assertRaisesRegex(ValueError, reason):
                         batch(order, field)
