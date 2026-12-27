@@ -4,7 +4,7 @@
 from dataclasses import dataclass
 
 from .ozmapack import _require
-from .ozmapack_plan_scrub import scrub_plans_large
+from .ozmapack_plan_scrub import scrub_plans_large, scrub_plans_maximum
 from .ozmapack_reader import _label
 from .ozmapack_transition_plans import Piece, _pieces
 
@@ -69,7 +69,34 @@ def account_recovery(pack, expected_package, pins, entries, *, expected_head, sc
     Observations are point-in-time evidence only; no writes, retries,
     reservations or grants.
     """
-    _require(type(entries) in (list, tuple) and 1 <= len(entries) <= 8192, 'invalid entries')
+    return _account(pack, expected_package, pins, entries, expected_head, scope, attempts,
+                    authorize, original, authorize_target, readback, max_reads, max_bytes,
+                    max_blocks, max_edges, max_memberships, None)
+
+
+def account_recovery_maximum(pack, expected_package, pins, entries, *, expected_head, scope,
+                             attempts, authorize, original, authorize_target, readback,
+                             max_reads, max_bytes, max_blocks, max_edges, max_memberships,
+                             max_entries, max_locations, max_piece_bytes):
+    """Account for 8193–32768 declarations using one fresh maximum scrub.
+
+    Supply account_recovery's stable catalog, grants and independent readers.
+    All eight budgets are explicit. Original reads count against scrub limits;
+    byte totals cover target pieces only. Incomplete observations withhold
+    rows and totals. Use all_matched to include zero-byte targets.
+    """
+    return _account(pack, expected_package, pins, entries, expected_head, scope, attempts,
+                    authorize, original, authorize_target, readback, max_reads, max_bytes,
+                    max_blocks, max_edges, max_memberships,
+                    dict(max_entries=max_entries, max_locations=max_locations,
+                         max_piece_bytes=max_piece_bytes))
+
+
+def _account(pack, expected_package, pins, entries, expected_head, scope, attempts,
+             authorize, original, authorize_target, readback, max_reads, max_bytes,
+             max_blocks, max_edges, max_memberships, plan_limits):
+    lower, upper = (1, 8192) if plan_limits is None else (8193, 32768)
+    _require(type(entries) in (list, tuple) and lower <= len(entries) <= upper, 'invalid entries')
     entries = tuple(entries)
     _require(type(attempts) in (list, tuple) and len(attempts) <= 65536, 'invalid attempts')
     stages = {}
@@ -93,10 +120,11 @@ def account_recovery(pack, expected_package, pins, entries, *, expected_head, sc
         return db.execute('PRAGMA data_version').fetchone(), db.total_changes
 
     initial = snapshot()
-    view = scrub_plans_large(pack, expected_package, pins, entries, scope=scope, stages=stages,
+    scrub = scrub_plans_large if plan_limits is None else scrub_plans_maximum
+    view = scrub(pack, expected_package, pins, entries, scope=scope, stages=stages,
         authorize=authorize, original=original, authorize_target=authorize_target, readback=readback,
         max_reads=max_reads, max_bytes=max_bytes, max_blocks=max_blocks, max_edges=max_edges,
-        max_memberships=max_memberships)
+        max_memberships=max_memberships, **(plan_limits or {}))
     _require(initial == snapshot(), 'catalog changed during scrub')
     identity = expected_package, expected_head, scope, view.coverage.pins
     if view.limit_hit or view.unchecked:

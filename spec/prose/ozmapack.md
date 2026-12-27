@@ -415,6 +415,15 @@ estimate requires fresh observations to establish target health.
 
 ### Account for outstanding protection after interruption
 
+For 8,193–32,768 raw declarations use `account_recovery_maximum` from
+`ozma_sdk.ozmapack_recovery_accounting`. Supply the same expected head,
+attempt bindings and callbacks as `account_recovery`, plus all eight
+explicit budgets of `scrub_plans_maximum`. One fresh scrub charges both
+original and target reads. Only target pieces contribute to the reported
+payload. Incomplete observations withhold target rows, counts and totals.
+Keep grants stable through the final checks; these observations confer no
+permission to replace or retire pieces.
+
 Call `ozma_sdk.ozmapack_recovery_accounting.account_recovery` with a stable
 local package, expected package ID, retained pins and complete plan entries.
 Supply `expected_head`, `scope`, the five scrub budgets and the same callbacks
