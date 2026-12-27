@@ -17,6 +17,28 @@ def measure(p, base, trace, **kw):
 
 
 class EditCosts(unittest.TestCase):
+    def test_shared_leaf_stays_live_until_last_layout_restores(self):
+        with TemporaryDirectory() as tmp, Package.create(Path(tmp)/'p', package_id='test') as p:
+            with p.workspace(expected=p.head) as w:
+                for layout in ('stream', 'grouped'):
+                    w.put(layout, b'abc', layout=layout)
+            base, trace = p.head, []
+            for keys, value in [(('stream', 'grouped'), b'X'), (('grouped',), b'a')]:
+                with p.workspace(expected=p.head) as w:
+                    for key in keys:
+                        w.patch(key, 0, value, expected=p.resolve(key).revision)
+                trace.append((p.head, len(keys)))
+            partial = measure(p, base, trace)
+            self.assertEqual(partial.steps[0].added_leaf_bytes, 3)
+            # The edited grouped branches are historical, but stream still uses Xbc.
+            self.assertEqual(partial.history_only_bytes, partial.steps[0].added_branch_bytes)
+            with p.workspace(expected=p.head) as w:
+                w.patch('stream', 0, b'a', expected=p.resolve('stream').revision)
+            restored = measure(p, base, trace + [(p.head, 1)])
+            self.assertEqual(restored.history_only_bytes, partial.history_only_bytes + 3)
+            self.assertEqual(restored.retained_bytes, partial.retained_bytes)
+
+
     def test_repeat_restore_retire_and_skip(self):
         for alignment in (None, 4096):
             with self.subTest(alignment=alignment), TemporaryDirectory() as tmp:
