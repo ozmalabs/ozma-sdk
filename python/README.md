@@ -416,6 +416,8 @@ from tempfile import TemporaryDirectory
 from ozma_sdk import Package
 from ozma_sdk.ozmapack_batch_comparison import Context, Costs, Measurement
 from ozma_sdk.ozmapack_dependencies import Pin, dependencies
+from ozma_sdk.ozmapack_file_ceiling import AlignedEvidence, FileCeiling
+from ozma_sdk.ozmapack_file_growth import measure_file_growth
 from ozma_sdk.ozmapack_preview_identity import PreviewManifest
 from ozma_sdk.ozmapack_reader import LeafPlan
 from ozma_sdk.ozmapack_verified_cache import (
@@ -512,9 +514,12 @@ with TemporaryDirectory() as tmp, ExitStack() as stack:
     assert (feasible.staging, feasible.final) == (4102, 12297)
 
     # One committed three-byte patch after conversion, for both layouts.
-    def with_edits(limit):
+    def confirm_edit(ctx, option, view, sizes):
+        return sizes == (3,) and confirm(ctx, option, view)
+
+    def with_edits(limit, files=None, attest=confirm_edit):
         return compare_verified_cache_edits(source, **matrix, request_sizes=(3,),
-            confirm=lambda c, t, v, sizes: sizes == (3,) and confirm(c, t, v),
+            file_ceiling=files, confirm=attest,
             edit_budget=EditBudget(steps=2, requested_bytes=6, changes=6, blocks=32,
                                    payload_bytes=40000, edges=32, memberships=64),
             max_edit_bytes=limit)
@@ -524,6 +529,36 @@ with TemporaryDirectory() as tmp, ExitStack() as stack:
     assert edited.frontier[0].edits.requested_bytes == 3
     tighter = with_edits(233)
     assert tighter.outcome == 'infeasible'
+
+    # One separately verified snapshot per live preview, shared across cache settings.
+    trusted = {}
+    for view in views[0]:
+        layout, = view.measurement.layouts
+        live = view.pack
+        dest = live.path.with_suffix('.aligned')
+        live.snapshot(dest, alignment=4096)
+        copy = stack.enter_context(Package.open(dest))
+        copy.verify(expected=live.head)
+        growth = measure_file_growth(copy, 'demo', expected_head=live.head, previous=(),
+                                     max_blocks=32, max_catalog_bytes=1 << 20)
+        assert growth.point.serial == 0 and growth.suffix == 0
+        trusted[layout] = AlignedEvidence(copy, (growth.point,))
+
+    def confirm_file(ctx, option, view, sizes, evidence):
+        layout, = option.manifest.layouts
+        return confirm_edit(ctx, option, view, sizes) and trusted.get(layout) is evidence
+
+    def bounded(length):
+        files = FileCeiling(alignment=4096, max_length=length, evidence=tuple(trusted.values()),
+                            max_points=2, max_catalog_bytes=2 << 20, max_blocks=64,
+                            max_payload_bytes=40000, max_rows=64)
+        return with_edits(234, files, confirm_file)
+
+    paged_length = trusted['paged'].pack.path.stat().st_size
+    fits, short = bounded(paged_length), bounded(paged_length - 1)
+    assert fits.outcome == 'complete' and fits.frontier[0].growth.file_length == paged_length
+    assert short.outcome == 'infeasible' and short.rows[3].excluded_by == ('file_length',)
+    assert fits.authority == short.authority == 'none'
 ```
 
 Only paged admission fits. The repeated page and edited tail occupy 4,099
@@ -534,6 +569,11 @@ The ninth axis counts new retained leaf and branch bytes after conversion.
 `max_edit_bytes` filters each row. `EditBudget` bounds the work of measuring
 all layouts, including history, and is split equally among them. Confirm the
 requested byte count for each committed edit generation independently.
+
+`FileCeiling` filters the same nine axes using observed file length. Supply
+evidence in layout order, including the current checkpoint. Each fresh repack
+starts at serial zero. Here the synthetic read grant binds each preview to its
+own verified snapshot. Neither result authorizes execution.
 
 This fixture controls its inputs. In production, authorize access before
 opening files, establish trusted plans and measurements independently, and

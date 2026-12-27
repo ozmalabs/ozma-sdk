@@ -23,10 +23,16 @@ class OzmaPackGuide(unittest.TestCase):
                 exec(compile(code, f'{path}:example-{i}', 'exec'), namespace)
                 if 'read_attempt_range' in namespace:
                     ranges.append((namespace['exact'], namespace['failures']))
-                if 'measure_file_growth' in namespace:
+                if 'published' in namespace and 'measure_file_growth' in namespace:
                     growth.append((namespace['published'], namespace['fresh'], namespace['later']))
                 if 'compare_verified_cache' in namespace:
-                    joint.append((namespace['result'], namespace['edited'], namespace['tighter']))
+                    ctx, option, view = namespace['grants'][namespace['tag']('admit'), 'paged']
+                    confirm = namespace['confirm_file']
+                    evidence = namespace['trusted']
+                    self.assertIs(confirm(ctx, option, view, (3,), evidence['paged']), True)
+                    self.assertIs(confirm(ctx, option, view, (3,), evidence['stream']), False)
+                    joint.append(tuple(namespace[k] for k in (
+                        'result', 'edited', 'tighter', 'fits', 'short', 'paged_length')))
                 if 'account_recovery' in namespace:
                     recovery.append((namespace['first'], namespace['later']))
 
@@ -55,7 +61,7 @@ class OzmaPackGuide(unittest.TestCase):
         self.assertEqual((first.authority, later.authority), ('none', 'none'))
 
         self.assertEqual(len(joint), 1)
-        report, edited, tighter = joint[0]
+        report, edited, tighter, fits, short, paged_length = joint[0]
         self.assertEqual((report.outcome, report.authority), ('complete', 'none'))
         self.assertEqual([r.excluded_by for r in report.rows], [
             ('warm_calls', 'staging', 'final'), ('warm_calls',),
@@ -77,3 +83,13 @@ class OzmaPackGuide(unittest.TestCase):
         self.assertEqual((tighter.outcome, tighter.authority, tighter.frontier),
                          ('infeasible', 'none', ()))
         self.assertEqual(tighter.rows[3].excluded_by, ('edit',))
+        self.assertEqual((fits.outcome, fits.authority), ('complete', 'none'))
+        self.assertEqual(fits.frontier, (fits.rows[3],))
+        self.assertEqual(fits.rows[3].growth.file_length, paged_length)
+        self.assertEqual((short.outcome, short.authority, short.frontier), ('infeasible', 'none', ()))
+        self.assertEqual(short.rows[3].excluded_by, ('file_length',))
+        for comparison in (fits, short):
+            self.assertEqual([r.axes for r in comparison.rows], [r.axes for r in edited.rows])
+            growth = [r.growth for r in comparison.rows]
+            self.assertEqual(growth[:2], growth[2:])
+            self.assertTrue(all(g.point.serial == g.superseded_catalogs == g.suffix == 0 for g in growth))

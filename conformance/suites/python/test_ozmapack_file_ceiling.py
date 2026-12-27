@@ -43,6 +43,33 @@ class FileCeilingTests(unittest.TestCase):
     def compare(self, **kw):
         return compare_verified_cache_edits(self.source,**(self.opts | kw))
 
+    def test_unpublished_tail_then_unchanged_workspace(self):
+        item = self.rule.evidence[0]
+        p = item.pack
+        sync = os.fsync
+        with Package.open(p.path, writable=True) as writer:
+            def interrupt(fd):
+                sync(fd)
+                if fd == writer.volume.file.fileno():
+                    raise OSError('after catalog sync')
+            with patch.object(os, 'fsync', interrupt), self.assertRaisesRegex(OSError, 'after catalog sync'):
+                with writer.workspace(expected=p.head) as w:
+                    w.put('unpublished', b'tail')
+        size = p.path.stat().st_size
+        self.assertGreater(size, self.rule.max_length)
+        stale = self.compare().rows[0]
+        self.assertEqual(stale.excluded_by, ('file_length',))
+        self.assertEqual(stale.growth.suffix, size - self.rule.max_length)
+        self.assertEqual(self.compare(file_ceiling=replace(self.rule, max_length=size)).rows[0].excluded_by, ())
+        with Package.open(p.path, writable=True) as writer:
+            with self.assertRaisesRegex(ValueError, 'unchanged binding'), writer.workspace(expected=p.head) as w:
+                w.put('x', b'odd')
+        current = self.compare().rows[0]
+        self.assertEqual((current.growth.point, current.axes), (stale.growth.point, stale.axes))
+        self.assertEqual((current.growth.suffix, current.growth.file_length, current.excluded_by),
+                         (0, self.rule.max_length, ()))
+
+
     def test_exact_limits_and_ties(self):
         with patch.object(files,'measure_file_growth',wraps=files.measure_file_growth) as calls:
             r = self.compare()
