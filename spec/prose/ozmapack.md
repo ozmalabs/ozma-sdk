@@ -338,6 +338,17 @@ bypasses reuse. The caller must attest completeness: the reader cannot
 detect a conflicting reference omitted from the input. Quotas must fit
 the total. Each partition evicts independently without borrowing capacity.
 
+To check claims against a separately approved history, call
+`ozma_sdk.ozmapack_cache_history.validate_cache_history` with a stable
+read-only local compact package, its trusted thin export path, the trial,
+ordered declarations, scopes, selected scope and explicit block, edge,
+membership and claim limits. `confirm_owners` must attest the exact source,
+path, trial, declarations, scopes and scope before and after validation.
+Include owners outside the read ranges. The selected roots, revisions,
+demand pins and ordered claims must agree, including duplicate claims.
+The returned projection grants no access and cannot reveal owners omitted
+from both the declarations and the independent approval.
+
 `authorize(pin, key)` must confirm live access and origin availability even
 on hits. `fetch(key)` supplies complete leaf bytes. `admit(pin, key, size)`
 controls reuse. Only literal `True` grants access or admission. The helper
@@ -406,6 +417,14 @@ attempts. The caller must supply the full evidence grid, including explicit
 unknowns. A successful read alone cannot establish sustained eligibility.
 
 ### Include changes of expected write attempt in staging estimates
+
+For larger plan comparisons, `ozma_sdk.ozmapack_history_plan_delta.history_plan_delta_maximum`
+accepts up to 32,768 declarations on each side. Set independent entry,
+location and encoded-byte limits for the baseline and retained union, plus
+shared block, edge and membership limits. `max_staged_locations` and
+`max_staged_bytes` bound all fresh pieces before subtracting any removals.
+Moving an empty piece consumes one location and zero bytes. This comparison
+tracks piece identities only; attempt changes require separate accounting.
 
 `ozma_sdk.ozmapack_attempt_staging.estimate_attempt_staging` takes the
 `history_plan_delta` inputs plus `baseline_attempts`, `union_attempts` and

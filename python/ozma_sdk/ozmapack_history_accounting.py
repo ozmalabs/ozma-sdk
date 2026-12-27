@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .ozmapack_plan_coverage import PlanCoverage, _inventory_coverage
-from .ozmapack_plan_set import PlanSet, validate_plan_set
+from .ozmapack_plan_set import PlanSet, _validate_plan_set
 from .ozmapack_transition_plans import _pieces
 
 
@@ -61,7 +61,8 @@ def account_history(pack, expected_package, *, baseline_pins, current_pins, entr
 
 
 def _account_history(pack, expected_package, *, baseline_pins, current_pins, entries, scope,
-                     max_blocks, max_edges, max_memberships, max_entries, max_locations, max_piece_bytes):
+                     max_blocks, max_edges, max_memberships, max_entries, max_locations, max_piece_bytes,
+                     large=False):
     if type(expected_package) is not str or pack.id != expected_package:
         raise ValueError('wrong package')
     if (type(baseline_pins) not in (list, tuple) or type(current_pins) not in (list, tuple)
@@ -69,11 +70,10 @@ def _account_history(pack, expected_package, *, baseline_pins, current_pins, ent
         raise ValueError('invalid pin groups')
     split = len(baseline_pins)
     pins = tuple(baseline_pins) + tuple(current_pins)
-    if type(entries) not in (list, tuple) or not 1 <= len(entries) <= 8192:
+    if type(entries) not in (list, tuple) or not 1 <= len(entries) <= (32768 if large else 8192):
         raise ValueError('invalid plan entry count')
     entries = tuple(entries)
-    checked = validate_plan_set(entries, scope=scope, max_entries=max_entries,
-                                max_locations=max_locations, max_piece_bytes=max_piece_bytes)
+    checked = _validate_plan_set(entries, scope, max_entries, max_locations, max_piece_bytes, large=large)
     coverage = _inventory_coverage(pack, expected_package, pins, scope, checked.plans, checked.references,
                                    max_blocks, max_edges, max_memberships, True)
     if not coverage.exact:

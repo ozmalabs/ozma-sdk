@@ -58,7 +58,7 @@ def _snapshot(path, plan):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
-def _ranges(pack, plan):
+def _ranges(pack, plan, *, selected=None):
     # Inspect local branches only. Keep every requested leaf occurrence in order.
     accesses = total = nodes = logical = 0
     repeats = plan.warm + 2
@@ -98,6 +98,7 @@ def _ranges(pack, plan):
         _digest(pin.revision)
         _id(pin.resource)
         _id(pin.representation)
+        _require(selected is None or pin in selected, 'unselected demand pin')
         item = pack.resolve(pin.resource, pin.representation, at=pin.generation)
         _require(item.kind == 'bytes' and item.revision == pin.revision
                  and offset + length <= item.size, 'wrong pin or clipped range')
@@ -109,6 +110,17 @@ def _ranges(pack, plan):
         result.append(tuple(leaves))
     return tuple(result)
 
+
+def _validate_trial(plan):
+    _require(type(plan) is RangeTrial and type(plan.demands) is tuple
+             and 1 <= len(plan.demands) <= 128, 'invalid range trial')
+    _id(plan.package)
+    for key in (plan.head, plan.catalog, plan.trial):
+        _digest(key)
+    for n, cap in ((plan.warm, 8), (plan.cache_bytes, 32 << 20),
+                   (plan.max_accesses, 65536), (plan.max_leaf_bytes, 128 << 20)):
+        _require(type(n) is int and 0 <= n <= cap, 'invalid range limit')
+    return _quotas(plan)
 
 def measure_schedule_passes(path, plan, *, confirm, authorize, fetch, admit):
     """Return (-1 cold, 0 fill, 1..warm) Pass records or raise without a prefix.
@@ -124,16 +136,8 @@ def measure_schedule_passes(path, plan, *, confirm, authorize, fetch, admit):
     fingerprint and both confirmations. Unknown, absent, None or conflicting
     claims bypass retention. Each partition evicts independently on one handle.
     """
-    _require(type(plan) is RangeTrial and type(plan.demands) is tuple
-             and 1 <= len(plan.demands) <= 128, 'invalid range trial')
-    _id(plan.package)
-    for key in (plan.head, plan.catalog, plan.trial):
-        _digest(key)
-    for n, cap in ((plan.warm, 8), (plan.cache_bytes, 32 << 20),
-                   (plan.max_accesses, 65536), (plan.max_leaf_bytes, 128 << 20)):
-        _require(type(n) is int and 0 <= n <= cap, 'invalid range limit')
+    quotas = _validate_trial(plan)
     _require(all(callable(f) for f in (confirm, authorize, fetch, admit)), 'missing range callback')
-    quotas = _quotas(plan)
     path = Path(path).resolve(strict=True)
 
     def attest():
