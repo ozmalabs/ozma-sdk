@@ -1237,6 +1237,18 @@ class Workspace(_TreeBuilder):
         Empty files have no layout; the first append chooses it. Stream and
         paged inspect the right edge. Grouped checks all branch geometry.
         """
+        return self._append(key, data, layout, expected, rep, None)
+
+    def bounded_append(self, key, data, *, layout, expected, max_edges, max_leaf_bytes, rep='native'):
+        """Append locally with explicit nonnegative source decoding limits.
+
+        max_edges counts child slots on every branch decode, including grouped
+        inspection and tail rereads. max_leaf_bytes bounds the old tail leaf.
+        Neither covers output deduplication comparisons, storage or general I/O.
+        """
+        return self._append(key, data, layout, expected, rep, (max_edges, max_leaf_bytes))
+
+    def _append(self, key, data, layout, expected, rep, limits):
         self._active()
         r = self.pack.resolve(key, rep)
         _require(r.revision == expected, 'stale revision')
@@ -1245,23 +1257,52 @@ class Workspace(_TreeBuilder):
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2
                  and r.size + len(data) < 2**63, 'invalid append')
 
+        if limits is not None:
+            _require(all(type(n) is int and n >= 0 for n in limits), 'invalid append limit')
+            _require(self.pack.blocks is None and (self.pack.volume is None or self.pack.volume.provider is None),
+                     'bounded append requires local blocks')
+            remaining, leaf_bytes = limits
         if layout == 'grouped' and r.size:
             from .ozmapack_layout import _inspect_tree
 
             _require(self.pack.blocks is None and (self.pack.volume is None or self.pack.volume.provider is None),
                      'grouped append requires local blocks')
-            compatible, _, _, _ = _inspect_tree(self.pack, r, 8192, 65536)
+            if limits is None:
+                compatible, _, _, _ = _inspect_tree(self.pack, r, 8192, 65536)
+            else:
+                compatible, _, _, used = _inspect_tree(self.pack, r, 8192, min(65536, remaining), strict=True)
+                remaining -= used
             _require(layout in compatible, 'tree does not match append layout')
-        return self._append_tail(r, data, layout)
+        if limits is None:
+            return self._append_tail(r, data, layout)
 
-    def _append_tail(self, r, data, layout):
+        from .ozmapack_layout import _guard_branch
+
+        def read(digest, size, height):
+            nonlocal remaining
+            if not height:
+                # The right-edge walk ends immediately after this single leaf.
+                _require(size <= leaf_bytes, 'append leaf byte limit')
+                return self.pack._block(digest, size, height)
+            _require(remaining > 0, 'append edge limit')
+            children = self.pack._block(digest, size, height, branch_guard=lambda raw:
+                                        _guard_branch(raw, remaining, 'append edge limit'))
+            remaining -= len(children)
+            return children
+
+        self._check_binding_slot(key, rep)
+        return self._append_tail(r, data, layout, read=read)
+
+    def _append_tail(self, r, data, layout, *, read=None):
         # Internal mutation step. Both callers validate grouped geometry and
         # resolve the exact binding in the active workspace before reaching it.
         key, rep = r.resource_id, r.representation_id
+        if read is None:
+            read = self.pack._block
         mismatch = 'tree does not match append layout'
         digest, size, height = r.root, r.size, r.height
         if layout == 'grouped' and size:
-            digest = self.pack._block(digest, size, height)[0][0]
+            digest = read(digest, size, height)[0][0]
             height -= 1
         # At each height retain completed nodes by reference.
         paged = layout != 'stream'
@@ -1276,7 +1317,7 @@ class Workspace(_TreeBuilder):
             if size == capacity[h]:
                 prefix[h].append((digest, size))
                 break
-            block = self.pack._block(digest, size, h)
+            block = read(digest, size, h)
             if not h:
                 tail = block
                 break

@@ -139,6 +139,25 @@ package stable, check the head and revision at write time, and account for
 storage and I/O separately. These predictions depend on the traversal of
 `Workspace.append`; the checked helpers below perform different checks.
 
+To enforce both predicted source costs on a local package, use
+`Workspace.bounded_append` with the same pin, layout and byte count:
+
+```python
+with pack.workspace(expected=pin.generation) as w:
+    revision = w.bounded_append(pin.resource, data, rep=pin.representation,
+        layout=cost.layout, expected=pin.revision,
+        max_edges=cost.writer_edges, max_leaf_bytes=cost.writer_leaf_bytes)
+```
+
+Both limits are nonnegative integers per edit. The writer checks child
+slots before decoding each branch and the old tail size before loading
+that leaf. Grouped inspection keeps its own 8,192-node and 65,536-slot
+ceilings. The total writer allowance also covers the wrapper and repeated
+tail reads, so it can exceed 65,536. Charge the estimate separately.
+A source budget refusal precedes block storage for this edit. Let it
+escape the workspace to roll back earlier edits in the same batch.
+Raw branch reads and scans, output comparisons and storage remain separate.
+
 ### Append with a fresh layout check
 
 For a single edit on an idle writable local handle, use the independently
