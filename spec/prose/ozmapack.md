@@ -765,6 +765,13 @@ all payload at serial zero. A restoration can add a catalog without adding
 payload. These observations do not measure device allocation, forecast future
 catalog lengths or authorize cleanup.
 
+After an interrupted publication, reopen read-only before attempting any
+write. A reported failure can leave either the old head with a trailing
+suffix or the new head already visible. Verify the observed head and serial
+before extending the checkpoint sequence. Entering a writable workspace can
+truncate the suffix even if the requested edit is later rejected as unchanged.
+These observations concern process-visible state, not power-loss durability.
+
 ### Estimate an aligned snapshot prefix
 
 For an independently authorized, trusted local aligned source on an idle,

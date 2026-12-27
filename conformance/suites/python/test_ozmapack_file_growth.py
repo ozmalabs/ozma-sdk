@@ -3,7 +3,9 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 import unittest
+from unittest.mock import patch
 
 from ozma_sdk import Package
 from ozma_sdk.ozmapack_file_growth import measure_file_growth
@@ -72,6 +74,46 @@ class FileGrowthTests(unittest.TestCase):
             for bad in [dict(max_blocks=1), dict(max_catalog_bytes=size-1), dict(expected_head=a.head)]:
                 with self.assertRaises(ValueError):
                     observe(p, self.points, **bad)
+
+    def test_reopen_at_catalog_and_slot_sync_boundaries(self):
+        # Inject a reported failure after the actual sync. This tests process-visible state only.
+        sync = os.fsync
+        for boundary in (1, 2):
+            with self.subTest(boundary=boundary):
+                path = self.path.with_name(f'copy-{boundary}')
+                path.write_bytes(self.path.read_bytes())
+                with Package.open(path) as p:
+                    prior = observe(p, self.points)
+                with Package.open(path, writable=True) as p:
+                    count = 0
+
+                    def interrupt(fd):
+                        nonlocal count
+                        sync(fd)
+                        if fd == p.volume.file.fileno():
+                            count += 1
+                            if count == boundary:
+                                raise OSError('interrupted publication')
+
+                    with patch.object(os, 'fsync', interrupt), self.assertRaisesRegex(OSError, 'interrupted publication'):
+                        with p.workspace(expected=p.head) as w:
+                            w.put('note', b'new')
+                points = self.points + ((prior.point,) if boundary == 2 else ())
+                with Package.open(path) as p:
+                    p.verify(expected=w.generation if boundary == 2 else prior.point.head)
+                    seen = observe(p, points)
+                    self.assertEqual(seen.point.serial, prior.point.serial + boundary - 1)
+                    self.assertEqual(seen.suffix > 0, boundary == 1)
+                    self.assertEqual(p.resolve('note').read(0, 3), b'new' if boundary == 2 else b'abc')
+                with Package.open(path, writable=True) as p:
+                    with p.workspace(expected=seen.point.head) as follow:
+                        follow.put('empty', b'')
+                with Package.open(path) as p:
+                    p.verify(expected=follow.generation)
+                    final = observe(p, points + (seen.point,))
+                    self.assertEqual((final.point.serial, final.suffix, final.added_bytes),
+                                     (seen.point.serial + 1, 0, 0))
+
 
     def test_abort_suffix_and_stale_handle(self):
         with Package.open(self.path, writable=True) as p:
