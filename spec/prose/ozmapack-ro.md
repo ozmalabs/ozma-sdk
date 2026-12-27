@@ -92,6 +92,35 @@ callbacks. No automatic network access. Select `direct` IDs to force local raw
 power-of-two aligned blocks. Verify each span before mapping a stable device.
 Rust supports inline, raw and optionally zlib; unsupported encodings fail closed.
 
+### Rust external block reads
+
+`ozmapack_boot::readonly::Image::read_block` remains local-only. To read an
+image that also contains external payloads, use `read_pinned_block` with an
+independently approved `ReadPin` (header hash, generation, name,
+representation and revision). Keep the device stable. The reader resolves
+the binding on that image before reading the requested block index.
+
+```rust
+let n = image.read_pinned_block(pin, index, &mut page, scratch, out,
+                                (&mut remaining, &mut provider))?;
+consume(&out[..n]);
+```
+
+Supply a 4 KiB page and separate scratch and output buffers large enough for
+the full block. Share an `ExternalBudget` across reads. Each external
+occurrence with sufficient budget requires `ExternalBlocks::approve`, even
+when the digest repeats. Approval must perform no retrieval. Denial or a
+short budget consumes nothing. Before `fetch`, the reader charges one call
+and the full plaintext size, including failed attempts. It never retries.
+The provider must enforce current grants and separately bound any internal
+retries or fragment traffic. Local blocks use neither callback.
+
+External bytes are copied from scratch only after the returned length and
+SHA-256 match. Discard all buffers on error: scratch can contain unverified
+bytes and local decompression can write a partial output. A successful read
+checks one occurrence; it does not establish availability of other blocks
+or completeness of historical revisions.
+
 ### Exporting for the original readers
 
 Python and Rust readers from `92492469` predate inline data. Both gained

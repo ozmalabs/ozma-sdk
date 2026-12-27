@@ -13,6 +13,7 @@ fn u32le(b: &[u8]) -> u32 {
 }
 pub struct Image<'a, D> {
     device: &'a D,
+    pin: Hash,
     root: u64,
     digest: Hash,
     depth: u32,
@@ -20,6 +21,37 @@ pub struct Image<'a, D> {
     head: Hash,
     block: usize,
 }
+/// Independently approved image header hash and exact binding at a generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadPin<'a> {
+    pub image: Hash,
+    pub generation: Hash,
+    pub name: &'a str,
+    pub representation: &'a str,
+    pub revision: Hash,
+}
+
+/// Authenticated occurrence, including context for caller policy even on cache hits.
+pub struct ExternalRequest<'a> {
+    pub pin: ReadPin<'a>,
+    pub index: u64,
+    pub digest: Hash,
+    pub size: usize,
+}
+
+/// Remaining external attempts and full plaintext bytes. Share across reads.
+pub struct ExternalBudget {
+    pub calls: u64,
+    pub bytes: u64,
+}
+
+/// Caller-owned policy and transport. Approval must not retrieve data.
+pub trait ExternalBlocks {
+    fn approve(&mut self, request: &ExternalRequest<'_>) -> bool;
+    /// Fill exactly this zeroed slice and report bytes written, or return an error.
+    fn fetch(&mut self, request: &ExternalRequest<'_>, dst: &mut [u8]) -> Result<usize, Error>;
+}
+
 pub struct Resource {
     revision: Hash,
     size: u64,
@@ -51,6 +83,7 @@ impl<'a, D: Device> Image<'a, D> {
         }
         Ok(Self {
             device,
+            pin,
             root,
             digest: page[72..104].try_into().unwrap(),
             depth,
@@ -233,6 +266,66 @@ impl<'a, D: Device> Image<'a, D> {
         scratch: &mut [u8],
         out: &mut [u8],
     ) -> Result<usize, Error> {
+        self.decode(r, index, page, scratch, out, |_, _| Err(Error::Invalid))
+    }
+
+    /// Resolve the pinned binding on this image and read one block. Only an
+    /// external occurrence asks for approval. Denial or insufficient budget
+    /// returns Read without fetching or charging. Each approved fetch consumes
+    /// one call and its full size before invocation, even on failure. No retry.
+    ///
+    /// On success use only `out[..n]`. External bytes reach out only after exact
+    /// length and SHA-256 verification. Discard page and scratch on error; they
+    /// may contain partial, unverified data. Discard out on any error (local
+    /// decoding may have written a prefix). Earlier successful reads are not
+    /// rolled back. This checks a single occurrence on a stable device.
+    pub fn read_pinned_block(
+        &self,
+        pin: ReadPin<'_>,
+        index: u64,
+        page: &mut [u8; 4096],
+        scratch: &mut [u8],
+        out: &mut [u8],
+        external: (&mut ExternalBudget, &mut impl ExternalBlocks),
+    ) -> Result<usize, Error> {
+        if pin.image != self.pin {
+            return Err(Error::Invalid);
+        }
+        let r = self.resolve(pin.name, pin.representation, Some(pin.generation), page)?;
+        if r.revision != pin.revision {
+            return Err(Error::Invalid);
+        }
+        let (budget, provider) = external;
+        self.decode(&r, index, page, scratch, out, |digest, dst| {
+            let size = dst.len();
+            let request = ExternalRequest {
+                pin,
+                index,
+                digest,
+                size,
+            };
+            if budget.calls == 0 || budget.bytes < size as u64 || !provider.approve(&request) {
+                return Err(Error::Read);
+            }
+            budget.calls -= 1;
+            budget.bytes -= size as u64;
+            dst.fill(0);
+            if provider.fetch(&request, dst)? != size {
+                return Err(Error::Read);
+            }
+            Ok(())
+        })
+    }
+
+    fn decode(
+        &self,
+        r: &Resource,
+        index: u64,
+        page: &mut [u8; 4096],
+        scratch: &mut [u8],
+        out: &mut [u8],
+        fetch: impl FnOnce(Hash, &mut [u8]) -> Result<(), Error>,
+    ) -> Result<usize, Error> {
         let start = index.checked_mul(self.block as u64).ok_or(Error::Invalid)?;
         if start >= r.size {
             return Err(Error::Invalid);
@@ -241,22 +334,30 @@ impl<'a, D: Device> Image<'a, D> {
         let pos = number(&row[..8]);
         let n = u32le(&row[8..12]) as usize;
         let size = u32le(&row[12..16]) as usize;
+        if out.len() < size || size != (r.size - start).min(self.block as u64) as usize {
+            return Err(Error::Invalid);
+        }
+        if n >> 28 == 2 {
+            if pos != 0 || n & 0xfffffff != size || scratch.len() < size {
+                return Err(Error::Invalid);
+            }
+            let dst = &mut scratch[..size];
+            fetch(row[16..].try_into().unwrap(), dst)?;
+            if Sha256::digest(&*dst)[..] != row[16..] {
+                return Err(Error::Invalid);
+            }
+            out[..size].copy_from_slice(dst);
+            return Ok(size);
+        }
         if n >> 28 == 1 {
-            if pos != 0
-                || size > 32
-                || n & 0xfffffff != size
-                || out.len() < size
-                || size != (r.size - start).min(self.block as u64) as usize
-            {
+            if pos != 0 || size > 32 || n & 0xfffffff != size {
                 return Err(Error::Invalid);
             }
             out[..size].copy_from_slice(&row[16..16 + size]);
             return Ok(size);
         }
-        if size != (r.size - start).min(self.block as u64) as usize
-            || n == 0
+        if n == 0
             || n > size
-            || out.len() < size
             || scratch.len() < n
             || pos < 4096
             || pos > self.root
