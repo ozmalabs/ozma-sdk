@@ -92,6 +92,22 @@ callbacks. No automatic network access. Select `direct` IDs to force local raw
 power-of-two aligned blocks. Verify each span before mapping a stable device.
 Rust supports inline, raw and optionally zlib; unsupported encodings fail closed.
 
+### Exporting for the original readers
+
+Python and Rust readers from `92492469` predate inline data. Both gained
+support in `da8cbaaf`. The current exporter stores non-direct payload blocks
+of 1–32 bytes inline, including short final blocks of larger resources.
+Empty resources have no payload blocks. `compress=False` and `codec="none"`
+still allow inline data.
+
+For local raw payloads readable by both original readers without Rust
+`deflate`, use `export(pack, path, expected=pack.head, direct=names,
+codec="none")` with every resource ID referenced across the exported history,
+including retired IDs. `direct` applies by name across representations and
+revisions. Raw alignment can increase image size.
+
+### Relationship queries and incremental construction
+
 The A tag maps relationship revision / 0 to the B binding identifier in the
 digest field. New Rust edge queries require it. Change and edge IDs are paged
 by caller buffers. Older images without A can be re-exported. Incremental
