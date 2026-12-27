@@ -649,6 +649,7 @@ from tempfile import TemporaryDirectory
 from ozma_sdk import Package
 from ozma_sdk.ozmapack_attempt_range import read_attempt_range
 from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_range_trace import measure_range_trace
 from ozma_sdk.ozmapack_readback import PieceReadback
 from ozma_sdk.ozmapack_reader import LeafPlan, Unavailable
 
@@ -695,11 +696,34 @@ with TemporaryDirectory() as tmp:
                 failures.append(str(error))
             else:
                 raise AssertionError('expected range budget exhaustion')
+
+        # Keep the same pin, grants and replicas for both traces.
+        demands = ((pin, 0, 1), (pin, 4095, 2), (pin, 8191, 1))
+        def trace(per_range, total):
+            return measure_range_trace(pack, 'demo', demands, expected_head=pin.generation,
+                authorize=lambda p, k: (p, k) == (pin, key),
+                select=lambda p, k: (plan, attempts),
+                authorize_target=lambda p, k, loc, stage:
+                    (p, k) == (pin, key) and (loc, stage) in attempts,
+                readback=lambda p, loc, n: readback(loc, n),
+                max_fetches=2, max_bytes=8192, max_range_fetches=per_range,
+                max_range_bytes=16384, max_trace_fetches=total, max_trace_bytes=32768)
+
+        failed, incomplete = trace(3, 8), trace(4, 5)
+        assert (failed.outcome, incomplete.outcome) == ('failed', 'incomplete')
+        for report in (failed, incomplete):
+            assert (report.attempts, report.requested_bytes) == (5, 20480)
+            assert report.samples[1].verified_bytes is None and report.unobserved == 1
 ```
 
 The cumulative limits reset per range call. A failed call can perform reads
 but returns no partial result. Authorize the catalog and selection separately,
 keep grants live, and bound any work inside the callbacks.
+
+Both traces verify the first byte, then stop before the second range's last
+fetch. The range limit produces `failed`; the shared trace limit produces
+`incomplete`. Both charge the same five requests, including three misses.
+The final demand is unobserved. Traces return diagnostics without payload.
 
 ### Track file length across publications and repacks
 

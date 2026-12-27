@@ -22,7 +22,7 @@ class OzmaPackGuide(unittest.TestCase):
                 namespace = {}
                 exec(compile(code, f'{path}:example-{i}', 'exec'), namespace)
                 if 'read_attempt_range' in namespace:
-                    ranges.append((namespace['exact'], namespace['failures']))
+                    ranges.append(tuple(namespace[k] for k in ('exact', 'failures', 'failed', 'incomplete')))
                 if 'published' in namespace and 'measure_file_growth' in namespace:
                     growth.append((namespace['published'], namespace['fresh'], namespace['later']))
                 if 'compare_verified_cache' in namespace:
@@ -37,7 +37,14 @@ class OzmaPackGuide(unittest.TestCase):
                     recovery.append((namespace['first'], namespace['later']))
 
         self.assertEqual(len(ranges), 1)
-        exact, failures = ranges[0]
+        exact, failures, failed, incomplete = ranges[0]
+        for trace, outcome, reason in ((failed, 'failed', 'range attempt limit'),
+                                       (incomplete, 'incomplete', 'trace attempt limit')):
+            self.assertEqual((trace.outcome, trace.unobserved, trace.authority), (outcome, 1, 'none'))
+            self.assertEqual((trace.attempts, trace.requested_bytes), (5, 20480))
+            self.assertEqual([(s.outcome, s.verified_bytes, s.attempts, s.requested_bytes, s.unavailable)
+                              for s in trace.samples],
+                             [('verified', 1, 2, 8192, 1), (reason, None, 3, 12288, 2)])
         self.assertEqual(failures, ['range attempt limit', 'range byte limit'])
         self.assertEqual((exact.data, exact.leaf_visits, exact.attempts, exact.requested_bytes),
                          (b'ZA', 2, 4, 16384))
