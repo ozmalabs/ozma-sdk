@@ -1236,5 +1236,20 @@ Python provides the writer and full verifier. Rust `ozmapack` is an independent
 range decoder that checks the selected revision and traversed blocks. Verify
 generation membership separately before trusting a package from another host.
 
+Rust `Package::read` remains local-only. For a trusted Python thin export,
+use `Package::read_thin` with a `ReadPin` naming the package, generation,
+resource, representation and revision. Branches must be local and requested
+leaves external. Each `LeafRequest` identifies the pin, digest, whole-leaf
+size and requested slice. The caller must authorize every occurrence before
+retrieval, including repeated digests, and return the entire leaf. The reader
+checks its size and digest before copying the slice. A failed callback or
+invalid reply aborts the range without returning partial bytes.
+
+Reuse a mutable `LeafBudget` to bound cumulative calls and whole-leaf bytes.
+Each callback consumes both allowances before dispatch, even on refusal.
+Any provider retries or recovery fragments need their own limits. Reads clip
+at EOF and accept requests up to 8 MiB. A verified historical read says
+nothing about the current head or the file now bound to a pathname.
+
 See also the [draft distribution and update process](ozmapack-update.md).
 The [compatibility adapters](ozmapack-compat.md) capture Snap, Flatpak and AppImage content for offline inventory.
