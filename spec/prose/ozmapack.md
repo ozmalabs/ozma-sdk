@@ -311,6 +311,37 @@ reads, added conversion and edit bytes separately, final protection bytes
 and retained payload. Cold controls are reported separately. Equal frontier
 costs remain tied. Results authorize no changes or future projections.
 
+### Compare measured cache policy changes
+
+`ozma_sdk.ozmapack_switch_comparison.compare_switches(request, receipts,
+confirm=confirm)` compares 1–128 distinct policy schedules over the same
+1–128 ordered phases. Include repeats explicitly. Use one historical
+selection, protection plan and grant epoch. Supply a cold `(calls, bytes)`
+pair per phase for positive protected leaf reads. Use lowercase 64-digit hex
+fingerprints for demand, selection, epoch, policies, trials and handles.
+
+Supply one receipt per schedule in order. Each `Run` covers a maximal
+interval `[start, stop)` of unchanged policy. Pair its uncached control
+(`Pass` index −1) with a complete pass starting empty (index 0). Preserve
+the same cached handle throughout that interval. A change starts a fresh
+handle and charges the entire refill, even when returning to an earlier
+policy. Across alternatives the same trial or handle fingerprint may only
+refer to an identical run. Charge it in full to each alternative.
+
+Set independent inclusive `Costs` ceilings for provider calls and bytes,
+piece calls and bytes, local projection bytes and cached handles. Charge
+both start and release projections per run. The cold control is a reference;
+its traffic and handle are excluded from the schedule costs. The result
+lists all exclusions, nondominated alternatives and exact ties. If all
+complete schedules exceed limits the outcome is `infeasible`.
+
+`confirm(stage, request, receipts)` must independently confirm the immutable
+batch at `start` and `release`, including actual admission decisions, handle
+continuity, freshness, historical owners and uninterrupted authorization.
+Counters alone cannot establish these facts. Missing, contradictory or
+unconfirmed evidence raises without a partial result. The comparison grants
+no authority and performs no policy change.
+
 ### Measure live passes for a schedule phase
 
 Use `ozma_sdk.ozmapack_schedule_live.measure_schedule_passes(path, plan,
