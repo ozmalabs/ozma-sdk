@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Run each self-contained OzmaPack example in the Python distribution guide."""
 
+from dataclasses import replace
 from pathlib import Path
 import re
 import unittest
@@ -17,6 +18,7 @@ class OzmaPackGuide(unittest.TestCase):
         growth = []
         joint = []
         recovery = []
+        tiers = []
         switches = []
         inspections = []
         admissions = []
@@ -38,12 +40,34 @@ class OzmaPackGuide(unittest.TestCase):
                         'result', 'edited', 'tighter', 'fits', 'short', 'paged_length')))
                 if 'account_recovery' in namespace:
                     recovery.append((namespace['first'], namespace['later']))
+                if 'assess_tiers' in namespace:
+                    tiers.append(namespace)
                 if 'compare_switches' in namespace:
                     switches.append((namespace['both'], namespace['limited']))
                 if 'inspect_pair' in namespace:
                     inspections.append(namespace['shapes'])
                 if 'estimate_sparse_rebuild' in namespace:
                     admissions.append(tuple(namespace[k] for k in ('short_slots', 'short_bytes', 'plans', 'tail')))
+
+        self.assertEqual(len(tiers), 1)
+        example, = tiers
+        report, selection = example['tiers'], example['selection']
+        self.assertEqual((report.outcome, report.authority), ('complete', 'none'))
+        healthy, lost = report.cases
+        self.assertEqual((healthy.losses, healthy.history, healthy.pins, healthy.gaps),
+                         ((), 'supported', ('supported', 'supported'), ()))
+        self.assertEqual((lost.losses, lost.named_owners, lost.depth_owners), (('east',), (0,), ()))
+        self.assertEqual((lost.history, lost.pins, lost.gaps),
+                         ('unavailable', ('unavailable', 'supported'), ((example['keys'][0], 'unavailable'),)))
+        confirm = example['confirm']
+        old, new = selection.payload
+        east, west = old.copies
+        changed = replace(old, copies=(east, replace(west, state='supported')))
+        for stage in ('start', 'release'):
+            self.assertIs(confirm(stage, selection, 12), True)
+            self.assertIs(confirm(stage, replace(selection, payload=(changed, new)), 12), False)
+            self.assertIs(confirm(stage, replace(selection, epoch='other'), 12), False)
+            self.assertIs(confirm(stage, selection, 13), False)
 
         self.assertEqual(len(admissions), 1)
         short_slots, short_bytes, plans, tail = admissions[0]

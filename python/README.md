@@ -925,6 +925,70 @@ errors. An incomplete report has `all_matched == False` and withholds the
 target rows. Its `unconfirmed_count` and byte totals are `None`.
 Neither observation authorizes a retry, replacement or deletion.
 
+### Check whether historical copies survive a named site loss
+
+`assess_tiers` models complete replicas. Here the pins and reads are local;
+the sites, approval, clock and attempt observations are synthetic fixtures.
+The old west copy has the right bytes but a stale attempt ID, so it cannot
+support the expected attempt. Losing east leaves only the current pin supported.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_recovery_tiers import Component, Copy, Owner, Selection, assess_tiers
+
+with TemporaryDirectory() as tmp:
+    with Package.create(Path(tmp) / 'demo', package_id='demo') as pack:
+        pins, keys = [], []
+        for data in (b'old', b'new'):
+            with pack.workspace(expected=pack.head) as w:
+                rev = w.put('note', data, layout='stream')
+            pins.append(Pin(pack.head, 'note', 'native', rev))
+            keys.append(pack.resolve('note').root)  # one leaf per revision
+        for pin, data in zip(pins, (b'old', b'new')):
+            note = pack.resolve('note', at=pin.generation)
+            assert note.revision == pin.revision and note.read(0, len(data)) == data
+
+def replicas(key, west='supported'):
+    return Component(key, (Copy(key + '-E', ('east',), 'supported'),
+                           Copy(key + '-W', ('west',), west)))
+
+owners = (Owner('old', pins[0], (keys[0],), 0, (('east',),)),
+          Owner('new', pins[1], (keys[1],), 0, ()))
+expected, observed = 'west-2', 'west-1'
+west = 'supported' if observed == expected else 'unavailable'
+selection = Selection('demo', pins[1].generation, 'fixture', 'epoch-1', 10, 20,
+                      replicas('manifest'), replicas('catalog'),
+                      (replicas(keys[0], west), replicas(keys[1])), owners)
+
+# Independent fixture: bind the exact expected roster, states and time.
+roster = tuple(Component(k, (Copy(k + '-E', ('east',), 'supported'),
+                             Copy(k + '-W', ('west',), state)))
+               for k, state in (('manifest', 'supported'), ('catalog', 'supported'),
+                                (keys[0], 'unavailable'), (keys[1], 'supported')))
+trusted = Selection('demo', pins[1].generation, 'fixture', 'epoch-1', 10, 20,
+                    roster[0], roster[1], roster[2:],
+                    (Owner('old', pins[0], (keys[0],), 0, (('east',),)),
+                     Owner('new', pins[1], (keys[1],), 0, ())))
+
+def confirm(stage, candidate, now):
+    return stage in ('start', 'release') and now == 12 and candidate == trusted
+
+tiers = assess_tiers(selection, now=12, confirm=confirm)
+healthy, lost = tiers.cases
+assert (tiers.outcome, tiers.authority) == ('complete', 'none')
+assert healthy.history == 'supported' and healthy.pins == ('supported', 'supported')
+assert lost.losses == ('east',) and lost.named_owners == (0,)
+assert lost.history == 'unavailable' and lost.pins == ('unavailable', 'supported')
+```
+
+Only the old owner requested this loss. `complete` describes the assessment;
+check each requested case for support. The evaluator performs no reads or
+repairs. Use independently approved bindings, current observations and all
+shared dependencies in real assessments. Keep unknown evidence `incomplete`.
+
 ### Bound an uncached range across repeated pages
 
 Read the last byte of one page and the first byte of its identical neighbour.
