@@ -377,8 +377,17 @@ above plus `max_reads` and `max_bytes`. Supply the same independent original
 reader, live grants, expected stages and fresh target readback as `scrub_plans`.
 The 73,728-read maximum includes both originals and targets. For example,
 8,193 distinct leaves and 65,536 targets need 73,729 reads for full success.
-Even with exact coverage, that selection cannot be confirmed in one call.
+That selection exceeds the limit of `scrub_exact_plans_large` by one read.
 Check `all_matched` before treating every target as confirmed at read time.
+
+For the same large selections, `scrub_plans_maximum` accepts explicit
+budgets up to 97,794 reads and 6,409,027,584 requested bytes. At most 128
+roots and 64 children per branch imply at least 510 branches in a full
+32,768-block inventory. That leaves at most 32,258 distinct originals plus
+65,536 targets. These ceilings do not cover work inside callbacks. This
+entry point rechecks grants for attempted source and target reads before
+returning even partial results. Keep grants stable throughout the scrub;
+the rechecks do not form an atomic snapshot.
 
 ### Include changes of expected write attempt in staging estimates
 

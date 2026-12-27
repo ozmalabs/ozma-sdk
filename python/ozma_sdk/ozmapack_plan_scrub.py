@@ -91,10 +91,30 @@ def scrub_exact_plans_large(pack, expected_package, pins, entries, *, scope, sta
                   (max_edges, max_memberships), (max_entries, max_locations, max_piece_bytes))
 
 
+def scrub_plans_maximum(pack, expected_package, pins, entries, *, scope, stages, authorize,
+                        original, authorize_target, readback, max_reads, max_bytes,
+                        max_blocks, max_edges, max_memberships, max_entries, max_locations,
+                        max_piece_bytes) -> PlanScrub:
+    """Opt into up to 97794 reads and 97794 * CHUNK requested bytes.
+
+    Same exact large selection, independent sources and partial results as
+    scrub_exact_plans_large. Keep grants stable; attempted grants are also
+    rechecked before returning. Callers bound callback costs separately.
+    """
+    return _scrub(pack, expected_package, pins, entries, scope, stages, authorize, original,
+                  authorize_target, readback, max_reads, max_bytes, max_blocks,
+                  (max_edges, max_memberships), (max_entries, max_locations, max_piece_bytes),
+                  maximum=True)
+
+
 def _scrub(pack, expected_package, pins, entries, scope, stages, authorize, original,
-           authorize_target, readback, max_reads, max_bytes, max_blocks, large_limits, plan_limits=None):
-    if (type(max_reads) is not int or not 0 <= max_reads <= 73728
-            or type(max_bytes) is not int or not 0 <= max_bytes <= 73728 * CHUNK):
+           authorize_target, readback, max_reads, max_bytes, max_blocks, large_limits, plan_limits=None,
+           *, maximum=False):
+    # At most 128 roots + 64 child slots per branch. Filling 32768 blocks
+    # needs at least 510 branches, leaving 32258 originals plus 65536 slots.
+    ceiling = 97794 if maximum else 73728
+    if (type(max_reads) is not int or not 0 <= max_reads <= ceiling
+            or type(max_bytes) is not int or not 0 <= max_bytes <= ceiling * CHUNK):
         raise ValueError('invalid scrub limits')
     if not all(callable(fn) for fn in (authorize, original, authorize_target, readback)):
         raise TypeError('expected scrub callbacks')
@@ -188,5 +208,12 @@ def _scrub(pack, expected_package, pins, entries, scope, stages, authorize, orig
         rows = tuple(PieceCheck(loc, stages.get(loc), outcome if loc in active else 'missing_stage', 0, 0)
                      for loc in sizes)
         results[key] = BatchReadback(key, plan, rows)
+    if maximum:
+        for key, batch in results.items():
+            if originals[key] in ('verified', 'source_unavailable'):
+                require_access(key)
+            for check in batch.checks:
+                if check.target_reads and authorize_target(key, check.location, check.stage) is not True:
+                    raise PermissionError('scrub observation revoked')
     return PlanScrub(coverage, MappingProxyType(results), MappingProxyType(originals),
                      max_reads, max_bytes, source_count, target_count, source_bytes, target_bytes, limit)
