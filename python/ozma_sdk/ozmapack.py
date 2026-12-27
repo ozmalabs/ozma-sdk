@@ -1623,7 +1623,7 @@ class Workspace(_TreeBuilder):
             end = min(end, size)
         _require(size != r.size or offset < end, 'unchanged binding')
         if inspected:
-            # Bounded sparse edits must refuse before storing blocks or a revision.
+            # Reject duplicate bindings or a full batch before storing blocks or a revision.
             # Keep the final check in _stage for every writer.
             self._check_binding_slot(key, rep)
 

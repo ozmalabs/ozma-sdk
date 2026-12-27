@@ -78,6 +78,36 @@ class NewStoreLimits(unittest.TestCase):
                     self.assertEqual(p.resolve('b').read(0, 3*CHUNK), leaf*3)
                     p.verify(expected=p.head)
 
+    def test_late_sparse_refusal_rolls_back_batch(self):
+        def catalog(p):
+            return {table: set(p.db.execute('SELECT * FROM '+table))
+                    for table in ('blocks', 'revisions', 'generations', 'changes')}
+
+        for alignment in (None, 4096, 65536):
+            with self.subTest(alignment=alignment), TemporaryDirectory() as tmp:
+                path = Path(tmp)/'p'
+                with Package.create(path, alignment=alignment) as p:
+                    with p.workspace(expected=p.head) as w:
+                        old = {k: w.put(k, b'ab', layout='paged') for k in 'ax'}
+                    head, before = p.head, catalog(p)
+                    with self.assertRaisesRegex(ValueError, '^new block count limit$'):
+                        with p.workspace(expected=head) as w:
+                            w.put('a', b'staged')
+                            staged = catalog(p)['blocks']
+                            # The new leaf fits; its page group exceeds the allowance.
+                            try:
+                                w.paged_sparse_write('x', 2, b'c', expected=old['x'], max_new_blocks=1, **self.sparse)
+                            except ValueError:
+                                self.assertEqual(set(w.pending), {('a', 'native')})
+                                added = catalog(p)['blocks'] - staged
+                                self.assertEqual({key for key, _ in added}, {_block_record(b'abc', None)[0]})
+                                raise
+                with Package.open(path) as p:
+                    self.assertEqual(p.head, head)
+                    self.assertEqual({k: p.resolve(k).revision for k in old}, old)
+                    self.assertEqual(catalog(p), before)
+                    p.verify(expected=head)
+
     def test_grouped_wrapper_is_a_new_record(self):
         leaf, n, _ = _block_record(b'abc', None)
         region, _, raw = _block_record(None, [(leaf, n)])
