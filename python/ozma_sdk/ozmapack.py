@@ -1054,10 +1054,14 @@ class Workspace(_TreeBuilder):
             'closed workspace',
         )
 
-    def _stage(self, key, rep, revision):
-        self._active()
+    def _check_binding_slot(self, key, rep):
         pair = (_id(key), _id(rep))
         _require(pair not in self.pending and len(self.pending) < 4096, 'duplicate binding or full batch')
+        return pair
+
+    def _stage(self, key, rep, revision):
+        self._active()
+        pair = self._check_binding_slot(key, rep)
         prior, previous = self.pack._latest(key, rep, self.seq - 1)
         _require(prior != revision, 'unchanged binding')
         self.pending[pair] = (prior, revision, previous)
@@ -1410,6 +1414,10 @@ class Workspace(_TreeBuilder):
             size = r.size
             end = min(end, size)
         _require(size != r.size or offset < end, 'unchanged binding')
+        if inspected:
+            # Bounded sparse edits must refuse before storing blocks or a revision.
+            # Keep the final check in _stage for every writer.
+            self._check_binding_slot(key, rep)
 
         # Stream starts at a bare 64 KiB leaf. Only paged/grouped require a region.
         capacity = [CHUNK] if layout == 'stream' else [GROUP_LEAF if layout == 'grouped' else PAGE, CHUNK]
