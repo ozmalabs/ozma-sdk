@@ -401,6 +401,123 @@ repacking; matching content does not imply matching file offsets. Readback
 does not authorize activation or removal of either file.
 
 
+### Compare cache settings with retained protection plans
+
+Can a warm read avoid the provider while keeping every revision protected?
+Try bypass first, then admission, with the same 4,099-byte cache. Each trial
+gets a fresh reader. Both settings use the same open preview and plan tuple
+for each layout. The unchanged stream conversion repeats its baseline pin.
+
+```python
+from contextlib import ExitStack
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_batch_comparison import Context, Costs, Measurement
+from ozma_sdk.ozmapack_dependencies import Pin, dependencies
+from ozma_sdk.ozmapack_preview_identity import PreviewManifest
+from ozma_sdk.ozmapack_reader import LeafPlan
+from ozma_sdk.ozmapack_verified_cache import compare_verified_cache
+from ozma_sdk.ozmapack_verified_comparison import Preview, TrustedOption, TrustedSelection
+
+def tag(text):
+    return sha256(text.encode()).hexdigest()
+
+def point(pack):
+    return Pin(pack.head, 'note', 'native', pack.resolve('note').revision)
+
+def measure(path, store, retained, ctx, admit):
+    calls = []
+    def fetch(key):
+        calls.append(len(store[key]))
+        return store[key]
+
+    with Package.open(path, blocks=fetch) as reader:
+        def scan():
+            calls.clear()
+            data = reader.resolve('note').read(0, 8195)
+            assert data == b'a' * 8192 + b'END'
+            return len(calls), sum(calls)
+
+        cold = scan()
+        reader.enable_block_cache(max_bytes=ctx.capacity, authorize=store.__contains__,
+                                  admit=lambda key, size: admit)
+        scan()  # prime before measuring warm traffic
+        warm = scan()
+        return Costs(retained, *cold, *warm, reader.block_cache_peak_bytes())
+
+with TemporaryDirectory() as tmp, ExitStack() as stack:
+    base = Path(tmp) / 'source'
+    with Package.create(base, package_id='demo') as p:
+        with p.workspace(expected=p.head) as w:
+            w.put('note', b'a' * 8192 + b'end')
+        old = point(p)
+    source = stack.enter_context(Package.open(base))
+    root = source.resolve('note').root
+    baseline = ((root, LeafPlan(8195, ('original',))),)
+    contexts = tuple(Context('demo', old.generation, (old,), tag('edit tail; cold, prime, warm'),
+                             tag('present leaves'), tag('one copy per digest'), tag(s), 4099)
+                     for s in ('bypass', 'admit'))
+    options, views = [[], []], [[], []]
+    grants = {}  # synthetic read grants for these local previews only
+    for layout in ('stream', 'paged'):
+        path, thin = Path(tmp) / layout, Path(tmp) / (layout + '-thin')
+        source.snapshot(path)
+        store = {}
+        with Package.open(path, writable=True) as p:
+            if layout == 'paged':
+                with p.workspace(expected=old.generation) as w:
+                    w.relayout('note', layout=layout, expected=old.revision, max_bytes=8195)
+            mid = point(p)
+            with p.workspace(expected=mid.generation) as w:
+                w.patch('note', 8192, b'END', expected=mid.revision)
+            pins = (old, mid, point(p))
+            p.thin(thin, publish=store.__setitem__)
+
+        live = stack.enter_context(Package.open(path))
+        tree = dependencies(live, pins)
+        retained = sum(b.block_bytes for b in tree.blocks.values())
+        plans = baseline + tuple((k, LeafPlan(b.logical_bytes, (k,)))
+                                 for k, b in tree.blocks.items() if not b.height and k != root)
+        ids = tuple(map(tag, ('baseline', 'conversion', 'edit')))
+        for i, ctx in enumerate(contexts):
+            costs = measure(thin, store, retained, ctx, ctx.cache == tag('admit'))
+            sample = Measurement(ctx, (layout,), (tree.roots[1],), costs)
+            manifest = PreviewManifest(ctx, (layout,), live.head, pins, tree.roots, ids)
+            option = TrustedOption(manifest, sample, plans)
+            view = Preview(live, sample, tuple(zip(pins, ids)))
+            options[i].append(option)
+            views[i].append(view)
+            grants[ctx.cache, layout] = (ctx, option, view)
+
+    def confirm(ctx, option, view):
+        layout, = option.manifest.layouts
+        return grants.get((ctx.cache, layout)) == (ctx, option, view)
+
+    result = compare_verified_cache(source, contexts=contexts,
+        selections=tuple(TrustedSelection('demo', baseline, tuple(row)) for row in options),
+        previews=tuple(map(tuple, views)), baseline=baseline, scope='demo', confirm=confirm,
+        ceilings={'warm_calls': 0}, max_staging=4102, max_final=12297,
+        max_bytes=100000, max_blocks=512, max_operations=1024, max_new_bytes=100000,
+        max_positions=64, max_inventory_blocks=256, max_edges=512, max_memberships=256,
+        max_entries=64, max_locations=64, max_piece_bytes=200000)
+    assert result.outcome == 'complete' and result.authority == 'none'
+    feasible, = result.frontier
+    assert feasible.batch.measurement == options[1][1].measurement  # admit, paged
+    assert source.head == old.generation
+    assert (feasible.staging, feasible.final) == (4102, 12297)
+```
+
+Only paged admission fits. The repeated page and edited tail occupy 4,099
+cache bytes. Staging also covers the old three-byte tail; the final plan
+keeps the original 8,195-byte stream leaf. The source remains unchanged.
+
+This fixture controls its inputs. In production, authorize access before
+opening files, establish trusted plans and measurements independently, and
+confirm live grants for every cell, including excluded rows, before and after
+evaluation. The comparison cannot activate a cache or approve a conversion.
+
 ## Repository context and inference
 
 - [`repository_context`](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/profiles/repository-context.md): packaged

@@ -243,6 +243,26 @@ success. This is read-only evidence at observation time for supplied leaf
 plans only. It grants no repair authority. `scrub_plans` keeps its original
 inventory limits.
 
+### Account for outstanding protection after interruption
+
+Call `ozma_sdk.ozmapack_recovery_accounting.account_recovery` with a stable
+local package, expected package ID, retained pins and complete plan entries.
+Supply `expected_head`, `scope`, the five scrub budgets and the same callbacks
+as `scrub_plans_large`. Instead of a stage map, pass `attempts` as a list or
+tuple of `(location, expected_stage)` pairs, including unwritten pieces.
+Duplicate locations or stage IDs are rejected. Use independent originals and
+uncached target reads. Raise `Unavailable` only for authorized absence;
+propagate transport errors. Keep grants valid throughout the observation.
+
+`complete` means every target was checked. Inspect `outstanding_bytes` for
+the sum of `missing_bytes` and `conflicting_bytes`. For example, a missing
+4 KiB copy and a stale 32 KiB parity attempt leave 36 KiB outstanding.
+Each target records the expected piece, location, stage and observed outcome.
+Counts include encoding padding. Incomplete results withhold all target rows
+and byte totals. Revocation raises `PermissionError`. The observations grant
+no authority to retry, replace or retire a piece. Repeat the scrub after any
+change; external stores can change between reads.
+
 ### Estimate additional retained block bytes
 
 On a stable trusted local catalog, supply an explicit committed plain-byte
