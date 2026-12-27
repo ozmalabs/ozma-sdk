@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .ozmapack import _id
-from .ozmapack_dependencies import dependencies_large
+from .ozmapack_dependencies import _large_inventory, dependencies_large
 from .ozmapack_requirements import Request, _names, _selection, _summarize, _validated_requests
 
 
@@ -68,13 +68,13 @@ def project_cache_claims_large(pack, expected_package, declarations, *, scopes, 
     max_claims is an integer in [0, 65536]. No sampling or partial results.
     Traversal and validation precede the claim count. No cache is enabled.
     """
-    if type(max_claims) is not int or not 0 <= max_claims <= 65536:
-        raise ValueError('invalid claim limit')
     limits = (max_blocks, max_edges, max_memberships, max_claims)
     return _project(pack, expected_package, declarations, scopes, scope, partitions, limits)
 
 
-def _project(pack, expected_package, declarations, scopes, scope, partitions, limits):
+def _project(pack, expected_package, declarations, scopes, scope, partitions, limits, read_block=None):
+    if limits is not None and (type(limits[3]) is not int or not 0 <= limits[3] <= 65536):
+        raise ValueError('invalid claim limit')
     _names((scope,))
     if type(partitions) not in (tuple, list) or not 1 <= len(partitions) <= 64:
         raise ValueError('invalid partition names')
@@ -96,8 +96,12 @@ def _project(pack, expected_package, declarations, scopes, scope, partitions, li
     else:
         requests = _validated_requests(pack, expected_package, requests, scopes)
         blocks, edges, memberships, claims_limit = limits
-        inv = dependencies_large(pack, expected_package, [r.pin for r in requests],
-                                 max_blocks=blocks, max_edges=edges, max_memberships=memberships)
+        pins = [r.pin for r in requests]
+        if read_block is None:
+            inv = dependencies_large(pack, expected_package, pins, max_blocks=blocks,
+                                     max_edges=edges, max_memberships=memberships)
+        else:
+            inv = _large_inventory(pack, expected_package, pins, blocks, edges, memberships, read_block)
         if sum(len(b.references) for b in inv.blocks.values() if not b.height) > claims_limit:
             raise ValueError('cache claim limit')
     supported = scope in scopes

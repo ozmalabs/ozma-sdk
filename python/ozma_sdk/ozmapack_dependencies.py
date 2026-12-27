@@ -50,11 +50,15 @@ def dependencies_large(pack, expected_package, pins, *, max_blocks, max_edges, m
     32768 distinct blocks, 262144 child slots and 262144 pin-block pairs.
     Reads and validates leaf payloads as well as branches. No partial results.
     """
+    return _large_inventory(pack, expected_package, pins, max_blocks, max_edges, max_memberships)
+
+
+def _large_inventory(pack, expected_package, pins, max_blocks, max_edges, max_memberships, read_block=None):
     _require(type(expected_package) is str and pack.id == expected_package, 'wrong package')
-    return _dependencies(pack, pins, max_blocks, max_edges, max_memberships, (32768, 262144, 262144))
+    return _dependencies(pack, pins, max_blocks, max_edges, max_memberships, (32768, 262144, 262144), read_block)
 
 
-def _dependencies(pack, pins, max_blocks, max_edges, max_memberships, caps):
+def _dependencies(pack, pins, max_blocks, max_edges, max_memberships, caps, read_block=None):
     _require(type(pins) in (list, tuple) and 1 <= len(pins) <= 128, 'invalid pin count')
     pins = tuple(pins)
     for limit, cap in zip((max_blocks, max_edges, max_memberships), caps):
@@ -94,7 +98,7 @@ def _dependencies(pack, pins, max_blocks, max_edges, max_memberships, caps):
         memberships += 1
         if key not in nodes:
             _require(len(nodes) < max_blocks, 'dependency block limit')
-            block = pack._block(key, size, height)
+            block = (pack._block if read_block is None else read_block)(key, size, height)
             children = ()
             if height:
                 edges += len(block)

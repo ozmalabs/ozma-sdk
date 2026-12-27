@@ -360,6 +360,16 @@ caller-managed authorization version at `start` and `release`. Return literal
 valid, including after the final leaf check. The checks are sequential;
 the caller tracks revocations and prevents reuse of consumed trial IDs.
 
+To bound the local cost of checking owners, use `measure_budgeted_guarded_passes`
+from the same module. Set `max_projection_bytes` to an inclusive allowance
+from zero through 4 GiB shared by both checks. Each check charges the stored
+payload of each distinct compact block once. A shared block visited in both
+checks is charged twice. `BudgetedPasses.start` and `.release` report leaf
+and branch counts and bytes separately; `.passes` contains the live results.
+The allowance excludes SQLite metadata, physical I/O, thin catalog checks
+and provider traffic. Exhaustion during the second check can follow provider
+reads. It withholds all results and skips release approval.
+
 `authorize(pin, key)` must confirm live access and origin availability even
 on hits. `fetch(key)` supplies complete leaf bytes. `admit(pin, key, size)`
 controls reuse. Only literal `True` grants access or admission. The helper

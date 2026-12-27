@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from ozma_sdk import Package
-from ozma_sdk.ozmapack_cache_history import measure_guarded_passes, validate_cache_history
+from ozma_sdk.ozmapack_cache_history import (measure_budgeted_guarded_passes, measure_guarded_passes,
+                                            validate_cache_history)
 from ozma_sdk.ozmapack_cache_projection import Declaration
 from ozma_sdk.ozmapack_dependencies import Pin
 from ozma_sdk.ozmapack_requirements import Request, Requirement
@@ -77,7 +78,100 @@ class SelectedHistory(unittest.TestCase):
                        scopes=('ram',), scope='ram', epoch='v1', confirm_epoch=approve, confirm_owners=self.owners,
                        authorize=lambda p, k: p == self.a and k == self.key, fetch=lambda k: b'x', admit=lambda *_: True,
                        max_blocks=1, max_edges=0, max_memberships=3, max_claims=3)
-        return measure_guarded_passes(**(options | changes))
+        measure = measure_budgeted_guarded_passes if 'max_projection_bytes' in changes else measure_guarded_passes
+        return measure(**(options | changes))
+
+    def test_projection_budget_counts_both_validations(self):
+        expected = self.guarded()
+        self.calls.clear()
+        result = self.guarded(max_projection_bytes=2)
+        self.assertEqual(result.passes, expected)
+        self.assertEqual(result.authority, 'none')
+        self.assertEqual(self.calls, [self.plan]*4)
+        self.assertEqual(result.projection_bytes, 2)
+        for cost in (result.start, result.release):
+            self.assertEqual((cost.leaf_blocks, cost.leaf_bytes, cost.branch_blocks, cost.branch_bytes),
+                             (1, 1, 0, 0))  # Three references to the same one-byte leaf.
+        for cap in (-1, True, 1.0, None, (4 << 30)+1):
+            with self.assertRaisesRegex(ValueError, 'projection byte limit'):
+                self.guarded(max_projection_bytes=cap)
+
+    def test_projection_stop_before_select(self):
+        for cap in (0, 1):
+            statements, fetches, stages = [], [], []
+            self.source.db.set_trace_callback(statements.append)
+            try:
+                with self.assertRaisesRegex(ValueError, 'projection byte limit'):
+                    self.guarded(max_projection_bytes=cap, fetch=lambda k: fetches.append(k) or b'x',
+                                 confirm_epoch=lambda stage, *_: stages.append(stage) or True)
+            finally:
+                self.source.db.set_trace_callback(None)
+            self.assertEqual(sum(q.startswith('SELECT data FROM blocks') for q in statements), cap)
+            self.assertEqual(len(fetches), 3*cap)
+            self.assertEqual(stages, ['start'])
+            self.assertFalse(self.source.db.in_transaction)
+
+    def test_projection_budget_preserves_refusals(self):
+        for change in (dict(confirm_epoch=lambda stage, *_: stage == 'start'),
+                       dict(confirm_owners=lambda *_: False), dict(authorize=lambda *_: False)):
+            with self.assertRaises(PermissionError):
+                self.guarded(max_projection_bytes=2, **change)
+        with self.assertRaisesRegex(ValueError, 'cache claim limit'):
+            self.guarded(max_projection_bytes=2, max_claims=2)
+        db = sqlite3.connect(self.source.path, isolation_level=None)
+        self.addCleanup(db.close)
+        with db:
+            db.execute('UPDATE blocks SET data=? WHERE hash=?', (b'z', self.key))
+        with self.assertRaisesRegex(ValueError, 'corrupt block'):
+            self.guarded(max_projection_bytes=2)
+        self.assertFalse(self.source.db.in_transaction)
+
+    def test_stored_length_before_corrupt_payload(self):
+        db = sqlite3.connect(self.source.path, isolation_level=None)
+        self.addCleanup(db.close)
+        db.execute('UPDATE blocks SET data=? WHERE hash=?', (b'longer', self.key))
+        statements = []
+        self.source.db.set_trace_callback(statements.append)
+        try:
+            with self.assertRaisesRegex(ValueError, 'projection byte limit'):
+                self.guarded(max_projection_bytes=2)
+            self.assertFalse(any(q.startswith('SELECT data FROM blocks') for q in statements))
+            with self.assertRaisesRegex(ValueError, 'corrupt block'):
+                self.guarded(max_projection_bytes=6)
+        finally:
+            self.source.db.set_trace_callback(None)
+        self.assertFalse(self.source.db.in_transaction)
+
+    def test_projection_budget_branch_and_empty_leaf(self):
+        base = self.path.with_name('branch')
+        self.path = self.path.with_name('branch-thin')
+        payload = {}
+        with Package.create(base, package_id='trial') as p:
+            with p.workspace(expected=p.head) as w:
+                w.put('a', b'x'*8192, layout='paged')
+                w.put('empty', b'')
+            pins = tuple(Pin(p.head, k, 'native', p.resolve(k).revision) for k in ('a', 'empty'))
+            branch = len(p.block(p.resolve('a').root))
+            p.verify(expected=p.head)
+            p.thin(self.path, publish=payload.__setitem__)
+        self.source = Package.open(base)
+        self.addCleanup(self.source.close)
+        self.decls = tuple(Declaration(Request(pin, Requirement(pin.resource, (), (('ram', 'allow'),))), 'a')
+                           for pin in pins)
+        self.plan = replace(self.plan, head=pins[0].generation, catalog=self.digest(), demands=((pins[0], 0, 1),),
+                            claims=tuple((sha256(b'\0'+v).hexdigest(), 'a') for v in (b'x'*4096, b'')),
+                            max_leaf_bytes=3*4096)
+        options = dict(max_blocks=3, max_edges=2, authorize=lambda p, k: p == pins[0] and k in payload,
+                       fetch=payload.__getitem__)
+        limit = 2*(branch+4096)
+        result = self.guarded(max_projection_bytes=limit, **options)
+        self.assertEqual(result.projection_bytes, limit)
+        for cost in (result.start, result.release):
+            self.assertEqual((cost.leaf_blocks, cost.leaf_bytes, cost.branch_blocks, cost.branch_bytes),
+                             (2, 4096, 1, branch))
+        for cap in (branch-1, branch+4095, 2*branch+4095, limit-1):
+            with self.assertRaisesRegex(ValueError, 'projection byte limit'):
+                self.guarded(max_projection_bytes=cap, **options)
 
     def test_guarded_passes_and_explicit_freshness(self):
         result = self.guarded()
