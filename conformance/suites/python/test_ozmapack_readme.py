@@ -12,17 +12,28 @@ class OzmaPackGuide(unittest.TestCase):
         guide = path.read_text(encoding='utf-8').split('## OzmaPack\n', 1)[1]
         section = re.split(r'^## ', guide, maxsplit=1, flags=re.M)[0]
         examples = re.findall(r'^```python\n(.*?)^```$', section, re.M | re.S)
-        self.assertGreaterEqual(len(examples), 8)
+        self.assertGreaterEqual(len(examples), 9)
+        growth = []
         joint = []
         recovery = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
                 exec(compile(code, f'{path}:example-{i}', 'exec'), namespace)
+                if 'measure_file_growth' in namespace:
+                    growth.append((namespace['published'], namespace['fresh'], namespace['later']))
                 if 'compare_verified_cache' in namespace:
                     joint.append((namespace['result'], namespace['edited'], namespace['tighter']))
                 if 'account_recovery' in namespace:
                     recovery.append((namespace['first'], namespace['later']))
+
+        self.assertEqual(len(growth), 1)
+        published, fresh, following = growth[0]
+        self.assertEqual(published.point.head, fresh.point.head)
+        self.assertEqual([r.point.serial for r in growth[0]], [1, 0, 1])
+        self.assertEqual((fresh.superseded_catalogs, following.superseded_catalogs),
+                         (0, fresh.point.length))
+        self.assertEqual((following.added_bytes, following.retained_bytes), (3, 6))
 
         self.assertEqual(len(recovery), 1)
         first, later = recovery[0]

@@ -48,6 +48,16 @@ class FileGrowthTests(unittest.TestCase):
             self.assertEqual((fresh.point.serial, fresh.superseded_catalogs, fresh.added_bytes), (0, 0, 6))
             with self.assertRaises(ValueError):
                 observe(p, self.points)
+        with Package.open(dest, writable=True) as p:
+            with p.workspace(expected=fresh.point.head) as w:
+                w.put('note', b'ghi')
+        with Package.open(dest) as p:
+            after = observe(p, (fresh.point,))
+            self.assertEqual((after.point.serial, after.superseded_catalogs), (1, fresh.point.length))
+            self.assertEqual((after.added_bytes, after.retained_bytes), (3, 9))
+            # Right count and serial, wrong history: this was the source's genesis.
+            with self.assertRaisesRegex(ValueError, 'checkpoint head mismatch'):
+                observe(p, self.points[:1])
 
     def test_missing_reordered_and_altered_points_or_short_limits(self):
         a, b, c = self.points

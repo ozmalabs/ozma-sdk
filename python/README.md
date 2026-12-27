@@ -597,6 +597,57 @@ Use fresh, uncached reads and live grants. Propagate denial and transport
 errors. An incomplete report withholds totals; never treat it as zero.
 Neither observation authorizes a retry, replacement or deletion.
 
+### Track file length across publications and repacks
+
+For ordinary aligned writes, keep one trusted checkpoint per publication,
+starting at serial zero. Reopen the stable file read-only and verify its
+logical head before measuring. A logical repack keeps history but starts a
+new checkpoint sequence, even at the same alignment.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_file_growth import measure_file_growth
+
+def observe(path, head, previous):
+    with Package.open(path) as pack:
+        pack.verify(expected=head)
+        return measure_file_growth(pack, 'demo', expected_head=head, previous=previous,
+                                   max_blocks=16, max_catalog_bytes=1 << 20)
+
+with TemporaryDirectory() as tmp:
+    src, dst = Path(tmp) / 'source', Path(tmp) / 'copy'
+    # Only the fixture setup writes files. Measurement grants no permissions.
+    with Package.create(src, package_id='demo', alignment=4096) as pack:
+        initial = pack.head
+    start = observe(src, initial, ())
+    with Package.open(src, writable=True) as pack:
+        with pack.workspace(expected=initial) as w:
+            w.put('note', b'old')
+        head = pack.head
+    published = observe(src, head, (start.point,))
+    assert published.superseded_catalogs == start.point.length
+
+    with Package.open(src) as pack:
+        pack.snapshot(dst)  # separately authorized fixture export
+    fresh = observe(dst, head, ())
+    assert fresh.point.serial == 0 and fresh.superseded_catalogs == 0
+    assert fresh.added_bytes == fresh.retained_bytes == 3
+    with Package.open(dst, writable=True) as pack:
+        with pack.workspace(expected=head) as w:
+            w.put('note', b'new')
+        next_head = pack.head
+    later = observe(dst, next_head, (fresh.point,))
+    assert later.point.serial == 1 and later.superseded_catalogs == fresh.point.length
+    assert later.file_length == dst.stat().st_size
+```
+
+Pass all earlier points from that file in order. Repeated observations and
+aborts do not advance the sequence. `added_bytes` is part of retained payload;
+the file also includes reserved slots, gaps, catalogs and any trailing suffix.
+These lengths do not measure disk allocation. Exclude reflinks and imported ranges.
+
 ## Repository context and inference
 
 - [`repository_context`](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/profiles/repository-context.md): packaged
