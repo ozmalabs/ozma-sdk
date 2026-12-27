@@ -824,6 +824,11 @@ class Package:
             os.chmod(staged, 0o600)
             os.link(staged, path)
 
+    def _validate_file_limit(self, max_file_bytes):
+        if max_file_bytes is not None:
+            _require(type(max_file_bytes) is int and 0 <= max_file_bytes < 2**63, 'invalid file byte limit')
+            _require(self.volume is not None, 'file limit requires aligned package')
+
     @contextmanager
     def workspace(self, *, expected, evidence=None, max_file_bytes=None):
         """Optionally bound the aligned package's absolute file length in bytes.
@@ -834,9 +839,7 @@ class Package:
         within the limit. Reopen after publication failure.
         """
         _require(self.writable and not self.db.in_transaction, 'writable package required')
-        if max_file_bytes is not None:
-            _require(type(max_file_bytes) is int and 0 <= max_file_bytes < 2**63, 'invalid file byte limit')
-            _require(self.volume is not None, 'file limit requires aligned package')
+        self._validate_file_limit(max_file_bytes)
         if self.volume:
             self.volume.begin(max_file_bytes)
         try:

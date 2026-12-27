@@ -217,6 +217,13 @@ Keep exclusive control of the package file. The limit applies to its logical
 length (`st_size`), including the existing headers. It excludes temporary
 files, physical allocation and other writers outside the SDK's locking protocol.
 
+`checked_append`, `checked_append_grouped_large` and `checked_batch_relayout`
+accept the same `max_file_bytes` keyword for the workspace they open. For
+batch conversion the limit covers the entire batch, independently of the
+estimated `max_new_bytes`. A conversion that reuses existing blocks can still
+require space for a new catalog. An entirely unchanged batch validates the
+limit and storage type but opens no workspace and makes no file-length check.
+
 ### Append with a fresh layout check
 
 For a single edit on an idle writable local handle, use the independently

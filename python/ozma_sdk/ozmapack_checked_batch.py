@@ -18,11 +18,14 @@ class CheckedBatch:
 
 
 def checked_batch_relayout(pack, expected_package, requests, *, expected_head, authorize,
-                           max_bytes, max_blocks, max_operations, max_new_bytes, evidence=None):
+                           max_bytes, max_blocks, max_operations, max_new_bytes, evidence=None,
+                           max_file_bytes=None):
     """Estimate afresh and commit changed bindings in one owned workspace.
 
     authorize(package_id, head, requests) must explicitly approve the whole
     frozen selection before estimation and again before workspace entry.
+    max_file_bytes caps the aligned workspace, including its final catalog.
+    An unchanged selection opens no workspace and does not check existing EOF.
     Use a trusted stable local package and exclusive handle. No retries.
     """
     _require(type(expected_package) is str and expected_package == pack.id, 'wrong package')
@@ -58,6 +61,7 @@ def checked_batch_relayout(pack, expected_package, requests, *, expected_head, a
         if authorize(expected_package, expected_head, requests) is not True:
             raise PermissionError('batch relayout denied')
 
+    pack._validate_file_limit(max_file_bytes)
     initial = snapshot()
     approval()
     _require(snapshot() == initial, 'catalog changed before estimate')
@@ -74,7 +78,7 @@ def checked_batch_relayout(pack, expected_package, requests, *, expected_head, a
     if not changed:
         return CheckedBatch(report, expected_head, tuple(pin for pin, _ in requests), False)
 
-    with pack.workspace(expected=expected_head, evidence=evidence) as writer:
+    with pack.workspace(expected=expected_head, evidence=evidence, max_file_bytes=max_file_bytes) as writer:
         writer._active()
         _require(writer.pack is pack and writer.base == expected_head and snapshot(True) == initial,
                  'catalog changed before relayout')

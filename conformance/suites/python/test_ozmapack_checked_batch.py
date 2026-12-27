@@ -30,6 +30,38 @@ def run_batch(p, req, **changes):
 
 
 class CheckedRelayout(unittest.TestCase):
+    def test_aligned_file_limit_includes_reused_batch_catalog(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'pack'
+            with Package.create(path, alignment=65536) as p:
+                req = seed(p)
+                converted = run_batch(p, req)
+                unchanged = [(pin, mode) for pin, (_, mode) in zip(converted.pins, req)]
+                back = [(pin, 'stream') for pin in converted.pins]
+                with self.assertRaisesRegex(ValueError, 'invalid file byte limit'):
+                    run_batch(p, unchanged, max_file_bytes=False, authorize=self.fail)
+                self.assertFalse(run_batch(p, unchanged, max_file_bytes=0).committed)
+                size = path.stat().st_size
+                approvals = []
+                def approve(package, head, requests):
+                    approvals.append((package, head, requests))
+                    return True
+                with self.assertRaisesRegex(ValueError, '^file byte limit$'):
+                    run_batch(p, back, max_new_bytes=0, max_file_bytes=size, authorize=approve)
+                self.assertEqual(approvals, [(p.id, converted.head, tuple(back))] * 2)
+                self.assertEqual(path.stat().st_size, size)
+                self.assertFalse(p.writable)
+            with Package.open(path, writable=True) as p:
+                p.verify(expected=converted.head)
+                restored = run_batch(p, back, max_new_bytes=0, max_file_bytes=size + 2**20)
+                self.assertEqual([pin.revision for pin in restored.pins], [pin.revision for pin, _ in req])
+                p.verify(expected=restored.head)
+
+    def test_compact_file_limit_refused_before_approval(self):
+        with MemoryPack() as p:
+            with self.assertRaisesRegex(ValueError, 'requires aligned'):
+                run_batch(p, seed(p), max_file_bytes=2**20, authorize=self.fail)
+
     def test_order_skip_reopen_and_reuse(self):
         for alignment in (None, 4096, 65536):
             with self.subTest(alignment=alignment), TemporaryDirectory() as tmp:

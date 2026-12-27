@@ -22,6 +22,36 @@ def seed(p, data=b'abc', layout='paged'):
 
 
 class CheckedAppend(unittest.TestCase):
+    def test_owned_workspace_file_limit(self):
+        for mode in ('stream', 'paged', 'grouped', 'large'):
+            with self.subTest(mode=mode), TemporaryDirectory() as tmp:
+                path, trial = Path(tmp)/'pack', Path(tmp)/'trial'
+                layout = 'grouped' if mode == 'large' else mode
+                with Package.create(path, alignment=4096) as p:
+                    first = seed(p, layout=layout)
+
+                def append(p, limit):
+                    if mode == 'large':
+                        return layouts.checked_append_grouped_large(
+                            p, p.id, first, b'd', max_nodes=32, max_edges=32, max_file_bytes=limit)
+                    return checked_append(p, p.id, first, b'd', layout=layout, max_file_bytes=limit)
+
+                trial.write_bytes(path.read_bytes())
+                with Package.open(trial, writable=True) as p:
+                    expected = append(p, None)
+                end = trial.stat().st_size
+                with Package.open(path, writable=True) as p:
+                    with self.assertRaisesRegex(ValueError, '^file byte limit$'):
+                        append(p, end - 1)
+                    self.assertFalse(p.writable)
+                    self.assertLess(path.stat().st_size, end)
+                with Package.open(path, writable=True) as p:
+                    p.verify(expected=first.generation)
+                    self.assertEqual(append(p, end), expected)
+                    self.assertEqual(path.stat().st_size, end)
+                    self.assertEqual(p.resolve('item', 'raw').read(0, 4), b'abcd')
+                    p.verify(expected=expected.generation)
+
     def test_empty_and_reopen(self):
         for alignment in (None, 4096):
             for layout in ('stream', 'paged'):

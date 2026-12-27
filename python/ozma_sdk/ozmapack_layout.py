@@ -136,21 +136,26 @@ def _inspect_tree(pack, r, max_nodes, max_edges, *, strict=False):
 
 
 def checked_append(pack, expected_package, pin, data, *, layout, evidence=None,
-                   max_nodes=8192, max_edges=65536):
+                   max_nodes=8192, max_edges=65536, max_file_bytes=None):
     """Check the committed shape afresh, append in one owned batch, and return its new Pin.
 
     Requires a trusted local package and exclusive use of this handle. This is
     a geometry check, not verification of retained payloads or authorization.
+    max_file_bytes caps the aligned workspace including catalog publication.
     """
-    return _checked_append(pack, expected_package, pin, data, layout, evidence, max_nodes, max_edges, False)
+    return _checked_append(pack, expected_package, pin, data, layout, evidence, max_nodes, max_edges,
+                           False, max_file_bytes)
 
 
-def checked_append_grouped_large(pack, expected_package, pin, data, *, max_nodes, max_edges, evidence=None):
-    """Append grouped bytes after a fresh large-budget check. Both input limits are mandatory."""
-    return _checked_append(pack, expected_package, pin, data, 'grouped', evidence, max_nodes, max_edges, True)
+def checked_append_grouped_large(pack, expected_package, pin, data, *, max_nodes, max_edges, evidence=None,
+                                 max_file_bytes=None):
+    """Require both input limits; optionally cap the aligned workspace file length."""
+    return _checked_append(pack, expected_package, pin, data, 'grouped', evidence, max_nodes, max_edges,
+                           True, max_file_bytes)
 
 
-def _checked_append(pack, expected_package, pin, data, layout, evidence, max_nodes, max_edges, large):
+def _checked_append(pack, expected_package, pin, data, layout, evidence, max_nodes, max_edges, large,
+                    max_file_bytes):
     _require(pack.writable and not pack.db.in_transaction and getattr(pack, '_batch', None) is None,
              'idle writable package required')
     _require(type(expected_package) is str and pack.id == expected_package, 'wrong package')
@@ -159,6 +164,7 @@ def _checked_append(pack, expected_package, pin, data, layout, evidence, max_nod
     _require(pack.head == pin.generation, 'stale generation')
     _require(type(layout) is str and layout in _LAYOUTS, 'unknown OzmaPack layout')
     _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid append')
+    pack._validate_file_limit(max_file_bytes)
     if layout == 'grouped':
         db = pack.db
         version = db.execute('PRAGMA data_version').fetchone(), db.total_changes
@@ -169,7 +175,7 @@ def _checked_append(pack, expected_package, pin, data, layout, evidence, max_nod
 
     # The workspace checks the generation under its write lock. Append resolves
     # the same binding and checks its revision again before storing any blocks.
-    with pack.workspace(expected=pin.generation, evidence=evidence) as writer:
+    with pack.workspace(expected=pin.generation, evidence=evidence, max_file_bytes=max_file_bytes) as writer:
         _require(pack.id == expected_package, 'wrong package')
         if layout == 'grouped':
             # Reject even catalog writes that did not advance the generation.
