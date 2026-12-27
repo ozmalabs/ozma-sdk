@@ -265,6 +265,23 @@ cache grant too: changing only the provider grant cannot deny a warm hit.
 Explicit eviction affects only the handle on which it is requested.
 Successful reads do not verify unused targets; scrub those separately.
 
+### Bound provider work for one uncached range
+
+`ozma_sdk.ozmapack_attempt_range.read_attempt_range` takes an open package,
+expected package ID, retained `Pin`, byte offset and length. Use a stable,
+read-only compact thin catalog with local branches, external leaves and no
+installed provider or cache. Authorize the catalog and selection separately.
+Supply the `attempt_leaf_reader` callbacks and per-leaf limits above, plus
+`max_total_fetches` (0–65,536) and `max_total_bytes` (0–128 MiB). The ordinary
+8 MiB range limit still applies.
+
+Each readback consumes one attempt and the full requested piece length,
+including repeated digests, misses and short replies. Exhaustion raises
+before the next provider request. The reader rechecks grants before returning
+`data`, `leaf_visits`, `attempts` and `requested_bytes`. Failure returns no
+partial result. Bound callback-internal work and retries separately. A new
+range call starts a new budget.
+
 ### Account for outstanding protection after interruption
 
 Call `ozma_sdk.ozmapack_recovery_accounting.account_recovery` with a stable
