@@ -342,6 +342,29 @@ Counters alone cannot establish these facts. Missing, contradictory or
 unconfirmed evidence raises without a partial result. The comparison grants
 no authority and performs no policy change.
 
+### Compare cache schedules across physical selections
+
+`ozma_sdk.ozmapack_selection_switch_comparison.compare_selections` accepts a
+`Manifest` and ordered `Evidence` batches for 2–16 physical selections.
+Declare the same 1–128 permitted schedules for every selection, each with
+the same number of explicit phases (1–128). `confirm_scope` must independently
+verify the complete candidate list and equivalent logical demand, historical
+ownership, protection obligations, grant context and epoch at start and
+release. `confirm_schedule` checks each selection's own switch evidence.
+Trial and handle identities cannot be reassigned across selections.
+
+In addition to the six cache costs, supply inclusive limits for retained
+raw payload, staged locations and bytes, and protected union locations and
+bytes. The raw payload must match one local projection. Empty replicas can
+occupy staging slots even when no payload is staged. Confirm exact inventory
+membership and attempts separately; totals cannot establish either.
+
+With `same_policy=True`, compare alternatives only within each identical
+policy sequence. Otherwise all permitted sequences compete. Missing batches
+or receipts yield `incomplete` without rankings. A complete matrix with no
+eligible rows yields `infeasible` with exclusions. The result preserves
+ties and cannot authorize conversion, placement or a policy change.
+
 ### Measure live passes for a schedule phase
 
 Use `ozma_sdk.ozmapack_schedule_live.measure_schedule_passes(path, plan,
