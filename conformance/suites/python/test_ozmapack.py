@@ -4,13 +4,23 @@ import os
 import struct
 import subprocess
 import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import pytest
 from ozma_sdk import Package
 from ozma_sdk.delta_ledger import Ledger
 from ozma_sdk.ozmapack import CHUNK
 
 
-def test_vector_and_snapshot(tmp_path):
+class GreetingVector(unittest.TestCase):
+    def test_vector_and_snapshot(self):
+        with TemporaryDirectory() as directory:
+            _check_vector_and_snapshot(Path(directory))
+
+
+def _check_vector_and_snapshot(tmp_path):
     path = tmp_path / 'test.ozma'
     with Package.create(path, package_id='vector') as pack:
         with pack.workspace(expected=pack.head) as w:
