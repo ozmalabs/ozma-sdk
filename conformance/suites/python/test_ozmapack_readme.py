@@ -12,14 +12,27 @@ class OzmaPackGuide(unittest.TestCase):
         guide = path.read_text(encoding='utf-8').split('## OzmaPack\n', 1)[1]
         section = re.split(r'^## ', guide, maxsplit=1, flags=re.M)[0]
         examples = re.findall(r'^```python\n(.*?)^```$', section, re.M | re.S)
-        self.assertGreaterEqual(len(examples), 7)
+        self.assertGreaterEqual(len(examples), 8)
         joint = []
+        recovery = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
                 exec(compile(code, f'{path}:example-{i}', 'exec'), namespace)
                 if 'compare_verified_cache' in namespace:
                     joint.append(namespace['result'])
+                if 'account_recovery' in namespace:
+                    recovery.append((namespace['first'], namespace['later']))
+
+        self.assertEqual(len(recovery), 1)
+        first, later = recovery[0]
+        self.assertEqual({t.location: t.outcome for t in first.targets}, {
+            'east': 'matched', 'west': 'target_unavailable', 'north': 'wrong_identity',
+        })
+        self.assertEqual((first.outstanding_bytes, later.outstanding_bytes), (8, 4))
+        self.assertEqual((later.confirmed_bytes, later.missing_bytes, later.conflicting_bytes), (8, 0, 4))
+        self.assertEqual((first.head, first.pins), (later.head, later.pins))
+        self.assertEqual((first.authority, later.authority), ('none', 'none'))
 
         self.assertEqual(len(joint), 1)
         report = joint[0]

@@ -518,6 +518,63 @@ opening files, establish trusted plans and measurements independently, and
 confirm live grants for every cell, including excluded rows, before and after
 evaluation. The comparison cannot activate a cache or approve a conversion.
 
+### Observe outstanding copies after an interruption
+
+`complete` means every target was observed. A missing copy and a copy from
+the wrong attempt both count as outstanding, even if the stale bytes match.
+Keep the original independent of the targets and include unwritten attempts.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_readback import PieceReadback
+from ozma_sdk.ozmapack_reader import LeafPlan, Unavailable
+from ozma_sdk.ozmapack_recovery_accounting import account_recovery
+
+with TemporaryDirectory() as tmp:
+    path = Path(tmp) / 'demo'
+    original = b'blue'
+    with Package.create(path, package_id='demo') as writer:
+        with writer.workspace(expected=writer.head) as w:
+            rev = w.put('note', original, layout='stream')
+        pin = Pin(writer.head, 'note', 'native', rev)
+        key = writer.resolve('note').root  # one short stream leaf
+
+    attempts = (('east', 'e1'), ('west', 'w1'), ('north', 'n2'))
+    plan = LeafPlan(4, ('east', 'west', 'north'))
+    targets = {'east': PieceReadback(key, 'east', 'e1', b'blue'),
+               'north': PieceReadback(key, 'north', 'n1', b'blue')}
+
+    def readback(location, size):
+        if location not in targets:
+            raise Unavailable()  # authorized absence only
+        return targets[location]
+
+    with Package.open(path) as pack:
+        def observe():
+            return account_recovery(pack, 'demo', [pin], [(key, plan)],
+                expected_head=pin.generation, scope='demo', attempts=attempts,
+                authorize=lambda k: k == key, original=lambda k, n: original,
+                authorize_target=lambda k, loc, stage: k == key and (loc, stage) in attempts,
+                readback=readback, max_reads=4, max_bytes=16,
+                max_blocks=1, max_edges=0, max_memberships=1)
+
+        first = observe()
+        assert first.complete and first.outstanding_bytes == 8
+        assert (first.confirmed_bytes, first.missing_bytes, first.conflicting_bytes) == (4, 4, 4)
+        # Simulate a later external observation: west is now present, north is still stale.
+        targets['west'] = PieceReadback(key, 'west', 'w1', b'blue')
+        later = observe()
+        assert later.complete and later.outstanding_bytes == 4
+        assert first.authority == later.authority == 'none'
+```
+
+Use fresh, uncached reads and live grants. Propagate denial and transport
+errors. An incomplete report withholds totals; never treat it as zero.
+Neither observation authorizes a retry, replacement or deletion.
+
 ## Repository context and inference
 
 - [`repository_context`](https://github.com/ozmalabs/ozma-sdk/blob/main/spec/prose/profiles/repository-context.md): packaged
