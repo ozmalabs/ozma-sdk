@@ -179,8 +179,9 @@ escape the workspace to roll back the batch.
 ### Limit output comparisons separately
 
 Both one-byte appends read the same two-byte tail and decode no branches.
-The first creates `abd`. The second must compare all three bytes of `abc`
-because that block already exists. Source estimates alone cannot predict hits.
+The first creates `abd` (one new block, three raw bytes, no comparisons).
+The second compares all three bytes of the existing `abc` block and stores
+no new blocks. Source estimates alone cannot predict hits.
 Keep exclusive control of the local package throughout.
 
 ```python
@@ -190,15 +191,17 @@ from ozma_sdk import Package
 from ozma_sdk.ozmapack_append_estimate import estimate_append
 from ozma_sdk.ozmapack_dependencies import Pin
 
-def append_pair(pack, head, revisions, calls, budget):
+def append_pair(pack, head, revisions, *, blocks=1, raw=3, calls=1, budget=3):
     plans = [estimate_append(pack, 'demo', Pin(head, key, 'native', rev),
                              layout='stream', length=1, max_edges=0)
              for key, rev in revisions.items()]
     with pack.workspace(expected=head) as w:
-        for plan, data, count, size in zip(plans, (b'd', b'c'), (0, calls), (0, budget)):
+        for plan, data, new, hits in [(plans[0], b'd', (blocks, raw), (0, 0)),
+                                      (plans[1], b'c', (0, 0), (calls, budget))]:
             w.bounded_append(plan.pin.resource, data, expected=plan.pin.revision, layout='stream',
                              max_edges=plan.writer_edges, max_leaf_bytes=plan.writer_leaf_bytes,
-                             max_comparisons=count, max_comparison_bytes=size)
+                             max_new_blocks=new[0], max_new_bytes=new[1],
+                             max_comparisons=hits[0], max_comparison_bytes=hits[1])
     return plans
 
 with TemporaryDirectory() as directory:
@@ -208,24 +211,29 @@ with TemporaryDirectory() as directory:
             revisions = {key: w.put(key, b'ab') for key in ('new', 'reuse')}
         head = pack.head
         refusals = []
-        for calls, budget, reason in [(0, 3, 'comparison count limit'), (1, 2, 'comparison byte limit')]:
+        for short, reason in [(dict(blocks=0), 'new block count limit'),
+                              (dict(raw=2), 'new block byte limit'),
+                              (dict(calls=0), 'comparison count limit'),
+                              (dict(budget=2), 'comparison byte limit')]:
             try:
-                append_pair(pack, head, revisions, calls, budget)
+                append_pair(pack, head, revisions, **short)
             except ValueError as error:
                 if str(error) != reason:
                     raise
                 refusals.append(str(error))
             assert pack.head == head
             assert all(pack.resolve(k).revision == rev for k, rev in revisions.items())
-        plans = append_pair(pack, head, revisions, 1, 3)
+        plans = append_pair(pack, head, revisions)
         assert pack.head != head
         pack.verify(expected=pack.head)
         assert pack.resolve('new').read(0, 3) == b'abd'
         assert pack.resolve('reuse').read(0, 3) == b'abc'
 ```
 
-Each edit has its own limits. Repeated hits count again, even within one
-workspace. An empty hit costs one comparison and zero bytes. Let errors
+Each edit has its own limits. New bytes count raw block payloads, including
+serialized branches. File growth also depends on alignment and catalog costs.
+Repeated hits count again, even within one workspace. An empty hit costs
+one comparison and zero bytes. Let errors
 escape the workspace to roll back earlier edits. Retry with fresh estimates
 and allowances after confirming the head and revisions are unchanged.
 

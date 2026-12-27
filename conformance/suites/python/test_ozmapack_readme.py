@@ -54,7 +54,8 @@ class OzmaPackGuide(unittest.TestCase):
 
         self.assertEqual(len(comparisons), 1)
         refusals, pair = comparisons[0]
-        self.assertEqual(refusals, ['comparison count limit', 'comparison byte limit'])
+        self.assertEqual(refusals, ['new block count limit', 'new block byte limit',
+                                    'comparison count limit', 'comparison byte limit'])
         self.assertEqual([(p.pin.resource, p.preflight_slots, p.writer_edges, p.writer_leaf_reads,
                            p.writer_leaf_bytes) for p in pair], [('new', 0, 0, 1, 2), ('reuse', 0, 0, 1, 2)])
 
