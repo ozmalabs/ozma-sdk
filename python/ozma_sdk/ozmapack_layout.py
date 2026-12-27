@@ -2,6 +2,7 @@
 """Optional branch inspection and checked append for plain OzmaPack bindings."""
 
 from dataclasses import dataclass
+import re
 
 from .ozmapack import CHUNK, FANOUT, GROUP_LEAF, PAGE, _LAYOUTS, _id, _require
 from .ozmapack_dependencies import Pin
@@ -39,7 +40,15 @@ def check_layout_large(pack, expected_package, pin, *, max_nodes, max_edges):
     return _check_layout(pack, expected_package, pin, max_nodes, max_edges, 32768, 262144)
 
 
-def _check_layout(pack, expected_package, pin, max_nodes, max_edges, node_cap, edge_cap):
+def check_layout_strict(pack, expected_package, pin, *, max_nodes, max_edges):
+    """Like check_layout_large, limiting child slots before branch JSON decoding.
+
+    Requires trusted stable local storage. Raw bytes may be read and scanned
+    even on refusal. No bound on I/O, leaf verification or subsequent edits.
+    """
+    return _check_layout(pack, expected_package, pin, max_nodes, max_edges, 32768, 262144, strict=True)
+
+def _check_layout(pack, expected_package, pin, max_nodes, max_edges, node_cap, edge_cap, *, strict=False):
     _require(type(expected_package) is str and expected_package == pack.id, 'wrong package')
     _require(type(pin) is Pin, 'invalid pin')
     _digest(pin.generation)
@@ -56,11 +65,33 @@ def _check_layout(pack, expected_package, pin, max_nodes, max_edges, node_cap, e
     _require(r.kind == 'bytes', 'layout check requires plain bytes')
     _require(r.size < 2**63, 'invalid logical size')
 
-    result = _inspect_tree(pack, r, max_nodes, max_edges)
+    if strict:
+        result = _inspect_tree(pack, r, max_nodes, max_edges, strict=True)
+    else:
+        result = _inspect_tree(pack, r, max_nodes, max_edges)
     return LayoutCheck(pack.id, pin, r.root, r.size, r.height, *result)
 
 
-def _inspect_tree(pack, r, max_nodes, max_edges):
+# Canonical v1 child framing. No captures, integer parsing or child objects.
+_SLOT = re.compile(rb'\["[0-9a-f]{64}",[1-9][0-9]{0,18}\]')
+
+def _guard_branch(raw, remaining):
+    # 12 fixed bytes plus 71..89 per slot including separators. Length
+    # ranges overlap; count framing on the very bytes passed to json.loads.
+    _require(len(raw) <= 12 + 89 * remaining, 'layout edge limit')
+    _require(raw.startswith(b'["branch",[') and raw.endswith(b']]'), 'invalid branch framing')
+    pos = len(b'["branch",[')
+    for _ in range(min(remaining, FANOUT)):
+        match = _SLOT.match(raw, pos)
+        _require(match is not None, 'invalid branch framing')
+        pos = match.end()
+        if pos == len(raw) - 2:
+            return
+        _require(raw[pos:pos+1] == b',', 'invalid branch framing')
+        pos += 1
+    raise ValueError('layout edge limit' if remaining < FANOUT else 'invalid branch framing')
+
+def _inspect_tree(pack, r, max_nodes, max_edges, *, strict=False):
     # Equal capacities at the two highest grouped levels force a unary root.
     stream = [CHUNK]
     while stream[-1] < r.size:
@@ -82,7 +113,12 @@ def _inspect_tree(pack, r, max_nodes, max_edges):
         if not height:
             _require(size <= CHUNK, 'oversized leaf reference')
             return
-        children = pack._block(key, size, height)
+        if strict:
+            remaining = max_edges - edges
+            _require(remaining > 0, 'layout edge limit')
+            children = pack._block(key, size, height, branch_guard=lambda raw: _guard_branch(raw, remaining))
+        else:
+            children = pack._block(key, size, height)
         branches += 1
         edges += len(children)
         _require(edges <= max_edges, 'layout edge limit')

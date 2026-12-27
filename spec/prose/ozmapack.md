@@ -147,6 +147,14 @@ retained bytes, establish writer provenance or grant permission to edit.
 
 ### Opt in to larger traversal budgets
 
+For a trusted, stable local catalog, use `check_layout_strict(pack, package_id,
+pin, max_nodes=32768, max_edges=262144)` from `ozma_sdk.ozmapack_layout`
+to limit the child slots decoded even when inspection fails. Both limits
+are required and may be lowered to zero. Before decoding a branch as JSON,
+the inspector checks its byte framing against the remaining slot allowance.
+Raw reads, hashing and byte scanning can still occur. The check does not
+verify leaf contents or transfer its allowance to a subsequent edit.
+
 For trusted local catalogs, `check_layout_large` inspects the same shapes
 with larger explicit budgets. `checked_append_grouped_large` selects only
 `grouped` (including first growth of an empty binding). It repeats the full
@@ -1239,7 +1247,7 @@ writer rejects edits using another layout's methods.
 
 Budget each source inspection separately. Two edits of different bindings
 that share one root each walk that root. Sum their node and edge counts;
-include any separate preflight walks as well. The inspector decodes each
+include any separate preflight walks as well. The edit's inspector decodes each
 branch before testing its edge count, so a refused walk can decode the
 branch that exceeds the limit, even with `max_edges=0`.
 

@@ -762,7 +762,7 @@ class Package:
             os.chmod(staged, 0o600)
             os.link(staged, path)
 
-    def _block(self, key, size, height, *, requested=None):
+    def _block(self, key, size, height, *, requested=None, branch_guard=None):
         try:
             raw = self.block(key)
         except KeyError:
@@ -778,6 +778,8 @@ class Package:
             _require(len(raw) == size and _leaf(raw) == key, 'corrupt leaf')
             return raw
         _require(hashlib.sha256(raw).hexdigest() == key, 'corrupt branch')
+        if branch_guard is not None:
+            branch_guard(raw)
         obj = json.loads(raw)
         _require(type(obj) is list and len(obj) == 2 and obj[0] == 'branch' and _json(obj).encode() == raw)
         children = obj[1]
