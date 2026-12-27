@@ -177,6 +177,23 @@ The limits exclude metadata lookups, hashing, source reads, new stores and
 physical I/O. A refusal can follow earlier stores. Let it escape the
 workspace to roll back the batch.
 
+### Limit new output blocks
+
+`bounded_append` and the nine bounded sparse methods also accept independent
+`max_new_blocks` and `max_new_bytes` limits. Each is a nonnegative integer
+per edit. Omitting a limit or passing `None` leaves it uncapped. On a catalog
+miss, the writer charges one block and the raw length of the prepared leaf
+or serialized branch before inserting it or writing to an aligned volume.
+An empty new leaf costs one block and zero bytes. A later hit on that same
+leaf uses only the comparison allowances, even within the same workspace.
+
+For example, `max_new_blocks=0` allows reuse of existing blocks but refuses
+the first new block. `max_new_bytes=0` still permits a new empty leaf.
+Neither limit covers alignment padding, catalog growth or physical I/O.
+A refusal can follow earlier stores. Let it escape the workspace to roll
+back the batch. An aligned file may retain an unpublished suffix until the
+next workspace starts.
+
 ### Append with a fresh layout check
 
 For a single edit on an idle writable local handle, use the independently
