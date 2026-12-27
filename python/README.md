@@ -395,7 +395,9 @@ with TemporaryDirectory() as tmp:
                 assert physical == offsets[digest]  # use the copy's extent map
 ```
 
-Readback requires a fresh serial-zero destination with no trailing bytes.
+`check_snapshot_readback` requires two distinct local aligned files opened
+read-only. A compact source can export an aligned snapshot, but cannot serve
+as this helper's source. The destination must be at serial zero with no suffix.
 `max_length` includes the actual catalog. Reopen and refresh offsets after
 repacking; matching content does not imply matching file offsets. Readback
 does not authorize activation or removal of either file.
@@ -672,12 +674,15 @@ with TemporaryDirectory() as tmp:
     key, = store
     plan = LeafPlan(4096, ('east', 'west'))
     attempts = (('east', 'e1'), ('west', 'w1'))
+    # Synthetic target record. In production read identity and bytes together
+    # from the target on each call; never fill in the expected attempt ID.
+    targets = {'west': (key, 'west', 'w1', store[key])}
     calls = []
     def readback(location, size):
         calls.append((location, size))
-        if location == 'east':
+        if location not in targets:
             raise Unavailable()  # authorized absence
-        return PieceReadback(key, 'west', 'w1', store[key])
+        return PieceReadback(*targets[location])
 
     with Package.open(thin) as pack:  # no installed provider or cache
         def read(fetches, budget):
@@ -722,9 +727,13 @@ with TemporaryDirectory() as tmp:
             assert report.samples[1].verified_bytes is None and report.unobserved == 1
 ```
 
+`read_attempt_range` clips at EOF. A zero-length or past-end read returns
+empty bytes without invoking leaf or target grants. Authorize the catalog
+and selection separately and check the returned length if you need an exact
+range. Trace demands must be positive and fully in bounds.
+
 The cumulative limits reset per range call. A failed call can perform reads
-but returns no partial result. Authorize the catalog and selection separately,
-keep grants live, and bound any work inside the callbacks.
+but returns no partial result. Keep grants live and bound callback work.
 
 Both traces verify the first byte, then stop before the second range's last
 fetch. The range limit produces `failed`; the shared trace limit produces
@@ -777,9 +786,11 @@ with TemporaryDirectory() as tmp:
     assert later.file_length == dst.stat().st_size
 ```
 
-Pass all earlier points from that file in order. Repeated observations and
-aborts do not advance the sequence. `added_bytes` is part of retained payload;
-the file also includes reserved slots, gaps, catalogs and any trailing suffix.
+Pass all earlier points from that file in order. Record each publication once.
+After a write error, reopen read-only and verify the visible head and serial
+before another write. A new publication may already be visible.
+`added_bytes` is part of retained payload. The file also includes reserved
+slots, gaps, catalogs and any trailing suffix.
 These lengths do not measure disk allocation. Exclude reflinks and imported ranges.
 
 ## Repository context and inference
