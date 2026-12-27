@@ -62,6 +62,18 @@ class Recovery(unittest.TestCase):
         fresh = self.check()
         self.assertEqual((fresh.confirmed_bytes,fresh.outstanding_bytes,len(self.calls)),(13,0,10))
 
+    def test_digest_read_does_not_confirm_current_attempt(self):
+        from ozma_sdk.ozmapack_reader import leaf_reader
+
+        self.records['n'] = replace(self.records['n'], stage='prior')
+        read = leaf_reader(authorize=self.data.__contains__, plan=dict(self.entries).__getitem__,
+                           fetch=lambda loc,n: self.read(loc,n).data)
+        self.assertEqual(read(self.new), b'next')
+        result = self.check()
+        self.assertTrue(result.complete)
+        self.assertEqual(result.targets[-1].outcome, 'wrong_identity')
+        self.assertEqual((result.confirmed_bytes,result.missing_bytes,result.conflicting_bytes), (9,0,4))
+
     def test_wrong_identity_is_never_absence(self):
         original = self.records['p']
         for changed in (dict(location='a'),dict(key=self.new),dict(stage='other')):
