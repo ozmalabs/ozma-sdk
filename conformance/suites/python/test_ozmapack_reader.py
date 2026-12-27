@@ -303,6 +303,43 @@ class Thin(unittest.TestCase):
             self.r.read(0, 1)
         self.assertFalse(info()["resident"])
 
+    def test_stale_presence_hit_does_not_prove_origin_recovery(self):
+        f, key = self.f, self.keys[0]
+        present = f.authorize(key)
+        checks = []
+
+        def live(k):
+            checks.append(k)
+            return f.grant is True and k == key and present
+
+        reader = leaf_reader(authorize=live, plan=f.plans.__getitem__, fetch=f.fetch)
+        with Package.open(self.path, blocks=reader) as warm:
+            warm.enable_block_cache(max_bytes=PAGE, authorize=live, admit=lambda *_: True)
+            item = warm.resolve("x", at=self.head)
+            self.assertEqual(item.read(0, 1), self.raw[:1])
+            del f.storage["full"]  # Fault injection: presence snapshot is now stale.
+            f.calls.clear()
+            checks.clear()
+            self.assertEqual(item.read(0, PAGE), self.raw[:PAGE])
+            self.assertEqual(checks, [key])
+            self.assertEqual(f.calls, [])
+            self.assertEqual(warm.block_cache_info()["hits"], 1)
+
+            with Package.open(self.path, blocks=reader) as cold:
+                with self.assertRaises(Unavailable):
+                    cold.resolve("x", at=self.head).read(0, PAGE)
+            self.assertEqual(f.calls, [("lost", PAGE), ("full", PAGE)])
+            self.assertEqual(warm.block_cache_info()["resident"], (key,))
+
+            present = f.authorize(key)
+            checks.clear()
+            f.calls.clear()
+            with self.assertRaises(PermissionError):
+                item.read(0, PAGE)
+            self.assertEqual(checks, [key])
+            self.assertEqual(f.calls, [])
+            self.assertFalse(warm.block_cache_info()["resident"])
+
     def test_bad_leaf_never_admitted(self):
         self.p.enable_block_cache(max_bytes=PAGE, authorize=self.f.authorize, admit=lambda *_: True)
         self.f.storage["full"] = bytes(PAGE)
