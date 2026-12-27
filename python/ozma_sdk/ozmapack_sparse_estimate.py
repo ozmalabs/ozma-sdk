@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Read-only branch decoding estimates for bounded sparse edits."""
+"""Read-only branch and source leaf estimates for bounded sparse edits."""
 
 from dataclasses import dataclass, field
 
@@ -22,6 +22,46 @@ class SparseRebuildEstimate:
     rebuild_edges: int
     authority: str = field(default='none', init=False)
 
+    @property
+    def writer_leaf_reads(self) -> int:
+        """Old leaf reads during rebuild, counting repeated references separately."""
+        return self._leaf_cost()[0]
+
+    @property
+    def writer_leaf_bytes(self) -> int:
+        """Full old leaf lengths read, excluding output deduplication comparisons."""
+        return self._leaf_cost()[1]
+
+    def _leaf_cost(self):
+        old = self.source.logical_bytes
+        if not old or not self.result_size:
+            return 0, 0
+        unit = {'stream': CHUNK, 'grouped': GROUP_LEAF, 'paged': PAGE}[self.layout]
+        if self.operation == 'truncate':
+            boundary = min(old, self.result_size)
+            if boundary % unit == 0:
+                return 0, 0
+            # Shrink reads the old leaf before slicing the retained prefix.
+            return 1, min(unit, old - boundary // unit * unit)
+
+        start = self.offset
+        stop = min(old, start + self.length)
+        if self.operation == 'punch':
+            # Only partially covered boundary leaves are read, at most once each.
+            reads = total = 0
+            for base in {start // unit * unit, (stop - 1) // unit * unit}:
+                end = min(base + unit, old)
+                if start > base or stop < end:
+                    reads += 1
+                    total += end - base
+            return reads, total
+
+        # Writes copy even fully overwritten leaves. A gap beyond EOF extends
+        # the old short tail without reading any of the new zero leaves.
+        first = min(start, old) // unit
+        after = (stop + unit - 1) // unit
+        return after - first, min(old, after * unit) - first * unit
+
 
 def estimate_sparse_rebuild(pack, expected_package, pin, *, layout, operation, max_nodes, max_edges,
                             size=None, offset=None, length=None):
@@ -35,7 +75,8 @@ def estimate_sparse_rebuild(pack, expected_package, pin, *, layout, operation, m
 
     Historical estimates grant no authority. Check head and revision at write
     time and enforce writer limits independently. Content no-ops can still
-    fail after decoding. No leaf verification, I/O or storage prediction.
+    fail after decoding. The leaf properties use geometry alone; they do not
+    verify payloads, enforce limits or predict storage or physical I/O.
     """
     _require(type(layout) is str and layout in _LAYOUTS, 'invalid layout')
     _require(type(operation) is str and operation in ('truncate', 'punch', 'sparse_write'),

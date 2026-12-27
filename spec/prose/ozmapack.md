@@ -1338,7 +1338,15 @@ Recheck predictions when the writer traversal changes. An estimate cannot
 authorize an edit or establish that it will change the content. Check the
 current head and revision, enforce independent writer limits and account
 for retries separately. An unchanged write may consume the decoding budget
-before it fails. The estimate excludes leaf verification, I/O and storage.
+before it fails.
+
+`plan.writer_leaf_reads` counts existing leaves read during rebuilding,
+including repeated references to the same digest. `plan.writer_leaf_bytes`
+sums their full source lengths. Overwriting a complete leaf reads it;
+punching the same span skips it. A write beyond EOF can still read a short
+old tail. These properties use the inspected geometry without loading any
+payload. They do not verify the leaves or enforce a byte ceiling. Account
+separately for output deduplication comparisons, physical I/O and storage.
 
 To publish edits to several bindings together, use one workspace and let
 any edit failure escape its context. Catching a refusal inside the context
