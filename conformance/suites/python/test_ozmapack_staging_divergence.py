@@ -164,3 +164,86 @@ class Divergence(unittest.TestCase):
             with patch.object(diag,'estimate_attempt_staging_maximum',side_effect=change):
                 with self.assertRaisesRegex(ValueError,'different'):
                     self.check()
+
+
+class SmallDivergence(Divergence):
+    def setUp(self):
+        super().setUp()
+        self.opts['union_entries'] = self.opts['union_entries'][:2]
+        self.opts['max_union_entries'] = 2
+
+    def test_reject_substituted_recovery_rows_or_selection(self):
+        original = diag.account_recovery
+        with patch.object(diag, 'account_recovery', side_effect=lambda *a, **kw:
+                          replace(original(*a, **kw), head='0'*64)):
+            with self.assertRaisesRegex(ValueError, 'different recovery selection'):
+                self.check()
+
+    def test_exact_limits_and_one_short(self):
+        self.assertEqual(self.check().authority, 'none')
+        self.assertEqual(len(self.calls), 6)
+        for field, value in self.opts.items():
+            if field.startswith('max_'):
+                self.calls.clear()
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    self.check(**{field: value - 1})
+                if field not in ('max_reads', 'max_bytes'):
+                    self.assertFalse(self.calls)
+
+    def test_single_declaration_zero_staging(self):
+        pin = self.opts['baseline_pins'][1:]
+        entries = self.opts['baseline_entries'][1:]
+        attempts = [('z', self.stored['z'])]
+        result = self.check(baseline_pins=pin, current_pins=pin,
+                            baseline_entries=entries, union_entries=entries,
+                            baseline_attempts=attempts, union_attempts=attempts,
+                            max_baseline_entries=1, max_union_entries=1,
+                            max_baseline_locations=1, max_union_locations=1,
+                            max_baseline_piece_bytes=0, max_union_piece_bytes=0,
+                            max_staged_locations=0, max_staged_bytes=0,
+                            max_reads=2, max_bytes=0, max_blocks=1, max_memberships=2,
+                            authorize_target=lambda k, l, s: (l, s) == attempts[0])
+        self.assertEqual(self.calls, ['z'])
+        self.assertEqual((result.predicted_unconfirmed, result.predicted_matched,
+                          result.unexpected_unconfirmed, result.authority), ((), (), (), 'none'))
+
+    def test_raw_boundary_and_equivalent_rows(self):
+        from ozma_sdk.ozmapack import CHUNK
+        self.stored['b'] = self.wanted['b']
+        del self.stored['r']
+        rows = self.opts['union_entries']
+        expected = self.check()
+        for count in (2, 8192, 8193):
+            entries = rows + rows[:1] * (count - 2)
+            with self.subTest(count=count), \
+                 patch.object(diag, 'account_recovery', wraps=diag.account_recovery) as small, \
+                 patch.object(diag, 'account_recovery_maximum', wraps=diag.account_recovery_maximum) as large:
+                self.calls.clear()
+                report = self.check(union_entries=entries, max_union_entries=32768)
+                self.assertEqual(report, expected)
+                self.assertEqual(len(self.calls), 6)
+                self.assertEqual((small.call_count, large.call_count), (int(count <= 8192), int(count > 8192)))
+                self.calls.clear()
+                with self.assertRaises(ValueError):
+                    self.check(union_entries=entries, max_union_entries=count-1)
+                self.assertFalse(self.calls)
+            ceiling = 73728 if count <= 8192 else 97794
+            args = dict(union_entries=entries, max_union_entries=count,
+                        max_reads=ceiling, max_bytes=ceiling*CHUNK)
+            self.assertEqual(self.check(**args), expected)
+            for field in ('max_reads', 'max_bytes'):
+                self.calls.clear()
+                with self.assertRaisesRegex(ValueError, 'invalid scrub limits'):
+                    self.check(**(args | {field: args[field]+1}))
+                self.assertFalse(self.calls)
+
+    def test_late_revocation(self):
+        for target in (False, True):
+            self.calls.clear()
+            def grant(key):
+                return target or len(self.calls) < 6 or key != _leaf(b'abc')
+            def slot(key, loc, stage):
+                return not target or len(self.calls) < 6 or loc != self.calls[0]
+            with self.assertRaisesRegex(PermissionError, 'revoked'):
+                self.check(authorize=grant, authorize_target=slot)
+            self.assertEqual(len(self.calls), 6)

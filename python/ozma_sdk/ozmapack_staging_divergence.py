@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from .ozmapack import _require
 from .ozmapack_attempt_staging import estimate_attempt_staging_maximum
-from .ozmapack_recovery_accounting import account_recovery_maximum
+from .ozmapack_recovery_accounting import account_recovery, account_recovery_maximum
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,9 @@ def diagnose_staging_divergence(pack, expected_package, *, expected_head, scope,
 
     Use stable grants and a stable local catalog. Supply ordered pairs before
     dict conversion. Two inventory walks use the same per-walk ceilings.
+    Independent plan ceilings apply to both sides, including repeated rows.
+    Up to 8192 union declarations use standard recovery (73728 reads and
+    73728 * CHUNK bytes maximum); larger selections use maximum recovery.
     Only the recovery pass reads targets. Incomplete observations raise.
     Matches do not prove a write occurred or authorize replacement.
     """
@@ -74,10 +77,18 @@ def diagnose_staging_divergence(pack, expected_package, *, expected_head, scope,
     rotated = set(estimate.rotated)
     del estimate, history, coverage
     _require(snapshot() == initial, 'catalog changed during estimate')
-    report = account_recovery_maximum(pack, expected_package, baseline + current, entries, **common,
+    # The estimator already checked both frozen plans against their own
+    # ceilings. Dispatch on raw union count, never on the caller's ceiling.
+    recovery = account_recovery
+    limits = {}
+    if len(entries) > 8192:
+        recovery = account_recovery_maximum
+        limits = dict(max_entries=max_union_entries, max_locations=max_union_locations,
+                      max_piece_bytes=max_union_piece_bytes)
+    report = recovery(pack, expected_package, baseline + current, entries, **common,
         expected_head=expected_head, attempts=attempts, authorize=authorize, original=original,
         authorize_target=authorize_target, readback=readback, max_reads=max_reads, max_bytes=max_bytes,
-        max_entries=max_union_entries, max_locations=max_union_locations, max_piece_bytes=max_union_piece_bytes)
+        **limits)
     _require(report.complete, 'incomplete recovery observation')
     _require((report.package_id, report.head, report.scope, report.pins) ==
              (expected_package, expected_head, scope, baseline + current), 'different recovery selection')

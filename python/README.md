@@ -455,14 +455,13 @@ with TemporaryDirectory() as tmp:
             assert note.read(0, note.size) == originals[key]
         prior = (old, LeafPlan(3, ('east', 'west')))
         latest = (new, LeafPlan(3, ('north',)))
-        # Repeated declarations exercise the large API with just two leaves.
         attempts = [('east', 'e2'), ('west', 'w1'), ('north', 'n1')]
         inputs = dict(scope='demo', baseline_pins=pins[:1], current_pins=pins[1:],
-            baseline_entries=[prior], union_entries=[prior] * 8192 + [latest],
+            baseline_entries=[prior], union_entries=[prior, latest],
             baseline_attempts=[('east', 'e1'), ('west', 'w1')], union_attempts=attempts,
             max_blocks=2, max_edges=0, max_memberships=2,
             max_baseline_entries=1, max_baseline_locations=2, max_baseline_piece_bytes=6,
-            max_union_entries=8193, max_union_locations=3, max_union_piece_bytes=9,
+            max_union_entries=2, max_union_locations=3, max_union_piece_bytes=9,
             max_staged_locations=2, max_staged_bytes=6)
         estimate = estimate_attempt_staging_maximum(copy, 'demo', **inputs)
         assert (estimate.rotated, tuple(estimate.delta.fresh)) == (('east',), ('north',))

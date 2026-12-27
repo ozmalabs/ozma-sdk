@@ -459,6 +459,9 @@ To compare this estimate with fresh observations, call
 stable local catalog with an expected package and head. Supply the same
 ordered baseline and current pins, declarations and attempt pairs to this
 single call. It walks the inventory twice with the same per-walk limits.
+The actual number of union declarations determines which recovery limits
+apply: standard for 1–8,192 and maximum for 8,193–32,768. Repeated rows
+count toward this total. Supply each required declaration without padding.
 Only the recovery pass uses the external read and byte budgets. Keep grants
 valid throughout. Incomplete observation or detected catalog drift raises
 without returning a partial diagnostic.
