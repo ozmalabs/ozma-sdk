@@ -9,16 +9,22 @@ collections on browser and standalone hosts. Without input, nothing moves.
 **Contract gap:** Application IR /1 can store local state, and InterfaceIntent
 can identify scoped entities and bind input to a generation. The draft-1
 [predicate vocabulary](../conformance/golden/interface-predicate-v1.json)
-provides no way to require and verify restoration of the visible position
-independently of selection. No portable resolver and host implementation
-for that obligation has been demonstrated.
+cannot require or verify a return position. No restoration record binds the
+collection instance, viewer and query lifetimes, retained result set, scoped
+leading item or header, and clipped offset with units to host evidence of
+feasibility and actual placement.
 
-**Reproduction:** start with row A partly visible at the top and select a
-different row B. Open B, then go Back. Repeat with B still selected but A
-at a different offset. A check of the selected entity and navigation history
-can pass in both traces even if the host always returns to the top. This is
-a contract coverage gap identified by inspection; it does not establish a
-failure of the existing generation verifier.
+Widget import reports `structure-only` for collections. In the separate
+[read-only models](interface-intent-plan.md#explicit-read-only-models), table
+rows lack keys and Qt tree rendering does not expose node IDs for restoration.
+
+**Reproduction:** clip 16 of row A's 64 pixels, select B, open B and return.
+Repeat at 48 pixels. For the first case, reorder A and double its height:
+expect 32 pixels clipped. Then try a quarter of a 31-pixel row and a target
+beyond the scroll limit. At scale one, Chromium rounded 7.75 to 8 and clamped
+the latter. Qt table and tree defaults scrolled by item; pixel scrolling had
+integer bounds and steps. These geometry probes used fixture identities and
+did not demonstrate SDK admission.
 
 **Expected behavior:** on valid Back, restore the visible item and relative
 position with the retained rows and continuation. Restoration itself causes
@@ -32,7 +38,9 @@ browser and on a standalone host. Vary only the declared obligation. Observe
 visible position separately from focus and selection. Cover a header,
 duplicate labels, reorder, a missing row, pagination, repeated queries and
 reopening the same viewer scope. Check unsupported hosts and demonstrate a
-second application without renderer changes.
+second application without renderer changes. Require zero visible scroll
+on known infeasibility or invalidation before commit. Verify placement after
+layout; report a mismatch without assuming rollback.
 
 ## AUTH-ROLE-001 — Role handoff loses independent-review history — open
 
