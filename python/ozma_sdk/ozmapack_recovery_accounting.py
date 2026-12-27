@@ -35,6 +35,18 @@ class RecoveryAccounting:
         return self.reason is None
 
     @property
+    def unconfirmed_count(self):
+        """Distinct targets without a match, including empty pieces; None if incomplete."""
+        if not self.complete:
+            return None
+        return sum(row.outcome != 'matched' for row in self.targets)
+
+    @property
+    def all_matched(self):
+        """Every target in a nonempty, complete observation matched at read time."""
+        return bool(self.targets) and self.unconfirmed_count == 0
+
+    @property
     def outstanding_bytes(self):
         return self.missing_bytes + self.conflicting_bytes if self.complete else None
 
@@ -52,8 +64,10 @@ def account_recovery(pack, expected_package, pins, entries, *, expected_head, sc
     Keep grants stable throughout. External callback work is caller-bounded.
 
     Complete means every target was observed, including conflicts and misses.
-    Counts use expected encoded lengths, including padding. Observations are
-    point-in-time evidence only; no writes, retries, reservations or grants.
+    Check all_matched for confirmation: an absent empty piece costs zero
+    outstanding bytes. Byte totals use expected lengths including padding.
+    Observations are point-in-time evidence only; no writes, retries,
+    reservations or grants.
     """
     _require(type(entries) in (list, tuple) and 1 <= len(entries) <= 8192, 'invalid entries')
     entries = tuple(entries)

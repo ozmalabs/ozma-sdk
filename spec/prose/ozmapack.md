@@ -318,12 +318,21 @@ Duplicate locations or stage IDs are rejected. Use independent originals and
 uncached target reads. Raise `Unavailable` only for authorized absence;
 propagate transport errors. Keep grants valid throughout the observation.
 
-`complete` means every target was checked. Inspect `outstanding_bytes` for
-the sum of `missing_bytes` and `conflicting_bytes`. For example, a missing
-4 KiB copy and a stale 32 KiB parity attempt leave 36 KiB outstanding.
+`complete` means every target was checked. `all_matched` requires a complete,
+nonempty observation in which every target matched at its read time.
+On complete reports, `unconfirmed_count` counts distinct target locations
+with `target_unavailable`, `wrong_identity` or `mismatch` outcomes. This
+includes zero-length copies and XOR slots. A missing empty copy contributes
+one unconfirmed target and zero outstanding bytes. A plan with no targets
+is invalid.
+
+`outstanding_bytes` is the sum of `missing_bytes` and `conflicting_bytes`.
+For example, a missing 4 KiB copy and a stale 32 KiB parity attempt leave
+36 KiB outstanding.
 Each target records the expected piece, location, stage and observed outcome.
-Counts include encoding padding. Incomplete results withhold all target rows
-and byte totals. Revocation raises `PermissionError`. The observations grant
+Byte totals include encoding padding. Incomplete results have `all_matched`
+false, no target rows, and `None` for `unconfirmed_count` and byte totals.
+Revocation raises `PermissionError`. The observations grant
 no authority to retry, replace or retire a piece. Repeat the scrub after any
 change; external stores can change between reads.
 

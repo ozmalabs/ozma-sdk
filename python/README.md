@@ -582,8 +582,11 @@ evaluation. The comparison cannot activate a cache or approve a conversion.
 
 ### Observe outstanding copies after an interruption
 
-`complete` means every target was observed. A missing copy and a copy from
-the wrong attempt both count as outstanding, even if the stale bytes match.
+Check `all_matched` to confirm every declared target at its read time.
+`complete` means every target was observed, including misses and conflicts.
+On a complete report, `unconfirmed_count` counts distinct targets that did
+not match. A missing empty copy and a stale empty parity piece contribute
+two unconfirmed targets and zero outstanding bytes.
 Keep the original independent of the targets and include unwritten attempts.
 
 ```python
@@ -625,16 +628,19 @@ with TemporaryDirectory() as tmp:
 
         first = observe()
         assert first.complete and first.outstanding_bytes == 8
+        assert not first.all_matched and first.unconfirmed_count == 2
         assert (first.confirmed_bytes, first.missing_bytes, first.conflicting_bytes) == (4, 4, 4)
         # Simulate a later external observation: west is now present, north is still stale.
         targets['west'] = PieceReadback(key, 'west', 'w1', b'blue')
         later = observe()
         assert later.complete and later.outstanding_bytes == 4
+        assert not later.all_matched and later.unconfirmed_count == 1
         assert first.authority == later.authority == 'none'
 ```
 
 Use fresh, uncached reads and live grants. Propagate denial and transport
-errors. An incomplete report withholds totals; never treat it as zero.
+errors. An incomplete report has `all_matched == False` and withholds the
+target rows. Its `unconfirmed_count` and byte totals are `None`.
 Neither observation authorizes a retry, replacement or deletion.
 
 ### Bound an uncached range across repeated pages

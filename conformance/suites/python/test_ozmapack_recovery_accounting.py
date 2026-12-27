@@ -5,6 +5,7 @@ from dataclasses import replace
 from ozma_sdk.ozmapack import _leaf
 from ozma_sdk.ozmapack_dependencies import Pin
 from ozma_sdk.ozmapack_encode import prepare_leaf
+from ozma_sdk.ozmapack_plan_scrub import scrub_plans_large
 from ozma_sdk.ozmapack_readback import PieceReadback
 from ozma_sdk.ozmapack_reader import LeafPlan, Unavailable, XorGroup
 from ozma_sdk.ozmapack_recovery_accounting import account_recovery
@@ -50,6 +51,7 @@ class Recovery(unittest.TestCase):
         del self.records['n']
         result = self.check()
         self.assertTrue(result.complete)
+        self.assertEqual((result.all_matched,result.unconfirmed_count),(False,3))
         self.assertEqual((result.confirmed_bytes,result.missing_bytes,result.conflicting_bytes,
                           result.outstanding_bytes,result.authority),(4,4,5,9,'none'))
         self.assertEqual(self.calls,['r','a','b','p','n'])
@@ -60,6 +62,7 @@ class Recovery(unittest.TestCase):
                           parity.piece.group,parity.piece.length),('p','try-p',self.old,'parity','g',2))
         self.records = before
         fresh = self.check()
+        self.assertEqual((fresh.all_matched,fresh.unconfirmed_count),(True,0))
         self.assertEqual((fresh.confirmed_bytes,fresh.outstanding_bytes,len(self.calls)),(13,0,10))
 
     def test_digest_read_does_not_confirm_current_attempt(self):
@@ -91,6 +94,7 @@ class Recovery(unittest.TestCase):
                    dict(attempts=self.opts['attempts'][:-1]),dict(attempts=())):
             r = self.check(**kw)
             self.assertFalse(r.complete)
+            self.assertEqual((r.all_matched,r.unconfirmed_count),(False,None))
             self.assertEqual((r.targets,r.confirmed_bytes,r.missing_bytes,r.conflicting_bytes,
                               r.outstanding_bytes),((),None,None,None,None))
 
@@ -159,3 +163,93 @@ class Recovery(unittest.TestCase):
             return self.read(loc,n)
         with self.assertRaisesRegex(ValueError,'stale'):
             self.check(readback=drift)
+
+
+class EmptyTargets(unittest.TestCase):
+    def setUp(self):
+        self.p = MemoryPack()
+        self.addCleanup(self.p.close)
+        self.key = _leaf(b'')
+        with self.p.workspace(expected=self.p.head) as w:
+            rev = w.put('empty',b'')
+        self.pin = Pin(self.p.head,'empty','native',rev)
+        self.calls = []
+        self.replica = LeafPlan(0,('r',))
+        self.coded = LeafPlan(0,groups=(XorGroup('g',('a','b','p')),))
+
+    def observe(self,plan,*,absent=(),stale=(),corrupt=(),mixed=False,**changes):
+        pins = [self.pin,self.pin]
+        entries = [(self.key,plan)]*2
+        data = {self.key:b''}
+        if mixed:
+            with self.p.workspace(expected=self.p.head) as w:
+                rev = w.put('full',b'abc')
+            pins.append(Pin(self.p.head,'full','native',rev))
+            entries.append((_leaf(b'abc'),LeafPlan(3,('full',))))
+            data[_leaf(b'abc')] = b'abc'
+        records = {l:PieceReadback(k,l,'try-'+l,b) for k,v in dict(entries).items()
+                   for l,b in prepare_leaf(k,data[k],plan=v).items()}
+
+        def read(loc,n):
+            self.calls.append((loc,n))
+            if loc in absent:
+                raise Unavailable()
+            row = records[loc]
+            if loc in corrupt:
+                return replace(row,data=b'unexpected')
+            return replace(row,stage='old') if loc in stale else row
+
+        opts = dict(scope='test',pins=pins,entries=entries,authorize=data.__contains__,
+                    original=lambda k,n:data[k],authorize_target=lambda *_:True,readback=read,
+                    max_reads=len(records)+len(data),max_bytes=6 if mixed else 0,
+                    max_blocks=len(data),max_edges=0,max_memberships=len(pins)) | changes
+        attempts = opts.pop('attempts',tuple((l,r.stage) for l,r in records.items()))
+        r = account_recovery(self.p,self.p.id,expected_head=self.p.head,attempts=attempts,**opts)
+        calls = self.calls.copy()
+        self.calls.clear()
+        scrub = scrub_plans_large(self.p,self.p.id,stages=dict(attempts),**opts)
+        self.assertEqual(self.calls,calls)
+        self.calls.clear()
+        self.assertIs(r.all_matched,scrub.all_matched)
+        self.assertEqual(r.unconfirmed_count,len(scrub.unconfirmed) if r.complete else None)
+        self.assertEqual(r.authority,'none')
+        return r,calls
+
+    def test_replica_zero_expected_bytes_all_outcomes(self):
+        for opts,outcome in (({},'matched'),({'absent':('r',)},'target_unavailable'),
+                             ({'stale':('r',)},'wrong_identity'),({'corrupt':('r',)},'mismatch')):
+            r,calls = self.observe(self.replica,**opts)
+            self.assertTrue(r.complete)
+            self.assertEqual(calls,[('r',0)])
+            self.assertEqual([t.outcome for t in r.targets],[outcome])
+            self.assertEqual((r.confirmed_bytes,r.missing_bytes,r.conflicting_bytes,r.outstanding_bytes),(0,0,0,0))
+            self.assertEqual((r.all_matched,r.unconfirmed_count),(not opts,int(bool(opts))))
+
+    def test_empty_group_and_mixed_sizes(self):
+        r,calls = self.observe(self.coded)
+        self.assertEqual(calls,[('a',0),('b',0),('p',0)])
+        self.assertTrue(r.all_matched)
+        r,_ = self.observe(self.coded,absent=('a',),stale=('p',),mixed=True)
+        self.assertEqual((r.complete,r.all_matched,r.unconfirmed_count),(True,False,2))
+        self.assertEqual((r.confirmed_bytes,r.outstanding_bytes),(3,0))
+
+    def test_partial_zero_byte_observations_withhold_counts(self):
+        r,calls = self.observe(self.coded,absent=('a',),max_reads=2)
+        self.assertEqual(calls,[('a',0)])
+        self.assertEqual((r.reason,r.targets,r.outstanding_bytes,r.unconfirmed_count,r.all_matched),
+                         ('reads',(),None,None,False))
+        r,calls = self.observe(self.replica,attempts=())
+        self.assertEqual((calls,r.complete,r.all_matched,r.unconfirmed_count),([],False,False,None))
+
+    def test_empty_target_denial_and_no_declared_locations(self):
+        with self.assertRaises(PermissionError):
+            self.observe(self.replica,authorize_target=lambda *_:False)
+        self.assertFalse(self.calls)
+        r,_ = self.observe(self.replica)
+        # A manually constructed empty observation must not pass vacuously.
+        self.assertFalse(replace(r,targets=()).all_matched)
+        with self.assertRaises(ValueError):
+            account_recovery(self.p,self.p.id,[self.pin],[(self.key,LeafPlan(0))],
+                expected_head=self.p.head,scope='test',attempts=(),authorize=lambda *_:True,
+                original=lambda *_:b'',authorize_target=lambda *_:True,readback=lambda *_:None,
+                max_reads=2,max_bytes=0,max_blocks=1,max_edges=0,max_memberships=1)
