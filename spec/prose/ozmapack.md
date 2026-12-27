@@ -243,6 +243,24 @@ success. This is read-only evidence at observation time for supplied leaf
 plans only. It grants no repair authority. `scrub_plans` keeps its original
 inventory limits.
 
+### Bind an uncached thin read to expected write attempts
+
+Use `ozma_sdk.ozmapack_attempt_reader.attempt_leaf_reader` as the `blocks`
+provider when a digest match alone is insufficient. `select(key)` returns
+`(plan, attempts)` for that digest. Supply one `(location, stage_id)` pair
+per declared location, with distinct locations and distinct stage IDs.
+Use a trusted selection and never reuse attempt IDs. Keep grants valid
+throughout. `authorize(key)` and `authorize_target(key, location, stage_id)`
+must return literal `True`. `readback(location, size)` must return a fresh
+`PieceReadback` containing identity and bytes from the same observation.
+
+Set `max_fetches` (1–32) and `max_bytes` (0–2,097,152) per leaf invocation.
+Stale identities and authorized misses (`Unavailable`) consume budget and
+allow another replica or same-group XOR reconstruction. Denial and transport
+errors abort the read. A range can require several leaf invocations. Cache
+hits bypass this provider, so use an uncached handle for fresh attempt checks.
+Successful reads do not verify unused targets; scrub those separately.
+
 ### Account for outstanding protection after interruption
 
 Call `ozma_sdk.ozmapack_recovery_accounting.account_recovery` with a stable
