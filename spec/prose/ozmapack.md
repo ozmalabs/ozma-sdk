@@ -311,6 +311,31 @@ reads, added conversion and edit bytes separately, final protection bytes
 and retained payload. Cold controls are reported separately. Equal frontier
 costs remain tied. Results authorize no changes or future projections.
 
+### Measure live passes for a schedule phase
+
+Use `ozma_sdk.ozmapack_schedule_live.measure_schedule_passes(path, plan,
+confirm=..., authorize=..., fetch=..., admit=...)` with a `RangeTrial`.
+Supply a trusted, standalone thin SQLite catalog (at most 32 MiB, local
+branches and external leaves), its file SHA-256, package ID, head and trial
+fingerprint. `confirm(resolved_path, plan)` must return literal `True` before
+and after replay, binding the ordered demands, grants, provider and cache
+policy. Keep the file and permissions stable. Bound callback work and avoid
+re-entry. The caller remains responsible for validating the source history.
+
+Use 1–128 `(Pin, offset, length)` demands, fully in bounds and at most 8 MiB
+each. Empty reads require no leaf access. The uncached control, fresh fill
+and 0–8 warm passes together may cover 128 MiB of logical reads and 65,536
+node visits. `max_accesses` and `max_leaf_bytes` include hits and repeated
+whole leaves, up to 65,536 accesses and 128 MiB. `cache_bytes` sets a single
+quota of up to 32 MiB.
+
+`authorize(pin, key)` must confirm live access and origin availability even
+on hits. `fetch(key)` supplies complete leaf bytes. `admit(pin, key, size)`
+controls reuse. Only literal `True` grants access or admission. The helper
+returns the complete tuple of `Pass` records or raises without returning a
+prefix. Keep verification, piece attempts and unrelated reads outside these
+measurements. Confirm the resulting phase independently during comparison.
+
 ### Measure an ordered trace of uncached ranges
 
 `ozma_sdk.ozmapack_range_trace.measure_range_trace` takes a bare thin package,
@@ -335,6 +360,16 @@ counts later demands. `unavailable` counts only explicit provider absence,
 while `requested_bytes` includes missing, stale and corrupt responses.
 Denial, catalog drift and transport errors propagate. No result contains
 payload bytes, ranks alternatives or authorizes retries.
+
+### Check larger sets of protection declarations
+
+`ozma_sdk.ozmapack_plan_coverage.exact_plan_coverage_large` checks all leaf
+declarations for the selected pins in one collision scope. Specify all six
+limits: `max_entries` (32,768 including repeats), `max_locations` (65,536),
+`max_piece_bytes` (4 GiB), `max_blocks` (32,768 including branches),
+`max_edges` and `max_memberships` (262,144 each). Missing, extra, conflicting
+or wrong-length declarations raise. This checks declarations only. Existing
+coverage, staging, accounting and scrub APIs retain their 8,192-entry limits.
 
 ### Include changes of expected write attempt in staging estimates
 

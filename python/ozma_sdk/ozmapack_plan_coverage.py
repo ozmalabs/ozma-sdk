@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .ozmapack_dependencies import Dependency, dependencies, dependencies_large
-from .ozmapack_plan_set import validate_plan_set
+from .ozmapack_plan_set import _validate_plan_set, validate_plan_set
 from .ozmapack_reader import _label
 
 
@@ -49,6 +49,26 @@ def plan_coverage_large(pack, expected_package, pins, entries, *, scope, max_blo
     failure raises; no partial coverage is returned. No authority is implied.
     """
     return _coverage(pack, expected_package, pins, entries, scope, max_blocks, max_edges, max_memberships, True)
+
+
+def exact_plan_coverage_large(pack, expected_package, pins, entries, *, scope, max_entries,
+                              max_locations, max_piece_bytes, max_blocks, max_edges,
+                              max_memberships) -> PlanCoverage:
+    """Require exact leaf coverage of trusted local pins in one collision scope.
+
+    Explicitly budget up to 32768 input entries including repeats. Existing
+    slot, location, payload and dependencies_large limits apply. Missing,
+    extra or wrong-length declarations raise. This check does not extend
+    preparation, scrub or staging limits and grants no authority.
+    """
+    if type(expected_package) is not str or pack.id != expected_package:
+        raise ValueError('wrong package')
+    checked = _validate_plan_set(entries, scope, max_entries, max_locations, max_piece_bytes, large=True)
+    result = _inventory_coverage(pack, expected_package, pins, scope, checked.plans,
+                                 checked.references, max_blocks, max_edges, max_memberships, True)
+    if not result.exact:
+        raise ValueError('exact plan coverage required')
+    return result
 
 
 def _coverage(pack, expected_package, pins, entries, scope, max_blocks, max_edges, max_memberships, large):

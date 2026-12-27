@@ -27,8 +27,13 @@ def validate_plan_set(entries, *, scope: str, max_entries=8192, max_locations=65
     input entries, then locations and piece lengths once per distinct digest.
     No reservation, cross-call check, byte verification or placement is implied.
     """
+    return _validate_plan_set(entries, scope, max_entries, max_locations, max_piece_bytes, large=False)
+
+
+def _validate_plan_set(entries, scope, max_entries, max_locations, max_piece_bytes, *, large):
+    """Only the opt-in exact coverage path accepts more than 8192 entries."""
     _label(scope)
-    for value, lower, upper in ((max_entries, 1, 8192), (max_locations, 1, 65536),
+    for value, lower, upper in ((max_entries, 1, 32768 if large else 8192), (max_locations, 1, 65536),
                                 (max_piece_bytes, 0, 65536 * CHUNK)):
         if type(value) is not int or not lower <= value <= upper:
             raise ValueError('invalid plan set limit')
