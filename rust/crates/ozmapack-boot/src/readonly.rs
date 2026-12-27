@@ -41,7 +41,7 @@ impl<'a, D: Device> Image<'a, D> {
         if &page[..8] != b"OZMARO01"
             || Sha256::digest(&page[..])[..] != pin
             || depth > 15
-            || root % 4096 != 0
+            || !root.is_multiple_of(4096)
             || root < 4096
             || root.checked_add(4096) != Some(number(&page[16..24]))
             || !block.is_power_of_two()
@@ -75,8 +75,9 @@ impl<'a, D: Device> Image<'a, D> {
             {
                 return Err(Error::Invalid);
             }
-            let rows = page[2..2 + 89 * usize::from(page[1])].chunks_exact(89);
+            let (rows, _) = page[2..2 + 89 * usize::from(page[1])].as_chunks::<89>();
             let row = rows
+                .iter()
                 .rev()
                 .find(|r| r[..41] <= k[..])
                 .ok_or(Error::Missing)?;
@@ -88,7 +89,7 @@ impl<'a, D: Device> Image<'a, D> {
                 return Ok(row[41..].try_into().unwrap());
             }
             let child = number(&row[41..49]);
-            if child < 4096 || child % 4096 != 0 || child >= pos {
+            if child < 4096 || !child.is_multiple_of(4096) || child >= pos {
                 return Err(Error::Invalid);
             }
             pos = child;
@@ -176,12 +177,9 @@ impl<'a, D: Device> Image<'a, D> {
                 {
                     return Err(Error::Invalid);
                 }
-                let rows = page[2..2 + 89 * usize::from(page[1])].chunks_exact(89);
+                let (rows, _) = page[2..2 + 89 * usize::from(page[1])].as_chunks::<89>();
                 if level == 0 {
-                    found = rows
-                        .into_iter()
-                        .find(|r| r[..41] >= k[..])
-                        .map(|r| <[u8; 89]>::try_from(r).unwrap());
+                    found = rows.iter().find(|r| r[..41] >= k[..]).copied();
                     break;
                 }
                 let mut child = None;
@@ -194,7 +192,7 @@ impl<'a, D: Device> Image<'a, D> {
                 }
                 let row = child.ok_or(Error::Invalid)?;
                 let offset = number(&row[41..49]);
-                if offset < 4096 || offset >= pos || offset % 4096 != 0 {
+                if offset < 4096 || offset >= pos || !offset.is_multiple_of(4096) {
                     return Err(Error::Invalid);
                 }
                 pos = offset;

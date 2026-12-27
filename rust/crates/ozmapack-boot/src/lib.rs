@@ -55,7 +55,7 @@ pub fn lookup(d: &impl Device, root: [u8; 32], key: &str) -> Result<Entry, Error
         if n == 0
             || row[n..128].iter().any(|x| *x != 0)
             || row[..128] <= previous[..]
-            || offset % 4096 != 0
+            || !offset.is_multiple_of(4096)
             || offset < end
         {
             return Err(Error::Invalid);
