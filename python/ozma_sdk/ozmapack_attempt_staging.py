@@ -2,7 +2,7 @@
 """Declared history staging including changed expected attempts on retained pieces."""
 from dataclasses import dataclass
 
-from .ozmapack_history_plan_delta import HistoryPlanDelta, history_plan_delta
+from .ozmapack_history_plan_delta import HistoryPlanDelta, history_plan_delta, history_plan_delta_maximum
 from .ozmapack_reader import _label
 
 
@@ -67,6 +67,40 @@ def estimate_attempt_staging(pack, expected_package, *, baseline_pins, current_p
         scope=scope, max_blocks=max_blocks, max_edges=max_edges, max_memberships=max_memberships,
         max_entries=max_entries, max_locations=max_locations, max_piece_bytes=max_piece_bytes,
         max_staged_bytes=max_staged_bytes)
+    return _estimate(delta, before, after, max_staged_locations, max_staged_bytes)
+
+
+def estimate_attempt_staging_maximum(pack, expected_package, *, baseline_pins, current_pins,
+                                     baseline_entries, union_entries, baseline_attempts, union_attempts,
+                                     scope, max_blocks, max_edges, max_memberships,
+                                     max_baseline_entries, max_baseline_locations, max_baseline_piece_bytes,
+                                     max_union_entries, max_union_locations, max_union_piece_bytes,
+                                     max_staged_locations, max_staged_bytes):
+    """Estimate fresh and rotated pieces with independent large plan budgets.
+
+    Supply complete (location, attempt ID) pairs for each side, including
+    dropped baseline locations. Use a stable trusted local catalog and one
+    caller-authorized namespace. Raw entries include repeats; each distinct
+    fresh or rotated slot counts once. No target checks, writes or grants.
+    """
+    for limit in (max_baseline_locations, max_union_locations):
+        if type(limit) is not int or not 1 <= limit <= 65536:
+            raise ValueError('invalid location limit')
+    owners = {}
+    before = _bindings(baseline_attempts, owners, max_baseline_locations)
+    after = _bindings(union_attempts, owners, max_union_locations)
+    del owners
+    delta = history_plan_delta_maximum(pack, expected_package, baseline_pins=baseline_pins,
+        current_pins=current_pins, baseline_entries=baseline_entries, union_entries=union_entries,
+        scope=scope, max_blocks=max_blocks, max_edges=max_edges, max_memberships=max_memberships,
+        max_baseline_entries=max_baseline_entries, max_baseline_locations=max_baseline_locations,
+        max_baseline_piece_bytes=max_baseline_piece_bytes, max_union_entries=max_union_entries,
+        max_union_locations=max_union_locations, max_union_piece_bytes=max_union_piece_bytes,
+        max_staged_locations=max_staged_locations, max_staged_bytes=max_staged_bytes)
+    return _estimate(delta, before, after, max_staged_locations, max_staged_bytes)
+
+
+def _estimate(delta, before, after, max_staged_locations, max_staged_bytes):
     if (before.keys() != (delta.retained.keys() | delta.source_only.keys()) or
             after.keys() != (delta.retained.keys() | delta.fresh.keys())):
         raise ValueError('inexact attempt coverage')

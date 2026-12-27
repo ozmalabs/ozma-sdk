@@ -426,6 +426,13 @@ shared block, edge and membership limits. `max_staged_locations` and
 Moving an empty piece consumes one location and zero bytes. This comparison
 tracks piece identities only; attempt changes require separate accounting.
 
+Use `ozma_sdk.ozmapack_attempt_staging.estimate_attempt_staging_maximum`
+with the same eleven limits and complete `baseline_attempts` and
+`union_attempts` to include changed attempt IDs. The two staging limits
+apply to fresh and rotated pieces together. Both sides may contain up to
+32,768 raw declarations, with a separate 65,536-location limit per side.
+Repeated references to a single retained location count once per rotation.
+
 `ozma_sdk.ozmapack_attempt_staging.estimate_attempt_staging` takes the
 `history_plan_delta` inputs plus `baseline_attempts`, `union_attempts` and
 `max_staged_locations`. Supply a list or tuple of `(location, attempt)`
