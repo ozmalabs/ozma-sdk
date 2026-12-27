@@ -46,6 +46,26 @@ class NewStoreLimits(unittest.TestCase):
                              max_comparisons=1, max_comparison_bytes=0, **self.sparse)
                 self.assertEqual([p.resolve(k).size for k in 'ab'], [0, 0])
 
+    def test_aligned_reversion_grows_file_on_publication_without_new_blocks(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'p'
+            with Package.create(path, alignment=4096) as p:
+                with p.workspace(expected=p.head) as w:
+                    original = w.put('x', b'A')
+                with p.workspace(expected=p.head) as w:
+                    changed = w.put('x', b'B')
+                head, size = p.head, path.stat().st_size
+                with p.workspace(expected=head) as w:
+                    restored = w.stream_sparse_write('x', 0, b'A', expected=changed,
+                                                     max_new_blocks=0, max_new_bytes=0, **self.sparse)
+                    self.assertEqual(restored, original)
+                    self.assertEqual(path.stat().st_size, size)
+                self.assertGreater(path.stat().st_size, size)
+            with Package.open(path) as p:
+                self.assertNotEqual(p.head, head)
+                self.assertEqual(p.resolve('x').revision, original)
+                self.assertEqual(p.resolve('x', at=head).read(0, 1), b'B')
+
     def test_repeated_leaf_and_late_branch_rollback(self):
         leaf = b'X'*CHUNK
         key, n, _ = _block_record(leaf, None)
