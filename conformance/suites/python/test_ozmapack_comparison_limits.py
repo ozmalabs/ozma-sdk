@@ -14,6 +14,50 @@ class ComparisonLimits(unittest.TestCase):
     sparse = dict(max_nodes=128, max_edges=256)
     append = dict(layout='stream', max_edges=0, max_leaf_bytes=0)
 
+    def test_repeated_sparse_write_reverses_comparison_budgets(self):
+        from hashlib import shake_256
+
+        block = shake_256(b'base').digest(CHUNK)
+        edited = block[:809] + b'!' + block[810:]
+        before, after = block + edited + block, block + edited * 2
+        for layout in ('stream', 'grouped', 'paged'):
+            cases = [(1, CHUNK, None if layout == 'stream' else 'count'),
+                     (2, 16384, None if layout == 'paged' else 'byte')]
+            if layout == 'grouped':
+                # The reused 16 KiB leaf also reuses its serialized four-child region.
+                leaves = [_block_record(edited[i:i+16384], None)[:2] for i in range(0, CHUNK, 16384)]
+                region = _block_record(None, leaves)[2]
+                self.assertEqual(len(region), 312)
+                cost = 16384 + len(region)
+                cases.extend([(2, cost-1, 'byte'), (2, cost, None)])
+            for calls, size, refusal in cases:
+                with self.subTest(layout=layout, calls=calls, size=size), MemoryPack() as p:
+                    with p.workspace(expected=p.head) as w:
+                        rev = w.put('x', block, layout=layout)
+                    with p.workspace(expected=p.head) as w:
+                        rev = w.bounded_append('x', block * 2, layout=layout, expected=rev,
+                                               max_edges=256, max_leaf_bytes=CHUNK)
+                    with p.workspace(expected=p.head) as w:
+                        rev = getattr(w, layout+'_sparse_write')('x', CHUNK+809, b'!', expected=rev, **self.sparse)
+                    head = p.head
+                    blocks = set(p.db.execute('SELECT hash FROM blocks'))
+                    check = (self.assertRaisesRegex(ValueError, 'comparison '+refusal+' limit')
+                             if refusal else nullcontext())
+                    with check, p.workspace(expected=head) as w:
+                        getattr(w, layout+'_sparse_write')('x', 2*CHUNK+809, b'!', expected=rev,
+                            max_leaf_bytes=CHUNK, max_rebuild_edges=256, max_comparisons=calls,
+                            max_comparison_bytes=size, **self.sparse)
+                    if refusal:
+                        self.assertEqual(p.head, head)
+                        self.assertEqual(p.resolve('x').revision, rev)
+                        self.assertEqual(set(p.db.execute('SELECT hash FROM blocks')), blocks)
+                    else:
+                        self.assertNotEqual(p.head, head)
+                    self.assertEqual(p.resolve('x', at=head).read(0, len(before)), before)
+                    current = p.resolve('x')
+                    self.assertEqual(current.size, len(after))
+                    self.assertEqual(current.read(0, current.size), before if refusal else after)
+
     def test_grouped_wrapper_after_short_tail(self):
         # Both writers emit the same leaf, region and final unary wrapper.
         with MemoryPack() as p:
