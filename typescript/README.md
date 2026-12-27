@@ -39,9 +39,12 @@ const message = create(ControlMessageSchema, {
 const payload = toBinary(ControlMessageSchema, message);
 ```
 
-Generated modules are re-exported from the package root. Use `toJson` /
-`fromJson` for proto JSON, `toBinary` / `fromBinary` for binary protobuf, and
-`create` to construct messages.
+`toBinary` returns the protobuf payload. The transport adds framing. On
+receive, pass the unframed payload to `fromBinary`.
+
+The package root re-exports the generated modules. Use `create` to construct
+messages. `toJson` and `fromJson` use ProtoJSON, which differs from the
+runtime's negotiated JSON control format.
 
 ## Version and provenance
 
