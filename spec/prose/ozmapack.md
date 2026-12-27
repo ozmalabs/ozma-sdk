@@ -1345,8 +1345,15 @@ including repeated references to the same digest. `plan.writer_leaf_bytes`
 sums their full source lengths. Overwriting a complete leaf reads it;
 punching the same span skips it. A write beyond EOF can still read a short
 old tail. These properties use the inspected geometry without loading any
-payload. They do not verify the leaves or enforce a byte ceiling. Account
-separately for output deduplication comparisons, physical I/O and storage.
+payload. They do not verify the leaves.
+
+To enforce a source byte ceiling, pass `max_leaf_bytes=plan.writer_leaf_bytes`
+to the matching bounded write, truncate or punch method. All nine methods
+accept a nonnegative integer per edit. Omitting it or passing `None` leaves
+source leaf reads uncapped. The writer charges the full old length before
+each read, independently of the branch limits. A refusal can follow earlier
+block stores, so let it escape the workspace. Account separately for output
+deduplication comparisons, physical I/O and storage.
 
 To publish edits to several bindings together, use one workspace and let
 any edit failure escape its context. Catching a refusal inside the context
