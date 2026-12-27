@@ -33,6 +33,51 @@ class MaximumStaging(unittest.TestCase):
     def estimate(self,**changes):
         return estimate_attempt_staging_maximum(self.p,self.p.id,**(self.opts | changes))
 
+    def test_gross_staging_and_fresh_recovery(self):
+        from ozma_sdk.ozmapack_readback import PieceReadback
+        from ozma_sdk.ozmapack_reader import Unavailable
+        from ozma_sdk.ozmapack_recovery_accounting import account_recovery_maximum
+
+        opts = self.opts
+        delta = self.estimate()
+        predicted = set(delta.delta.fresh).union(delta.rotated)
+        stored = dict(opts['baseline_attempts'])
+        wanted = dict(opts['union_attempts'])
+        payload = dict(r=b'abc',fresh=b'abc',a=b'ab',b=b'c\0',p=b'\x02b',z=b'')
+
+        def read(loc,n):
+            if loc not in stored:
+                raise Unavailable()
+            key = _leaf(b'' if loc == 'z' else b'abc')
+            return PieceReadback(key,loc,stored[loc],payload[loc])
+
+        def observe():
+            r = account_recovery_maximum(self.p,self.p.id,opts['baseline_pins']+opts['current_pins'],
+                opts['union_entries'],expected_head=self.p.head,scope=opts['scope'],attempts=opts['union_attempts'],
+                authorize=lambda k:k in (_leaf(b''),_leaf(b'abc')),original=lambda k,n:b'abc' if n else b'',
+                authorize_target=lambda k,l,s:wanted[l] == s,readback=read,max_reads=8,max_bytes=15,
+                max_blocks=2,max_edges=0,max_memberships=3,max_entries=8193,max_locations=6,max_piece_bytes=12)
+            self.assertTrue(r.complete)
+            self.assertEqual(r.authority,'none')
+            return r,{t.location for t in r.targets if t.outcome != 'matched'}
+
+        r,gaps = observe()
+        self.assertEqual((gaps,r.outstanding_bytes),(predicted,delta.staged_bytes))
+        stored.update({l:wanted[l] for l in predicted if l != 'z'})
+        r,gaps = observe()
+        self.assertEqual((gaps,r.outstanding_bytes,r.all_matched),({'z'},0,False))
+        stored['z'] = wanted['z']
+        self.assertTrue(observe()[0].all_matched)
+        stored['fresh'] = 'stale'
+        prior,prior_gaps = observe()
+        self.assertEqual(prior_gaps,{'fresh'})
+        stored['fresh'] = wanted['fresh']
+        stored['r'] = 'stale'
+        r,gaps = observe()
+        self.assertEqual((r.unconfirmed_count,r.outstanding_bytes),(prior.unconfirmed_count,prior.outstanding_bytes))
+        self.assertEqual(gaps,{'r'})
+        self.assertTrue(gaps.isdisjoint(predicted))
+
     def test_rotations_and_negative_net(self):
         with patch.object(coverage,'dependencies_large',wraps=coverage.dependencies_large) as walk:
             r = self.estimate()

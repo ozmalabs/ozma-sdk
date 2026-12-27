@@ -349,6 +349,17 @@ demand pins and ordered claims must agree, including duplicate claims.
 The returned projection grants no access and cannot reveal owners omitted
 from both the declarations and the independent approval.
 
+`ozma_sdk.ozmapack_cache_history.measure_guarded_passes` combines these
+checks for one partitioned trial. It validates the selected history twice,
+with the projection limits applying separately to each validation, and
+checks that the local source stays unchanged across the trial. Supply
+`confirm_epoch(stage, epoch, pack, path, plan, declarations, scopes, scope)`
+alongside `confirm_owners` and the live read callbacks. Require the same
+caller-managed authorization version at `start` and `release`. Return literal
+`True` only for a fresh approved trial whose owners and grants remained
+valid, including after the final leaf check. The checks are sequential;
+the caller tracks revocations and prevents reuse of consumed trial IDs.
+
 `authorize(pin, key)` must confirm live access and origin availability even
 on hits. `fetch(key)` supplies complete leaf bytes. `admit(pin, key, size)`
 controls reuse. Only literal `True` grants access or admission. The helper

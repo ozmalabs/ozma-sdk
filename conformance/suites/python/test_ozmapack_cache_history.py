@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from ozma_sdk import Package
-from ozma_sdk.ozmapack_cache_history import validate_cache_history
+from ozma_sdk.ozmapack_cache_history import measure_guarded_passes, validate_cache_history
 from ozma_sdk.ozmapack_cache_projection import Declaration
 from ozma_sdk.ozmapack_dependencies import Pin
 from ozma_sdk.ozmapack_requirements import Request, Requirement
@@ -67,6 +67,93 @@ class SelectedHistory(unittest.TestCase):
         # Dropping both the owner and its claims requires independent confirmation.
         with self.assertRaises(PermissionError):
             self.check(replace(self.plan, claims=((self.key, 'a'),)*2), self.decls[:-1])
+
+    def guarded(self, **changes):
+        def approve(stage, epoch, pack, path, plan, declarations, scopes, scope):
+            return (epoch == 'v1' and pack is self.source and path == self.path.resolve()
+                    and plan == self.plan and declarations == self.decls and (scopes, scope) == (('ram',), 'ram'))
+
+        options = dict(pack=self.source, path=self.path, plan=self.plan, declarations=self.decls,
+                       scopes=('ram',), scope='ram', epoch='v1', confirm_epoch=approve, confirm_owners=self.owners,
+                       authorize=lambda p, k: p == self.a and k == self.key, fetch=lambda k: b'x', admit=lambda *_: True,
+                       max_blocks=1, max_edges=0, max_memberships=3, max_claims=3)
+        return measure_guarded_passes(**(options | changes))
+
+    def test_guarded_passes_and_explicit_freshness(self):
+        result = self.guarded()
+        self.assertEqual([(p.index, p.calls, p.bytes, p.hits) for p in result],
+                         [(-1, 1, 1, 0), (0, 1, 1, 0), (1, 1, 1, 0)])
+        self.assertEqual(self.calls, [self.plan]*4)
+        self.assertEqual(self.guarded(), result)  # Reuse depends on caller approval.
+        with self.assertRaises(PermissionError):
+            self.guarded(plan=replace(self.plan, trial='b'*64))
+        with self.assertRaises(PermissionError):
+            self.guarded(epoch='obsolete')
+        with self.assertRaises(ValueError):
+            self.guarded(max_claims=2)
+
+    def test_guarded_late_grant_change(self):
+        # The final owner check runs after all distinct leaf rechecks.
+        events = []
+        current = 'v1'
+
+        def owner(*args):
+            nonlocal current
+            events.append('owner')
+            if events.count('owner') == 4:
+                current = 'v2'
+            return self.owners(*args)
+
+        def grant(pin, key):
+            events.append('leaf')
+            return current == 'v1' and pin == self.a and key == self.key
+
+        def approve(stage, epoch, pack, path, plan, declarations, scopes, scope):
+            events.append(stage)
+            return epoch == current and plan is self.plan and declarations is self.decls
+
+        with self.assertRaisesRegex(PermissionError, 'grant epoch'):
+            self.guarded(confirm_owners=owner, confirm_epoch=approve, authorize=grant)
+        self.assertEqual(events, ['start'] + ['owner']*2 + ['leaf']*4 + ['owner']*2 + ['release'])
+
+    def test_guarded_identical_source_replacement(self):
+        def swap():
+            path = self.source.path
+            tmp = path.with_name('replacement')
+            shutil.copyfile(path, tmp)
+            tmp.replace(path)
+
+        def fetch(key):
+            if not moved:
+                swap()
+                moved.append(True)
+            return b'x'
+
+        moved = []
+        with self.assertRaisesRegex(ValueError, 'source changed across trial'):
+            self.guarded(fetch=fetch)
+
+        def approve(stage, *args):
+            if stage == 'release':
+                swap()
+            return True
+
+        with self.assertRaisesRegex(ValueError, 'source changed across trial'):
+            self.guarded(confirm_epoch=approve)
+
+    def test_guarded_refusals(self):
+        for denied in ('start', 'release'):
+            with self.assertRaisesRegex(PermissionError, 'grant epoch'):
+                self.guarded(confirm_epoch=lambda stage, *_: 1 if stage == denied else True)
+        with self.assertRaisesRegex(PermissionError, 'selected owners'):
+            self.guarded(confirm_owners=lambda *_: False)
+        with self.assertRaisesRegex(PermissionError, 'range access denied'):
+            self.guarded(authorize=lambda *_: False)
+        omitted = replace(self.plan, claims=((self.key, 'a'),)*2)
+        with self.assertRaisesRegex(ValueError, 'claims mismatch'):
+            self.guarded(plan=omitted, confirm_epoch=lambda *_: True)
+        with self.assertRaisesRegex(PermissionError, 'selected owners'):
+            self.guarded(plan=omitted, declarations=self.decls[:-1], confirm_epoch=lambda *_: True)
 
     def test_exact_selection_and_range_limits(self):
         for change in (dict(max_blocks=0), dict(max_claims=2), dict(max_memberships=2), dict(max_edges=False)):
