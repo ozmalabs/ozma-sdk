@@ -176,6 +176,59 @@ grant no authority: check the expected head and each revision as above. If
 the source changes, review fresh pins and estimate again. Let writer errors
 escape the workspace to roll back the batch.
 
+### Limit output comparisons separately
+
+Both one-byte appends read the same two-byte tail and decode no branches.
+The first creates `abd`. The second must compare all three bytes of `abc`
+because that block already exists. Source estimates alone cannot predict hits.
+Keep exclusive control of the local package throughout.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_append_estimate import estimate_append
+from ozma_sdk.ozmapack_dependencies import Pin
+
+def append_pair(pack, head, revisions, calls, budget):
+    plans = [estimate_append(pack, 'demo', Pin(head, key, 'native', rev),
+                             layout='stream', length=1, max_edges=0)
+             for key, rev in revisions.items()]
+    with pack.workspace(expected=head) as w:
+        for plan, data, count, size in zip(plans, (b'd', b'c'), (0, calls), (0, budget)):
+            w.bounded_append(plan.pin.resource, data, expected=plan.pin.revision, layout='stream',
+                             max_edges=plan.writer_edges, max_leaf_bytes=plan.writer_leaf_bytes,
+                             max_comparisons=count, max_comparison_bytes=size)
+    return plans
+
+with TemporaryDirectory() as directory:
+    with Package.create(Path(directory)/'example', package_id='demo') as pack:
+        with pack.workspace(expected=pack.head) as w:
+            w.put('existing', b'abc')
+            revisions = {key: w.put(key, b'ab') for key in ('new', 'reuse')}
+        head = pack.head
+        refusals = []
+        for calls, budget, reason in [(0, 3, 'comparison count limit'), (1, 2, 'comparison byte limit')]:
+            try:
+                append_pair(pack, head, revisions, calls, budget)
+            except ValueError as error:
+                if str(error) != reason:
+                    raise
+                refusals.append(str(error))
+            assert pack.head == head
+            assert all(pack.resolve(k).revision == rev for k, rev in revisions.items())
+        plans = append_pair(pack, head, revisions, 1, 3)
+        assert pack.head != head
+        pack.verify(expected=pack.head)
+        assert pack.resolve('new').read(0, 3) == b'abd'
+        assert pack.resolve('reuse').read(0, 3) == b'abc'
+```
+
+Each edit has its own limits. Repeated hits count again, even within one
+workspace. An empty hit costs one comparison and zero bytes. Let errors
+escape the workspace to roll back earlier edits. Retry with fresh estimates
+and allowances after confirming the head and revisions are unchanged.
+
 ### Estimate a conversion before writing
 
 For a committed local package, estimate the target tree first. `new_bytes`

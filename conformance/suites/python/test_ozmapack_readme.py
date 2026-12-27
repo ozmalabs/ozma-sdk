@@ -13,7 +13,7 @@ class OzmaPackGuide(unittest.TestCase):
         guide = path.read_text(encoding='utf-8').split('## OzmaPack\n', 1)[1]
         section = re.split(r'^## ', guide, maxsplit=1, flags=re.M)[0]
         examples = re.findall(r'^```python\n(.*?)^```$', section, re.M | re.S)
-        self.assertGreaterEqual(len(examples), 10)
+        self.assertGreaterEqual(len(examples), 16)
         ranges = []
         growth = []
         joint = []
@@ -22,6 +22,7 @@ class OzmaPackGuide(unittest.TestCase):
         switches = []
         inspections = []
         admissions = []
+        comparisons = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
@@ -48,6 +49,14 @@ class OzmaPackGuide(unittest.TestCase):
                     inspections.append(namespace['shapes'])
                 if 'estimate_sparse_rebuild' in namespace:
                     admissions.append(tuple(namespace[k] for k in ('short_slots', 'short_bytes', 'plans', 'tail')))
+                if 'append_pair' in namespace:
+                    comparisons.append((namespace['refusals'], namespace['plans']))
+
+        self.assertEqual(len(comparisons), 1)
+        refusals, pair = comparisons[0]
+        self.assertEqual(refusals, ['comparison count limit', 'comparison byte limit'])
+        self.assertEqual([(p.pin.resource, p.preflight_slots, p.writer_edges, p.writer_leaf_reads,
+                           p.writer_leaf_bytes) for p in pair], [('new', 0, 0, 1, 2), ('reuse', 0, 0, 1, 2)])
 
         self.assertEqual(len(tiers), 1)
         example, = tiers
