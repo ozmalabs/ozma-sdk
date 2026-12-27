@@ -1196,7 +1196,7 @@ For grouped `bytes` resources, use `grouped_truncate`, `grouped_punch` or
 `grouped_sparse_write` with the corresponding arguments above. Supply
 `expected=revision`, `max_nodes` (0–32,768) and `max_edges` (0–262,144)
 instead of a layout argument. The limits bound the distinct source nodes
-and child slots inspected before each edit. They do not bound output size
+and child slots accepted by the shape check for each edit. They do not bound output size
 or replace integrity verification. Use a trusted local package. Growth from
 empty adopts grouped layout; nonempty sources must already be grouped.
 Nonempty results preserve the 16 KiB leaves and outer single-child branch.
@@ -1213,6 +1213,12 @@ single leaf. Extending past that boundary adds a branch; shrinking back
 removes it from the new revision. Empty bindings can grow into any of the
 three layouts. Nonempty all-zero resources retain their layout, so the
 writer rejects edits using another layout's methods.
+
+Budget each source inspection separately. Two edits of different bindings
+that share one root each walk that root. Sum their node and edge counts;
+include any separate preflight walks as well. The inspector decodes each
+branch before testing its edge count, so a refused walk can decode the
+branch that exceeds the limit, even with `max_edges=0`.
 
 To publish edits to several bindings together, use one workspace and let
 any edit failure escape its context. Catching a refusal inside the context
