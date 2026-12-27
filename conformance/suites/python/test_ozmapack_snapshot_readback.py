@@ -32,6 +32,33 @@ class Readback(unittest.TestCase):
     def check(self, a, b, **kw):
         return check_snapshot_readback(a,b,**(self.args | kw))
 
+    def test_snapshot_error_before_and_after_destination_link(self):
+        link = os.link
+        before = sha256(self.src.read_bytes()).digest()
+        for linked in (False, True):
+            with self.subTest(linked=linked):
+                target = self.dst.with_name(f'export-{linked}')
+
+                def interrupt(staged, path):
+                    self.assertEqual(path, target)
+                    if linked:
+                        link(staged, path)
+                    raise OSError('interrupted export')
+
+                with Package.open(self.src) as source:
+                    with patch.object(os, 'link', interrupt), self.assertRaisesRegex(OSError, 'interrupted export'):
+                        source.snapshot(target, alignment=4096)
+                    self.assertFalse(source.db.in_transaction)
+                self.assertEqual(target.exists(), linked)
+                with Package.open(self.src) as source:
+                    source.verify(expected=self.head)
+                    if linked:
+                        with Package.open(target) as copy:
+                            copy.verify(expected=self.head)
+                            self.check(source, copy, max_length=target.stat().st_size)
+                self.assertEqual(sha256(self.src.read_bytes()).digest(), before)
+
+
     def test_edited_copy_requires_a_new_snapshot_even_at_matching_head(self):
         from ozma_sdk.ozmapack_snapshot_estimate import estimate_aligned_snapshot
 

@@ -799,6 +799,12 @@ check and predicts neither file size, allocation, scratch nor success.
 
 ### Check an exported aligned snapshot
 
+If `snapshot` reports an error, the requested destination may already exist:
+the filesystem link can succeed before the call returns. Inspect the path
+read-only and verify any destination against the intended source and head
+before deciding whether another export is needed. An exception alone grants
+no authority to replace or remove the file.
+
 After an independently authorized logical aligned export, open the source
 and fresh destination as separate read-only local handles. Keep both files
 and handles stable under exclusive control. Check access and logical history
