@@ -42,6 +42,39 @@ class Protection(unittest.TestCase):
         return assess(self.p, 'data', **self.args, now=now, losses=losses,
                       observations=rows, bindings=self.topology if bindings is None else bindings)
 
+    def test_grouped_wrapper_survival_and_external_payload(self):
+        from ozma_sdk.ozmapack_protection import assess_resource
+        from ozma_sdk.ozmapack_requirements import Request, Requirement
+
+        with self.p.workspace(expected=self.p.head) as w:
+            rev = w.put('grouped', b'tail', layout='grouped')
+        pin = Pin(self.p.head, 'grouped', 'native', rev)
+        req = Request(pin, Requirement('owner', (('X',),), ()))
+        topology = (binding('left', 'X'), binding('right', 'Y'))
+        observations, payloads = [], {}
+        for path in ((), (0,), (0, 0)):
+            block = identify(self.p, 'grouped', at=pin.generation, expected=rev, path=path)
+            payloads[block.digest] = self.p.block(block.digest)
+            for name in ('left', 'right'):
+                observations.append(Observation(block, name, 'epoch-1', block.digest, 'durable',
+                    'verified', name + block.digest, 'fixture', 10, 30, None))
+        root = observations[0].block
+        self.assertEqual(root.height, 2)
+        result = assess_resource(self.p, self.p.id, req, scopes=('ram',), bindings=topology,
+                                 observations=tuple(observations[1:]), now=20, losses=1)
+        self.assertEqual(result['count_gaps'], (root.digest,))
+        self.assertEqual(result['recovery'], 'supported')
+        self.assertEqual(result['authority'], 'none')
+        with self.p.db:
+            self.p.db.execute('DELETE FROM blocks')
+        fetched = []
+        def read(key):
+            fetched.append(key)
+            return payloads[key]
+        self.p.blocks = read
+        self.assertEqual(self.p.resolve('grouped').read(0, 4), b'tail')
+        self.assertEqual(fetched, [row.block.digest for row in observations[::2]])
+
     def test_real_leaf_and_branch_no_implicit_placement(self):
         self.assertEqual(self.target.digest, hashlib.sha256(b'\0' + b'a' * 4096).hexdigest())
         sibling = identify(self.p, 'data', **dict(self.args, path=(1,)))
