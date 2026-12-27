@@ -282,6 +282,35 @@ before the next provider request. The reader rechecks grants before returning
 partial result. Bound callback-internal work and retries separately. A new
 range call starts a new budget.
 
+### Compare measured layout and cache schedules
+
+`ozma_sdk.ozmapack_schedule_comparison.compare_schedule_prefixes` compares
+1–32 ordered schedules for the same workload, starting retention, alignment
+(4096 or 65536) and 1–32 ordered phases. Use append-only histories without
+repacking, truncation or decreasing protection payload. Supply lowercase
+SHA-256 fingerprints for the workload, schedules, phases, checkpoints and
+trials. Include phase position in its identity, even for repeated demands.
+
+For each phase measure the identical demand uncached (`-1`), on a fresh
+cache (`0`), then on that cache for the requested 0–8 warm passes. Count
+one provider call per uncached nonempty leaf visit (1–65536 bytes). Each
+hit saves exactly one such call. Piece attempts and retries use different
+counters. Supply byte costs for local conversion reads and added payload.
+All counters and totals are nonnegative integers below 2⁶³.
+
+`confirm(request, receipt)` must independently verify the exact measurements,
+trial continuity, checkpoint history and current grants. Fingerprints alone
+provide no such evidence. Return literal `True` for each receipt before
+comparison and again before releasing results, including excluded rows.
+Missing or failed measurements yield `incomplete` without rankings.
+
+Inclusive `max_file` and `max_retained` ceilings apply before comparison.
+If no row qualifies the result is `infeasible`. The frontier minimizes
+provider calls and bytes (fill once plus measured warm passes), conversion
+reads, added conversion and edit bytes separately, final protection bytes
+and retained payload. Cold controls are reported separately. Equal frontier
+costs remain tied. Results authorize no changes or future projections.
+
 ### Measure an ordered trace of uncached ranges
 
 `ozma_sdk.ozmapack_range_trace.measure_range_trace` takes a bare thin package,
