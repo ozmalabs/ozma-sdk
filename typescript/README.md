@@ -24,22 +24,23 @@ not imply public publication or release qualification.
 
 ## Use
 
+Send `Hello` and `HelloAck` as JSON. If `HelloAck.wire_format` selects
+protobuf, use it for subsequent control messages, such as this `Ping`
+([control protocol](../spec/proto/ozma/v1/control.proto#L5-L7)).
+
 ```ts
 import { create, toBinary } from "@bufbuild/protobuf";
-import { HelloSchema, ProtocolVersionSchema, WireFormat } from "@ozma/sdk";
+import { ControlMessageSchema, PingSchema } from "@ozma/sdk";
 
-const hello = create(HelloSchema, {
-  sessionId: "session-1",
-  token: credential,
-  protocol: create(ProtocolVersionSchema, { major: 1, minor: 0 }),
-  wireFormats: [WireFormat.PROTOBUF],
+const message = create(ControlMessageSchema, {
+  message: { case: "ping", value: create(PingSchema, { nonce: 42n }) },
 });
 
-const framed = toBinary(HelloSchema, hello);
+const payload = toBinary(ControlMessageSchema, message);
 ```
 
 Generated modules are re-exported from the package root. Use `toJson` /
-`fromJson` for proto JSON, `toBinary` / `fromBinary` for the wire format, and
+`fromJson` for proto JSON, `toBinary` / `fromBinary` for binary protobuf, and
 `create` to construct messages.
 
 ## Version and provenance
