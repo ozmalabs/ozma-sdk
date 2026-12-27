@@ -1,5 +1,42 @@
 # Application intent SDK bugs
 
+## INTENT-008 — Return to the preceding retained visit — open
+
+**Outcome:** In a media catalog or file browser, each Back action returns
+to the visit immediately preceding the active one. The same item can be
+reached through different parents. This applies across headless, browser
+and standalone hosts. INTENT-007 covers reading position after a return.
+
+**Contract gap:** Application and Interaction /1 support local assignments.
+InterfaceIntent /1 draft-1 lacks a shared rule for verifying the active
+visit against its retained predecessor in the same viewer and instance.
+A fixed destination cannot capture the path taken at runtime.
+
+**Reproduce:** Declare a local array slot `frames` in Application /1.
+Starting at `[root, parent, child]`, validate three Interaction /1 `local`
+assignments to that slot: `[root, parent]`, `[root]` and the original array.
+All three shapes pass. A `back` event kind is unsupported. In the I1
+reference evaluator, an active mandatory rule with the unknown predicate
+`immediate-parent` prevents admission. This is a diagnostic probe only.
+
+**Expected:** Two fresh Back inputs activate `parent`, then `root`, with
+one local update and one indication of the active visit per input. No
+fetches, service calls, durable writes or playback starts. At this root,
+Back is unavailable. Idle and interruption before commit leave the path
+unchanged; interruption after commit must never repeat the action.
+
+**Risk and safe behavior:** An assignment can skip a visit or keep the
+wrong parent active. Withhold a mandatory return and report the missing
+capability. Never derive ancestry from labels, positions or stale IDs.
+
+**Closure:** Exercise the same admitted package headlessly, in a browser
+and on a standalone host. Reach one child via two identically labelled
+parents, revisit an entity and change selection without adding a visit.
+Verify the active visit and zero external effects. Refuse replay, stale
+versions, missing parents, changed viewers and revoked access without
+disclosing retained data. Test keyboard and small surfaces, interruption
+and remount. Vary only the intent and repeat with a second application.
+
 ## INTENT-007 — Restore a collection's reading position on return — open
 
 **Outcome:** after inspecting a detail, a user returns to the same place in
