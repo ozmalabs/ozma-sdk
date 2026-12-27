@@ -1311,6 +1311,26 @@ class Workspace(_TreeBuilder):
         _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
         return self._paged_edit(key, rep, layout, expected, None, offset, len(data), data)
 
+    def paged_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native'):
+        """Resize paged bytes, zero-filling growth. Limits cover source geometry."""
+        _require(type(size) is int and 0 <= size < 2**63, 'invalid truncate')
+        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, size, 0, 0, None)
+
+    def paged_punch(self, key, offset, length, *, expected, max_nodes, max_edges, rep='native'):
+        """Zero an in-file paged range without promising physical reclamation."""
+        _require(type(length) is int and 0 < length < 2**63, 'invalid punch')
+        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, None, offset, length, None)
+
+    def paged_sparse_write(self, key, offset, data, *, expected, max_nodes, max_edges, rep='native'):
+        """Write 1 byte through 8 MiB to paged bytes with a logical zero gap.
+
+        Requires a trusted local paged tree or an empty binding. max_nodes
+        (0..32768) and max_edges (0..262144) bound source shape inspection.
+        Verify integrity separately. No layout conversion or allocation promise.
+        """
+        _require(type(data) is bytes and 0 < len(data) <= 8 * 1024**2, 'invalid sparse write')
+        return self._bounded_edit('paged', key, rep, expected, max_nodes, max_edges, None, offset, len(data), data)
+
     def grouped_truncate(self, key, size, *, expected, max_nodes, max_edges, rep='native'):
         """Resize grouped bytes, zero-filling growth. Limits cover source geometry."""
         _require(type(size) is int and 0 <= size < 2**63, 'invalid truncate')
@@ -1370,7 +1390,7 @@ class Workspace(_TreeBuilder):
             _require(offset + length < 2**63, 'invalid sparse write end')
         shapes, _, _, _ = _inspect_tree(self.pack, r, max_nodes, max_edges)
         _require(layout in shapes, f'tree does not match {layout} layout')
-        return self._sparse_tree(key, rep, r, layout, size, offset, length, data)
+        return self._sparse_tree(key, rep, r, layout, size, offset, length, data, inspected=True)
 
     def _paged_edit(self, key, rep, layout, expected, size, offset, length, data):
         self._active()
@@ -1381,7 +1401,7 @@ class Workspace(_TreeBuilder):
         _require(type(offset) is int and 0 <= offset < 2**63, 'invalid offset')
         return self._sparse_tree(key, rep, r, layout, size, offset, length, data)
 
-    def _sparse_tree(self, key, rep, r, layout, size, offset, length, data):
+    def _sparse_tree(self, key, rep, r, layout, size, offset, length, data, *, inspected=False):
         end = offset + length
         if data is not None:
             _require(end < 2**63, 'invalid sparse write end')
@@ -1415,7 +1435,8 @@ class Workspace(_TreeBuilder):
             checked.add((digest, n, h))
 
         old = (r.root, r.size, r.height)
-        if layout == 'paged':
+        # Only the legacy paged entry points still need their own shape walk.
+        if layout == 'paged' and not inspected:
             _require(r.height == height(r.size), mismatch)
             validate(*old)
         elif layout == 'grouped' and r.size:

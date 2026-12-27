@@ -1166,7 +1166,11 @@ and child slots inspected before each edit. They do not bound output size
 or replace integrity verification. Use a trusted local package. Growth from
 empty adopts grouped layout; nonempty sources must already be grouped.
 Nonempty results preserve the 16 KiB leaves and outer single-child branch.
-The original three methods continue to require `layout='paged'`.
+For the same source inspection limits on paged resources, use
+`paged_truncate`, `paged_punch` and `paged_sparse_write` with `expected`,
+`max_nodes` and `max_edges`. The original three methods continue to require
+`layout='paged'` and retain their existing validation. The limits cover the
+initial shape check; rebuilding a partial subtree can reread its branches.
 
 Stream resources support `stream_truncate`, `stream_punch` and
 `stream_sparse_write` with the same arguments and source inspection limits
