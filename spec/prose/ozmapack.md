@@ -444,6 +444,22 @@ apply to fresh and rotated pieces together. Both sides may contain up to
 32,768 raw declarations, with a separate 65,536-location limit per side.
 Repeated references to a single retained location count once per rotation.
 
+To compare this estimate with fresh observations, call
+`ozma_sdk.ozmapack_staging_divergence.diagnose_staging_divergence` on a
+stable local catalog with an expected package and head. Supply the same
+ordered baseline and current pins, declarations and attempt pairs to this
+single call. It walks the inventory twice with the same per-walk limits.
+Only the recovery pass uses the external read and byte budgets. Keep grants
+valid throughout. Incomplete observation or detected catalog drift raises
+without returning a partial diagnostic.
+
+`predicted_unconfirmed` and `predicted_matched` divide the fresh and rotated
+targets by observed outcome. `unexpected_unconfirmed` lists failures among
+unchanged retained targets. Inspect locations even when the outstanding byte
+count is zero: an empty replica can still be missing. A match cannot establish
+when a write occurred. The diagnostic neither joins saved reports nor grants
+permission to repair, overwrite or retire a target.
+
 `ozma_sdk.ozmapack_attempt_staging.estimate_attempt_staging` takes the
 `history_plan_delta` inputs plus `baseline_attempts`, `union_attempts` and
 `max_staged_locations`. Supply a list or tuple of `(location, attempt)`
