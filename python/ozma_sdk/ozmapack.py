@@ -1089,6 +1089,10 @@ class Workspace(_TreeBuilder):
             if max_new_blocks is not None:
                 max_new_blocks -= 1
 
+        recorder = getattr(self, '_output_recorder', None)
+        if recorder is not None:
+            return recorder.bind(self, charge, charge_new)
+
         def store(data, children=None):
             return self._store(data, children, charge=charge if limit_hits else None,
                                charge_new=charge_new if limit_new else None)

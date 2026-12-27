@@ -194,6 +194,42 @@ A refusal can follow earlier stores. Let it escape the workspace to roll
 back the batch. An aligned file may retain an unpublished suffix until the
 next workspace starts.
 
+### Record the outputs of a published edit
+
+`publish_traced_edit` changes a trusted, exclusively held local package.
+Use a disposable reference copy for experiments. It opens its own workspace,
+validates the package and pinned binding, then publishes one bounded edit.
+For example, given a writable `pack` and an independently checked `pin`:
+
+```python
+from ozma_sdk.ozmapack_output_comparison import Edit, Limits
+from ozma_sdk.ozmapack_output_trace import TraceRequest, publish_traced_edit
+
+request = TraceRequest(pack.id, pin, 'paged', 'append', (b'next',),
+                       Limits(128, 1048576, 128, 1048576),
+                       max_edges=65536, max_leaf_bytes=65536)
+trace = publish_traced_edit(pack, request, max_emissions=256)
+edit = Edit(logical_edit_id, trace.before.generation, trace.after.generation,
+            trace.outputs)
+```
+
+Supply the positioned `logical_edit_id` independently across layouts. The
+trace fingerprint binds the specific request and limits. It cannot establish
+the physical source, permission, completeness or equivalence across layouts.
+Retain these details separately and verify the resulting content before use.
+
+Use `append` with `(data,)`, `sparse_write` with `(offset, data)`, `punch`
+with `(offset, length)` or `truncate` with `(size,)`. Supply plain nonempty
+bytes up to 8 MiB for data. Sparse requests also require `max_nodes` and
+`max_rebuild_edges`. All four output limits are required. The helper accepts
+`max_emissions` from 0 through 4,096 and an optional aligned `max_file_bytes`.
+An empty trace can describe a real publication. An empty block uses one slot.
+Exhausting the trace capacity aborts the edit before the next record is stored.
+
+Only successful workspace exit returns a trace. An exception can occur after
+publication. Reopen and verify the current head and binding before considering
+a retry. Never substitute an empty trace for missing evidence.
+
 ### Compare recorded output histories
 
 Use `compare_output_histories` to ask which layouts could finish the same

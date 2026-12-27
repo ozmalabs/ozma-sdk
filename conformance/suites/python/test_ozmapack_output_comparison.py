@@ -139,9 +139,11 @@ class OutputHistories(unittest.TestCase):
 
     def test_crossing_write_changes_eligible_layout(self):
         from hashlib import shake_256
-        from unittest.mock import patch
-        from ozma_sdk.ozmapack import CHUNK, _block_record
-        from test_ozmapack_layouts import MemoryPack
+        from ozma_sdk.ozmapack_dependencies import Pin
+        from ozma_sdk.ozmapack_output_trace import TraceRequest, publish_traced_edit
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from ozma_sdk import Package
 
         block = shake_256(b'base').digest(CHUNK)
         offset, data = CHUNK - 37, block * 2 + b'end'
@@ -152,7 +154,7 @@ class OutputHistories(unittest.TestCase):
         source = dict(max_nodes=512, max_edges=1024, max_rebuild_edges=1024, max_leaf_bytes=len(before))
         receipts = []
         for i, layout in enumerate(layouts):
-            with MemoryPack() as p:
+            with TemporaryDirectory() as tmp, Package.create(Path(tmp)/'pack') as p:
                 with p.workspace(expected=p.head) as w:
                     rev = w.put('x', block, layout=layout)
                 with p.workspace(expected=p.head) as w:
@@ -164,18 +166,11 @@ class OutputHistories(unittest.TestCase):
                         rev = getattr(w, method)('x', pos, buf, expected=rev, **source)
                 head = p.head
                 self.assertEqual(p.resolve('x').read(0, len(before)), before)
-                trace = []
-                with p.workspace(expected=head) as w:
-                    store = w._store
-                    def record(raw, children=None, **kwargs):
-                        digest, _, payload = _block_record(raw, children)
-                        hit = p.db.execute('SELECT 1 FROM blocks WHERE hash=?', (digest,)).fetchone()
-                        trace.append(Emission(digest, hit is None, len(payload)))
-                        return store(raw, children, **kwargs)
-                    with patch.object(w, '_store', record):
-                        getattr(w, method)('x', offset, data, expected=rev, **source)
+                pin = Pin(head, 'x', 'native', rev)
+                q = TraceRequest(p.id, pin, layout, 'sparse_write', (offset, data), budgets[i], **source)
+                trace = publish_traced_edit(p, q, max_emissions=40)
                 self.assertEqual(p.resolve('x').read(0, len(after)), after)
-                edit = Edit(key(1), head, p.head, tuple(trace))
+                edit = Edit(key(1), trace.before.generation, trace.after.generation, trace.outputs)
                 receipts.append(Receipt(key(0), layout, key(20+i), (edit,)))
         for target, limits in zip(layouts, budgets):
             request = Request(key(0), (key(1),), layouts, limits)
