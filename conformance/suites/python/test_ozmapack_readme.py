@@ -13,7 +13,7 @@ class OzmaPackGuide(unittest.TestCase):
         guide = path.read_text(encoding='utf-8').split('## OzmaPack\n', 1)[1]
         section = re.split(r'^## ', guide, maxsplit=1, flags=re.M)[0]
         examples = re.findall(r'^```python\n(.*?)^```$', section, re.M | re.S)
-        self.assertGreaterEqual(len(examples), 16)
+        self.assertGreaterEqual(len(examples), 17)
         ranges = []
         growth = []
         joint = []
@@ -23,6 +23,7 @@ class OzmaPackGuide(unittest.TestCase):
         inspections = []
         admissions = []
         comparisons = []
+        file_limits = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
@@ -51,6 +52,17 @@ class OzmaPackGuide(unittest.TestCase):
                     admissions.append(tuple(namespace[k] for k in ('short_slots', 'short_bytes', 'plans', 'tail')))
                 if 'append_pair' in namespace:
                     comparisons.append((namespace['refusals'], namespace['plans']))
+                if 'replace_value' in namespace:
+                    file_limits.append(namespace)
+
+        self.assertEqual(len(file_limits), 1)
+        capped = file_limits[0]
+        self.assertLess(capped['before'], capped['after_refusal'])
+        self.assertLess(capped['after_refusal'], capped['measured'])
+        self.assertEqual(capped['reopened'], capped['head'])
+        self.assertNotEqual(capped['retried'], capped['head'])
+        self.assertEqual(capped['retried'], capped['expected'])
+        self.assertEqual(capped['final_size'], capped['measured'])
 
         self.assertEqual(len(comparisons), 1)
         refusals, pair = comparisons[0]

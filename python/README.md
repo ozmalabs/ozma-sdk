@@ -237,6 +237,65 @@ one comparison and zero bytes. Let errors
 escape the workspace to roll back earlier edits. Retry with fresh estimates
 and allowances after confirming the head and revisions are unchanged.
 
+### Cap the length of an aligned package
+
+`max_file_bytes` sets an inclusive ceiling on the entire aligned file's
+length (`st_size`), including alignment gaps and the published catalog.
+It applies across the workspace. Physical allocation and temporary files
+are separate costs. Keep exclusive control of the file throughout.
+
+```python
+from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+
+def replace_value(path, head, limit):
+    with Package.open(path, writable=True) as pack:
+        with pack.workspace(expected=head, max_file_bytes=limit) as w:
+            w.put('x', b'new')
+        return pack.head
+
+with TemporaryDirectory() as directory:
+    path, trial = Path(directory)/'data', Path(directory)/'trial'
+    with Package.create(path, alignment=4096) as pack:
+        with pack.workspace(expected=pack.head) as w:
+            w.put('x', b'old')
+        head = pack.head
+    before = path.stat().st_size
+    copyfile(path, trial)  # Measure this edit on a closed, disposable copy.
+    expected = replace_value(trial, head, None)
+    measured = trial.stat().st_size
+
+    try:
+        replace_value(path, head, measured - 1)
+    except ValueError as error:
+        if str(error) != 'file byte limit':
+            raise
+    else:
+        raise AssertionError('expected catalog refusal')
+
+    after_refusal = path.stat().st_size
+    assert before < after_refusal < measured
+    with Package.open(path) as pack:
+        reopened = pack.head
+        assert reopened == head and pack.resolve('x').read(0, 3) == b'old'
+        pack.verify(expected=head)
+
+    retried = replace_value(path, head, measured)
+    final_size = path.stat().st_size
+    assert final_size == measured and retried == expected != head
+    with Package.open(path) as pack:
+        pack.verify(expected=expected)
+        assert pack.resolve('x').read(0, 3) == b'new'
+```
+
+Here the block fits but publishing the catalog would exceed the limit.
+Let the error escape and reopen: a catalog refusal invalidates the writable
+handle. The earlier write leaves an unpublished suffix. A new workspace
+checks the existing file length **before** trimming that suffix, so a cap
+below the current length also fails. Measure again if the file or edit changes.
+
 ### Estimate a conversion before writing
 
 For a committed local package, estimate the target tree first. `new_bytes`
