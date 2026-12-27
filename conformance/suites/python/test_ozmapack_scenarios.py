@@ -83,6 +83,25 @@ class Scenarios(unittest.TestCase):
             row = self.run_view(requests, bindings=bindings, observations=changed)['named'][0]
             self.assertEqual(row['survival'], 'unproven')
 
+    def test_shared_bus_defeats_depth_despite_all_named_pairs_surviving(self):
+        pairs = (('X', 'Y'), ('X', 'Z'), ('Y', 'Z'))
+        requests = (Request(self.pin, Requirement('archive', pairs, ())),)
+        rows = (*self.rows, replace(self.rows[0], binding='Z', evidence='obs:Z'))
+        disjoint = self.run_view(requests, observations=rows, losses=2)
+        shared = tuple(replace(b, domains=(*b.domains, 'bus')) if b.identity in ('X', 'Y') else b
+                       for b in self.bindings)
+        correlated = self.run_view(requests, bindings=shared, observations=rows, losses=2)
+        for result in (disjoint, correlated):
+            self.assertEqual(result['authority'], 'none')
+            self.assertEqual({c['simultaneous_losses']: c['survival'] for c in result['named']},
+                             {pair: 'supported' for pair in pairs})
+        self.assertEqual(disjoint['count_assessment']['survival'], 'supported')
+        self.assertEqual(correlated['count_assessment']['survival'], 'unproven')
+        explicit = (Request(self.pin, Requirement('archive', (('bus', 'Z'),), ())),)
+        failed, = self.run_view(explicit, bindings=shared, observations=rows, losses=2)['named']
+        self.assertEqual(failed['unknown_domains'], ())
+        self.assertEqual(failed['survival'], 'unproven')
+
     def test_unknowns_are_not_successes(self):
         for change in (dict(role='cache'), dict(state='unknown'), dict(expires=5), dict(incarnation='old')):
             rows = (replace(self.rows[0], **change), self.rows[1])
