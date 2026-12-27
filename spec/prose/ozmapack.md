@@ -113,6 +113,32 @@ If a readable mixed-width tree matches no layout, a caller can choose
 an explicit target and byte limit for `relayout` below. Check the new pin
 before further edits. Conversion leaves the historical tree unchanged.
 
+### Estimate ordinary append work
+
+For a trusted, verified local source, estimate the cost of extending a
+committed binding before opening a workspace:
+
+```python
+from ozma_sdk.ozmapack_append_estimate import estimate_append
+
+cost = estimate_append(pack, package_id, pin, layout='paged',
+                       length=len(data), max_edges=1024)
+source_slots = cost.preflight_slots + cost.writer_edges
+tail_bytes = cost.writer_leaf_bytes
+```
+
+`max_edges` (0–65,536) limits only the estimate's branch decoding.
+`writer_edges` includes the ordinary writer's geometry check and tail
+traversal. Grouped append checks the entire source and rereads its wrapper.
+Stream and paged append follow incomplete right-edge ancestors, so a
+successful estimate cannot certify the layout of completed subtrees.
+
+The estimate reads no leaf payload. The predicted tail bytes exclude
+content-dependent comparisons when storing duplicate output. Keep the
+package stable, check the head and revision at write time, and account for
+storage and I/O separately. These predictions depend on the traversal of
+`Workspace.append`; the checked helpers below perform different checks.
+
 ### Append with a fresh layout check
 
 For a single edit on an idle writable local handle, use the independently
