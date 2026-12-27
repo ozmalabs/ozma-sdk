@@ -1263,6 +1263,27 @@ These limits exclude raw I/O, leaf contents and output construction. A late
 refusal can follow block stores. Catching it inside the workspace can leave
 unreferenced blocks if the workspace commits other edits.
 
+For a read-only estimate on a trusted, stable local package, supply the
+exact source pin and the intended edit. A write needs only the byte count:
+
+```python
+from ozma_sdk.ozmapack_sparse_estimate import estimate_sparse_rebuild
+
+plan = estimate_sparse_rebuild(pack, package_id, pin, layout='paged',
+    operation='sparse_write', offset=offset, length=len(data),
+    max_nodes=node_limit, max_edges=edge_limit)
+slots = plan.source.edges + plan.revalidation_edges + plan.rebuild_edges
+```
+
+For `punch` give `offset` and `length`; for `truncate` give only `size`.
+The first term is work already done by strict preflight. The other terms
+predict the current writer's source check and repeated rebuild reads.
+Recheck predictions when the writer traversal changes. An estimate cannot
+authorize an edit or establish that it will change the content. Check the
+current head and revision, enforce independent writer limits and account
+for retries separately. An unchanged write may consume the decoding budget
+before it fails. The estimate excludes leaf verification, I/O and storage.
+
 To publish edits to several bindings together, use one workspace and let
 any edit failure escape its context. Catching a refusal inside the context
 and exiting normally can commit earlier edits. After an aborted batch the
