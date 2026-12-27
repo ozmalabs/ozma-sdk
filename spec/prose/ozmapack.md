@@ -158,6 +158,25 @@ A source budget refusal precedes block storage for this edit. Let it
 escape the workspace to roll back earlier edits in the same batch.
 Raw branch reads and scans, output comparisons and storage remain separate.
 
+### Limit comparisons against existing output blocks
+
+`bounded_append` and all nine bounded sparse methods accept independent
+keyword arguments `max_comparisons` and `max_comparison_bytes`. Each is a
+nonnegative integer per edit. Omitting either or passing `None` leaves that
+dimension uncapped. These limits apply when an emitted block already exists.
+The writer charges one comparison and the stored payload length before
+loading the payload for equality checking. A hit on an empty leaf costs one
+comparison and zero bytes. A branch costs its serialized length. New blocks
+consume neither allowance, but later emissions of the same block count each
+time, even within the same edit or workspace.
+
+For example, `max_comparisons=0` refuses the first hit, while
+`max_comparison_bytes=0` still permits empty hits. Equal-length edits can
+produce different hits, so source estimates cannot predict these costs.
+The limits exclude metadata lookups, hashing, source reads, new stores and
+physical I/O. A refusal can follow earlier stores. Let it escape the
+workspace to roll back the batch.
+
 ### Append with a fresh layout check
 
 For a single edit on an idle writable local handle, use the independently
@@ -1353,7 +1372,8 @@ accept a nonnegative integer per edit. Omitting it or passing `None` leaves
 source leaf reads uncapped. The writer charges the full old length before
 each read, independently of the branch limits. A refusal can follow earlier
 block stores, so let it escape the workspace. Account separately for output
-deduplication comparisons, physical I/O and storage.
+deduplication comparisons using the [output comparison limits](#limit-comparisons-against-existing-output-blocks).
+Budget physical I/O and storage separately.
 
 To publish edits to several bindings together, use one workspace and let
 any edit failure escape its context. Catching a refusal inside the context
