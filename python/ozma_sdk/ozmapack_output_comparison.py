@@ -45,6 +45,16 @@ class Receipt:
     edits: tuple
 
 
+def _output_cost(outputs: tuple) -> Limits:
+    """Count all emissions in one validated edit, including repeats and empty leaves."""
+    counts = [0] * len(_AXES)
+    for item in outputs:
+        axis = 2 if item.new else 0
+        counts[axis] += 1
+        counts[axis + 1] += item.size
+    return Limits(*counts)
+
+
 @dataclass(frozen=True)
 class Row:
     layout: str
@@ -53,6 +63,7 @@ class Row:
     first_refusal: int | None  # one-based edit number
     emission: int | None  # one-based record within the refused edit
     limit: str | None
+    minimum_limits: Limits | None = None  # entire reference history, even after refusal
 
 
 @dataclass(frozen=True)
@@ -72,6 +83,7 @@ def _evaluate(q, receipt, sizes):
     heads = set()
     previous = None
     refusal = None
+    peaks = [0] * len(_AXES)
     for i, edit in enumerate(receipt.edits, 1):
         for value in (edit.identity, edit.before, edit.after):
             _digest(value)
@@ -95,11 +107,15 @@ def _evaluate(q, receipt, sizes):
             axis = 2 if item.new else 0
             if not remaining[axis] or item.size > remaining[axis+1]:
                 field = _AXES[axis if not remaining[axis] else axis+1]
-                refusal = Row(receipt.layout, receipt.provenance, i-1, i, j, field)
+                refusal = (i-1, i, j, field)
             else:
                 remaining[axis] -= 1
                 remaining[axis+1] -= item.size
-    return refusal or Row(receipt.layout, receipt.provenance, len(q.edits), None, None, None)
+        cost = _output_cost(edit.outputs)
+        for axis, name in enumerate(_AXES):
+            peaks[axis] = max(peaks[axis], getattr(cost, name))
+    prefix = refusal or (len(q.edits), None, None, None)
+    return Row(receipt.layout, receipt.provenance, *prefix, minimum_limits=Limits(*peaks))
 
 
 def compare_output_histories(request, receipts, *, confirm):

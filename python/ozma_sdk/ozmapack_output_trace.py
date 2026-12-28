@@ -6,7 +6,7 @@ from hashlib import sha256
 from .ozmapack import Package, _LAYOUTS, _hash, _id, _require
 from .ozmapack_dependencies import Pin
 from .ozmapack_layout import _digest
-from .ozmapack_output_comparison import Emission, Limits
+from .ozmapack_output_comparison import Emission, Limits, _output_cost
 
 
 @dataclass(frozen=True)
@@ -37,15 +37,7 @@ class PublishedTrace:
     @property
     def output_cost(self) -> Limits:
         """Measured comparison and new-record counts and raw bytes for this edit."""
-        comparisons = comparison_bytes = new_blocks = new_bytes = 0
-        for emission in self.outputs:
-            if emission.new:
-                new_blocks += 1
-                new_bytes += emission.size
-            else:
-                comparisons += 1
-                comparison_bytes += emission.size
-        return Limits(comparisons, comparison_bytes, new_blocks, new_bytes)
+        return _output_cost(self.outputs)
 
 
 class _Recorder:

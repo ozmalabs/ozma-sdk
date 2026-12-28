@@ -244,3 +244,13 @@ class OutputTrace(unittest.TestCase):
         self.assertEqual(first.outputs, (Emission(_leaf(b'a'), True, 1),))
 
         self.assertNotEqual(first.fingerprint, second.fingerprint)
+
+    def test_append_then_truncate_to_zero_reuses_empty_leaf(self):
+        p, q = self.seed()
+        first = publish_traced_edit(p, q, max_emissions=1)
+        self.assertEqual(first.output_cost, Limits(0, 0, 1, 1))
+        second = publish_traced_edit(p, replace(q, operation='truncate', operands=(0,),
+                                                max_nodes=8, max_rebuild_edges=8, pin=first.after),
+                                     max_emissions=1)
+        self.assertEqual(second.output_cost, Limits(1, 0, 0, 0))
+        self.assertEqual(p.head, second.after.generation)

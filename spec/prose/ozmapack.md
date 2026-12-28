@@ -309,7 +309,14 @@ Digests and totals alone cannot establish completeness or emission order.
 
 `complete` means at least one layout fits; `infeasible` means none fits.
 Both return rows in request order. `completed` counts the eligible prefix;
-refusal edit and emission numbers start at one. No later edit extends that
+`row.minimum_limits` gives the smallest four per-edit output allowances that
+fit the entire confirmed reference history, including edits beyond a predicted
+refusal. Each field is the maximum for that field over individual edits.
+For example, two one-byte hits in one edit and a single 17-byte hit in another
+require two comparisons and 17 comparison bytes per edit. These measurements
+grant no permission to raise a limit. Reconfirm any changed request.
+
+Refusal edit and emission numbers start at one. No later edit extends that
 prefix. Use `()` for an observed empty output trace and `None` for a missing
 receipt, edit, trace or emission. Only trailing receipts or edits can be
 omitted by shortening a tuple. Use positional placeholders for interior gaps.

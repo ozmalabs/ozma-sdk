@@ -186,3 +186,30 @@ class OutputHistories(unittest.TestCase):
             request = Request(key(0), (key(1),), layouts, limits)
             report = self.check(request, tuple(receipts))
             self.assertEqual([r.layout for r in report.rows if r.completed], [target])
+
+    def test_minimum_limits_componentwise_maxima(self):
+        first = replace(self.a, outputs=(self.a.outputs[0],))
+        hit = self.b.outputs[0]
+        second = replace(self.b, outputs=(hit, hit))
+        rows = tuple(replace(r, edits=(first, second)) for r in self.rows)
+        minimum = Limits(2, 6, 1, 3)
+        report = self.check(replace(self.q, limits=minimum), rows)
+        self.assertEqual([row.minimum_limits for row in report.rows], [minimum]*2)
+        self.assertEqual((report.outcome, [r.completed for r in report.rows]), ('complete', [2, 2]))
+        for field in ('max_comparisons', 'max_comparison_bytes', 'max_new_blocks', 'max_new_bytes'):
+            caps = replace(minimum, **{field: getattr(minimum, field) - 1})
+            result = self.check(replace(self.q, limits=caps), rows)
+            self.assertEqual(result.outcome, 'infeasible')
+            self.assertEqual(len(result.rows), 2)
+            self.assertTrue(all(r.first_refusal is not None for r in result.rows))
+            self.assertEqual([row.minimum_limits for row in result.rows], [minimum]*2)
+        missing = replace(rows[0], edits=(first, replace(second, outputs=None)))
+        self.assertEqual(self.check(rows=(missing, rows[1])).rows, ())
+
+    def test_minimum_limits_distinguish_count_and_byte_peaks(self):
+        small = Emission(key(70), False, 1)
+        large = Emission(key(71), False, 17)
+        edits = (replace(self.a, outputs=(small, small)), replace(self.b, outputs=(large,)))
+        empty = tuple(replace(e, outputs=()) for e in edits)
+        report = self.check(rows=(replace(self.rows[0], edits=edits), replace(self.rows[1], edits=empty)))
+        self.assertEqual([r.minimum_limits for r in report.rows], [Limits(2, 17, 0, 0), Limits(0, 0, 0, 0)])
