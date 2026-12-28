@@ -230,6 +230,13 @@ Only successful workspace exit returns a trace. An exception can occur after
 publication. Reopen and verify the current head and binding before considering
 a retry. Never substitute an empty trace for missing evidence.
 
+If another writer has since advanced the head, check the retained history
+for the expected generation and revision. A later reversion can restore the
+original revision while retaining the intervening edit. Even a matching
+generation cannot identify which caller published it: another writer can
+make the same change against the same parent. Use independent evidence for
+attribution. History alone cannot reconstruct a lost output trace.
+
 ### Compare recorded output histories
 
 Use `compare_output_histories` to ask which layouts could finish the same

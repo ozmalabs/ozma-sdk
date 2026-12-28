@@ -187,3 +187,44 @@ class OutputTrace(unittest.TestCase):
         with Package.open(p.path) as reopened:
             self.assertNotEqual(reopened.head, q.pin.generation)
             self.assertEqual(reopened.resolve('x', 'alt').read(0, 1), b'a')
+
+    def test_lost_reply_and_identical_later_writer_leave_same_history(self):
+        from shutil import copyfile
+
+        seed, q = self.seed(b'first', alignment=4096)
+        paths = (self.root/'after', self.root/'before')
+        for path in paths:
+            copyfile(seed.path, path)
+
+        unlock = Volume.unlock
+        def after_publish(volume):
+            unlock(volume)
+            raise OSError('lost reply')
+
+        # The caller gets no receipt in either case. Only one first attempt
+        # published; a different writer supplies the same change in the other.
+        with Package.open(paths[0], writable=True) as p:
+            with patch.object(Volume, 'unlock', after_publish), self.assertRaises(OSError):
+                publish_traced_edit(p, q, max_emissions=1)
+        with Package.open(paths[1], writable=True) as p:
+            with patch.object(Volume, 'publish', side_effect=OSError('lost reply')), self.assertRaises(OSError):
+                publish_traced_edit(p, q, max_emissions=1)
+        with Package.open(paths[1], writable=True) as other:
+            other.verify(expected=q.pin.generation)
+            written = publish_traced_edit(other, q, max_emissions=1)
+
+        histories = []
+        for path in paths:
+            with Package.open(path, writable=True) as p:
+                p.verify(expected=written.after.generation)
+                with p.workspace(expected=p.head) as w:
+                    w.put('x', b'first', rep='alt')
+                self.assertEqual(p.resolve('x', 'alt').revision, q.pin.revision)
+                self.assertNotEqual(p.head, q.pin.generation)
+            with Package.open(path) as p:
+                p.verify(expected=p.head)
+                history = list(p.history('x', 'alt'))
+                self.assertEqual(history[1]['generation'], written.after.generation)
+                self.assertEqual(history[1]['revision'], written.after.revision)
+                histories.append(history)
+        self.assertEqual(*histories)
