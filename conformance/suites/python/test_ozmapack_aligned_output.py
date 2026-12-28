@@ -83,6 +83,23 @@ class AlignedOutputs(unittest.TestCase):
                          limits=Limits(0, 0, 0, 0)).rows[0]
         self.assertEqual((row.stage, row.limit, row.suffix), ('output', 'max_comparisons', 0))
 
+    def test_minimum_file_bytes_and_peak_edit_full_reference(self):
+        end = self.base + 5 * self.a
+        for initial, peak, index, short in ((self.h.file_length, end, 2, 'catalog'),
+                                            (end, end, 0, 'admission'),
+                                            (end + 1, end + 1, 0, 'admission')):
+            history = replace(self.h, file_length=initial)
+            for cap, limits, stage in ((peak, None, 'complete'), (peak - 1, None, short),
+                                       (peak, Limits(0, 0, 0, 0), 'output')):
+                with self.subTest(initial=initial, stage=stage):
+                    row = self.check(first=history, cap=cap, limits=limits).rows[0]
+                    self.assertEqual((row.stage, row.minimum_file_bytes, row.peak_edit),
+                                     (stage, peak, index))
+                    self.assertEqual(history, replace(self.h, file_length=initial))
+        row = self.check(cap=self.h.file_length + 2).rows[0]
+        self.assertEqual((row.stage, row.minimum_file_bytes, row.peak_edit),
+                         ('extension', end, 2))
+
     def test_charge_before_extension_and_output_precedence(self):
         cap = self.h.file_length+2
         row = self.check(cap=cap).rows[0]

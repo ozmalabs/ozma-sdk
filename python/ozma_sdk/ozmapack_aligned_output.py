@@ -35,6 +35,9 @@ class JointRow:
     charged: Limits  # accepted charges in the refusing edit, or last complete edit
     published_end: int
     file_length: int
+    # Full-history minimum cap and peak edit, independent of any refusal.
+    minimum_file_bytes: int | None = None
+    peak_edit: int | None = None
 
     @property
     def suffix(self):
@@ -96,6 +99,11 @@ def _join(h, output, cap):
     _require(initial.head == h.output.edits[0].before, 'different initial head')
     published = initial.start + initial.length
     length = h.file_length
+    # Full-history peak: catalog ends strictly increase, so only the initial
+    # file length and the last catalog end can attain the maximum.
+    last_end = h.catalogs[-1].start + h.catalogs[-1].length
+    minimum_file_bytes = max(length, last_end)
+    peak_edit = 0 if length >= last_end else len(h.catalogs) - 1
     refusal = None
 
     def row(stage, emission=None):
@@ -103,7 +111,8 @@ def _join(h, output, cap):
         limit = output.limit if stage == 'output' else 'max_file_bytes'
         return JointRow(output.layout, output.provenance, i if done else i-1,
                         None if done else i, stage, emission, None if done else limit,
-                        Limits(*paid), published, length)
+                        Limits(*paid), published, length,
+                        minimum_file_bytes, peak_edit)
 
     for i, (edit, catalog) in enumerate(zip(h.output.edits, h.catalogs[1:]), 1):
         _require(catalog.head == edit.after, 'different catalog head')

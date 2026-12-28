@@ -396,6 +396,16 @@ and three bytes available it fails at `extension` with three bytes charged
 and zero suffix. At cap 180,227 the leaf fits but a following catalog cannot,
 leaving a three-byte suffix.
 
+`row.minimum_file_bytes` is the smallest file ceiling that accommodates the
+entire measured reference history, assuming sufficient output allowances.
+It includes admission of any initial unpublished suffix. The catalog ends
+increase with every publication, so the peak is the larger of the initial
+file length and the final catalog end. `row.peak_edit` identifies where that
+length was first needed: zero for admission (including a tie), otherwise the
+one-based final edit. These fields describe the full reference even when
+the proposed limits stop earlier. Use `first_refusal` and `stage` to locate
+that earlier stop. The peak excludes temporary files and physical allocation.
+
 `completing_layouts` lists the layouts that finish in request order. An empty
 tuple can mean missing evidence or no feasible layout; check `outcome`.
 The overall outcome is `complete` if any layout finishes, `infeasible` if
