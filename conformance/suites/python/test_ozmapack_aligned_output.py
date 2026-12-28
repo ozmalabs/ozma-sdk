@@ -229,15 +229,14 @@ class AlignedOutputs(unittest.TestCase):
         result = self.check(batch=batch, cap=max(ends), limits=req.limits)
         self.assertEqual([(r.completed, r.file_length) for r in result.rows], [(2, n) for n in ends])
 
-    def test_sparse_write_widget_revert_and_measured_catalogs(self):
+    def _sparse_write_histories(self, alignment, limits):
         root = Path(self.enterContext(TemporaryDirectory()))
         media = b'm' * 70000
         widget = b'{"v":0}'
         offset = widget.index(b'0')
-        limits = Limits(16, 65536, 16, 65536)
 
         histories = []
-        for i, (layout, alignment) in enumerate(zip(self.q.output.layouts, (4096, 65536))):
+        for i, layout in enumerate(self.q.output.layouts):
             with Package.create(root/layout, package_id='demo', alignment=alignment) as p:
                 with p.workspace(expected=p.head) as w:
                     w.put('media', media, layout='stream')
@@ -263,7 +262,7 @@ class AlignedOutputs(unittest.TestCase):
                     rev = t.after.revision
                 self.assertTrue(t.outputs)
                 self.assertFalse(any(emission.new for emission in t.outputs))
-                receipt = Receipt(tag(0), layout, tag(50+i), tuple(edits))
+                receipt = Receipt(tag(0), layout, tag(alignment+i), tuple(edits))
                 histories.append(AlignedHistory(receipt, alignment, initial, tuple(points)))
             with Package.open(root/layout) as reopened:
                 for catalog, expected in zip(points, (widget, b'{"v":1}', widget)):
@@ -283,13 +282,25 @@ class AlignedOutputs(unittest.TestCase):
                     trial.verify(expected=points[2 if cap == end else 1].head)
                 self.assertLessEqual((root/'trial').stat().st_size, cap)
         batch = tuple(histories)
-        ends = [(root/l).stat().st_size for l in self.q.output.layouts]
-        for i, end in enumerate(ends):
-            exact = self.check(batch=batch, cap=end, limits=limits).rows[i]
-            self.assertEqual((exact.completed, exact.stage, exact.first_refusal),
-                             (2, 'complete', None))
-            short = self.check(batch=batch, cap=end-1, limits=limits).rows[i]
-            self.assertEqual((short.completed, short.stage, short.first_refusal),
-                             (1, 'catalog', 2))
-            self.assertEqual((exact.minimum_file_bytes, exact.peak_edit), (end, 2))
-            self.assertEqual((short.minimum_file_bytes, short.peak_edit), (end, 2))
+        ends = tuple((root/layout).stat().st_size for layout in self.q.output.layouts)
+        return batch, ends
+
+    def test_sparse_write_widget_revert_and_measured_catalogs(self):
+        limits = Limits(16, 65536, 16, 65536)
+        small, small_ends = self._sparse_write_histories(4096, limits)
+        large, large_ends = self._sparse_write_histories(65536, limits)
+        for left, right in zip(small, large):
+            self.assertEqual(tuple(e.outputs for e in left.output.edits),
+                             tuple(e.outputs for e in right.output.edits))
+        mixed = (small[0], large[1]), (small_ends[0], large_ends[1])
+        for batch, ends in ((small, small_ends), (large, large_ends), mixed):
+            with self.subTest(alignments=tuple(h.alignment for h in batch)):
+                for i, end in enumerate(ends):
+                    exact = self.check(batch=batch, cap=end, limits=limits).rows[i]
+                    self.assertEqual((exact.completed, exact.stage, exact.first_refusal),
+                                     (2, 'complete', None))
+                    short = self.check(batch=batch, cap=end-1, limits=limits).rows[i]
+                    self.assertEqual((short.completed, short.stage, short.first_refusal),
+                                     (1, 'catalog', 2))
+                    self.assertEqual((exact.minimum_file_bytes, exact.peak_edit), (end, 2))
+                    self.assertEqual((short.minimum_file_bytes, short.peak_edit), (end, 2))

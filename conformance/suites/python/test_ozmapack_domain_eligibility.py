@@ -363,3 +363,34 @@ class Eligibility(unittest.TestCase):
         self.assertTrue(leaf.partition_conflict)
         self.assertEqual(leaf.references, (0, 1))
         self.assertEqual(r.eligibility, self.check())
+
+    def test_historical_depth_and_ram_permission_cross_product(self):
+        from ozma_sdk.ozmapack_cache_projection import Declaration
+        from ozma_sdk.ozmapack_domain_eligibility import CacheScope
+        original_cache = CacheScope('ram', ('pool',),
+                                    tuple(Declaration(owner, 'pool') for owner in self.g.owners))
+
+        def stale_confirm(stage, gate, submissions, cache):
+            return (gate, submissions, cache) == (self.g, self.s, original_cache)
+
+        for depth in (1, 2):
+            results = {}
+            for permission in ('allow', 'deny'):
+                with self.subTest(depth=depth, permission=permission):
+                    old, current = self.g.owners
+                    historical = replace(old, requirement=replace(
+                        old.requirement, cache=(('ram', permission),)))
+                    g = replace(self.g, owners=(historical, current), depths=(depth, 1))
+                    r = self.scoped(g=g)
+                    expected = (self.g.manifest.selections if depth == 1
+                                else self.g.manifest.selections[1:])
+                    self.assertEqual(r.eligibility.eligible, expected)
+                    self.assertEqual(r.cache.leaves[_leaf(b'abc')].owner,
+                                     'pool' if permission == 'allow' else None)
+                    results[permission] = r
+                    if g == self.g:
+                        self.assertEqual(self.scoped(g=g, confirm=stale_confirm), r)
+                    else:
+                        with self.assertRaises(PermissionError):
+                            self.scoped(g=g, confirm=stale_confirm)
+            self.assertEqual(results['allow'].eligibility, results['deny'].eligibility)
