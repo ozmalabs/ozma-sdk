@@ -716,6 +716,29 @@ or receipts yield `incomplete` without rankings. A complete matrix with no
 eligible rows yields `infeasible` with exclusions. The result preserves
 ties and cannot authorize conversion, placement or a policy change.
 
+### Check cache permission alongside placement eligibility
+
+For a stable read-only compact package with single-leaf resources, use
+`ozma_sdk.ozmapack_domain_eligibility.compare_scoped(pack, gate, submissions,
+cache, confirm=..., confirm_schedule=...)`. Supply `CacheScope(scope,
+partitions, declarations)` with a scope from `gate.scopes`, a tuple of
+partition names and one `ozmapack_cache_projection.Declaration` per owner
+in exact gate order. Include historical owners even when they make no reads.
+The same limits as `compare_eligible` apply, including at most 16 owners.
+
+At start and release, `confirm(stage, gate, submissions, cache)` must return
+literal `True` for the independently approved complete roster, current storage
+incarnations, measurements and matching permission scope. An omitted owner
+cannot be inferred from two matching partial lists. Keep the existing
+schedule confirmation and independently check that measured policies used
+the intended claims. This helper does not replay or inspect live handles.
+
+Inspect `result.eligibility` for survival gaps and cost rankings and
+`result.cache` for per-leaf retention claims. A historical denial prevents
+retention of a shared leaf. Cache observations cannot replace durable copies.
+An unproven or over-budget placement can still have a cache projection;
+incomplete placement evidence withholds it. Neither result grants authority.
+
 ### Measure live passes for a schedule phase
 
 Use `ozma_sdk.ozmapack_schedule_live.measure_schedule_passes(path, plan,

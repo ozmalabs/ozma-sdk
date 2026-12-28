@@ -278,3 +278,75 @@ class Eligibility(unittest.TestCase):
         result = self.check(replace(g,manifest=short),tuple(submissions))
         self.assertEqual(result.outcome,'infeasible')
         self.assertTrue(all(r.excluded_by==('staged_slots',) for r in result.rows))
+
+    def scoped(self, g=None, s=None, cache=None, confirm=None, schedule=None):
+        from ozma_sdk.ozmapack_cache_projection import Declaration
+        from ozma_sdk.ozmapack_domain_eligibility import CacheScope, compare_scoped
+        g = self.g if g is None else g
+        s = self.s if s is None else s
+        if cache is None:
+            cache = CacheScope('ram', ('pool',),
+                               tuple(Declaration(owner, 'pool') for owner in g.owners))
+        return compare_scoped(self.pack, g, s, cache,
+                              confirm=confirm or (lambda _, a, b, c: (a, b, c) == (g, s, cache)),
+                              confirm_schedule=schedule or (lambda _, q, r: any(
+                                  (q, r) == (x.measured.request, x.measured.receipts) for x in s)))
+
+    def test_scoped_cache_unanimous_pool_and_separate_eligibility(self):
+        r = self.scoped()
+        self.assertEqual(r.authority, 'none')
+        self.assertEqual(r.eligibility, self.check())
+        self.assertIsNotNone(r.cache)
+        self.assertEqual(r.cache.leaves[_leaf(b'abc')].owner, 'pool')
+
+    def test_scoped_cache_first_owner_deny_withholds_leaf(self):
+        old, current = self.g.owners
+        denied = replace(old, requirement=replace(old.requirement, cache=(('ram', 'deny'),)))
+        g = replace(self.g, owners=(denied, current))
+        self.assertEqual(g.owners[1].requirement.cache, (('ram', 'allow'),))
+        r = self.scoped(g=g)
+        self.assertEqual(r.eligibility, self.check(g=g))
+        self.assertEqual(r.authority, 'none')
+        self.assertIsNotNone(r.cache)
+        self.assertIsNone(r.cache.leaves[_leaf(b'abc')].owner)
+
+    def test_scoped_cache_reversed_declarations_refused(self):
+        from ozma_sdk.ozmapack_cache_projection import Declaration
+        from ozma_sdk.ozmapack_domain_eligibility import CacheScope
+        declarations = tuple(Declaration(owner, 'pool') for owner in self.g.owners)
+        cache = CacheScope('ram', ('pool',), declarations)
+        for bad in (replace(cache, declarations=declarations[::-1]),
+                    replace(cache, declarations=declarations[1:]), replace(cache, scope='other')):
+            with self.assertRaises(ValueError):
+                self.scoped(cache=bad)
+
+    def test_cache_permission_cannot_supply_durable_survival(self):
+        cached = tuple(replace(sub, observations=tuple(
+            tuple(replace(obs, role='cache') for obs in row) for row in sub.observations))
+            for sub in self.s)
+        result = self.scoped(s=cached)
+        self.assertEqual(result.cache.leaves[_leaf(b'abc')].owner, 'pool')
+        self.assertEqual((result.eligibility.outcome, result.eligibility.eligible), ('unproven', ()))
+
+    def test_scoped_rejects_previous_storage_incarnation(self):
+        first = self.g.placements[0]
+        renewed = replace(first.bindings[0], incarnation='replacement')
+        changed = replace(first, bindings=(renewed, *first.bindings[1:]))
+        with self.assertRaisesRegex(ValueError, 'wrong target'):
+            self.scoped(g=replace(self.g, placements=(changed, *self.g.placements[1:])))
+
+    def test_scoped_cache_release_denial(self):
+        seen = []
+        def deny_release(stage, gate, submissions, cache):
+            seen.append(stage)
+            return True if stage == 'start' else 1
+        with self.assertRaises(PermissionError):
+            self.scoped(confirm=deny_release)
+        self.assertEqual(seen[-1], 'release')
+
+    def test_scoped_cache_incomplete_withholds_cache(self):
+        r = self.scoped(s=self.s[1:])
+        self.assertEqual(r.authority, 'none')
+        self.assertEqual(r.eligibility, self.check(s=self.s[1:]))
+        self.assertEqual(r.eligibility.outcome, 'incomplete')
+        self.assertIsNone(r.cache)

@@ -4,6 +4,7 @@ from dataclasses import dataclass, fields
 from hashlib import sha256
 
 from .ozmapack import Package, _require
+from .ozmapack_cache_projection import CacheProjection, Declaration, project_cache_claims
 from .ozmapack_dependencies import dependencies
 from .ozmapack_encode import prepare_leaf
 from .ozmapack_plan_set import validate_plan_set
@@ -229,3 +230,58 @@ def compare_eligible(pack, gate, submissions, *, confirm, confirm_schedule):
     attest('release')
     outcome = 'complete' if frontier else ('infeasible' if eligible else 'unproven')
     return Result(outcome, tuple(gaps), tuple(eligible), tuple(rows), frontier, ties)
+
+
+@dataclass(frozen=True)
+class CacheScope:
+    scope: str
+    partitions: tuple
+    declarations: tuple
+
+
+@dataclass(frozen=True)
+class ScopedResult:
+    eligibility: Result
+    cache: CacheProjection | None
+    authority: str = 'none'
+
+
+def compare_scoped(pack, gate, submissions, cache, *, confirm, confirm_schedule):
+    """Wrap compare_eligible with an independently confirmed cache scope.
+
+    confirm(stage, gate, submissions, cache) must return literal True at
+    start and release. Cache declarations are validated against the gate
+    owners after start confirmation. Project claims before release so the
+    final confirmation covers both calculations. Require independent proof
+    of matching measurement scope, current bindings, and every historical
+    owner. Claims neither enable caching nor establish durable survival.
+    Incomplete evidence withholds both results. A fully assessed placement
+    can remain unproven or infeasible even if retention is permitted.
+    """
+    _require(callable(confirm) and type(cache) is CacheScope, 'invalid scoped comparison')
+    _require(type(cache.partitions) is tuple and 1 <= len(cache.partitions) <= 64
+             and type(cache.declarations) is tuple and len(cache.declarations) <= 16,
+             'invalid cache roster')
+    projection = None
+
+    def _confirm(stage, gate_, submissions_):
+        nonlocal projection
+        if stage == 'start':
+            if confirm(stage, gate_, submissions_, cache) is not True:
+                return False
+            _require(type(cache.scope) is str and type(gate_.scopes) is tuple and cache.scope in gate_.scopes,
+                     'cache scope not in gate scopes')
+            _require(len(cache.declarations) == len(gate_.owners),
+                     'cache declarations must match gate owners')
+            _require(all(type(d) is Declaration and type(d.request) is Request and d.request == owner
+                         for d, owner in zip(cache.declarations, gate_.owners)),
+                     'cache declarations do not match gate owners')
+            return True
+        projection = project_cache_claims(
+            pack, gate_.package, cache.declarations,
+            scopes=gate_.scopes, scope=cache.scope, partitions=cache.partitions)
+        return confirm(stage, gate_, submissions_, cache)
+
+    result = compare_eligible(pack, gate, submissions, confirm=_confirm,
+                              confirm_schedule=confirm_schedule)
+    return ScopedResult(result, projection)
