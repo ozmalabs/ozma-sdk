@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 from dataclasses import replace
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -227,3 +228,68 @@ class AlignedOutputs(unittest.TestCase):
         ends = [(root/l).stat().st_size for l in self.q.output.layouts]
         result = self.check(batch=batch, cap=max(ends), limits=req.limits)
         self.assertEqual([(r.completed, r.file_length) for r in result.rows], [(2, n) for n in ends])
+
+    def test_sparse_write_widget_revert_and_measured_catalogs(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        media = b'm' * 70000
+        widget = b'{"v":0}'
+        offset = widget.index(b'0')
+        limits = Limits(16, 65536, 16, 65536)
+
+        histories = []
+        for i, (layout, alignment) in enumerate(zip(self.q.output.layouts, (4096, 65536))):
+            with Package.create(root/layout, package_id='demo', alignment=alignment) as p:
+                with p.workspace(expected=p.head) as w:
+                    w.put('media', media, layout='stream')
+                    rev = w.put('widget', widget, layout=layout)
+
+                def point():
+                    serial, _, start, n, _, head, digest = p.volume.latest()
+                    return CatalogPoint(serial, head, start, n, digest)
+
+                points = [point()]
+                initial = (root/layout).stat().st_size
+                edits = []
+                for identity, value in zip(self.q.output.edits, (b'1', b'0')):
+                    pin = Pin(p.head, 'widget', 'native', rev)
+                    if value == b'0':
+                        # Preserve the exact pre-reversion catalog for both cap trials.
+                        copyfile(root/layout, root/'before')
+                    req = TraceRequest('demo', pin, layout, 'sparse_write', (offset, value),
+                                       limits, 128, 65536, max_nodes=4096, max_rebuild_edges=4096)
+                    t = publish_traced_edit(p, req, max_emissions=16)
+                    edits.append(Edit(identity, pin.generation, t.after.generation, t.outputs))
+                    points.append(point())
+                    rev = t.after.revision
+                self.assertTrue(t.outputs)
+                self.assertFalse(any(emission.new for emission in t.outputs))
+                receipt = Receipt(tag(0), layout, tag(50+i), tuple(edits))
+                histories.append(AlignedHistory(receipt, alignment, initial, tuple(points)))
+            with Package.open(root/layout) as reopened:
+                for catalog, expected in zip(points, (widget, b'{"v":1}', widget)):
+                    for name, data in (('widget', expected), ('media', media)):
+                        resource = reopened.resolve(name, at=catalog.head)
+                        self.assertEqual(resource.read(0, resource.size), data)
+            end = (root/layout).stat().st_size
+            for cap in (end, end-1):
+                copyfile(root/'before', root/'trial')
+                with Package.open(root/'trial', writable=True) as trial:
+                    if cap == end:
+                        publish_traced_edit(trial, req, max_emissions=16, max_file_bytes=cap)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'file byte limit'):
+                            publish_traced_edit(trial, req, max_emissions=16, max_file_bytes=cap)
+                with Package.open(root/'trial') as trial:
+                    trial.verify(expected=points[2 if cap == end else 1].head)
+                self.assertLessEqual((root/'trial').stat().st_size, cap)
+        batch = tuple(histories)
+        ends = [(root/l).stat().st_size for l in self.q.output.layouts]
+        for i, end in enumerate(ends):
+            exact = self.check(batch=batch, cap=end, limits=limits).rows[i]
+            self.assertEqual((exact.completed, exact.stage, exact.first_refusal),
+                             (2, 'complete', None))
+            short = self.check(batch=batch, cap=end-1, limits=limits).rows[i]
+            self.assertEqual((short.completed, short.stage, short.first_refusal),
+                             (1, 'catalog', 2))
+            self.assertEqual((exact.minimum_file_bytes, exact.peak_edit), (end, 2))
+            self.assertEqual((short.minimum_file_bytes, short.peak_edit), (end, 2))
