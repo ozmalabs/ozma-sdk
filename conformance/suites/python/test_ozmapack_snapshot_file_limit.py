@@ -31,6 +31,27 @@ class SnapshotFileLimit(unittest.TestCase):
                     p.snapshot(root/'physical', reflink=True, max_file_bytes=1 << 20)
                 self.assertFalse((root/'physical').exists())
 
+    def test_active_workspace_snapshot_rejected_then_succeeds(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dst = root / 'snapshot'
+            content = b'hello'
+            with Package.create(root / 'aligned', alignment=4096) as p:
+                initial = p.head
+                with p.workspace(expected=initial) as w:
+                    w.put('x', content)
+                    with self.assertRaisesRegex(ValueError, 'active transaction'):
+                        p.snapshot(dst, reflink=False, max_file_bytes=1 << 20)
+                    self.assertFalse(dst.exists())
+                head = p.head
+                self.assertNotEqual(head, initial)
+                self.assertEqual(p.resolve('x').read(0, len(content)), content)
+                p.snapshot(dst, reflink=False, max_file_bytes=1 << 20)
+                self.assertLessEqual(dst.stat().st_size, 1 << 20)
+                with Package.open(dst) as q:
+                    q.verify(expected=head)
+                    self.assertEqual(q.resolve('x').read(0, len(content)), content)
+
     def test_staged_boundaries(self):
         for alignment in (4096, 65536):
             for source in (None, alignment, 65536 if alignment == 4096 else 4096):

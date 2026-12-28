@@ -48,6 +48,16 @@ class OutputHistories(unittest.TestCase):
         self.assertEqual([(r.first_refusal, r.emission, r.limit) for r in report.rows],
                          [(2, 1, 'max_comparisons'), (2, 1, 'max_new_blocks')])
 
+    def test_second_edit_repeated_hit_fails_only_there(self):
+        q = replace(self.q, limits=replace(self.limits, max_comparisons=1))
+        hit = self.b.outputs[0]
+        rows = tuple(replace(r, edits=(replace(self.a, outputs=()),
+                                        replace(self.b, outputs=(hit, hit))))
+                     for r in self.rows)
+        report = self.check(q, rows)
+        self.assertEqual([(r.completed, r.first_refusal, r.emission, r.limit) for r in report.rows],
+                         [(1, 2, 2, 'max_comparisons')] * 2)
+
     def test_empty_records_charge_count_and_keep_both_rows(self):
         q = replace(self.q, limits=Limits(0, 0, 1, 0))
         zero = Emission(_leaf(b''), True, 0)

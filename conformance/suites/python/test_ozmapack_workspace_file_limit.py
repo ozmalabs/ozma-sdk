@@ -131,3 +131,26 @@ class WorkspaceFileLimit(unittest.TestCase):
                     self.assertEqual(p.resolve('x').revision, original)
                     self.assertEqual(p.resolve('x', at=head).read(0, 1), b'B')
                     p.verify(expected=p.head)
+
+    def test_competing_handles_capped_workspace(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'p'
+            with Package.create(path, alignment=4096) as p:
+                with p.workspace(expected=p.head) as w:
+                    w.put('x', b'A')
+                head = p.head
+            with Package.open(path, writable=True) as first, Package.open(path, writable=True) as second:
+                self.assertEqual(first.head, head)
+                self.assertEqual(second.head, head)
+                with first.workspace(expected=head, max_file_bytes=2**30) as w:
+                    with self.assertRaises(BlockingIOError):
+                        with second.workspace(expected=head, max_file_bytes=2**30):
+                            self.fail()
+                    w.put('x', b'B')
+                new_head = first.head
+                with self.assertRaisesRegex(ValueError, 'stale volume'):
+                    with second.workspace(expected=head, max_file_bytes=2**30):
+                        self.fail()
+            with Package.open(path) as check:
+                check.verify(expected=new_head)
+                self.assertEqual(check.resolve('x').read(0, 1), b'B')

@@ -228,3 +228,15 @@ class OutputTrace(unittest.TestCase):
                 self.assertEqual(history[1]['revision'], written.after.revision)
                 histories.append(history)
         self.assertEqual(*histories)
+
+    def test_identical_appends_differ_only_in_request_fingerprint(self):
+        p, q = self.seed()
+        other, other_q = self.seed()
+        first = publish_traced_edit(p, q, max_emissions=1)
+        second = publish_traced_edit(other, other_q, max_emissions=2)
+        self.assertEqual(first.before, second.before)
+        self.assertEqual(first.after, second.after)
+        self.assertEqual(first.outputs, second.outputs)
+        self.assertEqual(first.outputs, (Emission(_leaf(b'a'), True, 1),))
+
+        self.assertNotEqual(first.fingerprint, second.fingerprint)

@@ -183,3 +183,18 @@ class CheckedAppend(unittest.TestCase):
             self.assertEqual(p.resolve('item', 'raw', at=pin.generation).size, 1 << 40)
             self.assertEqual(check_layout(p, p.id, after).compatible, ('paged',))
             p.verify(expected=after.generation)
+
+    def test_compact_max_file_bytes_requires_aligned_before_workspace(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'pack'
+            with Package.create(path, alignment=None) as p:
+                pin = seed(p)
+                before = path.read_bytes(), p.head, p.resolve('item', 'raw').revision
+                with patch.object(p, 'workspace', side_effect=AssertionError('entered workspace')):
+                    with self.assertRaisesRegex(ValueError, 'requires aligned'):
+                        checked_append(p, p.id, pin, b'd', layout='paged', max_file_bytes=1 << 30)
+                self.assertEqual((path.read_bytes(), p.head, p.resolve('item', 'raw').revision), before)
+                last = checked_append(p, p.id, pin, b'd', layout='paged')
+                self.assertEqual(last.generation, p.head)
+                self.assertEqual(p.resolve('item', 'raw').read(0, 4), b'abcd')
+                p.verify(expected=last.generation)
