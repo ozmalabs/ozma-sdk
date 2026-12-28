@@ -315,6 +315,79 @@ by `confirm`. Invalid input or failed confirmation can raise; discard the result
 on error. The helper performs no writes or selection. It models only output
 limits; it cannot guarantee publication, file length or physical allocation.
 
+### Compare recorded output and aligned file limits together
+
+Use `compare_aligned_outputs` from `ozma_sdk.ozmapack_aligned_output` when
+each layout also has measured local aligned volume history. Pass
+`JointRequest(output, max_file_bytes)` with the preceding `Request` and one
+inclusive absolute file length ceiling (integer 0 through `2**63 - 1`). Pass
+a tuple of `AlignedHistory(output, alignment, file_length, catalogs)` in
+request order. Here `output` is that layout's `Receipt`. The same output
+history bounds, checks and per-edit limits apply.
+
+Record `file_length` **before** the first edit, including any unpublished
+suffix. Use the actual v1 alignment (powers of two from 4 KiB to 16 MiB).
+Supply `catalogs` as a tuple of `ozmapack_file_growth.CatalogPoint` values:
+the starting publication followed by every successful reference publication.
+Each point carries its unsigned 64-bit serial, generation head, aligned
+catalog start beyond the two reserved 64 KiB slots, positive byte length and
+32-byte catalog digest. File positions and lengths must fit nonnegative
+signed 64-bit integers. The initial catalog must fit in the observed file.
+Serials must increase by one. Each subsequent catalog must start at the next
+aligned position after that edit's emitted payloads. The measured catalog end
+is essential even for an edit consisting entirely of hits.
+
+Use one bounded local edit per publication with retained blocks, no imports,
+no intervening writes and no suffix changes between reference edits. Require
+equivalent writer, inputs, metadata, catalog serialization and source state.
+The calculation assumes all other checks and I/O succeed. A trace fingerprint
+alone cannot establish equivalent logical edits across layouts. At both
+`start` and `release`, `confirm(stage, request, histories)` must independently
+verify the exact full batch, including both sets of limits, provenance, source
+eligibility, grants, file identity, initial length, alignment, catalog points
+and ordered output evidence. Return literal `True` only on success. A changed
+or unconfirmed batch must not be used. Confirmation failure raises
+`PermissionError`. The helper checks structural consistency; it cannot inspect
+the files, verify a digest against bytes or establish exclusivity itself.
+
+Mark missing histories, output receipts, alignment, initial length, catalog
+tuples or individual points with `None`. A short tuple of histories or points
+also indicates missing evidence. Use the preceding missing-output conventions.
+Incomplete batches give `incomplete` with no rows or confirmation after
+envelope checks. Invalid bounds or malformed envelopes raise `ValueError`.
+Complete batches must be consistent through the final reference generation,
+even after the first predicted refusal.
+
+Read `rows` in request order. `completed` counts the prefix that fits;
+`first_refusal` is the one-based edit, or `None` on success. `stage` and
+`limit` explain the first stop:
+
+* `admission`: the initial file exceeds the cap. Keep the suffix. Otherwise
+  discard it before processing output, including at exact equality.
+* `output`: the four-limit check refuses this emission before charging it.
+* `extension`: a new nonempty record would exceed the file cap after aligning
+  its start. Include its output charge but exclude the failed extension and
+  its gap. A new empty leaf consumes a count and aligns the cursor without
+  extending the file. A hit never advances the cursor.
+* `catalog`: all emissions fit but the measured catalog end exceeds the cap.
+  The check occurs after the local SQLite commit and before copying the
+  catalog into the volume. Reopen after an actual publication failure.
+* `complete`: all edits fit. No refusal, emission or limit is reported.
+
+`emission` is one-based only for `output` and `extension`. `charged` uses the
+four `Limits` fields for accepted expenditure on the stopping edit (last edit
+on success). `published_end` is the last published EOF; `file_length` includes
+any remaining `suffix` bytes. For example, with 4 KiB alignment and a clean
+published EOF of 180,224, a new three-byte leaf needs an end of 180,227.
+At cap 180,226 a zero new-block allowance fails at `output`; with one block
+and three bytes available it fails at `extension` with three bytes charged
+and zero suffix. At cap 180,227 the leaf fits but a following catalog cannot,
+leaving a three-byte suffix.
+
+The overall outcome is `complete` if any layout finishes, `infeasible` if
+none does. `authority` is always `none`. This comparison does not choose a
+layout, write data, reserve space, authorize a retry or predict allocation.
+
 ### Cap an aligned workspace's file length
 
 Use `pack.workspace(expected=head, max_file_bytes=limit)` on an existing

@@ -115,8 +115,20 @@ def compare_output_histories(request, receipts, *, confirm):
     eligibility and limits at start and release. IDs alone cannot do so.
     Only output-limit refusals are modeled. No writes, ranking or file bounds.
     """
-    q = request
-    _require(type(q) is Request and type(q.limits) is Limits and callable(confirm), 'invalid request')
+    _require(callable(confirm), 'invalid request')
+    if not _complete_envelope(request, receipts):
+        return Comparison(request, 'incomplete')
+    if confirm('start', request, receipts) is not True:
+        raise PermissionError('unconfirmed output history')
+    rows = _evaluate_histories(request, receipts)
+    if confirm('release', request, receipts) is not True:
+        raise PermissionError('unconfirmed output history')
+    return Comparison(request, 'complete' if any(r.first_refusal is None for r in rows) else 'infeasible', rows)
+
+
+def _complete_envelope(q, receipts):
+    """Check structural bounds before either comparator requests confirmation."""
+    _require(type(q) is Request and type(q.limits) is Limits, 'invalid request')
     _digest(q.scope)
     _require(type(q.layouts) is tuple and 2 <= len(q.layouts) <= 3
              and all(type(k) is str and k in _LAYOUTS for k in q.layouts)
@@ -152,15 +164,9 @@ def compare_output_histories(request, receipts, *, confirm):
             total += len(edit.outputs)
             _require(total <= 65536, 'output observation limit')
             missing |= any(item is None for item in edit.outputs)
-    if missing:
-        return Comparison(q, 'incomplete')
+    return not missing
 
-    def attest(stage):
-        if confirm(stage, q, receipts) is not True:
-            raise PermissionError('unconfirmed output history')
 
-    attest('start')
+def _evaluate_histories(q, receipts):
     sizes = {}
-    rows = tuple(_evaluate(q, r, sizes) for r in receipts)
-    attest('release')
-    return Comparison(q, 'complete' if any(r.first_refusal is None for r in rows) else 'infeasible', rows)
+    return tuple(_evaluate(q, r, sizes) for r in receipts)
