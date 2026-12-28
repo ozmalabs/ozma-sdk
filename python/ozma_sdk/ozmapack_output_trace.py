@@ -34,6 +34,19 @@ class PublishedTrace:
     outputs: tuple
     authority: str = 'none'
 
+    @property
+    def output_cost(self) -> Limits:
+        """Measured comparison and new-record counts and raw bytes for this edit."""
+        comparisons = comparison_bytes = new_blocks = new_bytes = 0
+        for emission in self.outputs:
+            if emission.new:
+                new_blocks += 1
+                new_bytes += emission.size
+            else:
+                comparisons += 1
+                comparison_bytes += emission.size
+        return Limits(comparisons, comparison_bytes, new_blocks, new_bytes)
+
 
 class _Recorder:
     def __init__(self, capacity):

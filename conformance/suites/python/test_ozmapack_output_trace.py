@@ -38,6 +38,7 @@ class OutputTrace(unittest.TestCase):
                                              Emission(pair[0], False, CHUNK),
                                              Emission(pair[0], False, CHUNK),
                                              Emission(branch, True, len(raw))))
+            self.assertEqual(result.output_cost, Limits(2, 2*CHUNK, 2, CHUNK+len(raw)))
             self.assertEqual(result.before, q.pin)
             self.assertEqual(result.after, Pin(p.head, 'x', 'alt', p.resolve('x', 'alt').revision))
             self.assertEqual(result.authority, 'none')
@@ -84,13 +85,16 @@ class OutputTrace(unittest.TestCase):
         q = replace(q, operation='truncate', operands=(CHUNK,), max_nodes=8, max_rebuild_edges=8)
         first = publish_traced_edit(p, q, max_emissions=0)
         self.assertEqual(first.outputs, ())
+        self.assertEqual(first.output_cost, Limits(0, 0, 0, 0))
         q = replace(q, pin=first.after, operands=(0,), limits=Limits(0, 0, 1, 0))
         second = publish_traced_edit(p, q, max_emissions=1)
         self.assertEqual(second.outputs, (Emission(_leaf(b''), True, 0),))
+        self.assertEqual(second.output_cost, Limits(0, 0, 1, 0))
         up = publish_traced_edit(p, replace(q, pin=second.after, operands=(1,), limits=Limits(1, 1, 1, 1)),
                                  max_emissions=1)
         down = publish_traced_edit(p, replace(q, pin=up.after, limits=Limits(1, 0, 0, 0)), max_emissions=1)
         self.assertEqual(down.outputs, (Emission(_leaf(b''), False, 0),))
+        self.assertEqual(down.output_cost, Limits(1, 0, 0, 0))
 
     def test_late_errors_escape_and_cannot_supply_a_receipt(self):
         for alignment in (None, 4096):

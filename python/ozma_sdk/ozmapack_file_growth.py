@@ -30,6 +30,11 @@ class FileGrowth:
     suffix: int
     file_length: int
 
+    @property
+    def published_end(self) -> int:
+        """Committed logical EOF, excluding any unpublished suffix."""
+        return self.point.start + self.point.length
+
 
 def measure_file_growth(pack, expected_package, *, expected_head, previous,
                         max_blocks, max_catalog_bytes):

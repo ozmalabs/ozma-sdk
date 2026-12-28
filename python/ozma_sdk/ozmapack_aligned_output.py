@@ -48,6 +48,16 @@ class JointComparison:
     rows: tuple = ()
     authority: str = 'none'
 
+    @property
+    def completing_layouts(self) -> tuple[str, ...]:
+        """Layouts with a complete row, in original request order.
+
+        Conditional on measured evidence only; no ranking or selection.
+        """
+        if self.outcome != 'complete':
+            return ()
+        return tuple(row.layout for row in self.rows if row.stage == 'complete')
+
 
 def _size(n):
     _require(type(n) is int and 0 <= n < 2**63, 'invalid file bound')

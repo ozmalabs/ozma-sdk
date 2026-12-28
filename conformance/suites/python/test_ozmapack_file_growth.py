@@ -104,6 +104,12 @@ class FileGrowthTests(unittest.TestCase):
                     seen = observe(p, points)
                     self.assertEqual(seen.point.serial, prior.point.serial + boundary - 1)
                     self.assertEqual(seen.suffix > 0, boundary == 1)
+                    self.assertEqual(seen.published_end, seen.point.start + seen.point.length)
+                    self.assertEqual(seen.file_length - seen.published_end, seen.suffix)
+                    if boundary == 1:
+                        self.assertEqual(seen.published_end, prior.point.start + prior.point.length)
+                    else:
+                        self.assertEqual(seen.published_end, seen.file_length)
                     self.assertEqual(p.resolve('note').read(0, 3), b'new' if boundary == 2 else b'abc')
                 with Package.open(path, writable=True) as p:
                     with p.workspace(expected=seen.point.head) as follow:

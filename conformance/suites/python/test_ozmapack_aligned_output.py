@@ -56,6 +56,7 @@ class AlignedOutputs(unittest.TestCase):
     def test_prefix_reset_catalog_and_exact_end(self):
         report = self.check()
         self.assertEqual((report.outcome, report.authority), ('infeasible', 'none'))
+        self.assertEqual(report.completing_layouts, ())
         self.assertEqual(self.calls, ['start', 'release'])
         for row in report.rows:
             self.assertEqual((row.completed, row.stage, row.first_refusal, row.emission),
@@ -63,7 +64,9 @@ class AlignedOutputs(unittest.TestCase):
             self.assertEqual((row.charged, row.suffix), (self.q.output.limits, 3))
         end = self.base+5*self.a
         self.assertEqual(self.check(cap=end-1).rows[0].stage, 'catalog')
-        row = self.check(cap=end).rows[0]
+        report = self.check(cap=end)
+        self.assertEqual(report.completing_layouts, ('stream', 'paged'))
+        row = report.rows[0]
         self.assertEqual((row.completed, row.first_refusal, row.stage, row.limit,
                           row.published_end, row.suffix), (2, None, 'complete', None, end, 0))
 
@@ -71,6 +74,7 @@ class AlignedOutputs(unittest.TestCase):
         end = self.base+5*self.a
         report = self.check(cap=end, first=replace(self.h, file_length=end+1))
         self.assertEqual(report.outcome, 'complete')
+        self.assertEqual(report.completing_layouts, ('paged',))
         row, other = report.rows
         self.assertEqual((row.stage, row.emission, row.completed, row.suffix, row.charged),
                          ('admission', None, 0, 4*self.a+1, Limits(0, 0, 0, 0)))
@@ -111,7 +115,9 @@ class AlignedOutputs(unittest.TestCase):
                       replace(h, output=replace(h.output, edits=(None, None)))):
             r = self.check(batch=(first, self.batch[1]))
             self.assertEqual((r.outcome, r.rows, r.authority), ('incomplete', (), 'none'))
-        self.assertEqual(self.check(batch=self.batch[:1]).outcome, 'incomplete')
+            self.assertEqual(r.completing_layouts, ())
+        short = self.check(batch=self.batch[:1])
+        self.assertEqual((short.outcome, short.completing_layouts), ('incomplete', ()))
         self.assertEqual(self.calls, [])
 
     def test_invalid_envelopes_and_header_geometry(self):

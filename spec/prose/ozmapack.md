@@ -226,6 +226,11 @@ bytes up to 8 MiB for data. Sparse requests also require `max_nodes` and
 An empty trace can describe a real publication. An empty block uses one slot.
 Exhausting the trace capacity aborts the edit before the next record is stored.
 
+`trace.output_cost` reports the actual charges in a `Limits` value, including
+every repeated comparison. These counts and raw bytes exclude file padding
+and catalog publication. For a measured aligned file, `FileGrowth.published_end`
+gives the committed length; `file_length` also includes any unpublished suffix.
+
 Only successful workspace exit returns a trace. An exception can occur after
 publication. Reopen and verify the current head and binding before considering
 a retry. Never substitute an empty trace for missing evidence.
@@ -384,6 +389,8 @@ and three bytes available it fails at `extension` with three bytes charged
 and zero suffix. At cap 180,227 the leaf fits but a following catalog cannot,
 leaving a three-byte suffix.
 
+`completing_layouts` lists the layouts that finish in request order. An empty
+tuple can mean missing evidence or no feasible layout; check `outcome`.
 The overall outcome is `complete` if any layout finishes, `infeasible` if
 none does. `authority` is always `none`. This comparison does not choose a
 layout, write data, reserve space, authorize a retry or predict allocation.
