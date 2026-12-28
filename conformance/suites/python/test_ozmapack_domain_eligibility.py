@@ -350,3 +350,16 @@ class Eligibility(unittest.TestCase):
         self.assertEqual(r.eligibility, self.check(s=self.s[1:]))
         self.assertEqual(r.eligibility.outcome, 'incomplete')
         self.assertIsNone(r.cache)
+
+    def test_scoped_cache_conflicting_partitions(self):
+        from ozma_sdk.ozmapack_cache_projection import Declaration
+        from ozma_sdk.ozmapack_domain_eligibility import CacheScope
+        cache = CacheScope('ram', ('archive', 'live'),
+                           (Declaration(self.g.owners[0], 'archive'),
+                            Declaration(self.g.owners[1], 'live')))
+        r = self.scoped(cache=cache)
+        leaf = r.cache.leaves[_leaf(b'abc')]
+        self.assertIsNone(leaf.owner)
+        self.assertTrue(leaf.partition_conflict)
+        self.assertEqual(leaf.references, (0, 1))
+        self.assertEqual(r.eligibility, self.check())
