@@ -739,6 +739,31 @@ retention of a shared leaf. Cache observations cannot replace durable copies.
 An unproven or over-budget placement can still have a cache projection;
 incomplete placement evidence withholds it. Neither result grants authority.
 
+### Reproduce a reversion and a historical permission change
+
+Run these two storage tests from the repository root:
+
+```sh
+PYTHONPATH=python:conformance/suites/python python3 -m unittest \
+  test_ozmapack_aligned_output.AlignedOutputs.test_sparse_write_widget_revert_and_measured_catalogs \
+  test_ozmapack_domain_eligibility.Eligibility.test_historical_depth_and_ram_permission_cross_product
+```
+
+The aligned test leaves 70,000 synthetic media bytes unchanged and edits
+`{"v":0}` to `{"v":1}` and back. At both 4 KiB and 64 KiB alignment, the
+reversion reuses one Stream record, three Grouped records or two Paged
+records. Even with zero new blocks the catalog must be published. For each
+layout, the measured final length admits the reversion; one byte less
+leaves the preceding generation readable. The test measures lengths afresh.
+Use `completing_layouts` to see which histories fit the same ceiling.
+
+The separate compact test has two owners of the same three-byte leaf.
+Two replicas of the first candidate share a bus. Increasing the historical
+owner's required loss depth from one to two excludes that candidate: losing
+the bus and the remaining replica's domain removes all copies. At either
+depth, switching only the historical RAM permission to `deny` removes the
+cache partition claim and leaves placement eligibility unchanged.
+
 ### Measure live passes for a schedule phase
 
 Use `ozma_sdk.ozmapack_schedule_live.measure_schedule_passes(path, plan,

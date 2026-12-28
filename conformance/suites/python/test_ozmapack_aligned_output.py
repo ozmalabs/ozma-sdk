@@ -286,13 +286,21 @@ class AlignedOutputs(unittest.TestCase):
         return batch, ends
 
     def test_sparse_write_widget_revert_and_measured_catalogs(self):
+        self.q = replace(self.q, output=replace(self.q.output, layouts=('stream', 'grouped', 'paged')))
         limits = Limits(16, 65536, 16, 65536)
         small, small_ends = self._sparse_write_histories(4096, limits)
         large, large_ends = self._sparse_write_histories(65536, limits)
         for left, right in zip(small, large):
             self.assertEqual(tuple(e.outputs for e in left.output.edits),
                              tuple(e.outputs for e in right.output.edits))
-        mixed = (small[0], large[1]), (small_ends[0], large_ends[1])
+        for batch, ends in ((small, small_ends), (large, large_ends)):
+            for cap in dict.fromkeys(ends):
+                with self.subTest(alignments=tuple(h.alignment for h in batch), cap=cap):
+                    report = self.check(batch=batch, cap=cap, limits=limits)
+                    self.assertEqual(report.completing_layouts,
+                                     tuple(layout for layout, end in zip(self.q.output.layouts, ends)
+                                           if end <= cap))
+        mixed = (small[0], large[1], large[2]), (small_ends[0], large_ends[1], large_ends[2])
         for batch, ends in ((small, small_ends), (large, large_ends), mixed):
             with self.subTest(alignments=tuple(h.alignment for h in batch)):
                 for i, end in enumerate(ends):
