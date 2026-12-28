@@ -13,7 +13,7 @@ class OzmaPackGuide(unittest.TestCase):
         guide = path.read_text(encoding='utf-8').split('## OzmaPack\n', 1)[1]
         section = re.split(r'^## ', guide, maxsplit=1, flags=re.M)[0]
         examples = re.findall(r'^```python\n(.*?)^```$', section, re.M | re.S)
-        self.assertGreaterEqual(len(examples), 18)
+        self.assertGreaterEqual(len(examples), 19)
         ranges = []
         growth = []
         joint = []
@@ -25,6 +25,7 @@ class OzmaPackGuide(unittest.TestCase):
         comparisons = []
         file_limits = []
         repacks = []
+        traced = []
         for i, code in enumerate(examples, 1):
             with self.subTest(example=i):
                 namespace = {}
@@ -57,6 +58,20 @@ class OzmaPackGuide(unittest.TestCase):
                     file_limits.append(namespace)
                 if 'convert_snapshot' in namespace:
                     repacks.append(namespace)
+                if 'publish_traced_edit' in namespace:
+                    traced.append(namespace)
+
+        self.assertEqual(len(traced), 1)
+        demo = traced[0]
+        count, size = demo['by_count'], demo['by_bytes']
+        self.assertEqual(len({r.provenance for r in demo['receipts']}), 2)
+        for result in (count, size):
+            self.assertEqual((result.outcome, result.authority), ('complete', 'none'))
+            self.assertEqual([r.layout for r in result.rows], ['stream', 'paged'])
+        self.assertEqual((count.rows[0].completed, size.rows[1].completed), (2, 2))
+        self.assertEqual([(r.completed, r.first_refusal, r.emission, r.limit)
+                          for r in (count.rows[1], size.rows[0])],
+                         [(0, 1, 2, 'max_new_blocks'), (0, 1, 1, 'max_new_bytes')])
 
         self.assertEqual(len(repacks), 1)
         repack = repacks[0]

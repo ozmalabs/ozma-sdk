@@ -237,6 +237,98 @@ one comparison and zero bytes. Let errors
 escape the workspace to roll back earlier edits. Retry with fresh estimates
 and allowances after confirming the head and revisions are unchanged.
 
+### Compare complete output traces
+
+`publish_traced_edit` **publishes a real generation**. Use separate, trusted
+disposable packages under exclusive control. Here each layout changes the
+first byte and then restores it. Both reference runs finish before we try
+tighter output limits in a read-only comparison.
+
+```python
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ozma_sdk import Package
+from ozma_sdk.ozmapack_dependencies import Pin
+from ozma_sdk.ozmapack_output_comparison import (
+    Edit, Emission, Limits, Receipt, Request, compare_output_histories)
+from ozma_sdk.ozmapack_output_trace import TraceRequest, publish_traced_edit
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+base = b'a'*4096 + b'b'*4096
+states = (base, b'X' + base[1:], base)
+layouts = ('stream', 'paged')
+scope = digest(b'local-v1:demo-grant:compact:native:x:sparse_write:0:' + base)
+ids = tuple(digest(bytes([i]) + states[i-1] + states[i]) for i in (1, 2))
+policies = (Limits(2, 8192, 1, 8192), Limits(2, 8192, 2, 5120))
+
+def record(path, layout):
+    with Package.create(path, package_id=layout) as pack:
+        with pack.workspace(expected=pack.head) as w:
+            rev = w.put('x', base, layout=layout)
+        pin = Pin(pack.head, 'x', 'native', rev)
+        traces = []
+        for data in states[1:]:
+            q = TraceRequest(layout, pin, layout, 'sparse_write', (0, data[:1]),
+                             Limits(2, 8192, 2, 8192), max_edges=2, max_leaf_bytes=8192,
+                             max_nodes=3, max_rebuild_edges=2)
+            trace = publish_traced_edit(pack, q, max_emissions=2)
+            traces.append(trace)
+            pin = trace.after
+    return tuple(traces)
+
+def evidence(path, layout, traces, *, observed):
+    edits = []
+    with Package.open(path) as pack:
+        info = pack.verify(expected=traces[-1].after.generation)
+        if pack.id != layout or len(traces) != 2 or info['changes'] != 3 or info['generations'] != 4:
+            raise ValueError('unexpected recording')
+        for i, trace in enumerate(traces, 1):
+            if (trace.package, trace.layout, trace.operation) != (layout, layout, 'sparse_write'):
+                raise ValueError('different writer request')
+            for pin, content in ((trace.before, states[i-1]), (trace.after, states[i])):
+                r = pack.resolve('x', at=pin.generation)
+                if pin != Pin(pin.generation, 'x', 'native', r.revision) or r.read(0, r.size) != content:
+                    raise ValueError('different logical edit')
+            # Only the first leaf changes. Paged also emits its two-child root.
+            # The undo reuses both original records, in the same order.
+            leaf = states[i][:4096] if layout == 'paged' else states[i]
+            expected = (Emission(digest(b'\0' + leaf), i == 1, len(leaf)),)
+            if layout == 'paged':
+                root = pack.resolve('x', at=trace.after.generation).root
+                expected += (Emission(root, i == 1, len(pack.block(root))),)
+            edits.append(Edit(ids[i-1], trace.before.generation, trace.after.generation,
+                              trace.outputs if observed else expected))
+    origin = digest(path.read_bytes() + repr(traces).encode())  # Fixture-local only.
+    return Receipt(scope, layout, origin, tuple(edits))
+
+with TemporaryDirectory() as directory:
+    paths = tuple(Path(directory)/k for k in layouts)
+    runs = tuple((path, k, record(path, k)) for path, k in zip(paths, layouts))
+    receipts = tuple(evidence(*run, observed=True) for run in runs)
+    def compare(limits):
+        def confirm(stage, request, rows):
+            return (stage in ('start', 'release') and limits in policies and
+                    request == Request(scope, ids, layouts, limits) and
+                    rows == tuple(evidence(*run, observed=False) for run in runs))
+        return compare_output_histories(Request(scope, ids, layouts, limits), receipts, confirm=confirm)
+
+    by_count, by_bytes = map(compare, policies)
+    assert [r.completed for r in by_count.rows] == [2, 0]
+    assert [r.completed for r in by_bytes.rows] == [0, 2]
+    assert by_count.authority == by_bytes.authority == 'none'
+```
+
+One new record per edit fits stream's 8 KiB leaf. Paged needs two records,
+but its 4 KiB leaf and serialized branch fit the second policy's 5 KiB
+allowance. The restore spends comparison allowances. Neither report grants
+authority or predicts file growth. Keep logical edit IDs separate from each
+physical recording's provenance. In production, independently check the
+complete ordered evidence, source eligibility, writer semantics and current
+permissions at both stages. A trace fingerprint alone cannot do that.
+
 ### Cap the length of an aligned package
 
 `max_file_bytes` sets an inclusive ceiling on the entire aligned file's
