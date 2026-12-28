@@ -1,4 +1,11 @@
 //! Independent read-only OzmaPack v1 range decoder. Pin the head externally.
+//! The optional `aligned` feature adds `AlignedPackage`
+//! for stable local volumes, without changing compact or thin opening.
+#![forbid(unsafe_code)]
+#[cfg(feature = "aligned")]
+mod aligned;
+#[cfg(feature = "aligned")]
+pub use aligned::AlignedPackage;
 use rusqlite::{limits::Limit, params, Connection, OpenFlags};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -47,19 +54,30 @@ struct Thin<'a> {
     fetch: &'a mut (dyn FnMut(LeafRequest<'_>) -> Result<Vec<u8>> + 'a),
 }
 
+enum Source<'a> {
+    Compact,
+    Thin(Thin<'a>),
+    #[cfg(feature = "aligned")]
+    Aligned(&'a aligned::Volume, ReadPin<'a>),
+}
+
 struct Traversal<'a> {
     out: Vec<u8>,
-    thin: Option<Thin<'a>>,
+    source: Source<'a>,
 }
 
 impl Package {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Self::catalog(db, 1)
+    }
+
+    fn catalog(db: Connection, version: i64) -> Result<Self> {
         db.set_limit(Limit::SQLITE_LIMIT_LENGTH, 3 * 1024 * 1024)?;
         db.execute_batch("PRAGMA trusted_schema=OFF;")?;
         check(
             db.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? == 0x4f5a504b
-                && db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 1,
+                && db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == version,
         )?;
         Ok(Self(db))
     }
@@ -78,7 +96,7 @@ impl Package {
         offset: u64,
         length: u64,
     ) -> Result<Vec<u8>> {
-        self.read_inner(point, key, rep, offset, length, None)
+        self.read_inner(point, key, rep, offset, length, Source::Compact)
     }
 
     /// Read a Python thin export. Authorize each requested slice before returning
@@ -98,7 +116,7 @@ impl Package {
             pin.representation,
             offset,
             length,
-            Some(Thin {
+            Source::Thin(Thin {
                 pin,
                 start: offset,
                 budget,
@@ -114,7 +132,7 @@ impl Package {
         rep: &str,
         offset: u64,
         length: u64,
-        thin: Option<Thin<'_>>,
+        source: Source<'_>,
     ) -> Result<Vec<u8>> {
         check(length <= 8388608)?;
         let (rev,kind,text,root,size,h):(String,String,String,String,u64,u32)=self.0.query_row("SELECT r.hash,r.kind,r.metadata,r.root,r.size,r.height FROM revisions r WHERE r.resource=?1 AND r.rep=?2 AND r.hash=(SELECT revision FROM changes WHERE resource=?1 AND rep=?2 AND seq<=(SELECT seq FROM generations WHERE hash=?3) ORDER BY seq DESC LIMIT 1)",params![key,rep,point],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))?;
@@ -126,22 +144,28 @@ impl Package {
                     == rev,
         )?;
         let n = length.min(size.saturating_sub(offset));
-        if let Some(t) = &thin {
+        let pin = match &source {
+            Source::Compact => None,
+            Source::Thin(t) => Some(t.pin),
+            #[cfg(feature = "aligned")]
+            Source::Aligned(_, pin) => Some(*pin),
+        };
+        if let Some(pin) = pin {
             check(
-                rev == t.pin.revision
+                rev == pin.revision
                     && self.0.query_row(
                         "SELECT count(*)=1 AND min(id)=? FROM package",
-                        [t.pin.package],
+                        [pin.package],
                         |r| r.get::<_, bool>(0),
                     )?,
             )?;
-            if n == 0 {
+            if n == 0 && matches!(source, Source::Thin(_)) {
                 return Ok(Vec::new());
             }
         }
         let mut state = Traversal {
             out: Vec::new(),
-            thin,
+            source,
         };
         self.part(&root, size, h, offset, n, &mut state)?;
         check(state.out.len() as u64 == n)?;
@@ -156,7 +180,7 @@ impl Package {
         mut count: u64,
         state: &mut Traversal<'_>,
     ) -> Result<()> {
-        let bytes: Vec<u8> = if let (0, Some(t)) = (h, state.thin.as_mut()) {
+        let bytes: Vec<u8> = if let (0, Source::Thin(t)) = (h, &mut state.source) {
             check(
                 size <= 65536
                     && key.len() == 64
@@ -181,11 +205,15 @@ impl Package {
                 length: count,
             })?
         } else {
-            self.0.query_row(
-                "SELECT data FROM blocks WHERE hash=? AND length(data)<=65536",
-                [key],
-                |r| r.get(0),
-            )?
+            match &state.source {
+                #[cfg(feature = "aligned")]
+                Source::Aligned(volume, _) => volume.block(&self.0, key)?,
+                _ => self.0.query_row(
+                    "SELECT data FROM blocks WHERE hash=? AND length(data)<=65536",
+                    [key],
+                    |r| r.get(0),
+                )?,
+            }
         };
         if h == 0 {
             check(
@@ -207,6 +235,10 @@ impl Package {
         }
         check(hash(&bytes) == key)?;
         let (tag, children): (String, Vec<(String, u64)>) = serde_json::from_slice(&bytes)?;
+        #[cfg(feature = "aligned")]
+        if matches!(state.source, Source::Aligned(..)) {
+            check(serde_json::to_vec(&(&tag, &children))? == bytes)?;
+        }
         check(
             tag == "branch"
                 && !children.is_empty()

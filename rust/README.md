@@ -16,6 +16,32 @@ may change before it is accepted.
 | `ozma-crypto-suite` | Crypto agility (`spec/prose/core/crypto-suite.md`): the `org.ozma.crypto-suite/1` algorithm registry and signing-domain table as data, `CryptoPolicy` (`org.ozma.crypto-policy/1`), per-purpose traits (`Signer`, `Verifier`, `Kem`, `Aead`, `Hash`, `Kdf`, `Mac`), a provider registry, `ExternalSigner` for HSM/KMS/TPM keys, signature sets, per-domain trust, negotiation and the signed-message framings. Backends: `aws-lc-rs` (default), `rustcrypto` (alternative); `blake3` and `xchacha20poly1305` features (default) add the primitives aws-lc-rs lacks. |
 | `ozma-component-signing` | Signature profiles over `ozma-crypto-suite` (wire spellings `ed25519`, `ml-dsa-65-v1`, and registry IDs for new algorithms), the algorithm-tagged, domain-scoped, policy-driven `SigningTrustStore`, the v2 signing message, `ComponentManifest`, and signed component release and catalog envelopes (optionally with `additional_signatures`) with verification and artifact digest checks. Features `aws-lc-rs` (default) or `rustcrypto` select the backend; one is required. |
 
+## Read-only OzmaPack volumes
+
+`ozmapack::Package::open` continues to open a compact SQLite v1 catalog,
+including thin catalogs. Enable the optional `ozmapack/aligned` feature for
+`AlignedPackage::open(path, expected_head, max_catalog_bytes)` and
+`volume.read(ReadPin { package, point, resource, representation, revision },
+offset, length)`. The opener expects Python's [aligned volume profile](../spec/prose/ozmapack-storage.md#volume-profile),
+not a boot or read-only projection. Keep the local file stable throughout use.
+Supply a trusted current head and an independently chosen binding; `point`
+can be historical. Missing points, retired bindings and mismatched pins fail.
+
+Opening reads both slots, skips torn headers, checks intact slot geometry,
+and selects the highest published serial. It ignores unpublished suffixes.
+It refuses an over-budget or corrupt selected catalog without falling back.
+The inclusive budget limits embedded SQLite v2 catalog bytes (also capped at
+`i32::MAX`), not volume length, CPU or process memory. The verified catalog
+is deserialized read-only in memory via `rusqlite/serialize`; allow for two
+catalog buffers during opening plus SQLite overhead. SQLite never opens the
+volume path. There is no input repair, writeback or filesystem catalog copy.
+
+Reads return stored bytes, limited to 8 MiB per request, checking the selected
+revision and visited spans and blocks. They do not authenticate the entire
+history, decode frames, follow links, fetch external leaves or handle sealed
+volumes. For the Python-produced interoperability fixtures run
+`cargo test --locked -p ozmapack --features aligned` from `rust/`.
+
 ## Provenance
 
 The crates were copied from these sources. Behaviour and wire formats are
