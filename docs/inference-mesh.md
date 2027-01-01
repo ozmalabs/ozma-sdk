@@ -1,5 +1,8 @@
 # Inference as a mesh resource — Python reference, 22 December 2026
 
+See also the [browser and Web Worker WASM provider](inference-web.md) for
+local embedding and positional classification dispatch.
+
 An authenticated client asks for an inference result by task and limits. The
 owner resolves a current model, provider, account, system and capacity pool,
 reserves once, dispatches at most once per request ID, charges usage and

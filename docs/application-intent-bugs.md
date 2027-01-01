@@ -1,5 +1,18 @@
 # Application intent SDK bugs
 
+## INFERENCE-WEB-001 — Local model dispatch in browsers and workers — fixed for two profiles
+
+**Outcome:** An offline host can request an embedding or a positional label
+score vector using Ozma Inference. Previously a browser host had to initialize
+ONNX Runtime and serialize its own calls outside the SDK. The graph-only v1
+contract deliberately has a zero-call limit.
+
+**Reproduction and resolution:** Bind a local model, prepare it, then request
+two simultaneous vectors from a page or worker. `@ozma/sdk/inference-web`
+now loads once, serializes runs and returns a correlated receipt. Unsupported
+demands fail before dispatch. Closing rejects queued requests and withholds
+late results. See [the provider contract and tests](inference-web.md).
+
 ## INTENT-008 — Return to the preceding retained visit — open
 
 **Outcome:** In a media catalog or file browser, each Back action returns
