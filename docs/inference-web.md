@@ -27,6 +27,27 @@ they suppress late results but do not interrupt an active WASM kernel. Use a
 dedicated worker for hard termination. The host owns application policy, asset
 integrity, model selection, permissions, revocation and storage.
 
+## Optional model packs
+
+`webModelPack(policy, host, create)` manages a single optional upgrade. Declare
+the stable ID, exact byte length, SHA-256, same-origin URL, dedicated cache
+namespace and trial limits (`memoryGiB`, `threads`, `iterations`, `maxMs`).
+The host supplies origin, optional Cache Storage, device memory and thread
+estimates, a monotonic millisecond clock and a session factory. A session must
+load the verified Blob, probe with a fixed local example and support close.
+
+Call `activate({source, mode, persist, signal})`. Automatic and bundled modes
+only accept `source: 'saved'`. Explicit mode also accepts a Blob or `'download'`.
+Automatic activation checks hardware before reading cached bytes, warms up once
+and compares rounded mean probe time against the inclusive latency limit.
+Missing hardware evidence or a slow trial leaves the bundled provider selected.
+The host handles rejected activations and displays the returned reason. A corrupt
+saved pack remains removable. Persisting a new pack requires explicit opt-in;
+failed storage leaves the verified session available temporarily. Aborting the
+signal closes the session; it does not undo an already submitted cache write.
+`remove()` deletes the entire dedicated cache. Do not share it across models.
+`verifiedPack` also checks transferred data at the worker decoding boundary.
+
 ## Local profiles of `org.ozma.inference-demand/1`
 
 `dispatch(ids, positions, demand)` accepts one admitted request. `task` and
